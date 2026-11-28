@@ -269,6 +269,49 @@ than its ceiling, and the variance is the host's. Dividing it needs a coverage
 merge that preserves the per-file floors — a change to the gate itself, to be
 built and verified as one.
 
+### The unit gate is one process, and that is measured too
+
+`fileParallelism: false` had no recorded reason. It was added by `f635a846`
+(2026-10-16, a widgets/choir feature PR) with no comment, no doc and nothing in
+the commit message, then carried through the environment rewrite in `555b8975`
+without being revisited. The per-file setup measured above made that worth
+testing. It is still required — not for correctness, for memory.
+
+Measured on the full suite (`CI=true bun --bun vitest run --coverage`), on a
+30-core / 96 GiB workstation, on the real gate. Peak is the RSS sum over the
+whole process tree, sampled every 0.5 s:
+
+| Configuration | Wall | Peak RSS | Gate result |
+|---|---:|---:|---|
+| `fileParallelism: false` (current) | 112.2 s | 640 MiB | 383 files, 5 396 tests, thresholds met |
+| `--fileParallelism --maxWorkers=2` (forks) | 59.0 s | 1 052 MiB | identical |
+| … plus `coverage.processingConcurrency=1` | 58.6 s | 979 MiB (1 062 peak) | identical |
+| … `--pool=threads --maxWorkers=2` | 56.1 s | 1 358 MiB | identical |
+| `--no-isolate` | 56.8 s | 1 494 MiB | **36 files / 412 tests fail** |
+
+"Identical" means the same 383 files and 5 396 tests passing, and the same
+coverage — 96.35 / 89.05 / 98.79 / 97.73 (statements / branches / functions /
+lines). The parallel variants are correct; they do not fit. Every one peaks at
+or above the container's 1 024 MiB cap and above the 887 MiB the host actually
+has, because the peak is two DOM-heavy files overlapping: 400–670 MiB is the
+steady state, and the 1 062 MiB reading is a single 0.5 s sample at 18.7 s.
+
+The 1.9× is also a 30-idle-core number. The runner is 2 vCPU with a 1.5-CPU
+quota, shared at load ~12; a second worker there can only spend spare quota,
+and it doubles the memory that is already the reason the host swaps.
+
+`isolate: false` is rejected twice over: 36 files fail once state survives
+between them, and it raises the peak rather than lowering it, because one
+process accumulates every module graph.
+
+The third lever — per-file jsdom setup — has nothing in it. `new JSDOM`
+measures **4 ms** (50 constructions in 179 ms), and 161 test files declare the
+DOM environment, so construction is about 0.6 s of a 112 s run. Sharing one
+window across files to save that is `isolate: false` under another name.
+
+So the config keeps one fork, and now says why. On this host the unit gate's
+lever is capacity, not configuration.
+
 `next.config.ts` disables `turbopackFileSystemCacheForBuild` only for e2e builds.
 There is no warm `.next/cache` in a fresh CI container, and the persistent cache
 kept its snapshot resident: a cold build measured **2.87 GiB peak RSS** with it

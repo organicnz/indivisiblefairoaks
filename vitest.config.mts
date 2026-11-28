@@ -40,6 +40,10 @@ export default defineConfig({
     // needs a DOM says so loudly rather than slowly.
     environment: 'node',
     globals: true,
+    // One fork, on purpose. Two measured 1.9× faster and peaked at 979–1 062 MiB
+    // of RSS — at or above this container's 1 024 MiB cap and above the 887 MiB
+    // the runner host has — so the gate stays single-process. The variants and
+    // their numbers are in docs/ci-runners.md, "The unit gate is one process".
     fileParallelism: false,
     testTimeout: 30000,
     teardownTimeout: 60000,
