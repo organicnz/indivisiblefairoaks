@@ -582,16 +582,22 @@ jobs:
           retention-days: 1
 
   build-e2e-test:
-    name: Build + E2E (e2e ${{ matrix.shard }}/3)
+    name: Build + E2E (e2e ${{ matrix.shard }}/4)
     runs-on: [self-hosted, linux]
     needs: [build-e2e-build]
     if: needs.build-e2e-build.result == 'success'
-    # Three shards of one suite, one container each. The measured reason is in
+    # Four shards of one suite, one container each. The measured reason is in
     # docs/ci-runners.md: on the 2026-11-28 host, a single-navigation test cost
     # 16–52 s against 0.17–0.21 s locally, while a test that reused one browser
     # context for 42 page loads ran at 1.1×. The expense is the per-test
     # fixture — a fresh context plus its first render against a swapping
     # `next start` — not the pages, so it divides across jobs almost linearly.
+    #
+    # Three was measured and is not enough: at the 19 s per test that host
+    # produced, a 50-test shard plus 6m45s of setup was still running when the
+    # 20-minute ceiling killed it (run 46172716520, attempt 2). A fourth shard
+    # puts the worst slice at 36 tests. Setup does not shard, which is why the
+    # margin is counted from a measured setup time rather than assumed.
     #
     # Sharding *inside* one container was tried before and reverted: two
     # servers in the same 1 GiB container lost their servers mid-run. These are
@@ -603,19 +609,19 @@ jobs:
     # than a raised ceiling hiding a slow host.
     timeout-minutes: 20
     strategy:
-      # A red shard must not cancel the other two: a cancelled shard leaves no
+      # A red shard must not cancel the others: a cancelled shard leaves no
       # report, and the point of the split is to see which slice failed.
       fail-fast: false
       # Playwright shards by file, so a spec never straddles two jobs. Keep the
-      # list and the `/3` in the job name in step; `SHARD_COUNT` below carries
+      # list and the `/4` in the job name in step; `SHARD_COUNT` below carries
       # the same number into the command.
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
       CI: "true"
       NEXT_E2E_BUILD: "true"
       NEXT_TELEMETRY_DISABLED: "1"
-      SHARD_COUNT: "3"
+      SHARD_COUNT: "4"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

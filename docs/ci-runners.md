@@ -172,7 +172,7 @@ failures was that wait rather than a missing landmark. Content assertions keep
 the 10-second budget; only the navigation that has already committed gets the
 time the navigation is already given.
 
-### The e2e suite runs as three shards, because the cost is per test
+### The e2e suite runs as four shards, because the cost is per test
 
 Run `46120207279` also cancelled at its 20-minute ceiling after 60 of 135
 tests. Profiling that log against the same commit's local baseline is what
@@ -190,21 +190,40 @@ is the per-test fixture — a fresh browser context and its first render against
 a `next start` that is swapping — and that is a fixed cost per test, so it
 divides cleanly across jobs.
 
-`build-e2e-test` is therefore a matrix of three shards (`--shard=N/3`,
+The first sharded run measured both halves of the budget, and three shards was
+not enough (run `46172716520`, attempt 2, 2026-11-28):
+
+| Shard | Host | Setup | Tests | Outcome |
+|---|---|---:|---:|---|
+| 1/3 | `pool-backend` | 2m16s | 2m13s (47 tests) | green in 3m07s |
+| 2/3 | `ghrunner-2` | 5m46s | 51 tests, unfinished | cancelled at 20m |
+| 3/3 | `ghrunner-3` | 6m45s | 39 tests, unfinished | cancelled at 20m |
+
+Setup does **not** shard, and it is not small: `bun install` took 2m09–2m23 and
+the Playwright browser download 2m05–2m33 on the hosts that do not have the
+browser baked into the runner image. On the healthy host tests ran at 2.8 s
+each; on the loaded hosts the shards were still testing at 14 minutes. At the
+19 s per test measured on the loaded host, 50 tests plus 6m45s of setup is
+about 22 minutes — over the ceiling, which is what the cancellation shows.
+
+`build-e2e-test` is therefore a matrix of **four** shards (`--shard=N/4`,
 file-granular, so a spec never straddles two jobs), each in its own 1 GiB
 container with its own server and its own unchanged 20-minute ceiling.
-Measured balance from `--list`: 40, 50 and 33 of the 123 non-skipped tests,
-or 49.6, 52.8 and 37.9 seconds locally. At the measured 19 s per test on the
-loaded host, the worst shard is 50 × 19 s = 950 s plus ~104 s of setup — about
-17.5 minutes, inside the ceiling. On the 5.9-minute baseline each shard is
-roughly four minutes.
+Measured balance from `--list`: 34, 36, 32 and 36 entries (the extra one per
+shard is the setup project). The worst shard is 36 tests: 11.4 minutes at
+19 s per test plus 6.5 minutes of setup is about 18 minutes, inside the
+ceiling. On the 5.9-minute baseline the same shard is about four minutes.
+
+The pool has three slots, so a fourth shard waits for one to free up. That
+wait is in the run's wall clock, not in any shard's budget: `timeout-minutes`
+applies per job. The cost of the split is four installs and four servers;
+total Supabase requests are unchanged, and instantaneous concurrency goes from
+one request to four.
 
 Sharding **inside one container** was tried before and reverted: two servers
 in the same 1 GiB container lost their servers mid-run, competing for the
 memory the browser needed. These are separate jobs on separate hosts, so that
-failure mode is absent. The cost is three installs and three servers; total
-Supabase requests are unchanged, and instantaneous concurrency goes from one
-request to three.
+failure mode is absent.
 
 A draft PR's smoke subset is sharded the same way, and `--shard` is applied
 with no other filter, so exactly one shard runs each selected test.
