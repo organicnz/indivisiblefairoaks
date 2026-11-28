@@ -582,22 +582,40 @@ jobs:
           retention-days: 1
 
   build-e2e-test:
-    name: Build + E2E (e2e)
+    name: Build + E2E (e2e ${{ matrix.shard }}/3)
     runs-on: [self-hosted, linux]
     needs: [build-e2e-build]
     if: needs.build-e2e-build.result == 'success'
-    # The full suite is ~6 minutes on a quiet host. The e2e helpers wait for a
-    # committed route plus the visible page shell instead of the load event, so
-    # one slow image can no longer spend the whole 20-minute budget: the a11y
-    # and structure loops that used to hang on `/choir` now fail or pass on the
-    # rendered document. Sharding this suite was measured and reverted: two
-    # concurrent servers doubled live Supabase traffic and both shards lost
-    # their server mid-run, while the single suite stays inside the ceiling.
+    # Three shards of one suite, one container each. The measured reason is in
+    # docs/ci-runners.md: on the 2026-11-28 host, a single-navigation test cost
+    # 16–52 s against 0.17–0.21 s locally, while a test that reused one browser
+    # context for 42 page loads ran at 1.1×. The expense is the per-test
+    # fixture — a fresh context plus its first render against a swapping
+    # `next start` — not the pages, so it divides across jobs almost linearly.
+    #
+    # Sharding *inside* one container was tried before and reverted: two
+    # servers in the same 1 GiB container lost their servers mid-run. These are
+    # separate jobs on separate hosts, so that failure mode is not in this
+    # design. Each shard still runs one worker, so the memory contract is the
+    # one the rest of this file is written against.
+    #
+    # The 20-minute ceiling is unchanged. Sharding is what makes it fit rather
+    # than a raised ceiling hiding a slow host.
     timeout-minutes: 20
+    strategy:
+      # A red shard must not cancel the other two: a cancelled shard leaves no
+      # report, and the point of the split is to see which slice failed.
+      fail-fast: false
+      # Playwright shards by file, so a spec never straddles two jobs. Keep the
+      # list and the `/3` in the job name in step; `SHARD_COUNT` below carries
+      # the same number into the command.
+      matrix:
+        shard: [1, 2, 3]
     env:
       CI: "true"
       NEXT_E2E_BUILD: "true"
       NEXT_TELEMETRY_DISABLED: "1"
+      SHARD_COUNT: "3"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -653,12 +671,18 @@ jobs:
         # Draft PRs run a fast smoke subset for iteration signal; ready PRs and
         # pushes run the full delivery gate. Draft status comes from the event
         # payload — no API call, no extra permissions.
+        #
+        # `--shard` is applied to whichever set is selected, so a draft PR's
+        # smoke subset is split the same way the full suite is. Exactly one
+        # shard runs each test; there is no filter that could drop one.
         run: |
+          SHARD="${{ matrix.shard }}/$SHARD_COUNT"
+          echo "E2E shard $SHARD"
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
             echo "Draft PR — smoke subset (full suite runs when ready)."
-            bun node_modules/@playwright/test/cli.js test --workers=1 e2e/account-entry.spec.ts e2e/header-fit.spec.ts e2e/mobile-navigation.spec.ts e2e/search.spec.ts e2e/mfa-challenge.spec.ts
+            bun node_modules/@playwright/test/cli.js test --workers=1 --shard="$SHARD" e2e/account-entry.spec.ts e2e/header-fit.spec.ts e2e/mobile-navigation.spec.ts e2e/search.spec.ts e2e/mfa-challenge.spec.ts
           else
-            bun node_modules/@playwright/test/cli.js test --workers=1
+            bun node_modules/@playwright/test/cli.js test --workers=1 --shard="$SHARD"
           fi
         env:
           # Seeded admin sessions, so /admin and /auth/mfa stop being the two
@@ -676,7 +700,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 14
 

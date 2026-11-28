@@ -172,6 +172,43 @@ failures was that wait rather than a missing landmark. Content assertions keep
 the 10-second budget; only the navigation that has already committed gets the
 time the navigation is already given.
 
+### The e2e suite runs as three shards, because the cost is per test
+
+Run `46120207279` also cancelled at its 20-minute ceiling after 60 of 135
+tests. Profiling that log against the same commit's local baseline is what
+settled the shape of the fix:
+
+| Test shape | Local | Loaded host | Ratio |
+|---|---:|---:|---:|
+| 42 page loads in one test (a11y sweep) | 34.3 s | 37.6 s | 1.1× |
+| one context, one navigation, assertions | 0.17–0.21 s | 16–52 s | 100–245× |
+| `request`-only, no page | 0.01–0.78 s | 0.03–2.0 s | 2.6–7× |
+
+The pages are not the cost: the a11y sweep visits the same 21 routes twice in
+37.6 s, while a single navigation took 16–52 s. What is expensive on that host
+is the per-test fixture — a fresh browser context and its first render against
+a `next start` that is swapping — and that is a fixed cost per test, so it
+divides cleanly across jobs.
+
+`build-e2e-test` is therefore a matrix of three shards (`--shard=N/3`,
+file-granular, so a spec never straddles two jobs), each in its own 1 GiB
+container with its own server and its own unchanged 20-minute ceiling.
+Measured balance from `--list`: 40, 50 and 33 of the 123 non-skipped tests,
+or 49.6, 52.8 and 37.9 seconds locally. At the measured 19 s per test on the
+loaded host, the worst shard is 50 × 19 s = 950 s plus ~104 s of setup — about
+17.5 minutes, inside the ceiling. On the 5.9-minute baseline each shard is
+roughly four minutes.
+
+Sharding **inside one container** was tried before and reverted: two servers
+in the same 1 GiB container lost their servers mid-run, competing for the
+memory the browser needed. These are separate jobs on separate hosts, so that
+failure mode is absent. The cost is three installs and three servers; total
+Supabase requests are unchanged, and instantaneous concurrency goes from one
+request to three.
+
+A draft PR's smoke subset is sharded the same way, and `--shard` is applied
+with no other filter, so exactly one shard runs each selected test.
+
 `next.config.ts` disables `turbopackFileSystemCacheForBuild` only for e2e builds.
 There is no warm `.next/cache` in a fresh CI container, and the persistent cache
 kept its snapshot resident: a cold build measured **2.87 GiB peak RSS** with it
