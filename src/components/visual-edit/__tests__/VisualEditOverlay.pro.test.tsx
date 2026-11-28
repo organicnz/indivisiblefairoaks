@@ -614,14 +614,21 @@ describe('VisualEditOverlay 10x Pro Features', () => {
         })
       );
     });
-    // Reopened after an outside dismissal, on the same document. When this
-    // fails, say what the overlay thinks is wrong with the document: a menu
-    // that closed itself is otherwise indistinguishable from one that never
-    // opened.
-    expect(
-      document.querySelector('[role="menu"][aria-label="Block Context Menu"]'),
-      `menu withdrawn after reopening; overlay text: ${(document.body.textContent ?? '').slice(0, 400)}`
-    ).not.toBeNull();
+    // Reopened after an outside dismissal, on the same document. Wait for the
+    // menu rather than sampling one tick after the event: the overlay registers
+    // its capture listener and settles its document state in effects, so on a
+    // loaded runner the open can land a frame later. When it never lands, say
+    // what the overlay thinks is wrong with the document — a menu that closed
+    // itself is otherwise indistinguishable from one that never opened.
+    await vi.waitFor(
+      () => {
+        expect(
+          document.querySelector('[role="menu"][aria-label="Block Context Menu"]'),
+          `menu did not reopen; overlay text: ${(document.body.textContent ?? '').slice(0, 400)}`
+        ).not.toBeNull();
+      },
+      { timeout: 2000 }
+    );
     await act(async () => {
       window.dispatchEvent(new Event('scroll'));
     });
@@ -668,10 +675,20 @@ describe('VisualEditOverlay 10x Pro Features', () => {
         );
       });
 
+      // The same one-frame settle as above: wait for the menu, then assert where
+      // it was placed.
+      await vi.waitFor(
+        () => {
+          expect(
+            document.querySelector('[role="menu"][aria-label="Block Context Menu"]'),
+            `menu did not open; overlay text: ${(document.body.textContent ?? '').slice(0, 400)}`
+          ).not.toBeNull();
+        },
+        { timeout: 2000 }
+      );
       const menu = document.querySelector<HTMLElement>(
         '[role="menu"][aria-label="Block Context Menu"]'
       );
-      expect(menu).not.toBeNull();
       expect(menu?.style.left).toBe(`${window.innerWidth - 220 - 8}px`);
       expect(menu?.style.top).toBe(`${window.innerHeight - 300 - 8}px`);
       expect(menu?.style.maxHeight).toBe('300px');
