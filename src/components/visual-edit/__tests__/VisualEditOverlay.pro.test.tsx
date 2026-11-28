@@ -486,9 +486,9 @@ describe('VisualEditOverlay 10x Pro Features', () => {
       '[role="toolbar"][aria-label^="Actions for"]'
     );
     expect(toolbar).not.toBeNull();
-    const controls = Array.from(toolbar?.querySelectorAll<HTMLButtonElement>('button') ?? []).filter(
-      (button) => !button.disabled
-    );
+    const controls = Array.from(
+      toolbar?.querySelectorAll<HTMLButtonElement>('button') ?? []
+    ).filter((button) => !button.disabled);
     expect(controls.length).toBeGreaterThan(1);
     expect(controls[0]?.tabIndex).toBe(0);
     expect(controls.slice(1).every((button) => button.tabIndex === -1)).toBe(true);
@@ -614,7 +614,14 @@ describe('VisualEditOverlay 10x Pro Features', () => {
         })
       );
     });
-    expect(document.querySelector('[role="menu"][aria-label="Block Context Menu"]')).not.toBeNull();
+    // Reopened after an outside dismissal, on the same document. When this
+    // fails, say what the overlay thinks is wrong with the document: a menu
+    // that closed itself is otherwise indistinguishable from one that never
+    // opened.
+    expect(
+      document.querySelector('[role="menu"][aria-label="Block Context Menu"]'),
+      `menu withdrawn after reopening; overlay text: ${(document.body.textContent ?? '').slice(0, 400)}`
+    ).not.toBeNull();
     await act(async () => {
       window.dispatchEvent(new Event('scroll'));
     });
@@ -640,13 +647,13 @@ describe('VisualEditOverlay 10x Pro Features', () => {
       y: 0,
       toJSON: () => ({}),
     });
-    const rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: Element
-    ) {
-      const element = this as HTMLElement;
-      if (element.dataset?.visualEditUi === 'context-menu') return asRect(220, 300);
-      return asRect(0, 0);
-    });
+    const rectSpy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element) {
+        const element = this as HTMLElement;
+        if (element.dataset?.visualEditUi === 'context-menu') return asRect(220, 300);
+        return asRect(0, 0);
+      });
 
     try {
       await mount();

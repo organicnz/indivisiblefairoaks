@@ -352,7 +352,10 @@ const note = (line) => summary.push(line);
       return await finish(1);
     };
 
-    while (Date.now() < deadline) {
+    // `do…while`, not `while`: a budget shorter than the clock's resolution
+    // (the tests use 1 ms) must still make the first probe, or an empty answer
+    // is reported as "no deployment" without having asked Vercel at all.
+    do {
       try {
         const found = await list(creds.projectId, creds.teamId, creds.token, { sha });
         apiErrors = 0;
@@ -377,7 +380,7 @@ const note = (line) => summary.push(line);
         console.log(`   … Vercel API blip (${apiErrors}/${MAX_CONSECUTIVE_API_ERRORS}) — still waiting`);
       }
       await sleep(interval);
-    }
+    } while (Date.now() < deadline);
 
     // The budget ran out mid-blip-streak: the API never gave an answer to wait
     // on, so this is a broken probe rather than a missing deployment.

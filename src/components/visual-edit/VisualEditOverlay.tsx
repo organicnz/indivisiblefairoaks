@@ -959,9 +959,18 @@ export function VisualEditOverlay() {
   // A menu of structural edits is not an invitation to make while the document
   // is loading, failed, or has no savable destination. Its actions are guarded,
   // but the menu itself should not appear over a read-only canvas.
+  //
+  // The open-time guard already refuses a menu over a document that had not
+  // settled, so a background reload that re-enters `loading` must not pull the
+  // menu out from under the click that opened it — the actions stay guarded
+  // until the load settles again. Only a *settled* refusal is this effect's
+  // verdict: a document that ends up degraded, or whose row cannot be saved,
+  // still closes the menu here.
   useEffect(() => {
-    if (contextMenu && describeUnsaveableDocument()) closeContextMenu();
-  }, [contextMenu, describeUnsaveableDocument, closeContextMenu]);
+    if (!contextMenu) return;
+    if (documentLoadState === 'loading' || documentLoadState === 'idle') return;
+    if (describeUnsaveableDocument()) closeContextMenu();
+  }, [contextMenu, describeUnsaveableDocument, closeContextMenu, documentLoadState]);
 
   // ── Link insertion dialog (replaces browser prompt) ─────────────────────
   // `textareaId` is set when the dialog is opened from the section modal's
