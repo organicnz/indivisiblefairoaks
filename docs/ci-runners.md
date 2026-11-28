@@ -228,6 +228,47 @@ failure mode is absent.
 A draft PR's smoke subset is sharded the same way, and `--shard` is applied
 with no other filter, so exactly one shard runs each selected test.
 
+### The unit gate is not sharded, and the reason is measured
+
+The same question was asked of `Tests & Coverage`, because it is the other job
+whose wall clock is set by the host. On 2026-11-28 (run `46192257912`, job
+`141126565019`, `pool-ghrunner-2`) it was cancelled at its 30-minute ceiling
+having run **141 of the suite's 383 files**:
+
+| | |
+|---|---:|
+| Job wall clock | 30m52s, cancelled |
+| `bun install` | 1m48s |
+| Reported test time (141 files, 2 797 tests) | 859s |
+| Environment + module graph, charged once per file | ~760s (47%) |
+
+The reported test time is what `--shard` divides, and the per-file half divides
+with it. At the rate this run was going the full suite needs about 70 minutes
+in one job; four shards of that work, plus ~2.5 minutes of setup each, is about
+20 minutes. It is the same arithmetic that made the e2e split work.
+
+It cannot be done, because the gate's arithmetic is per run rather than per
+shard. Measured with a two-way split over two suites and one measured module:
+
+- shard 1/2 imported `sanitize.test.ts` and reported **0% for
+  `src/lib/base64.ts`**, failing a 100% threshold for a file its half never
+  loads;
+- shard 2/2 imported `base64.test.ts` and reported **100%** for the same file.
+
+So coverage under `--shard` is computed over the files that shard imported, not
+over the suite. `--merge-reports` replays the results, but
+`@vitest/coverage-v8` 5.1.0 implements no `mergeReports`, so it merges no
+coverage map and checks no threshold — a merged run produces no coverage report
+at all. Splitting the gate would either fail on files a shard does not import
+or stop measuring them, which is the same objection that kept `test.projects`
+out.
+
+The unit gate therefore stays one job with one coverage map. When the host is
+quiet the same job finishes in 3m29s–5m16s; when it is not, it needs longer
+than its ceiling, and the variance is the host's. Dividing it needs a coverage
+merge that preserves the per-file floors — a change to the gate itself, to be
+built and verified as one.
+
 `next.config.ts` disables `turbopackFileSystemCacheForBuild` only for e2e builds.
 There is no warm `.next/cache` in a fresh CI container, and the persistent cache
 kept its snapshot resident: a cold build measured **2.87 GiB peak RSS** with it
@@ -821,7 +862,7 @@ The host is ~887 MiB RAM with ~6 GiB swap; each runner container is capped at
    keeps a swap-pressured prerender from entering the default-60s retry spiral.
 3. **Split build and test.** `build-e2e-build` (45-minute ceiling) builds and
    uploads a compressed `.next` artifact without `.next/cache`;
-   `build-e2e-test` (40-minute ceiling) restores it in a fresh container and
+   `build-e2e-test` (20-minute ceiling) restores it in a fresh container and
    runs the suite with `--workers=1`. `build-e2e` is the stable aggregate check.
 4. **E2E-only build switches.** The throwaway bundle sets
    `typescript.ignoreBuildErrors: true` (types are gated separately), disables
