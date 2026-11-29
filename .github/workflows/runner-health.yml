@@ -1,16 +1,22 @@
 name: Runner Health
 
-# Runs hourly — catches offline runners before a real CI job queues
-# and sits there forever. Also runs on demand.
-# (Was every 30 minutes; 48 self-checks a day competed with real CI on the
-# single runner. Outage detection latency goes 30 → 60 min; the
-# queuing-is-the-alert design below is unchanged.)
-# Least privilege. Without this the workflow inherits the repository default,
-# which may grant write. It uses a runner-management PAT.
+# Runs hourly. The authoritative signal is a real HTTP probe to the private
+# exporter on every registered pool runner, not a past workflow success or an
+# API status alone.
+#
+# Discovery uses the pool host's own runner-management token via the private
+# sidecar. CI does not need a second admin PAT, and the default GITHUB_TOKEN is
+# never treated as a runner-list credential. If the sidecar cannot publish the
+# registry or the host health check, this fails.
+#
+# Self-hosted-only is repository policy. A dead pool queues this workflow; that
+# is the unavoidable outer alert. Once it runs, every registered pool runner
+# must be online and every one must answer its own exporter, or this fails.
 permissions:
   contents: read
-  # Only for the outage-issue step below. Scoped to this workflow so no other
-  # job inherits it.
+  # The wedged-run watchdog cancels runs. Scoped to this workflow only.
+  actions: write
+  # Only for the outage-issue steps below.
   issues: write
 
 on:
@@ -23,254 +29,247 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ── Check both runners are alive via the GitHub API ─────────────────────────
-  # Precision layer only: the smoke jobs below are the primary liveness
-  # signal and run independently (no gate). If this API check cannot run
-  # (e.g. token without Administration:read) it degrades to a warning —
-  # a blind spot, never a false red. If it CAN run and a runner is offline,
-  # it fails loudly by name.
   check-runners:
-    name: Verify runners online
-    # Self-hosted ONLY per repo policy (no github-hosted runners anywhere).
-    # Runs on backend-runner; if backend itself is down this job QUEUES —
-    # which is itself the alert (visible as "queued" in Actions).
+    name: Verify pool registration
     runs-on: [self-hosted, linux]
     timeout-minutes: 5
     outputs:
       api_ok: ${{ steps.check.outputs.api_ok }}
-      frontend_status: ${{ steps.check.outputs.frontend_status }}
-      backend_status: ${{ steps.check.outputs.backend_status }}
+      probe_matrix: ${{ steps.check.outputs.probe_matrix }}
+      offline: ${{ steps.check.outputs.offline }}
       all_ok: ${{ steps.check.outputs.all_ok }}
     steps:
-      - name: Check gh + jq availability
+      - name: Check curl + jq availability
         id: tools
         run: |
-          # This is the precision layer, not the primary liveness signal. The
-          # runner host is rootless and has no sudoers entry, so an apt-get
-          # install here would fail the whole job before the smoke checks ran.
-          # If either CLI is absent, skip only this API check and let the smoke
-          # jobs answer the question; a missing optional CLI is not an outage.
-          if ! command -v gh &>/dev/null || ! command -v jq &>/dev/null; then
-            echo "::warning::gh or jq is not installed on this runner; skipping the runner API check. The smoke jobs below remain the liveness signal."
+          missing=()
+          command -v curl >/dev/null 2>&1 || missing+=(curl)
+          command -v jq >/dev/null 2>&1 || missing+=(jq)
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Runner Health cannot probe the private exporter: missing ${missing[*]}. Install them on the pool image; this is a hard failure, not a healthy blind spot."
             echo "available=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            exit 1
           fi
           echo "available=true" >> "$GITHUB_OUTPUT"
-          gh --version
+          curl --version | head -1
           jq --version
 
-      - name: Check runner registration + status
+      - name: Discover registered pool runners from the private exporter
         if: steps.tools.outputs.available == 'true'
         id: check
         env:
-          # Listing runners needs Administration:read, which the default
-          # GITHUB_TOKEN lacks. Prefer a fine-grained PAT stored as
-          # RUNNERS_TOKEN (Administration → Read-only); fall back to the
-          # default token and degrade to a warning if the API refuses —
-          # the smoke jobs remain the source of truth.
-          GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
+          EXPECTED_RUNNER: ${{ runner.name }}
         run: |
-          if ! RUNNERS=$(gh api "repos/${{ github.repository }}/actions/runners" \
-            --jq '[.runners[] | {name, status, busy, labels: [.labels[].name | select(. != "self-hosted" and . != "linux" and . != "ARM64" and . != "X64")]}]'); then
-            echo "::warning::Cannot list runners — token lacks Administration:read. Create a fine-grained PAT (Administration → Read-only, this repo only) as RUNNERS_TOKEN for precise per-runner status; smoke jobs below are the liveness signal meanwhile."
-            echo "api_ok=false" >> "$GITHUB_OUTPUT"
-            echo "all_ok=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          set -euo pipefail
+          SIDECAR="http://ghrunner-health:9100"
+          RESPONSE=""
+          BODY=""
+          HTTP_STATUS=""
+          CURL_RC=0
+          FOUND=false
+          ATTEMPT=0
+
+          # The host publisher refreshes the registry once a minute. A job that
+          # has just started may be newer than the last publication, so wait
+          # for this runner to appear rather than treating a stale list as the
+          # whole pool.
+          for ATTEMPT in $(seq 1 45); do
+            CURL_RC=0
+            RESPONSE=$(curl -sS --max-time 10 -w '\n%{http_code}' "$SIDECAR" 2>&1) || CURL_RC=$?
+            HTTP_STATUS=$(printf '%s\n' "$RESPONSE" | tail -n 1)
+            BODY=$(printf '%s\n' "$RESPONSE" | sed '$d')
+            if [[ "$CURL_RC" -eq 0 && "$HTTP_STATUS" == "200" ]] && \
+              printf '%s' "$BODY" | jq -e . >/dev/null 2>&1 && \
+              printf '%s' "$BODY" | jq -e --arg runner "$EXPECTED_RUNNER" \
+                '.registry.pool_runners[]? | select(.name == $runner)' >/dev/null 2>&1; then
+              FOUND=true
+              break
+            fi
+            sleep 2
+          done
+
+          echo "sidecar=${SIDECAR}"
+          echo "expected_runner=${EXPECTED_RUNNER}"
+          echo "attempts=${ATTEMPT}"
+          echo "curl_exit=${CURL_RC} http_status=${HTTP_STATUS}"
+          echo "response=${BODY}"
+          echo "| Runner | HTTP | Healthy | Slot | Age (s) |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$FOUND" != "true" ]]; then
+            echo "::error::Runner ${EXPECTED_RUNNER} did not appear in the private exporter registry within 90s (last HTTP ${HTTP_STATUS}, curl exit ${CURL_RC}). The sidecar is missing/stale or the host cannot list this repository's runners."
+            exit 1
           fi
           echo "api_ok=true" >> "$GITHUB_OUTPUT"
+          echo "all_ok=false" >> "$GITHUB_OUTPUT"
+          echo "probe_matrix=[]" >> "$GITHUB_OUTPUT"
 
-          echo "Registered runners:"
-          echo "$RUNNERS" | jq -r '.[] | "  \(.name): \(.status) (busy=\(.busy))"'
-
-          # Every fleet runner carries both role labels, so any online runner
-          # that has both is a healthy fleet. Do not compare a multi-line
-          # status to the literal "online": several online runners made the
-          # old check fail even though the fleet was healthy.
-          ONLINE=$(echo "$RUNNERS" | jq '[.[] | select(.status == "online" and any(.labels[]; . == "frontend-runner") and any(.labels[]; . == "backend-runner"))] | length')
-          REGISTERED=$(echo "$RUNNERS" | jq 'length')
-          if [[ "${ONLINE:-0}" -gt 0 ]]; then
-            FRONTEND=online
-            BACKEND=online
-            echo "all_ok=true" >> "$GITHUB_OUTPUT"
-            echo "✅ ${ONLINE}/${REGISTERED} registered runners online with both role labels"
-          else
-            FRONTEND=missing
-            BACKEND=missing
-            echo "all_ok=false" >> "$GITHUB_OUTPUT"
-            echo "❌ No online runner carries both frontend-runner and backend-runner (registered=${REGISTERED})"
+          if ! printf '%s' "$BODY" | jq -e '.healthy == true' >/dev/null 2>&1; then
+            echo "::error::Private exporter is not healthy: $(printf '%s' "$BODY" | jq -r '.error // .healthy // "unknown"')"
+            exit 1
+          fi
+          REGISTRY_ERROR=$(printf '%s' "$BODY" | jq -r '.registry.error // empty')
+          if [[ -n "$REGISTRY_ERROR" ]]; then
+            echo "::error::The pool host could not list this repository's runners: ${REGISTRY_ERROR}"
+            echo "offline=registry unavailable: ${REGISTRY_ERROR}" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          AGE=$(printf '%s' "$BODY" | jq -r '.age_seconds // 9999')
+          if ! awk -v age="$AGE" 'BEGIN { exit !(age <= 180) }'; then
+            echo "::error::Private exporter status is stale (${AGE}s old; max 180s)."
+            exit 1
           fi
 
-          echo "frontend_status=${FRONTEND}" >> "$GITHUB_OUTPUT"
-          echo "backend_status=${BACKEND}"   >> "$GITHUB_OUTPUT"
+          POOL=$(printf '%s' "$BODY" | jq -c '.registry.pool_runners // []')
+          REGISTERED=$(printf '%s' "$POOL" | jq 'length')
+          echo "registered_pool_runners=${REGISTERED}"
+          if [[ "$REGISTERED" -eq 0 ]]; then
+            echo "::error::No registered pool runner carries a pool-* label. There is nothing to probe, so this is not a healthy pool."
+            echo "offline=none registered" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
 
-      - name: Fail if any runner offline
-        # Only when the API actually answered — without data this step must
-        # not fire (the smokes carry the signal instead).
-        if: steps.check.outputs.api_ok == 'true' && steps.check.outputs.all_ok != 'true'
-        run: |
-          echo "::error::One or more self-hosted runners are offline or unregistered."
-          echo ""
-          echo "  frontend-runner: ${{ steps.check.outputs.frontend_status }}"
-          echo "  backend-runner:  ${{ steps.check.outputs.backend_status }}"
-          echo ""
-          echo "Fix: SSH into the VPS and run:"
-          echo "  curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/scripts/setup-runner.sh | bash -s -- --token <NEW_TOKEN> --name <NAME> --labels <LABELS>"
-          echo ""
-          echo "Get a fresh token:"
-          echo "  gh api -X POST repos/${{ github.repository }}/actions/runners/registration-token --jq '.token'"
-          exit 1
+          BAD_LABEL=$(printf '%s' "$POOL" | jq -r '.[] | select((.pool_labels | length) != 1) | .name')
+          if [[ -n "$BAD_LABEL" ]]; then
+            echo "::error::Registered pool runner(s) without exactly one pool-* label: ${BAD_LABEL}. Cannot map them to a private exporter."
+            echo "offline=unmapped: ${BAD_LABEL}" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
 
-      # ── Make the outage reachable ─────────────────────────────────────────
-      # A red workflow is not an alert. Nobody opens the Actions tab to confirm
-      # that a 30-minute cron is still red, which is exactly what happened on
-      # 2026-10-05: the container went offline, the next scheduled run queued
-      # behind the dead runner, and the failure was invisible until a CI run was
-      # expected and did not arrive.
-      #
-      # An issue is the only mechanism available here that reaches a human
-      # unprompted — issues notify watchers — and the repo is self-hosted-only by
-      # policy, so there is no GitHub-hosted cron that could watch the runners
-      # for us.
-      #
-      # Idempotent on purpose: this runs hourly for as long as the
-      # outage lasts. It comments on one long-lived issue rather than opening a
-      # new one per tick, so a night-long outage produces a readable timeline
-      # instead of dozens of duplicates.
-      #
-      # LIMITATION — read before relying on this. It fires only when this
-      # workflow RUNS and the API answers. If the offline runner is the one that
-      # would execute this job, the job queues and no issue is ever opened. That
-      # case is unobservable from inside this repository: self-hosted-only policy
-      # rules out the independent watcher that would catch it. Closing it needs
-      # an external uptime monitor against the runner host, not a workflow
-      # change. Until that exists, the residual gap is real — this narrows the
-      # window, it does not close it.
+          OFFLINE=$(printf '%s' "$POOL" | jq -r '[.[] | select(.status != "online") | "\(.name) (\(.status))"] | join(", ")')
+          PROBE_MATRIX=$(printf '%s' "$POOL" | jq -c '[.[] | select(.status == "online") | .pool_labels[]] | unique')
+          echo "probe_matrix=${PROBE_MATRIX}" >> "$GITHUB_OUTPUT"
+          echo "offline=${OFFLINE}" >> "$GITHUB_OUTPUT"
+
+          if [[ -n "$OFFLINE" ]]; then
+            echo "::error::Registered pool runner not online: ${OFFLINE}. An offline runner cannot be probed, so the pool is not healthy."
+            exit 1
+          fi
+
+          echo "all_ok=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::Every registered pool runner is online; probing ${PROBE_MATRIX} at the private exporter."
+
+      # Make the outage reachable. A red workflow is not an alert. One
+      # long-lived issue, updated in place, is the only unprompted channel
+      # available under the self-hosted-only policy.
       - name: Raise or update the runner-outage issue
         if: always() && steps.check.outputs.api_ok == 'true' && steps.check.outputs.all_ok != 'true'
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
-          FRONTEND: ${{ steps.check.outputs.frontend_status }}
-          BACKEND: ${{ steps.check.outputs.backend_status }}
+          OFFLINE: ${{ steps.check.outputs.offline }}
         run: |
           TITLE="Runner fleet offline"
-          BODY=$(printf 'A self-hosted runner is offline or unregistered.\n\n| Runner | Status |\n|---|---|\n| frontend-runner | `%s` |\n| backend-runner | `%s` |\n\nCI jobs routed to an offline runner sit `queued` indefinitely.\n\n**Recovery:** SSH into the VPS and re-register:\n\n```\ncurl -fsSL https://raw.githubusercontent.com/%s/main/scripts/setup-runner.sh | bash -s -- --token <NEW_TOKEN> --name <NAME> --labels <LABELS>\n```\n\nThis issue closes itself when every runner reports `online` again.\n' "$FRONTEND" "$BACKEND" "${{ github.repository }}")
-
-          # One open issue, found by title. `--state open` so a closed outage
-          # does not get commented on.
-          EXISTING=$(gh issue list --repo "${{ github.repository }}" --state open \
+          BODY=$(printf 'A registered self-hosted pool runner is offline or the private exporter registry is unavailable.\n\n%s\n\nNo exporter probe is possible for an offline or unregistered host. CI jobs routed to it sit `queued` indefinitely.\n\n**Recovery:** re-register the affected pool host with `scripts/setup-runner.sh`, then run `scripts/runner-health/install.sh` on that host and re-run Runner Health.\n' "${OFFLINE:-unknown}")
+          EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
             --search "$TITLE in:title" --json number --jq '.[0].number // empty')
-          if [ -n "$EXISTING" ]; then
-            echo "Commenting on existing issue #$EXISTING"
-            gh issue comment "$EXISTING" --repo "${{ github.repository }}" \
-              --body "Still offline at $(date -u +%Y-%m-%dT%H:%M:%SZ) — frontend: \`$FRONTEND\`, backend: \`$BACKEND\`."
+          if [[ -n "$EXISTING" ]]; then
+            echo "Commenting on existing issue #${EXISTING}"
+            gh issue comment "$EXISTING" --repo "${GITHUB_REPOSITORY}" \
+              --body "Still unhealthy at $(date -u +%Y-%m-%dT%H:%M:%SZ) — ${OFFLINE:-unknown}."
           else
             echo "Opening a new outage issue"
-            gh issue create --repo "${{ github.repository }}" \
+            gh issue create --repo "${GITHUB_REPOSITORY}" \
               --title "$TITLE" --body "$BODY" \
               --label runner-health 2>/dev/null \
-              || gh issue create --repo "${{ github.repository }}" --title "$TITLE" --body "$BODY"
+              || gh issue create --repo "${GITHUB_REPOSITORY}" --title "$TITLE" --body "$BODY"
           fi
 
-      # The inverse: when every runner is back, close the issue rather than
-      # leaving it to rot as a stale red. Skipped when the API could not be read,
-      # because "we could not check" must never be read as "recovered".
-      - name: Resolve the runner-outage issue when healthy
+      # The inverse: when every registered pool runner is online, close the
+      # issue. The probe jobs still have to pass before the run is green.
+      - name: Resolve the runner-outage issue when registration is healthy
         if: steps.check.outputs.api_ok == 'true' && steps.check.outputs.all_ok == 'true'
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          EXISTING=$(gh issue list --repo "${{ github.repository }}" --state open \
+          EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
             --search "Runner fleet offline in:title" --json number --jq '.[0].number // empty')
-          [ -z "$EXISTING" ] && exit 0
-          echo "Fleet healthy again — closing #$EXISTING"
-          gh issue close "$EXISTING" --repo "${{ github.repository }}" \
-            --comment "All self-hosted runners report \`online\`. Closing."
+          [[ -z "$EXISTING" ]] && exit 0
+          echo "Registration is healthy again — closing #${EXISTING}; the exporter probes are the remaining gate."
+          gh issue close "$EXISTING" --repo "${GITHUB_REPOSITORY}" \
+            --comment "All registered pool runners report online. Closing registration outage; exporter probes must also pass."
 
-      # A runner that dies mid-job leaves the job in_progress until GitHub's
-      # timeout-minutes backstop eventually fires — which on a dead runner is
-      # never, because the only thing that can fire it is the runner itself.
-      # This is the watchdog that does not depend on the runner: any run with
-      # an in-progress job older than 50 min is cancelled, long enough that a
-      # healthy pass (which can sit in the queue for half an hour before its
-      # first job starts) is never touched, short enough to unblock the queue.
-      #
-      # Measure the JOB, not the run. The first version used the run's
-      # `startedAt`; on 2026-11-26 a run queued for 38 minutes before its e2e
-      # job even began, so the watchdog cancelled a perfectly healthy e2e job
-      # at 26 minutes of work. A queued run is not wedged.
       - name: Cancel wedged in_progress runs (>50 min of job time)
         if: steps.tools.outputs.available == 'true'
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           NOW=$(date -u +%s)
-          gh run list --repo "${{ github.repository }}" --status in_progress --limit 20 \
+          gh run list --repo "${GITHUB_REPOSITORY}" --status in_progress --limit 20 \
             --json databaseId \
             --jq '.[].databaseId' | while read -r id; do
-            OLDEST=$(gh api "repos/${{ github.repository }}/actions/runs/$id/jobs" \
+            OLDEST=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/jobs" \
               --jq '[.jobs[] | select(.status == "in_progress") | .started_at] | min // empty')
-            if [ -z "$OLDEST" ]; then
-              echo "  run $id has no in-progress job — left alone"
+            if [[ -z "$OLDEST" ]]; then
+              echo "  run ${id} has no in-progress job — left alone"
               continue
             fi
             START=$(date -u -d "$OLDEST" +%s 2>/dev/null || echo "$NOW")
             AGE=$(( (NOW - START) / 60 ))
-            if [ "$AGE" -gt 50 ]; then
-              echo "Cancelling wedged run $id (oldest in-progress job ${AGE}m)"
-              gh run cancel "$id" --repo "${{ github.repository }}" || echo "::warning::failed to cancel $id"
+            if [[ "$AGE" -gt 50 ]]; then
+              echo "Cancelling wedged run ${id} (oldest in-progress job ${AGE}m)"
+              gh run cancel "$id" --repo "${GITHUB_REPOSITORY}" || echo "::warning::failed to cancel ${id}"
             else
-              echo "  run $id oldest in-progress job is ${AGE}m old — left alone"
+              echo "  run ${id} oldest in-progress job is ${AGE}m old — left alone"
             fi
           done
 
-  # ── Smoke-test: queue a real job on each runner ─────────────────────────────
-  # PRIMARY liveness signal: intentionally independent of check-runners (no
-  # needs-gate). A dead runner shows here as a hung/failing smoke; a healthy
-  # one proves itself even when the registration API is unreachable.
-  smoke-frontend:
-    name: Smoke test — frontend-runner
-    runs-on: [self-hosted, linux]
-    timeout-minutes: 3
+  probe-runners:
+    name: Probe ${{ matrix.label }}
+    needs: check-runners
+    if: needs.check-runners.outputs.probe_matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        label: ${{ fromJSON(needs.check-runners.outputs.probe_matrix) }}
+    # This is the pool label, so the job is scheduled on the host whose
+    # exporter it must measure. The endpoint is private to that host's
+    # ghrunner-pool network; no host/public/Tailscale port is opened.
+    runs-on: [self-hosted, linux, '${{ matrix.label }}']
+    timeout-minutes: 5
     steps:
-      - name: Runner is alive
+      - name: Probe the private exporter
+        env:
+          EXPECTED_LABEL: ${{ matrix.label }}
         run: |
-          echo "✅ frontend-runner responding"
-          echo "  Host:   $(hostname)"
-          echo "  Kernel: $(uname -r)"
-          echo "  Arch:   $(uname -m)"
-          echo "  CPU:    $(nproc) cores"
-          echo "  RAM:    $(free -h | awk '/Mem:/{print $2}')"
-          echo "  Swap:   $(free -h | awk '/Swap:/{print $2}')"
-          echo "  Disk:   $(df -h / | awk 'NR==2{print $4" free"}')"
-          FREE_GB=$(df -m / | awk 'NR==2{printf "%d", $4/1024}')
-          if [ "$FREE_GB" -lt 2 ]; then
-            echo "::error::frontend-runner disk critically low (${FREE_GB} GB free) — builds, browser installs, and log uploads will fail. Free space on the host."
-            exit 1
+          set +e
+          EXPECTED_SLOT="${EXPECTED_LABEL#pool-}"
+          URL="http://ghrunner-health:9100"
+          RESPONSE=$(curl -sS --max-time 10 --retry 2 --retry-connrefused -w '\n%{http_code}' "$URL" 2>&1)
+          CURL_RC=$?
+          HTTP_STATUS=$(printf '%s\n' "$RESPONSE" | tail -n 1)
+          BODY=$(printf '%s\n' "$RESPONSE" | sed '$d')
+          HEALTH=false
+          SLOT=""
+          AGE=""
+          if printf '%s' "$BODY" | jq -e . >/dev/null 2>&1; then
+            HEALTH=$(printf '%s' "$BODY" | jq -r '.healthy // false')
+            SLOT=$(printf '%s' "$BODY" | jq -r '.slot // ""')
+            AGE=$(printf '%s' "$BODY" | jq -r '.age_seconds // ""')
           fi
-          [ "$FREE_GB" -lt 5 ] && echo "::warning::frontend-runner disk getting low (${FREE_GB} GB free)"
-          echo "  Bun:    $(bun --version 2>/dev/null || echo 'not installed')"
-          echo "  Node:   not required — the toolchain is Bun-only (see AGENTS.md)"
 
-  smoke-backend:
-    name: Smoke test — backend-runner
-    runs-on: [self-hosted, linux]
-    timeout-minutes: 3
-    steps:
-      - name: Runner is alive
-        run: |
-          echo "✅ backend-runner responding"
-          echo "  Host:    $(hostname)"
-          echo "  Kernel:  $(uname -r)"
-          echo "  Arch:    $(uname -m)"
-          echo "  CPU:     $(nproc) cores"
-          echo "  RAM:     $(free -h | awk '/Mem:/{print $2}')"
-          echo "  Swap:    $(free -h | awk '/Swap:/{print $2}')"
-          echo "  Disk:   $(df -h / | awk 'NR==2{print $4" free"}')"
-          FREE_GB=$(df -m / | awk 'NR==2{printf "%d", $4/1024}')
-          if [ "$FREE_GB" -lt 2 ]; then
-            echo "::error::backend-runner disk critically low (${FREE_GB} GB free) — deploys and log uploads will fail. Free space on the host."
+          echo "runner_label=${EXPECTED_LABEL}"
+          echo "expected_slot=${EXPECTED_SLOT}"
+          echo "probe_url=${URL}"
+          echo "curl_exit=${CURL_RC} http_status=${HTTP_STATUS}"
+          echo "response=${BODY}"
+
+          printf '| `%s` | `%s` | `%s` | `%s` | `%s` |\n' \
+            "$EXPECTED_LABEL" "$HTTP_STATUS" "$HEALTH" "$SLOT" "$AGE" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$CURL_RC" -ne 0 ]]; then
+            echo "::error::Runner ${EXPECTED_LABEL} exporter probe could not connect to ${URL} (curl exit ${CURL_RC}). The private sidecar is missing, stopped, or its network endpoint is unreachable."
             exit 1
           fi
-          [ "$FREE_GB" -lt 5 ] && echo "::warning::backend-runner disk getting low (${FREE_GB} GB free)"
-          echo "  Supabase: $(supabase --version 2>/dev/null || echo 'not installed')"
-          echo "  Bun:     $(bun --version 2>/dev/null || echo 'not installed')"
+          if [[ "$HTTP_STATUS" != "200" ]]; then
+            echo "::error::Runner ${EXPECTED_LABEL} exporter returned HTTP ${HTTP_STATUS}, not 200. Body: ${BODY}"
+            exit 1
+          fi
+          if [[ "$HEALTH" != "true" ]]; then
+            echo "::error::Runner ${EXPECTED_LABEL} exporter reported healthy=${HEALTH}. Body: ${BODY}"
+            exit 1
+          fi
+          if [[ "$SLOT" != "$EXPECTED_SLOT" ]]; then
+            echo "::error::Runner ${EXPECTED_LABEL} reached exporter slot '${SLOT}', expected '${EXPECTED_SLOT}'. The job is on the wrong host network."
+            exit 1
+          fi
+          echo "::notice::HEALTHY runner=${EXPECTED_LABEL} slot=${SLOT} age_seconds=${AGE} probe=${URL}"

@@ -1,0 +1,9 @@
+[Unit]
+Description=Publish local runner health for the private exporter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+SyslogIdentifier=ghrunner-health-publish
+ExecStart=%h/.local/bin/ghrunner-health-publish

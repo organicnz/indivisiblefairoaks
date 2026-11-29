@@ -200,6 +200,24 @@ never masquerades as an outage:
 
 Needs `issues: write`, scoped to that workflow.
 
+### Measured probe layer (2026-11-29)
+
+The API check is no longer allowed to degrade to a warning. The workflow now
+treats an unreadable runner list, zero registered pool runners, an offline pool
+runner, or a pool runner without exactly one `pool-*` label as a hard failure.
+For every online registered pool runner, a matrix job is scheduled **on that
+runner's pool label** and probes its private `ghrunner-health` sidecar at
+`http://ghrunner-health:9100`. The sidecar is a rootless container on the
+`ghrunner-pool` network, fed by a host timer running
+`fleet-pool --host-health`; it is published to host loopback only, so the
+ops path is `ssh <host> curl http://127.0.0.1:9100`, not a tailnet or public
+port. Each probe checks HTTP 200, `healthy: true`, freshness, and that the
+reported slot matches the runner label. The sidecar returns 503 when the
+status is missing, malformed, or older than 180 seconds. Discovery uses the
+pool host publisher's existing `GH_TOKEN`; CI does not need a separate runner
+admin PAT, and the workflow waits for its own newly registered runner to appear
+before trusting the registry.
+
 ### Residual limitation — deliberate, and not papered over
 
 This fires only when the workflow **runs**. If the offline runner is the one

@@ -430,6 +430,36 @@ cd ../ghrunner
 cargo run -q -p fleet-coverage -- --root .
 ```
 
+### Measured runner health
+
+The health exporter is not a host-wide port. Each pool host runs a rootless
+`ghrunner-health` sidecar on the private `ghrunner-pool` network, fed every
+minute by `fleet-pool --host-health`. CI probes it from inside the runner job
+at `http://ghrunner-health:9100`; ops probes the same exporter through SSH to
+the host's loopback publish:
+
+```bash
+bash scripts/check-runners.sh
+# or one host:
+ssh ghrunner-2 'curl -sS http://127.0.0.1:9100'
+```
+
+The `100.x:9100` tailnet path is intentionally closed. The sidecar publishes
+only to `127.0.0.1:9100` and listens inside the rootless network; do not replace
+that with a public listener. The host publisher uses the pool service's existing
+`GH_TOKEN` to list this repository's registered pool runners, so CI does not
+need a second admin PAT; the workflow waits for its own just-registered runner
+to appear in the published registry before it treats the list as complete. Install or repair one host with:
+
+```bash
+scp -r scripts/runner-health ghrunner-2:/tmp/runner-health
+ssh ghrunner-2 'XDG_RUNTIME_DIR=/run/user/$(id -u) bash /tmp/runner-health/install.sh'
+```
+
+`Runner Health` now fails if the runner API is unreadable, if any registered
+pool runner is offline or unmapped, or if any registered pool runner's sidecar
+does not answer with a fresh `200` and its own slot name.
+
 ## Why it looked like nothing could ever run
 
 Five separate defects stacked, and each one on its own looked like a healthy

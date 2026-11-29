@@ -30,7 +30,6 @@ SWAP_SIZE_GB=8
 MEMORY_HIGH="3G"
 MEMORY_MAX="4G"
 MEMORY_SWAP_MAX="6G"
-HEALTH_PORT=9100
 
 # ── Arg parsing ───────────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
@@ -337,53 +336,15 @@ sudo chmod +x "$WATCHDOG"
 log "  Watchdog cron installed (runs every 2 minutes)"
 
 # =============================================================================
-# STEP 9 — Health HTTP server (port 9100)
+# STEP 9 — Health exporter (installed separately, rootless)
 # =============================================================================
-log "── Step 9: Health server (port $HEALTH_PORT) ─────────────────────────────"
-
-sudo tee /usr/local/bin/runner-health.sh > /dev/null << 'HEALTH'
-#!/bin/bash
-# Tiny HTTP responder: 200 = runner active, 503 = runner down
-while true; do
-  SVC=$(systemctl list-units --type=service 2>/dev/null \
-    | grep -o "actions\.runner\.[^ ]*\.service" | head -1)
-  STATE=$(systemctl is-active "$SVC" 2>/dev/null)
-  MEM=$(free -m | awk '/Mem:/{printf "ram=%dMB/%dMB", $3, $2}')
-  DISK=$(df -h / | awk 'NR==2{printf "disk=%s/%s", $3, $2}')
-  if [ "$STATE" = "active" ]; then
-    BODY="ok runner=active $MEM $DISK service=$SVC"
-    STATUS="200 OK"
-  else
-    BODY="error runner=$STATE $MEM $DISK service=${SVC:-none}"
-    STATUS="503 Service Unavailable"
-  fi
-  RESP="HTTP/1.1 $STATUS\r\nContent-Length: ${#BODY}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n$BODY"
-  printf "$RESP" | nc -l -p 9100 -q 1 2>/dev/null || sleep 1
-done
-HEALTH
-
-sudo chmod +x /usr/local/bin/runner-health.sh
-
-sudo tee /etc/systemd/system/runner-health.service > /dev/null << SVCUNIT
-[Unit]
-Description=GitHub Runner Health Check (port ${HEALTH_PORT})
-After=network.target
-
-[Service]
-ExecStart=/usr/local/bin/runner-health.sh
-Restart=always
-RestartSec=5
-StandardOutput=journal
-StandardError=journal
-
-[Install]
-WantedBy=multi-user.target
-SVCUNIT
-
-sudo systemctl daemon-reload
-sudo systemctl enable runner-health
-sudo systemctl start runner-health
-log "  Health server active — probe: curl http://\$(hostname -I | awk '{print \$1}'):${HEALTH_PORT}"
+# The old root nc listener bound 0.0.0.0:9100 and inferred health from an
+# actions.runner.* unit. Neither is true on the containerised pool: the runner
+# is ephemeral, and the exporter is a rootless sidecar on ghrunner-pool with a
+# loopback-only host publish. Do not recreate a root/public health port here.
+log "── Step 9: Health exporter (managed by scripts/runner-health/install.sh) ──"
+log "  Skipped: install the private rootless exporter from scripts/runner-health/"
+log "  on the pool host; it probes this host and publishes only on loopback."
 
 # =============================================================================
 # STEP 10 — Auto-update check service (nightly)
@@ -435,7 +396,7 @@ log "  Swap:        $(free -h | awk '/Swap/{print $2}')"
 log "  Disk free:   $(df -h / | awk 'NR==2{print $4}')"
 log "  Runner:      $(sudo systemctl is-active "$SERVICE")"
 log "  Watchdog:    every 2 min via cron"
-log "  Health:      http://$(hostname -I | awk '{print $1}'):${HEALTH_PORT}"
+log "  Health:      private sidecar; run scripts/runner-health/install.sh"
 log ""
 log "  Verify registration:"
 log "  gh api repos/organicnz/indivisiblefairoaks/actions/runners --jq '.runners[] | {name,status}'"
