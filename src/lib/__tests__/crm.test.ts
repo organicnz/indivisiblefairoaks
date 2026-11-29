@@ -510,9 +510,10 @@ describe('Civic CRM Server Actions', () => {
 
     it('applies query filters and pagination range', async () => {
       // Eleven volunteers who match every filter, plus one supporter carrying
-      // the same `choir` tag. The supporter is the control: `filterRows` states
-      // what `.contains('tags', …)` selected — which includes the supporter —
-      // so the `.eq('status', …)` clause is what has to remove it.
+      // the same `choir` tag. The supporter is the control: tag containment
+      // keeps it, so the `.eq('status', …)` clause is what has to remove it.
+      // `filterRows` below belongs to the `.textSearch`/`.or` search, which the
+      // mock does not parse.
       const supporter = {
         id: 'supporter-1',
         email: 'supporter@example.com',
@@ -1809,13 +1810,10 @@ describe('Civic CRM Server Actions', () => {
 
   describe('getBroadcastRecipientCount & sendCRMBroadcast', () => {
     it('calculates recipient count based on criteria', async () => {
-      // `.contains('tags', …)` is one of the three filter languages this mock
-      // does not implement, so `filterRows` states which contacts the tag filter
-      // selected — all four carry the `choir` tag, and each of the three
-      // exclusions is what makes the answer 1 rather than 4. The old stub
-      // answered `count: 28` to any query and asserted `.in`/`.contains` as
-      // *calls*, so no filter was ever evaluated: a query that named the wrong
-      // column would have reported 28 just as happily.
+      // Every one of these carries the `choir` tag, so `.contains` keeps all
+      // four and each of the three exclusions is what makes the answer 1 rather
+      // than 4. The tag containment is evaluated by the mock, not declared:
+      // dropping the `.contains` call changes the count.
       const rows = [
         {
           id: 'c1',
@@ -1850,7 +1848,7 @@ describe('Civic CRM Server Actions', () => {
           tags: ['choir'],
         },
       ];
-      tables.crm_contacts = { rows, filterRows: rows };
+      tables.crm_contacts = { rows };
 
       const count = await getBroadcastRecipientCount({
         targetStatus: ['active_volunteer'],
@@ -1934,6 +1932,56 @@ describe('Civic CRM Server Actions', () => {
       expect(res.success).toBe(true);
       expect(res.recipientCount).toBe(1);
       expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('intersects every target tag, so only contacts carrying all of them are recipients', async () => {
+      // Distinct identity — the 5/min broadcast limit is per admin, and this
+      // test sends one more campaign than the suite used to.
+      const savedId = session.adminUserId;
+      session.adminUserId = 'admin-user-tag-intersection-uuid';
+      // The resolver chains one `.contains('tags', [tag])` per target tag, and
+      // PostgREST's `cs` is containment: the second call can only narrow. The
+      // four fixtures separate that from an any-of reading — only the contact
+      // carrying both tags may be counted, and the campaign row's
+      // recipient_count is what the organizer is told was sent.
+      const contact = (id: string, email: string, tags: string[]) => ({
+        id,
+        email,
+        first_name: 'Neighbor',
+        last_name: id,
+        unsubscribe_token: `t-${id}`,
+        do_not_email: false,
+        status: 'supporter',
+        tags,
+      });
+      tables.crm_contacts = {
+        rows: [
+          contact('both', 'both@example.com', ['housing', 'health']),
+          contact('housing', 'housing@example.com', ['housing']),
+          contact('health', 'health@example.com', ['health']),
+          contact('neither', 'neither@example.com', []),
+        ],
+      };
+      tables.crm_broadcasts = { rows: [], insert: { id: 'b-tags' } };
+      tables.crm_activities = { rows: [] };
+      tables.admin_audit_log = { rows: [] };
+      installFetchMock(vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+      mockEnv.CRM_BROADCAST_FUNCTION_URL =
+        'https://project.supabase.co/functions/v1/crm-broadcast-send';
+      mockEnv.SUPABASE_SECRET_KEY = 'service-key';
+
+      const res = await sendCRMBroadcast({
+        subject: 'Housing and health',
+        body: 'Two issues, one meeting.',
+        targetTags: ['housing', 'health'],
+      });
+
+      expect(res).toMatchObject({ success: true, recipientCount: 1 });
+      expect(tables.crm_broadcasts.rows?.[0]).toMatchObject({
+        recipient_count: 1,
+        target_tags: ['housing', 'health'],
+      });
+      session.adminUserId = savedId;
     });
 
     it('sends a bulletin only to newsletter-confirmed contacts and records its source', async () => {

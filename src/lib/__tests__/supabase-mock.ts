@@ -36,8 +36,9 @@ import { vi } from 'vitest';
  *
  * ## What it is not
  *
- * Not a database. No joins, no aggregates, no RLS, no `count`, no transactions,
- * no ordering or range filters. It models *the builder's chaining and filtering
+ * Not a database. No joins, no aggregates, no RLS, no transactions. Counts,
+ * ordering and range paging are modelled because a pager is built out of them.
+ * It models *the builder's chaining and filtering
  * semantics* so that action code can be tested against the API it will really
  * call — not Postgres. A test that needs real SQL belongs against a real
  * database, and pretending otherwise is how a `CHECK` constraint ships broken.
@@ -57,7 +58,8 @@ interface Filter {
     | 'gt'
     | 'in'
     | 'notIn'
-    | 'notIs';
+    | 'notIs'
+    | 'contains';
   column: string;
   value: unknown;
 }
@@ -129,8 +131,24 @@ export interface MockTableConfig {
   /**
    * Override the exact count reported by a read. `null` models a successful
    * response that omitted the count, which callers must not treat as zero.
+   *
+   * A function receives that query's own filters, which is how two parallel
+   * counts over the same table are told apart. `getBroadcastRecipientCount`
+   * issues an audience count (`.eq('do_not_email', false)`) and an exclusion
+   * count (`.not('do_not_email', 'is', false)`) in one `Promise.all`; a
+   * table-wide override answers both, so "this query's total is missing" cannot
+   * be tested without also breaking the other query.
+   *
+   * ```ts
+   * count: ({ filters }) => (filters.some((f) => f.kind === 'notIs') ? null : 12),
+   * ```
    */
-  count?: number | null;
+  count?:
+    | number
+    | null
+    | ((query: {
+        filters: readonly { kind: string; column: string; value: unknown }[];
+      }) => number | null);
   /**
    * Override the count reported by an update or delete. `null` models a
    * successful write whose response omitted the count, which callers must not
@@ -166,16 +184,20 @@ export interface MockTableConfig {
    */
   errors?: { kind: Filter['kind']; column: string; error: { message: string; code?: string } }[];
   /**
-   * `.or()` / `.contains()` / `.textSearch()` are not modelled.
+   * `.or()` and `.textSearch()` are not modelled.
    *
    * They are PostgREST *query-string* languages — `email.ilike.%x%,due_at.is.null`
-   * with parenthesised grouping — and reproducing them means reimplementing
-   * PostgREST's parser, at which point this file is no longer "a stand-in for
-   * the builder's chaining semantics" and is a database with none of a
-   * database's guarantees. A filter that silently matched everything would be
-   * worse than an absent one, so a test that reaches one must say so: set
-   * `filterRows` to the rows that filter actually selects, and the mock serves
-   * exactly those.
+   * with parenthesised grouping, and a full-text search configuration — and
+   * reproducing them means reimplementing PostgREST's parser, at which point
+   * this file is no longer "a stand-in for the builder's chaining semantics" and
+   * is a database with none of a database's guarantees. A filter that silently
+   * matched everything would be worse than an absent one, so a test that
+   * reaches one must say so: set `filterRows` to the rows that filter actually
+   * selects, and the mock serves exactly those.
+   *
+   * `.contains()` used to be on this list. It is evaluated now for the array
+   * shape the app uses (see `contains`), because tag targeting is an AND whose
+   * result the rows themselves can show.
    *
    * It is a list rather than a predicate so the intent stays legible in the
    * test — "this contact matched the search" — instead of becoming an
@@ -237,6 +259,16 @@ function matches(row: Record<string, unknown>, filters: readonly Filter[]): bool
       return kind === 'lte'
         ? (actual as number | string) <= (value as number | string)
         : (actual as number | string) < (value as number | string);
+    }
+    if (kind === 'contains') {
+      // PostgREST `cs`: JSON/array containment. A tag filter is the only use
+      // here (`tags @> '["choir"]'`), and it is an AND — every needle element
+      // must be present, so chaining two `.contains()` calls selects the
+      // intersection broadcast tag targeting promises. A row without an array
+      // cannot contain one, and a null row is UNKNOWN rather than true.
+      if (!Array.isArray(value)) return false;
+      if (!Array.isArray(actual)) return false;
+      return value.every((entry) => actual.includes(entry));
     }
     if (kind === 'eq') {
       if (value === null || value === undefined) return false;
@@ -300,7 +332,7 @@ export class MockQueryBuilder {
   private upsertMode = false;
   private upsertConflictColumns: string[] | null = null;
   private upsertIgnoreDuplicates = false;
-  /** True once `.or()` / `.contains()` / `.textSearch()` has been called. */
+  /** True once `.or()` / `.textSearch()` (or a non-array `.contains()`) has run. */
   private unmodelledFilter = false;
 
   constructor(private readonly config: MockTableConfig) {}
@@ -465,8 +497,25 @@ export class MockQueryBuilder {
     return this;
   }
 
-  contains(_column: string, _value: unknown): this {
-    this.unmodelledFilter = true;
+  /**
+   * `.contains(column, value)` — PostgREST `cs`, i.e. containment.
+   *
+   * Evaluated for arrays: `tags @> '["choir"]'`. That is an AND, so chaining
+   * `.contains('tags', ['housing']).contains('tags', ['health'])` selects the
+   * intersection — the broadcast resolver's targeting relies on it, and a mock
+   * that recorded the calls without applying them left that behaviour untested.
+   *
+   * An object or scalar needle stays unmodelled, and the terminal serves no rows
+   * for it: returning nothing for a filter this file cannot evaluate is the
+   * documented contract. Guessing at nested-object containment would be worse
+   * than the loud failure.
+   */
+  contains(column: string, value: unknown): this {
+    if (!Array.isArray(value)) {
+      this.unmodelledFilter = true;
+      return this;
+    }
+    this.filters.push({ kind: 'contains', column, value });
     return this;
   }
 
@@ -613,8 +662,8 @@ export class MockQueryBuilder {
       };
     }
 
-    // `.or()` / `.contains()` / `.textSearch()` narrow the result set to
-    // `filterRows`, but they compose with the filters the mock *does* model: a
+    // `.or()` / `.textSearch()` narrow the result set to `filterRows`, while
+    // `.contains()` is evaluated with the other filters: a
     // search narrowed to one contact must still honour the `.eq('id', …)` the
     // code put in front of it, or the test would pass a query that returns
     // every row.
@@ -672,7 +721,13 @@ export class MockQueryBuilder {
     // `head: true` asks for the count and no rows — which is how the KPI cards
     // are read. Returning rows there would let a test pass against a page of
     // data the real query never fetches.
-    const reportCount = config.count === undefined ? filtered.length : config.count;
+    const override = config.count;
+    const reportCount =
+      override === undefined
+        ? filtered.length
+        : typeof override === 'function'
+          ? override({ filters: this.filters })
+          : override;
     if (this.headOnly) return { error: null, count: reportCount, data: null };
 
     const projected = page.map((row) => this.#project(row));
@@ -789,7 +844,7 @@ export interface MockAdminClient {
    * It lives here rather than in each suite because it is a property of the
    * builder, and two copies of a recorder is one more thing to keep in step.
    */
-  filterCalls: { method: UnmodelledFilterMethod; args: unknown[] }[];
+  filterCalls: { method: RecordedFilterMethod; args: unknown[] }[];
   /**
    * Every `.order(column, options)` the client was asked for, in order. Empty
    * unless `recordFilters` was requested.
@@ -807,8 +862,15 @@ export interface MockAdminClient {
   orderCalls: { column: string; ascending: boolean }[];
 }
 
-/** The three PostgREST filter languages this mock records but does not evaluate. */
-export type UnmodelledFilterMethod = 'or' | 'contains' | 'textSearch';
+/**
+ * The filter languages whose *arguments* a test may need.
+ *
+ * `.contains()` is evaluated now, but its arguments are still recorded: the CRM
+ * contact search passes a tag list in one call, and whether that list became one
+ * predicate or a chain of one-tag calls is invisible in the returned rows when
+ * every fixture row carries every tag.
+ */
+export type RecordedFilterMethod = 'or' | 'contains' | 'textSearch';
 
 /** The shape every terminal operation resolves to, as `PostgrestFilterResponse`. */
 export interface PostgrestSingleResponse {
@@ -821,7 +883,7 @@ export function createMockAdminClient(
   tables: Record<string, MockTableConfig>,
   options?: { recordFilters?: boolean }
 ): MockAdminClient {
-  const filterCalls: { method: UnmodelledFilterMethod; args: unknown[] }[] = [];
+  const filterCalls: { method: RecordedFilterMethod; args: unknown[] }[] = [];
   const orderCalls: { column: string; ascending: boolean }[] = [];
   const from = vi.fn((table: string) => {
     const builder = new MockQueryBuilder(tables[table] ?? {});
@@ -830,7 +892,7 @@ export function createMockAdminClient(
     // chain keeps type-checking after it has been wrapped — a recorder that
     // broke `.select()` on every call would be worse than no recorder.
     const record =
-      <A extends unknown[], R>(method: UnmodelledFilterMethod, inner: (...args: A) => R) =>
+      <A extends unknown[], R>(method: RecordedFilterMethod, inner: (...args: A) => R) =>
       (...args: A): R => {
         filterCalls.push({ method, args });
         return inner(...args);

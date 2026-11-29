@@ -227,6 +227,45 @@ describe('getContentList', () => {
     expect(unfiltered.hiddenCount).toBe(0);
   });
 
+  it('counts only hidden pages that match the search', async () => {
+    // Two hidden slugs exist, but only one matches "budget". If the hidden
+    // count omitted the search filter it would report 2 and overstate what the
+    // toggle hides; the visible list would still look right, which is why this
+    // needs its own assertion.
+    const base = {
+      excerpt: null,
+      type: 'page',
+      status: 'publish',
+      published_at: null,
+      featured_image: null,
+      updated_at: '2026-01-02T00:00:00.000Z',
+      created_at: '2026-01-01T00:00:00.000Z',
+    };
+    const rows = [
+      { id: 1, title: 'Budget recap', slug: 'budget-recap', ...base },
+      { id: 2, title: 'Budget FAQ', slug: 'faqs', ...base },
+      { id: 3, title: 'About us', slug: 'about-us', ...base },
+      { id: 4, title: 'Meeting notes', slug: 'meeting-notes', ...base },
+    ];
+    requireAdmin.mockResolvedValue({
+      adminClient: createMockAdminClient({
+        content: {
+          rows,
+          // `.or()` is the one search language the mock does not parse; the
+          // term "budget" matches these two rows, which is the set both
+          // content queries start from.
+          filterRows: [rows[0], rows[1]],
+        },
+      }),
+    });
+
+    const result = await getContentList({ hideUnreachable: true, query: 'budget' });
+
+    expect(result.rows.map((row) => row.slug)).toEqual(['budget-recap']);
+    expect(result.totalCount).toBe(1);
+    expect(result.hiddenCount).toBe(1);
+  });
+
   it('fails instead of reporting zero hidden pages when that count is unavailable', async () => {
     requireAdmin.mockResolvedValue({
       adminClient: createMockAdminClient({
@@ -992,6 +1031,33 @@ describe('saveContent — copy-region body writes', () => {
       error: expect.stringContaining('Someone else saved this page'),
     });
     expect(rows[0]?.body).toBe('<p>colleague wrote this</p>');
+  });
+
+  it('refuses to recreate a deleted region when the editor expected a version', async () => {
+    // The region row is gone, but the editor loaded one and is now saving its
+    // body. Inserting a replacement would discard the operator's decision to
+    // edit existing copy and start a new row without its metadata; the delete
+    // is an outcome they have to see.
+    const rows: Record<string, unknown>[] = [];
+    requireAdmin.mockResolvedValue({
+      adminClient: createMockAdminClient({ content: { rows } }),
+    });
+
+    const result = await saveContent({
+      title: 'home-hero',
+      slug: 'copy-home-hero',
+      status: 'publish',
+      type: 'page',
+      body: '<p>mine</p>',
+      metadata: {},
+      expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      error: 'That page no longer exists',
+    });
+    expect(rows).toEqual([]);
   });
 });
 

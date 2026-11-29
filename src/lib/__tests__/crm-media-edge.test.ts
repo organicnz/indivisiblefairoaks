@@ -19,12 +19,8 @@ const recordAdminAudit = vi.hoisted(() =>
 );
 vi.mock('@/lib/admin-audit', () => ({ recordAdminAudit }));
 
-// Note: the `.or()` query in mediaReferenceReason (folder 'products') is the one
-// filter the shared row mock does not model — per its documented contract
-// ("No .or(), .contains(), .textSearch(); if a test reaches one without declaring
-// it returns no rows, the omission fails loudly"). The DB reference half of this
-// suite uses the mock for `.like()` + `.limit()` checks; `.or()` is covered by
-// explicit filter-set assertion rather than synthetic OR logic.
+// The shared row mock does not model `.or()` / `.textSearch()`; the reference
+// checks here use `.like()`, `.eq()` and `.limit()`, all evaluated row by row.
 const mockStorageFrom = {
   list: vi.fn(),
   upload: vi.fn(),
@@ -382,6 +378,28 @@ describe('CRM Supabase S3 Storage Media & Edge Function API', () => {
           error: 'bucket is read-only',
         })
       );
+    });
+
+    it('reports an auth-layer failure instead of rejecting the action call', async () => {
+      // requireCRMAdmin is the one call in upload that sits outside the storage
+      // try/catch. If the session lookup itself fails, the composer still has
+      // to receive an upload result it can show — an unhandled rejection from a
+      // server action becomes a generic client error with no message.
+      const { requireAdmin } = await import('@/lib/admin-auth');
+      vi.mocked(requireAdmin).mockRejectedValueOnce(new Error('auth service unavailable'));
+
+      const fd = new FormData();
+      fd.append(
+        'file',
+        new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'banner.png', {
+          type: 'image/png',
+        })
+      );
+
+      const res = await uploadCRMMedia(fd);
+
+      expect(res).toEqual({ success: false, error: 'auth service unavailable' });
+      expect(mockStorageFrom.upload).not.toHaveBeenCalled();
     });
 
     it('surfaces the storage error message when the upload is rejected', async () => {

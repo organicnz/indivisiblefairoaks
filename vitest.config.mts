@@ -287,38 +287,30 @@ export default defineConfig({
          *
          * It is every CMS mutation — upload, delete, duplicate, status, save,
          * revisions — and it was in **no threshold at all**, which is the same
-         * omission that hid `crm.ts` and is how a broadcast had never been sent
-         * while the pipeline stayed green. Adding it to `include` immediately
-         * put it at 53.57 / 50 / 53.84 / 59.71.
+         * omission that hid `crm.ts`. Adding it to `include` immediately put it
+         * at 53.57 / 50 / 53.84 / 59.71; the concurrent-edit suite, the
+         * unsubscribe route and the getContentList filters took it to 65 / 57 /
+         * 70 / 70.
          *
-         * The 50% is not a rounding artefact. Uncovered is most of the image
-         * storage paths, the revision queries, the list/pagination reads and
-         * every failure branch — most of which mock the network one layer down
-         * and are covered by `content-media` / `content-revisions` instead.
+         * This pass closed the three remaining user-facing gaps: the hidden
+         * count's search filter, the refusal to recreate a copy region whose
+         * expected version is gone, and the failure audit on a status write the
+         * database refused. Each asserts what the operator gets — the exact
+         * filtered set and hiddenCount, the refusal with no insert, the audit
+         * row — rather than that a query was issued.
          *
-         * So this is a floor at the measured value, not an exemption: it is
-         * now a number that can fail the build and can only rise. That is the
-         * whole difference from being invisible, and it is the difference
-         * between "we have not looked" and "we have looked, and here is the
-         * number".
+         * One line stays uncovered: the old-slug tag invalidation on a rename,
+         * which is cache plumbing with no value observable in this harness.
          *
-         * Raised once already, from 53/50/53/59 to the figures below, when the
-         * concurrent-edit and unsubscribe-route suites landed. A floor that is
-         * not moved when the number moves is a comment, not a ratchet.
-         *
-         * Achieved 2026-09-30: 58.82 statements / 54.54 branches / 61.53
-         * functions / 65.71 lines.
-         *
-         * Raised 2026-10-12 to 65 / 57 / 70 / 70: the first getContentList
-         * suite (status/type/query filters with explicit paging) moved
-         * branches 51.92 → 60.25. Branches sit tight because that metric is
-         * what failed; the rest keep headroom.
+         * Gate: 95.73 statements / 87.89 branches / 100 functions / 99.53
+         * lines. lcov reports 99.53 statements for the same run; the statement
+         * denominator differs, so the floor follows the gate.
          */
         'src/lib/actions/content.ts': {
-          statements: 65,
-          branches: 57,
-          functions: 70,
-          lines: 70,
+          statements: 95,
+          branches: 87,
+          functions: 100,
+          lines: 99,
         },
 
         /**
@@ -376,18 +368,45 @@ export default defineConfig({
         },
 
         /**
-         * Image deletion. Two branches were untested: an asset that only a
-         * saved broadcast references (the page tables are empty, so the
-         * generic "still used" refusal would name the wrong reason), and an
-         * unexpected throw during the reference check, which must still be
-         * audited against the path. Both now assert the exact refusal and the
-         * audit row. The two uncovered lines are the upload action's outer
-         * catch and the folder fallthrough, which the folder guard above it
-         * makes unreachable.
+         * Image deletion and upload. The reference check's broadcast-only
+         * refusal and its thrown-client audit were closed first. The upload's
+         * outer catch is closed now too, by making the auth lookup fail:
+         * `requireCRMAdmin` is the one call outside the storage try/catch, and
+         * the composer still has to receive a result it can show.
+         *
+         * The remaining line (414) is the fallthrough after the folder chain.
+         * `isMediaFolder` restricts the value to crm/content/gallery and the
+         * chain handles crm and content-or-gallery, so no input reaches it —
+         * type-guard unreachability, not an untested outcome.
+         *
+         * Gate: 98.37 statements / 85.4 branches / 100 functions / 99.15
+         * lines. lcov reports 99.16 statements for the same run; the floor
+         * follows the gate's denominator.
          */
         'src/lib/actions/crm/media.ts': {
-          statements: 97,
-          branches: 84,
+          statements: 98,
+          branches: 85,
+          functions: 100,
+          lines: 99,
+        },
+
+        /**
+         * Broadcast compose and send. Two real gaps closed after the row mock
+         * learned to evaluate `.contains()` and to apply a count override per
+         * query: tag targeting proves the AND intersection through the saved
+         * campaign's recipient_count, and an omitted exclusion total aborts the
+         * count with the exclusion-specific error instead of reading as zero.
+         *
+         * The five remaining lines are console logging and defensive no-row
+         * guards; none is a user-facing outcome.
+         *
+         * Gate: 94.22 statements / 85.03 branches / 100 functions / 98.29
+         * lines. lcov reports 98.29 statements for the same run; the floor
+         * follows the gate's denominator.
+         */
+        'src/lib/actions/crm/broadcasts.ts': {
+          statements: 94,
+          branches: 85,
           functions: 100,
           lines: 98,
         },

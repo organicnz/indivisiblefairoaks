@@ -105,10 +105,10 @@ function failAuditWrites() {
   tables.admin_audit_outbox = { rows: [], insertError: { message: 'outbox offline' } };
 }
 
-import type { UnmodelledFilterMethod } from './supabase-mock';
+import type { RecordedFilterMethod } from './supabase-mock';
 
 /** Every `.or()` / `.contains()` / `.textSearch()` this test, with its arguments. */
-let filterCalls: { method: UnmodelledFilterMethod; args: unknown[] }[] = [];
+let filterCalls: { method: RecordedFilterMethod; args: unknown[] }[] = [];
 
 /**
  * Install the row-backed `from`, recording those three filter arguments.
@@ -2226,16 +2226,7 @@ describe('CRM defensive defaults', () => {
       district: 'CA-06',
       tags: ['choir'],
     };
-    tables.crm_contacts = {
-      rows: [member, wrongTag, wrongStatus, wrongDistrict, optedOut],
-      // `.contains('tags', ['choir'])` is a PostgREST filter the mock does not
-      // parse, so the rows it selects are declared: every choir member in the
-      // seed, the opted-out one included. The `.in()` filters and the consent
-      // check in front of it are evaluated for real, so each of the other four
-      // rows is excluded by the column this test is about — and dropping any
-      // one of those filters raises the count above 1.
-      filterRows: [member, wrongStatus, wrongDistrict, optedOut],
-    };
+    tables.crm_contacts = { rows: [member, wrongTag, wrongStatus, wrongDistrict, optedOut] };
 
     const count = await getBroadcastRecipientCount({
       targetStatus: ['donor'],
@@ -2339,6 +2330,25 @@ describe('CRM defensive defaults', () => {
 
     await expect(getBroadcastRecipientCount({})).rejects.toThrow(
       /failed to count broadcast recipients.*total count unavailable/i
+    );
+  });
+
+  it('reports an omitted exclusion count instead of treating it as zero', async () => {
+    // Both counts run in one Promise.all against the same table, so a
+    // table-wide override would answer both. The function override sees each
+    // query's own filters: the audience count succeeds, the exclusion count
+    // comes back without a total, and the bar must say so rather than render
+    // "0 excluded".
+    tables.crm_contacts = {
+      rows: [
+        { id: 'c1', do_not_email: false },
+        { id: 'c2', do_not_email: true },
+      ],
+      count: ({ filters }) => (filters.some((filter) => filter.kind === 'notIs') ? null : 1),
+    };
+
+    await expect(getBroadcastRecipientCount({})).rejects.toThrow(
+      /failed to count excluded recipients.*total count unavailable/i
     );
   });
 
@@ -2482,12 +2492,9 @@ describe('CRM defensive defaults', () => {
 
     expect(res.contacts.map((c) => c.id)).toEqual(['m1']);
     expect(res.totalCount).toBe(1);
-    // A single `.contains` carrying both tags: the query models "any of", not
-    // "all of". Compare with the broadcast audience resolver, which loops and so
-    // models "all of" — the two are deliberately different and a tag-list filter
-    // that became an intersection would silently return fewer people. The rows
-    // above cannot show that, because a second `.contains` would still be
-    // declared by `filterRows`; the count of tag-filter calls can.
+    // One `.contains` carrying both tags rather than a chain of one-tag calls.
+    // Both spellings are containment (all-of) in PostgREST, so the rows cannot
+    // distinguish them; the recorded call is what pins the list-vs-loop shape.
     expect(filterCalls.filter((c) => c.method === 'contains')).toEqual([
       { method: 'contains', args: ['tags', ['choir', 'canvasser']] },
     ]);

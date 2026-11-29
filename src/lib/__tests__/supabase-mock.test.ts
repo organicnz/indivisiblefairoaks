@@ -384,15 +384,65 @@ describe('supabase-mock unmodelled filters', () => {
     const client = createMockAdminClient({
       crm_contacts: { rows: [{ id: 'a' }, { id: 'b' }] },
     });
-    const { data } = await client.from('crm_contacts').select('*').contains('tags', ['choir']);
+    const { data } = await client.from('crm_contacts').select('*').textSearch('search_vector', 'x');
     expect(data).toEqual([]);
   });
 
-  it('narrows by filterRows for .contains() and .textSearch() too', async () => {
+  it('evaluates .contains() as array containment', async () => {
+    const client = createMockAdminClient({
+      crm_contacts: {
+        rows: [
+          { id: 'both', tags: ['housing', 'health'] },
+          { id: 'housing', tags: ['housing'] },
+          { id: 'none', tags: [] },
+          { id: 'null-tags', tags: null },
+        ],
+      },
+    });
+
+    const { data } = await client
+      .from('crm_contacts')
+      .select('id')
+      .contains('tags', ['housing', 'health']);
+
+    // Every needle element, not any: this is the AND that two chained
+    // `.contains()` calls model for broadcast tag targeting.
+    expect((data as { id: string }[]).map((row) => row.id)).toEqual(['both']);
+  });
+
+  it('narrows by filterRows for .or() and .textSearch()', async () => {
     const client = createMockAdminClient({
       crm_contacts: { rows: [{ id: 'a' }, { id: 'b' }], filterRows: [{ id: 'b' }] },
     });
     const searched = await client.from('crm_contacts').select('*').textSearch('search_vector', 'x');
     expect(searched.data).toHaveLength(1);
+    const filtered = await client.from('crm_contacts').select('*').or('id.eq.b');
+    expect(filtered.data).toHaveLength(1);
+  });
+
+  it('derives the count per query, so two parallel counts can differ', async () => {
+    const client = createMockAdminClient({
+      crm_contacts: {
+        rows: [
+          { id: 'a', do_not_email: false },
+          { id: 'b', do_not_email: true },
+        ],
+        count: ({ filters }) => (filters.some((filter) => filter.kind === 'notIs') ? null : 1),
+      },
+    });
+
+    const [audience, excluded] = await Promise.all([
+      client
+        .from('crm_contacts')
+        .select('id', { count: 'exact', head: true })
+        .eq('do_not_email', false),
+      client
+        .from('crm_contacts')
+        .select('id', { count: 'exact', head: true })
+        .not('do_not_email', 'is', false),
+    ]);
+
+    expect(audience).toEqual({ error: null, count: 1, data: null });
+    expect(excluded).toEqual({ error: null, count: null, data: null });
   });
 });

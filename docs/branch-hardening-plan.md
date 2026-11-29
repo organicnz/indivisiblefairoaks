@@ -462,9 +462,9 @@ Recorded so the next reviewer does not re-derive it.
   captures length before splice.
 - **Mock fidelity.** `.eq(col,null)`, `.neq`, `.in`, `.is`, `.order` + `.range`
   with multi-key stability, insert/update/delete with `RETURNING`, and
-  `PromiseLike` are all modelled correctly. `.or`/`.contains`/`.textSearch` return
-  **no rows** without a declared `filterRows`, so forgetting to declare fails
-  loudly. The four remaining argument assertions are all justified — `rpc`
+  `PromiseLike` are all modelled correctly. `.contains` is evaluated for arrays
+  (tag targeting). `.or`/`.textSearch` return **no rows** without a declared
+  `filterRows`, so forgetting to declare fails loudly. The four remaining argument assertions are all justified — `rpc`
   arguments and the HTTP body (no rows exist), `orderCalls` (a count is identical
   under any ordering, which is the documented double-mail regression), and
   `filterCalls` (filter-string contents are invisible in rows).

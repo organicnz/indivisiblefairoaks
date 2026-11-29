@@ -329,4 +329,35 @@ describe('setContentStatus', () => {
       mfa_level: 'aal2',
     });
   });
+
+  it('audits and reports a status write the database refused', async () => {
+    // The row is read successfully, then the write fails. Returning the error
+    // without the failure audit would leave the only record of the attempt in
+    // the author's toast; the audit is what an operator can reconstruct later.
+    requireAdmin.mockResolvedValue({
+      adminUserId: 'admin-user-123',
+      adminEmail: 'organizer@example.org',
+      mfaLevel: 'aal2',
+      adminClient: createMockAdminClient({
+        content: {
+          rows: [row],
+          updateError: { message: 'write refused' },
+        },
+        admin_audit_log: { rows: auditRows },
+      }),
+    });
+
+    const result = await setContentStatus(7, 'publish');
+
+    expect(result).toEqual({ success: false, error: 'write refused' });
+    expect(row.status).toBe('draft');
+    expect(auditRows[0]).toMatchObject({
+      action: 'content.publish',
+      target_id: '7',
+      target_label: 'Town hall recap',
+      outcome: 'failure',
+      error: 'write refused',
+      mfa_level: 'aal2',
+    });
+  });
 });
