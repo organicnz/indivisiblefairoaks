@@ -94,14 +94,6 @@ export const ROBOTS = {
   noindexFollow: { index: false, follow: true },
 } as const;
 
-/**
- * Robots policy for a non-production build. Staging and preview deployments must
- * never be indexed, otherwise they compete with the apex for the same queries.
- */
-export function buildRobots(): { index: boolean; follow: boolean } {
-  return IS_PRODUCTION_SITE ? ROBOTS.index : ROBOTS.noindex;
-}
-
 /** Root robots policy, including the staging noindex guard. */
 export function rootRobots() {
   if (!IS_PRODUCTION_SITE) {

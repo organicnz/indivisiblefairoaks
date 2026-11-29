@@ -488,6 +488,58 @@ export default defineConfig({
         },
 
         /**
+         * The edit-context resolver. `decodeURIComponent` throws URIError on a
+         * segment such as `/%E0%A4%A`, which survives every earlier screen; the
+         * resolver now answers null ("not CMS content") instead of letting the
+         * API 500 on a URL a visitor can type.
+         *
+         * Gate: 100 statements / 100 branches / 100 functions / 100 lines.
+         */
+        'src/lib/edit-target.ts': {
+          statements: 100,
+          branches: 100,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * The shared CRM send limiter. Its refusal string is the one the
+         * composer toast renders; the test spends a unique admin's budget and
+         * pins the exact wait text, so a regression to null cannot silently
+         * let a flood through.
+         *
+         * Gate: 100 statements / 100 branches / 100 functions / 100 lines.
+         */
+        'src/lib/actions/crm/shared.ts': {
+          statements: 100,
+          branches: 100,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * Site identity. `buildRobots()` was dead code — a repo-wide grep found
+         * only its definition, while `rootRobots()` is what the layout,
+         * metadata and tests call — so it was deleted rather than covered by a
+         * test of a function nothing could reach. That removed its uncovered
+         * ternary and left two real but untested convenience branches:
+         * `siteUrl()` called with no argument (the default `'/'`) and
+         * `assetUrl()` given a path without a leading slash. They are not
+         * user-facing outcomes on any current call site, so the branch floor
+         * records them instead of implying coverage.
+         *
+         * Gate: 100 statements / 71.42 branches / 100 functions / 100 lines.
+         * lcov rounds the same branch numbers to 71.43; the floor follows the
+         * gate.
+         */
+        'src/config/site.ts': {
+          statements: 100,
+          branches: 71,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
          * Legacy block conversion. Every target type's return was untested
          * except the handful the editor exercises interactively, so a legacy
          * payload could convert in the suite only for those. All five now

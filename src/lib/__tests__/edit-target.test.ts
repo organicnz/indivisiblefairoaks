@@ -48,6 +48,13 @@ describe('cmsSlugForPath', () => {
     }
   });
 
+  it('returns null for malformed percent-encoding instead of throwing', () => {
+    // `/%E0%A4%A` is one segment, passes the dot/backslash/reserved screens,
+    // and then makes decodeURIComponent throw URIError. The edit-context API has
+    // to answer "not CMS content", not 500 on a URL a visitor can type.
+    expect(cmsSlugForPath('/%E0%A4%A')).toBeNull();
+  });
+
   it('ignores query strings and fragments on an otherwise valid slug', () => {
     // `usePathname` never sends these, but the API takes raw input.
     expect(cmsSlugForPath('/choir-retreat?utm=x')).toBe('choir-retreat');

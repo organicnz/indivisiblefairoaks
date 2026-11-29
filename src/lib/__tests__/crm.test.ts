@@ -56,7 +56,7 @@ import {
   setCRMTaskStatus,
 } from '@/lib/actions/crm';
 
-import { CRM_AUDIT_LOST_DETAIL } from '@/lib/actions/crm/shared';
+import { CRM_AUDIT_LOST_DETAIL, sendRateLimited } from '@/lib/actions/crm/shared';
 import {
   CRM_CONTACT_CONSENT_VALUES,
   CRM_CONTACT_DEFAULTS,
@@ -3379,5 +3379,21 @@ describe('Broadcast drafts are a document, not a log entry', () => {
       status: 'sent',
       subject: 'Real campaign',
     });
+  });
+});
+
+describe('sendRateLimited', () => {
+  it('allows the budget, then returns the exact wait the composer shows', () => {
+    // A unique admin id keeps the module-level bucket isolated from every other
+    // test in this file. Two sends fit the budget; the third is the string the
+    // toast renders, so a null here would let a flood through silently.
+    const adminUserId = `rate-limit-${crypto.randomUUID()}`;
+    const scope = { limit: 2, windowMs: 60_000 };
+
+    expect(sendRateLimited(adminUserId, scope)).toBeNull();
+    expect(sendRateLimited(adminUserId, scope)).toBeNull();
+    expect(sendRateLimited(adminUserId, scope)).toBe(
+      'Too many emails sent. Wait 60s before sending again.'
+    );
   });
 });
