@@ -782,10 +782,20 @@ jobs:
       # exit 0 for every other response. It adds no gate on the normal path.
       - name: Detect the Vercel account block
         run: |
+          code=0
           bun scripts/smoke-archive-2026.mjs \
             --site-url=${{ vars.NEXT_PUBLIC_SITE_URL }} \
             --block-only \
-            --summary-path="$GITHUB_STEP_SUMMARY"
+            --summary-path="$GITHUB_STEP_SUMMARY" || code=$?
+          # Each Actions step gets its own summary file, so a later step cannot
+          # read this one. Print it here, in the same step, before re-exiting
+          # with the script's status; the status is unchanged.
+          if [ "$code" -eq 2 ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
+            echo "--- Vercel block summary ---"
+            cat "$GITHUB_STEP_SUMMARY"
+            echo "--- end Vercel block summary ---"
+          fi
+          exit "$code"
 
       - name: Confirm the deployment
         env:
@@ -808,25 +818,17 @@ jobs:
       # that would hide both this block and a genuine deploy regression.
       - name: Smoke-check the voter payload boundary
         run: |
+          code=0
           bun scripts/smoke-archive-2026.mjs \
             --site-url=${{ vars.NEXT_PUBLIC_SITE_URL }} \
             --expect-sha=${{ github.sha }} \
-            --summary-path="$GITHUB_STEP_SUMMARY"
-
-      # The step summary is the durable owner-action signal, but a reader who
-      # only has the job log cannot otherwise see what the failed step wrote to
-      # $GITHUB_STEP_SUMMARY on a private repository. Print the runner's actual
-      # summary on failure; this is evidence only and does not affect a gate.
-      - name: Print the failure summary
-        if: failure()
-        run: |
-          echo "summary_path=${GITHUB_STEP_SUMMARY:-<unset>}"
-          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$GITHUB_STEP_SUMMARY" ]; then
-            wc -c "$GITHUB_STEP_SUMMARY"
+            --summary-path="$GITHUB_STEP_SUMMARY" || code=$?
+          if [ "$code" -eq 2 ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
+            echo "--- Vercel block summary ---"
             cat "$GITHUB_STEP_SUMMARY"
-          else
-            echo "No GitHub step summary file was available for this job."
+            echo "--- end Vercel block summary ---"
           fi
+          exit "$code"
 
       # Every production deploy leaves its evidence: the scrubbed full build
       # log plus a summary (state, verdict, tail). `always()` because an ERROR
