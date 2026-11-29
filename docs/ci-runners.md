@@ -329,19 +329,28 @@ heavy + `CRMPanel` 584 MiB, node + node 396 MiB.
 A custom `BaseSequencer` was built to pair each run of visual-edit files with a
 single long file that outlasts it, so the two workers separate into a heavy
 lane and a buffer lane. It is applied — the first six files start exactly as
-planned — and it is a real 2×. It is also still over the line:
+planned — and it is a real 2×.
 
-| Configuration (full suite) | Wall | Peak RSS |
+The first readings of it (752 / 896 / 1 017 MiB) were taken while the per-file
+profile sweep was still running, so they are contaminated by that load — the
+same load that also pushed a single-fork run to 836 MiB. The experiment was
+repeated on a **quiet host**, interleaved with the single-fork gate so both
+were measured under identical conditions and nothing else ran:
+
+| Full suite, quiet host | Wall | Peak RSS |
 |---|---:|---:|
-| two forks, `--smol` on the workers | 60.8 s | 1 212 MiB |
-| two forks, memory-aware order, run 1 | 57.1 s | 752 MiB |
-| … same config, run 2 | 56.4 s | 1 017 MiB |
-| … same config, run 3 | 54.5 s | 896 MiB |
+| two forks + memory-aware order | 56.6 s | **1 042 MiB** |
+| single fork (shipped config) | 106.2 s | 641 MiB |
+| two forks + memory-aware order | 54.6 s | **753 MiB** |
+| single fork (shipped config) | 106.0 s | 645 MiB |
 
-The 896 MiB reading is a single 0.2 s sample at a handoff, and it is the point:
-the same configuration produced 752, 896 and 1 017 MiB on three runs. The cause
-is arithmetic rather than tuning. A buffer holds the other worker only if it is
-*longer* than the heavy run it covers, and every long file in this suite is
+The baseline reproduces at 641–645 MiB. The sequencer does not: 753 MiB on one
+run, 1 042 MiB on the next, with nothing else running. The earlier spread was
+noise-contaminated; the conclusion survives clean measurement, because the
+peak is scheduling-dependent and can cross the 887 MiB host line at any time.
+
+The cause is arithmetic rather than tuning. A buffer holds the other worker
+only if it is *longer* than the heavy run it covers, and every long file in this suite is
 itself heavy: `CRMPanel` 449 MiB, `CRMBroadcastComposer.history` 379 MiB,
 `crm-mutations` 263 MiB against a 9.6 s runtime. A buffer that outlasts a 3.8 s
 visual-edit file therefore adds ~450 MiB at the same moment — the 900 MiB
@@ -354,11 +363,26 @@ property of this suite, not of the sequencer, and it is why no two-worker
 configuration ships. The measured 2× is recorded here rather than bought with
 a transient that crosses the host's memory ceiling.
 
-The same margin shows from the other side. A re-run of the **single-fork**
-gate on the same workstation after an hour of profiling peaked at 836 MiB —
-below the cap, but only 51 MiB under it, with no second worker at all. This
-host is close to the line even single-process when it is busy; two processes
-need the headroom the numbers above do not leave.
+### Constraining the worker heap: measured, and a no-op on Bun
+
+The one deterministic lever left is to cap each fork's heap so that two
+workers plus the parent provably cannot exceed the budget. The measured split
+at the peak is ~225 MiB for the parent and ~425 + 392 MiB for the two workers,
+which leaves ~330 MiB per worker inside 887 MiB. `poolOptions.forks.execArgv`
+was swept at 256, 320 and 384 MB:
+
+| `--max-old-space-size` per fork | Wall | Peak RSS | Result |
+|---|---:|---:|---|
+| 256 MB | 53.8 s | 911 MiB | 5 396 tests pass |
+| 320 MB | 55.1 s | 753 MiB | 5 396 tests pass |
+| 384 MB | 53.3 s | 868 MiB | 5 396 tests pass |
+
+No cap moved the distribution, and 256 MB did not OOM a suite whose worker
+alone measures ~400 MiB. That is the proof the flag never reaches a heap:
+**Bun is JSC, and it ignores `--max-old-space-size`**, exactly as the memory
+controls above record for `NODE_OPTIONS`. There is no per-worker V8-style heap
+knob to set, so the scheduler is the only lever — and it produced 753 and
+1 042 MiB a minute apart. The gate stays single-process.
 
 `next.config.ts` disables `turbopackFileSystemCacheForBuild` only for e2e builds.
 There is no warm `.next/cache` in a fresh CI container, and the persistent cache

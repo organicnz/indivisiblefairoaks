@@ -43,11 +43,12 @@ export default defineConfig({
     // One fork, on purpose. Two are a real 2× faster — 54.5–59.0 s against
     // 112.2 s — but every two-worker configuration measured a transient at or
     // above the container's 1 024 MiB cap: 1 052 MiB in the default order, and
-    // 752–1 017 MiB with a sequencer that separates the visual-edit suites into
-    // a heavy lane and a buffer lane. The 887 MiB host cannot absorb that, and
-    // the buffers that hold the second worker are themselves 260–450 MiB. Full
-    // record, per-file profile and the rejected order: docs/ci-runners.md,
-    // "The unit gate is one process".
+    // 753–1 042 MiB on a quiet host with a sequencer that separates the
+    // visual-edit suites into a heavy lane and a buffer lane. The 887 MiB host
+    // cannot absorb that, the buffers that hold the second worker are
+    // themselves 260–450 MiB, and `--max-old-space-size` does nothing because
+    // Bun is JSC. Full record, per-file profile, quiet-host repetitions and the
+    // rejected heap sweep: docs/ci-runners.md, "The unit gate is one process".
     fileParallelism: false,
     testTimeout: 30000,
     teardownTimeout: 60000,
