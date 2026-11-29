@@ -485,12 +485,14 @@ export class MockQueryBuilder {
   }
 
   /**
-   * The three filter languages this mock does not implement.
+   * `.or()` — PostgREST's query-string language, which this mock does not
+   * parse.
    *
-   * Recording that they were called is what stops `filterRows` being silently
+   * Recording that it was called is what stops `filterRows` being silently
    * ignored: a test that forgot to declare the result set gets **no rows**,
    * which fails loudly, rather than every row, which would pass without ever
-   * exercising the filter.
+   * exercising the filter. `.textSearch()` below shares that contract;
+   * `.contains()` is evaluated for arrays and documented in its own method.
    */
   or(_filter: string): this {
     this.unmodelledFilter = true;

@@ -303,7 +303,7 @@ describe('supabase-mock filter recording', () => {
     expect(client.filterCalls).toEqual([]);
   });
 
-  it('records each unmodelled filter with its arguments, in order', async () => {
+  it('records each filter language’s arguments, in order', async () => {
     // `.or()` is the only one whose *contents* matter here: the search term is
     // stripped of `(`, `)` and `,` before it becomes a filter string, and a term
     // that produced a 400 instead of a result would satisfy any assertion about
@@ -358,7 +358,7 @@ describe('supabase-mock filter recording', () => {
   });
 });
 
-describe('supabase-mock unmodelled filters', () => {
+describe('supabase-mock filter languages', () => {
   it('serves exactly filterRows when .or() was called, still honouring .eq()', async () => {
     const client = createMockAdminClient({
       crm_contacts: {

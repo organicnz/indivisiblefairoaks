@@ -52,6 +52,11 @@ export function getSafeNextPath(
   }
 
   let out: string;
+  // The catch below is defensive, not a reachable outcome: every value that
+  // reaches here starts with `/` and has passed the backslash, control and
+  // dot-segment screens, and a relative path cannot make `new URL` throw
+  // against this constant absolute base. It stays as the standard-library
+  // boundary rather than being asserted away.
   try {
     const parsed = new URL(value, INTERNAL_ORIGIN);
     if (parsed.origin !== INTERNAL_ORIGIN) return fallback;

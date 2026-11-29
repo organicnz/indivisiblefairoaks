@@ -299,18 +299,59 @@ export default defineConfig({
          * filtered set and hiddenCount, the refusal with no insert, the audit
          * row — rather than that a query was issued.
          *
-         * One line stays uncovered: the old-slug tag invalidation on a rename,
-         * which is cache plumbing with no value observable in this harness.
+         * The old-slug tag invalidation on a rename is covered now too: a
+         * rename must expire `content-<old-slug>` as well as the new tag, or
+         * `/news/<old-slug>` keeps serving the pre-move page.
          *
-         * Gate: 95.73 statements / 87.89 branches / 100 functions / 99.53
-         * lines. lcov reports 99.53 statements for the same run; the statement
+         * Gate: 96.12 statements / 88.28 branches / 100 functions / 100 lines.
+         * lcov reports 100 statements for the same run; the statement
          * denominator differs, so the floor follows the gate.
          */
         'src/lib/actions/content.ts': {
-          statements: 95,
-          branches: 87,
+          statements: 96,
+          branches: 88,
           functions: 100,
-          lines: 99,
+          lines: 100,
+        },
+
+        /**
+         * CRM CSV import. Two per-row outcomes were untested: a row with other
+         * cells but no email (reported with its line number instead of dropped)
+         * and a notes cell over the shared budget (row kept, truncated to the
+         * limit, and the truncation reported). Both assert the parsed row and
+         * the exact error entry.
+         *
+         * Gate: 100 statements / 94.25 branches / 100 functions / 100 lines.
+         */
+        'src/lib/crm-import.ts': {
+          statements: 100,
+          branches: 94,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * Next-path validation for login and MFA redirects. The return-value
+         * guard was untested: `/.//evil.example` has no `..` segment, so it
+         * passes every input screen, and `new URL` then normalises it to the
+         * protocol-relative `//evil.example` while keeping the internal origin.
+         * Only the check on the returned string stops `/auth/mfa` from handing
+         * that value to `router.replace`.
+         *
+         * The one uncovered line (65) is the catch around `new URL`: every value
+         * reaching it starts with `/` and has passed the backslash, control and
+         * dot-segment screens, so the parser cannot throw. Defensive, not an
+         * untested outcome.
+         *
+         * Gate: 91.66 statements / 96.15 branches / 100 functions / 95.23
+         * lines. lcov reports 95.24 statements for the same run; the statement
+         * denominator differs, so the floor follows the gate.
+         */
+        'src/lib/safe-redirect.ts': {
+          statements: 91,
+          branches: 96,
+          functions: 100,
+          lines: 95,
         },
 
         /**
@@ -397,8 +438,10 @@ export default defineConfig({
          * campaign's recipient_count, and an omitted exclusion total aborts the
          * count with the exclusion-specific error instead of reading as zero.
          *
-         * The five remaining lines are console logging and defensive no-row
-         * guards; none is a user-facing outcome.
+         * The five remaining lines are console logging (72, 144-148, 907) and one
+         * impossible no-row guard (530): the insert asks for its row back, and a
+         * zero-row `.single()` is PGRST116, so the error branch above it runs.
+         * None is a user-facing outcome.
          *
          * Gate: 94.22 statements / 85.03 branches / 100 functions / 98.29
          * lines. lcov reports 98.29 statements for the same run; the floor

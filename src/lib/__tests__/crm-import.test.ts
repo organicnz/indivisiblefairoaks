@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { CRM_CONTACT_DEFAULTS } from '@/lib/crm-contact-options';
-import { parseCRMImportCsv, parseCsv, toCsvRow } from '@/lib/crm-import';
+import { MAX_CONTACT_NOTES_LENGTH, parseCRMImportCsv, parseCsv, toCsvRow } from '@/lib/crm-import';
 
 describe('parseCsv', () => {
   it('parses simple rows', () => {
@@ -91,6 +91,35 @@ describe('parseCRMImportCsv', () => {
     expect(res.errors).toHaveLength(2);
     expect(res.errors.some((e) => e.message.includes('Invalid email'))).toBe(true);
     expect(res.errors.some((e) => e.message.includes('Duplicate'))).toBe(true);
+  });
+
+  it('reports a row with no email instead of dropping it silently', () => {
+    // A partially filled row is not a fully empty one, so `parseCsv` keeps it.
+    // The importer has to name the line: a restore that quietly loses a row is
+    // indistinguishable from a backup that never contained it.
+    const res = parseCRMImportCsv('email,first_name\n,Jane\ngood@example.com,Good');
+
+    expect(res.rows).toEqual([expect.objectContaining({ email: 'good@example.com' })]);
+    expect(res.errors).toEqual([{ line: 2, message: 'Missing email address' }]);
+  });
+
+  it('keeps a row whose notes exceed the budget, truncated, and says so', () => {
+    // The row's name, district and consent are still good data, so the import
+    // must not lose the constituent over one pasted transcript. The error entry
+    // is what makes the clamp visible in the per-row outcome list rather than
+    // an organizer discovering half their note is gone.
+    const longNotes = 'n'.repeat(MAX_CONTACT_NOTES_LENGTH + 1);
+
+    const res = parseCRMImportCsv(`email,notes\na@b.co,${longNotes}`);
+
+    expect(res.rows).toHaveLength(1);
+    expect(res.rows[0]?.notes).toBe(longNotes.slice(0, MAX_CONTACT_NOTES_LENGTH));
+    expect(res.errors).toEqual([
+      {
+        line: 2,
+        message: `Notes exceeded ${MAX_CONTACT_NOTES_LENGTH} characters and were truncated on import`,
+      },
+    ]);
   });
 
   it('defaults an unknown status to the shared default with a warning', () => {

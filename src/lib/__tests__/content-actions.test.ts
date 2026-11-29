@@ -251,9 +251,8 @@ describe('getContentList', () => {
       adminClient: createMockAdminClient({
         content: {
           rows,
-          // `.or()` is the one search language the mock does not parse; the
-          // term "budget" matches these two rows, which is the set both
-          // content queries start from.
+          // `.or()` is not parsed by the mock; the term "budget" matches
+          // these two rows, which is the set both content queries start from.
           filterRows: [rows[0], rows[1]],
         },
       }),
@@ -892,6 +891,51 @@ describe('saveContent — an update keeps the row’s own slug', () => {
     expect(result.success).toBe(false);
     expect(result).toMatchObject({ error: expect.stringContaining('/faqs') });
     expect(rows[0]?.slug).toBe('my-page');
+  });
+
+  it('invalidates the old slug tag when a page is renamed', async () => {
+    // `/news/<slug>` is cached under `content-<slug>`. A rename that expired
+    // only the new tag would leave the old URL serving the pre-move page, with
+    // nothing pending to correct it.
+    const rows = [
+      {
+        id: 7,
+        slug: 'old-slug',
+        title: 'Rally notes',
+        type: 'page',
+        status: 'draft',
+        body: '<p>old</p>',
+        excerpt: null,
+        featured_image: null,
+        metadata: {},
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+    requireAdmin.mockResolvedValue({
+      adminClient: createMockAdminClient({
+        content: {
+          rows,
+          onUpdate: (row) => {
+            row.updated_at = '2026-01-02T00:00:00.000Z';
+          },
+        },
+      }),
+    });
+
+    const result = await saveContent({
+      id: 7,
+      title: 'Rally notes',
+      slug: 'new-slug',
+      status: 'draft',
+      type: 'page',
+      metadata: {},
+      expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    expect(result).toMatchObject({ success: true });
+    expect(rows[0]?.slug).toBe('new-slug');
+    expect(vi.mocked(revalidateTag)).toHaveBeenCalledWith('content-old-slug', { expire: 0 });
+    expect(vi.mocked(revalidateTag)).toHaveBeenCalledWith('content-new-slug', { expire: 0 });
   });
 });
 

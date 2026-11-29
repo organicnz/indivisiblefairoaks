@@ -102,6 +102,21 @@ describe('getSafeNextPath', () => {
       }
     });
 
+    it('rejects a single-dot segment that the parser collapses into an authority', () => {
+      /*
+       * The `..` cases above are refused before parsing, by `hasDotSegment`.
+       * This is the other half of the guard: a single `.` segment is a legal
+       * path segment, so it passes both input checks, and `new URL` then
+       * normalises `/.//evil.example` to the protocol-relative `//evil.example`
+       * while the origin comparison still sees the internal base. Only the
+       * check on the *returned* value stops it — and `/auth/mfa` hands that
+       * value straight to `router.replace`, so without it `?next=/.//evil.example`
+       * leaves the site.
+       */
+      expect(getSafeNextPath('/.//evil.example')).toBeNull();
+      expect(getSafeNextPath('/.//evil.example', '/account')).toBe('/account');
+    });
+
     it('rejects a traversal that stays on-origin rather than escaping it', () => {
       // These do not reach an external host, so a guard that only checked the
       // origin would pass them — and the result is still a path nobody asked

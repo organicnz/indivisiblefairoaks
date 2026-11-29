@@ -1312,9 +1312,8 @@ describe('Civic CRM Server Actions', () => {
 
     it('parses CSV, skips existing emails, inserts new rows', async () => {
       const existing = { id: 'e1', email: 'taken@example.com' };
-      // The pre-check is a case-insensitive `.or(email.ilike.…)` lookup, one of
-      // the three filter languages this mock does not implement, so `filterRows`
-      // states which rows it selected. `rows` is the same table the insert then
+      // The pre-check is a case-insensitive `.or(email.ilike.…)` lookup, which
+      // the mock does not parse, so `filterRows` states which rows it selected. `rows` is the same table the insert then
       // writes into — one config serving both is exactly how a real table does
       // it, and it is what makes the two rows below a real before-and-after.
       tables.crm_contacts = {
