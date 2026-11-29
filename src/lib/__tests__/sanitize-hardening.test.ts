@@ -9,6 +9,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hasSuspiciousContent, sanitizeText, sanitizeWPContent } from '@/lib/sanitize';
+import { getStorageUrl } from '@/lib/supabase';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -137,8 +138,14 @@ describe('sanitizeWPContent() — attribute-shaped prose is text', () => {
       '<a href="#">click</a>'
     );
     expect(sanitizeWPContent("<a href='DATA:text/html,<b>x</b>'>y</a>")).toBe('<a href="#">y</a>');
-    // The image keeps an inert relative URL rather than the script scheme.
-    expect(sanitizeWPContent('<img src="javascript:alert(1)">')).toBe('<img src="/#" />');
+    // The scheme is replaced by `#`, then the image pass maps that through
+    // getStorageUrl. The storage base is environment-dependent — CI sets a
+    // Supabase project URL while a bare local run has none — so compute the
+    // exact expected output instead of pinning one environment's prefix.
+    const neutralizedSrc = getStorageUrl('#');
+    expect(sanitizeWPContent('<img src="javascript:alert(1)">')).toBe(
+      `<img src="${neutralizedSrc}" />`
+    );
   });
 });
 
