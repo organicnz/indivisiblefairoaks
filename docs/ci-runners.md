@@ -348,9 +348,9 @@ visual-edit file therefore adds ~450 MiB at the same moment — the 900 MiB
 handoff. Short node files are light but cannot hold a worker: both workers eat
 a block of them, and the heavy worker then starts its own next heavy.
 
-With 24.0 s of node work against 24.7 s of jsdom work and a 1.5× buffer
-requirement, there is not enough light time to cover every heavy file. That is
-a property of this suite, not of the sequencer, and it is why no two-worker
+With 24.0 s of node work against 24.7 s in the heavy files — before any safety
+margin — there is not enough light time to cover every heavy file. That is a
+property of this suite, not of the sequencer, and it is why no two-worker
 configuration ships. The measured 2× is recorded here rather than bought with
 a transient that crosses the host's memory ceiling.
 
