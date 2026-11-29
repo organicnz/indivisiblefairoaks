@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   assertMfaVerified,
   hasVerifiedTotpFactor,
+  isMfaEnrollmentError,
   isMfaEnrollmentRequired,
   isMfaStepUpError,
   isStepUpChallenge,
+  MFA_ENROLLMENT_ERROR,
   MFA_STEP_UP_ERROR,
 } from '@/lib/mfa-guard';
 
@@ -369,6 +371,25 @@ describe('isMfaStepUpError', () => {
   });
 });
 
+describe('isMfaEnrollmentError', () => {
+  it('recognises only the enrollment rejection, never the step-up one', () => {
+    // The two rejections need different UI: a step-up opens the code box, while
+    // enrollment opens the authenticator setup. Treating one as the other sends
+    // the user to a challenge for a factor they do not have yet.
+    const enrollment = new Error('MFA enrollment required. Set up an authenticator app.');
+    enrollment.name = MFA_ENROLLMENT_ERROR;
+    expect(isMfaEnrollmentError(enrollment)).toBe(true);
+
+    const stepUp = new Error('MFA verification required. Please complete 2FA.');
+    stepUp.name = MFA_STEP_UP_ERROR;
+    expect(isMfaEnrollmentError(stepUp)).toBe(false);
+
+    expect(isMfaEnrollmentError('MfaEnrollmentRequired')).toBe(false);
+    expect(isMfaEnrollmentError({ name: MFA_ENROLLMENT_ERROR })).toBe(false);
+    expect(isMfaEnrollmentError(null)).toBe(false);
+  });
+});
+
 describe('isStepUpChallenge', () => {
   it('is false for a pass', () => {
     expect(isStepUpChallenge({ ok: true })).toBe(false);
@@ -396,8 +417,8 @@ describe('isStepUpChallenge', () => {
         error: 'MFA enrollment required. Set up an authenticator app to continue.',
       })
     ).toBe(true);
-    expect(
-      isMfaEnrollmentRequired({ ok: false, reason: 'step_up_required', error: 'x' })
-    ).toBe(false);
+    expect(isMfaEnrollmentRequired({ ok: false, reason: 'step_up_required', error: 'x' })).toBe(
+      false
+    );
   });
 });

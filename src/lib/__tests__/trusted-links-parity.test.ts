@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { isSafeHref } from '@/components/admin/content/BlockEditor';
 import { isLinkableHref } from '@/components/admin/content/LinkPopover';
 import { sanitizeWPContent } from '@/lib/sanitize';
-import { isTrustedHost, isTrustedLinkHref, TRUSTED_DOMAINS } from '@/lib/trusted-links';
+import {
+  isTrustedHost,
+  isTrustedLinkHref,
+  TRUSTED_DOMAINS,
+  untrustedLinkReason,
+} from '@/lib/trusted-links';
 
 /**
  * The outbound-link rule is enforced in two places that must agree: the
@@ -151,6 +156,14 @@ describe('the editor and the sanitizer agree on outbound links', () => {
       expect(isSafeHref(`https://${host}/`)).toBe(false);
       expect(sanitizerWorkingHrefs(`https://${host}/`)).not.toContain(`https://${host}/`);
     }
+  });
+
+  it('refuses a scheme with no URL behind it and tells the author why', () => {
+    // `https://` passes the scheme screen and then throws in the URL parser.
+    // The result is not a trusted destination, and the author gets the parse
+    // message rather than a claim that a working link will be removed.
+    expect(isTrustedLinkHref('https://')).toBe(false);
+    expect(untrustedLinkReason('https://')).toBe('That is not a URL. Try https://… or /contact');
   });
 
   it('never tells an author a link will be removed when it will be kept', () => {

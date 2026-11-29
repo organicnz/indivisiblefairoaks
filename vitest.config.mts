@@ -586,6 +586,56 @@ export default defineConfig({
         },
 
         /**
+         * MFA guards. `isMfaEnrollmentError` now has the client-side contract
+         * test: only the enrollment rejection matches, never the step-up one.
+         * The two need different UI — a code box versus authenticator setup — so
+         * confusing them sends a user to a challenge for a factor they do not
+         * have yet.
+         *
+         * Gate: 100 statements / 100 branches / 100 functions / 100 lines.
+         */
+        'src/lib/mfa-guard.ts': {
+          statements: 100,
+          branches: 100,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * Google Sites chrome stripping. The all-navigation document — banner
+         * and footer filtered, a Home line, then unique title-cased labels with
+         * nothing repeating — now pins the empty result. Keeping those lines
+         * would publish the sidebar as the page's content.
+         *
+         * Gate: 97.96 statements / 93.47 branches / 100 functions / 100 lines.
+         * lcov reports 100 statements for the same run; the statement
+         * denominator differs, so the floor follows the gate.
+         */
+        'src/lib/sanitize.ts': {
+          statements: 97,
+          branches: 93,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * Outbound-link trust. A scheme with no URL behind it (`https://`) now
+         * pins the URL-parser catch: `isTrustedLinkHref` refuses it and
+         * `untrustedLinkReason` returns the parse message rather than claiming a
+         * working link will be removed.
+         *
+         * Gate: 93.18 statements / 86.84 branches / 100 functions / 100 lines.
+         * lcov reports 100 statements for the same run; the floor follows the
+         * gate's denominator.
+         */
+        'src/lib/trusted-links.ts': {
+          statements: 93,
+          branches: 86,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
          * Legacy block conversion. Every target type's return was untested
          * except the handful the editor exercises interactively, so a legacy
          * payload could convert in the suite only for those. All five now

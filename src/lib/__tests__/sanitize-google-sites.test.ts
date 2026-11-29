@@ -177,6 +177,23 @@ describe('stripMigratedSiteChrome', () => {
     }
   });
 
+  it('returns nothing when the entire document is navigation', () => {
+    // A page with no body copy: after the banner and footer are removed, every
+    // remaining line is a unique nav label. Keeping them would publish the
+    // sidebar as the page's content, so the only honest result is empty text.
+    const navOnly = [
+      'Search this site',
+      'Skip to main content',
+      'Home',
+      'Voter Information',
+      'Upcoming Events',
+      'Get Involved',
+      'Report abuse',
+      'Page updated',
+    ].join('\n');
+    expect(stripMigratedSiteChrome(navOnly)).toBe('');
+  });
+
   it('keeps the real heading, which duplicates a nav label', () => {
     const out = stripMigratedSiteChrome(exportBody('Good Trouble', ['Banner drop copy.']));
     expect(out.split('\n')[0]).toBe('Good Trouble');
