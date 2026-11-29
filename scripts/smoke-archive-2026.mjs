@@ -82,7 +82,11 @@ const HEALTH_BUDGET_MS = 120_000;
 
 export const EXIT_VERCEL_ACCOUNT_BLOCKED = 2;
 export const VERCEL_BLOCK_ERROR = 'DEPLOYMENT_DISABLED';
+export const VERCEL_BLOCK_TEAM = 'organicnz2222';
+export const VERCEL_FAIR_USE_URL = 'http://vercel.link/fair-use';
 export const VERCEL_BLOCK_RUNBOOK = 'docs/ops/vercel-deployment-blocked.md';
+const VERCEL_RESOURCE_BLOCK_CODE = 'resource_creation_blocked';
+const VERCEL_BLOCK_RUNBOOK_URL = `https://github.com/organicnz/indivisiblefairoaks/blob/main/${VERCEL_BLOCK_RUNBOOK}`;
 
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -517,9 +521,10 @@ async function reportVercelDeploymentBlock({
   const signal = header ? `x-vercel-error: ${header}` : `body marker: ${VERCEL_BLOCK_ERROR}`;
   const detail = `${siteUrl} returned HTTP ${status} with ${signal}.`;
   const owner =
-    'Vercel dashboard → team organicnz → Settings → Billing/Usage → clear the usage cap or update the payment method/plan, then redeploy main.';
+    `Vercel fair-use block (${VERCEL_RESOURCE_BLOCK_CODE}). As owner of Vercel team ${VERCEL_BLOCK_TEAM}, ` +
+    `upgrade that team to Pro or use Vercel's fair-use support route at ${VERCEL_FAIR_USE_URL}, then redeploy main.`;
 
-  log('\n⛔ Vercel deployment blocked — account/usage action required (not a code failure)');
+  log('\n⛔ Vercel deployment blocked — fair-use owner action required (not a code failure)');
   log(`   ${detail}`);
   log(`   Owner action: ${owner}`);
   log(`   Runbook: ${VERCEL_BLOCK_RUNBOOK}`);
@@ -538,15 +543,16 @@ async function reportVercelDeploymentBlock({
       `- Site: \`${siteUrl}\``,
       `- Response: \`HTTP ${status}\``,
       `- Signal: \`${signal}\``,
+      `- Vercel team: \`${VERCEL_BLOCK_TEAM}\` (the GitHub repository owner is the separate org \`organicnz\`)`,
       '',
       '### Owner action (required)',
       '',
-      '1. Open the Vercel dashboard for team `organicnz`.',
-      '2. Go to **Settings → Billing/Usage**.',
-      '3. Clear the usage cap or update the payment method/plan.',
-      '4. Redeploy `main`.',
+      `Vercel's deployment API returns \`${VERCEL_RESOURCE_BLOCK_CODE}\`: "Your Team exceeded our fair use limits and has been blocked." This is a fair-use block, not a billing cap.`,
       '',
-      `Runbook: [\`${VERCEL_BLOCK_RUNBOOK}\`](${VERCEL_BLOCK_RUNBOOK})`,
+      `1. As owner of Vercel team \`${VERCEL_BLOCK_TEAM}\`, upgrade that team to Pro or use Vercel's fair-use support route at <${VERCEL_FAIR_USE_URL}>.`,
+      '2. Redeploy `main` after Vercel lifts the block.',
+      '',
+      `Runbook: [\`${VERCEL_BLOCK_RUNBOOK}\`](${VERCEL_BLOCK_RUNBOOK_URL})`,
       '',
       'This is not a pass, and the SHA assertion remains unchanged.',
       '',

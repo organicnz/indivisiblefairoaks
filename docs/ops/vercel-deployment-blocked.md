@@ -7,7 +7,8 @@ by skipping, muting or weakening a check.
 
 ## What the failure looks like
 
-Observed live on 2026-11-29 against the `organicnz` team's test deployment:
+Observed live on 2026-11-29 against the `organicnz2222` Vercel team's test
+deployment:
 
 ```text
 $ curl -sSI https://test.indivisiblefairoaks.org/
@@ -19,6 +20,13 @@ $ curl -sS https://test.indivisiblefairoaks.org/
 Payment required
 
 DEPLOYMENT_DISABLED
+```
+
+Creating a deployment returns the same team-level block independently of the
+host. `POST /v13/deployments` returns HTTP 402 with:
+
+```json
+{"error":{"code":"resource_creation_blocked","message":"Your Team exceeded our fair use limits and has been blocked.","link":"http://vercel.link/fair-use","action":"Learn More"}}
 ```
 
 The CI job `Vercel Deployment` reaches the
@@ -63,24 +71,34 @@ Google Sites at the time of the incident.
 
 ## Cause
 
-Vercel has disabled the deployment for the `organicnz` team. The documented
-causes are an account usage limit, a plan restriction, or a billing/payment
-problem; Vercel's error page also says the fastest restoration is usually to
-resolve the plan or payment state:
+Vercel has applied a fair-use block to the `organicnz2222` Vercel team. The
+`resource_creation_blocked` code and "Your Team exceeded our fair use limits
+and has been blocked" message are Vercel's fair-use response; this is not a
+billing cap. The host shows `DEPLOYMENT_DISABLED` because no deployment for the
+blocked team can be served.
+
+The two names are different, and both matter:
+
+- `organicnz` is the GitHub repository owner.
+- `organicnz2222` is the Vercel team that owns the project and the test domain.
+
+The block lives in the Vercel account, not in this repository. No code change,
+redeploy of this repository, or CI change can clear it. Only the Vercel team
+owner can resolve it.
 
 - <https://vercel.com/docs/errors/deployment_disabled>
-
-This lives in the Vercel account, not in this repository. No code change,
-redeploy of this repo, or CI change can clear it.
+- <http://vercel.link/fair-use>
 
 ## Owner action
 
-Someone with access to the `organicnz` Vercel team must:
+Only an owner of Vercel team `organicnz2222` can resolve this. The authenticated
+deploy credential is already a team owner, so this is not a permission problem.
 
-1. Open the Vercel dashboard for team `organicnz`.
-2. Go to **Settings → Billing/Usage**.
-3. Clear the usage cap, or update the payment method/plan.
-4. Redeploy `main` after the account is re-enabled.
+1. Open the Vercel dashboard for Vercel team `organicnz2222` — not the GitHub
+   org `organicnz`.
+2. Resolve the fair-use block: upgrade team `organicnz2222` to Pro, or use
+   Vercel's fair-use support route at <http://vercel.link/fair-use>.
+3. Redeploy `main` after Vercel lifts the block.
 
 Do not disable the smoke check, mark it `continue-on-error`, or change the
 expected SHA to make the job green. That would hide both an unavailable deploy
@@ -88,7 +106,7 @@ and any real regression behind it.
 
 ## Confirm recovery
 
-Run these from the repository root after the account is restored and `main`
+Run these from the repository root after Vercel lifts the block and `main`
 has been redeployed:
 
 ```bash
@@ -111,7 +129,7 @@ not an account block. Check the Vercel deployment and the
 
 If the host serves **402 without `DEPLOYMENT_DISABLED`**, treat it as an
 ordinary application/deployment failure (exit 1); inspect the response and the
-application before assuming billing.
+application before assuming an account block.
 
 ## Where the classification lives
 
@@ -122,6 +140,8 @@ application before assuming billing.
     `vercel-account-blocked` / `unavailable`.
   - `--block-only` — the pre-verifier check used by CI: one `/api/health`
     probe, exit 2 on the block marker, exit 0 otherwise.
+  - `reportVercelDeploymentBlock()` — writes the step summary and annotation,
+    names Vercel team `organicnz2222`, and links this runbook.
   - exit code **2** for the account block; the summary and annotation carry the
     owner action and this runbook path.
 - `scripts/__tests__/smoke-archive-2026.test.mjs` — no-network tests for the

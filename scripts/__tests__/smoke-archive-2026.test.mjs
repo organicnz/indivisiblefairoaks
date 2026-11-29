@@ -18,6 +18,8 @@ import {
   sectionFor,
   VERCEL_BLOCK_ERROR,
   VERCEL_BLOCK_RUNBOOK,
+  VERCEL_BLOCK_TEAM,
+  VERCEL_FAIR_USE_URL,
 } from '../smoke-archive-2026.mjs';
 
 const OWNED = (slug) =>
@@ -343,9 +345,24 @@ describe('main', () => {
       const summary = await readFile(summaryPath, 'utf8');
       expect(summary).toContain(`Vercel deployment blocked — ${VERCEL_BLOCK_ERROR}`);
       expect(summary).toContain('x-vercel-error: DEPLOYMENT_DISABLED');
-      expect(summary).toContain('Settings → Billing/Usage');
+      expect(summary).toContain(VERCEL_BLOCK_TEAM);
+      expect(summary).toContain('resource_creation_blocked');
+      expect(summary).toContain('fair use limits');
+      expect(summary).toContain(VERCEL_FAIR_USE_URL);
+      expect(summary).toContain('upgrade that team to Pro');
+      expect(summary).toContain('not a billing cap');
+      expect(summary).toContain('SHA assertion remains unchanged');
+      expect(summary).toContain('github.com/organicnz/indivisiblefairoaks/blob/main/');
       expect(summary).toContain(VERCEL_BLOCK_RUNBOOK);
+      expect(summary).not.toContain('Settings → Billing/Usage');
+      expect(summary).not.toContain('clear the usage cap');
+      expect(summary).not.toContain('payment method');
+      expect(summary).not.toMatch(/team `organicnz`(?!\d)/);
       expect(errors.join('\n')).toContain('::error title=Vercel deployment blocked');
+      expect(errors.join('\n')).toContain(`Vercel team ${VERCEL_BLOCK_TEAM}`);
+      expect(errors.join('\n')).toContain('resource_creation_blocked');
+      expect(errors.join('\n')).toContain(VERCEL_FAIR_USE_URL);
+      expect(errors.join('\n')).not.toMatch(/team organicnz(?!2222)/);
       expect(errors.join('\n')).toContain(VERCEL_BLOCK_RUNBOOK);
     } finally {
       await rm(dir, { recursive: true, force: true });
