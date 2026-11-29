@@ -24,6 +24,13 @@ describe('sanitizeWPContent() — unquoted attribute bypasses', () => {
     expect(sanitizeWPContent('<p onmouseover=`alert(1)`>hi</p>')).toBe('<p>hi</p>');
   });
 
+  it('does not treat handler-shaped text in the content as an attribute', () => {
+    // The handler pass used to run over the whole document. A label that ends
+    // in something like `onA=` matched, took the closing tag as its unquoted
+    // value, and published the text as `0&gt;`.
+    expect(sanitizeWPContent('<p>0 onA=</p>')).toBe('<p>0 onA=</p>');
+  });
+
   it('neutralizes unquoted script-scheme URLs', () => {
     const out = sanitizeWPContent('<a href=javascript:alert(1)>click</a>');
     expect(out.toLowerCase()).not.toContain('javascript:');

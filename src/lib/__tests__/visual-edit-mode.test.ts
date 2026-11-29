@@ -203,6 +203,25 @@ describe('collectPageSections', () => {
     expect(collectPageSections(root)).toEqual([{ index: 0, label: 'Standalone heading' }]);
   });
 
+  it('accepts a stubbed element-like child that does not inherit HTMLElement', () => {
+    // jsdom supplies a real HTMLElement, but a stubbed node in another harness
+    // may carry the element shape without the constructor. Rejecting it would
+    // report "no sections" on a container full of them, so the fallback must
+    // still produce the same section list.
+    const heading = {
+      tagName: 'H2',
+      getAttribute: () => null,
+      querySelector: () => null,
+      textContent: 'Standalone heading',
+    } as unknown as Element;
+    const root = {
+      children: [heading],
+      querySelectorAll: () => [],
+    } as unknown as ParentNode;
+
+    expect(collectPageSections(root)).toEqual([{ index: 0, label: 'Standalone heading' }]);
+  });
+
   it('accepts an element that is an h3 or h4 standalone heading', () => {
     const root = body(`<h3>Sub-heading Section</h3><h4>Minor Section</h4>`);
     expect(collectPageSections(root)).toEqual([

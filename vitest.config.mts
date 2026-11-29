@@ -607,7 +607,7 @@ export default defineConfig({
          * nothing repeating — now pins the empty result. Keeping those lines
          * would publish the sidebar as the page's content.
          *
-         * Gate: 97.96 statements / 93.47 branches / 100 functions / 100 lines.
+         * Gate: 97.97 statements / 93.47 branches / 100 functions / 100 lines.
          * lcov reports 100 statements for the same run; the statement
          * denominator differs, so the floor follows the gate.
          */
@@ -631,6 +631,23 @@ export default defineConfig({
         'src/lib/trusted-links.ts': {
           statements: 93,
           branches: 86,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * Section collection for the visual editor. The element-shape fallback
+         * exists because a stubbed harness node may not inherit HTMLElement;
+         * without it a container full of real sections reports none. The test
+         * passes such a node and pins the exact section list.
+         *
+         * Gate: 98.38 statements / 91.04 branches / 100 functions / 100 lines.
+         * lcov reports 100 statements (53/53) for the same run; the floor
+         * follows the gate's denominator.
+         */
+        'src/lib/visual-edit-mode.ts': {
+          statements: 98,
+          branches: 91,
           functions: 100,
           lines: 100,
         },

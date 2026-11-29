@@ -652,7 +652,18 @@ export function sanitizeWPContent(html: string): string {
 
     // 6. Remove JavaScript event handlers and sanitize inline style attributes.
     // Unquoted (onload=alert(1), onload=`alert(1)`) previously bypassed the filter.
-    clean = clean.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|`[^`]*`|[^\s>]+)/gi, '');
+    //
+    // Only tags are rewritten. Applied to the whole document, the handler
+    // pattern also matched ordinary prose: a label ending `onA=` matched as an
+    // attribute, consumed the closing tag as its unquoted value, and left the
+    // text as `0>` — which the HTML serializer then stored as `0&gt;`. Text
+    // cannot carry an attribute, so restricting the pass to `<...>` loses no
+    // protection; sanitize-html's `allowedAttributes` still drops a handler
+    // the tag matcher does not see (for example after a `>` inside a quoted
+    // attribute value).
+    clean = clean.replace(/<[^>]*>/g, (tag) =>
+      tag.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|`[^`]*`|[^\s>]+)/gi, '')
+    );
     clean = clean.replace(
       /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`|([^\s>]+))/gi,
       (_match, q1, q2, q3, unq) => {
