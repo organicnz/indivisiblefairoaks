@@ -786,6 +786,13 @@ jobs:
       # only after the production host reports this exact commit, so a lagging
       # alias cannot smoke the previous build. The script retries settling
       # 404/5xx responses and fails loudly with the offending key prefix.
+      #
+      # Exit 0 is verified, exit 1 is a real smoke/wrong-SHA failure, and exit 2
+      # is Vercel's account-level DEPLOYMENT_DISABLED block. Exit 2 is still a
+      # failure (never a pass), but the script writes a distinct
+      # $GITHUB_STEP_SUMMARY and ::error:: annotation naming the owner action and
+      # docs/ops/vercel-deployment-blocked.md. Do not add continue-on-error here:
+      # that would hide both this block and a genuine deploy regression.
       - name: Smoke-check the voter payload boundary
         run: |
           bun scripts/smoke-archive-2026.mjs \

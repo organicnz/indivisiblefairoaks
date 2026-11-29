@@ -1,0 +1,114 @@
+# Vercel deployment blocked (`DEPLOYMENT_DISABLED`)
+
+This runbook covers the case where the post-deploy smoke check reaches Vercel
+but never reaches the application, because Vercel has disabled the deployment
+at the account/team level. It is **not** a code failure and must not be handled
+by skipping, muting or weakening a check.
+
+## What the failure looks like
+
+Observed live on 2026-11-29 against the `organicnz` team's test deployment:
+
+```text
+$ curl -sSI https://test.indivisiblefairoaks.org/
+HTTP/2 402
+x-vercel-error: DEPLOYMENT_DISABLED
+content-type: text/plain; charset=utf-8
+
+$ curl -sS https://test.indivisiblefairoaks.org/
+Payment required
+
+DEPLOYMENT_DISABLED
+```
+
+The CI job `Vercel Deployment` reaches the
+`Smoke-check the voter payload boundary` step and exits with code **2**, with a
+step summary and an annotation titled:
+
+```text
+Vercel deployment blocked — DEPLOYMENT_DISABLED
+```
+
+The same job with a wrong/stale SHA exits **1** and says
+`Refusing to smoke a different build.` A bare 402 without the marker also
+exits **1**. Only the marker is treated as an owner-action block, so an
+application-level payment error cannot be excused as an account issue.
+
+## Blast radius
+
+The apex is not this deployment:
+
+```text
+https://indivisiblefairoaks.org/     302 → https://sites.google.com/indivisiblefairoaks.org/indivisiblefairoaks (200)
+https://www.indivisiblefairoaks.org/ 302 → same Google Sites page (200)
+https://test.indivisiblefairoaks.org/ 402 DEPLOYMENT_DISABLED
+```
+
+The affected surface is the Vercel-hosted test/staging deployment and the CI
+delivery check that verifies it. The public apex remained reachable through
+Google Sites at the time of the incident.
+
+## Cause
+
+Vercel has disabled the deployment for the `organicnz` team. The documented
+causes are an account usage limit, a plan restriction, or a billing/payment
+problem; Vercel's error page also says the fastest restoration is usually to
+resolve the plan or payment state:
+
+- <https://vercel.com/docs/errors/deployment_disabled>
+
+This lives in the Vercel account, not in this repository. No code change,
+redeploy of this repo, or CI change can clear it.
+
+## Owner action
+
+Someone with access to the `organicnz` Vercel team must:
+
+1. Open the Vercel dashboard for team `organicnz`.
+2. Go to **Settings → Billing/Usage**.
+3. Clear the usage cap, or update the payment method/plan.
+4. Redeploy `main` after the account is re-enabled.
+
+Do not disable the smoke check, mark it `continue-on-error`, or change the
+expected SHA to make the job green. That would hide both an unavailable deploy
+and any real regression behind it.
+
+## Confirm recovery
+
+Run these from the repository root after the account is restored and `main`
+has been redeployed:
+
+```bash
+curl -sSI https://test.indivisiblefairoaks.org/ | grep -iE '^HTTP/|^x-vercel-error:'
+# Expect HTTP 200 and no x-vercel-error header.
+
+bun scripts/smoke-archive-2026.mjs \
+  --site-url=https://test.indivisiblefairoaks.org \
+  --expect-sha="$(git rev-parse origin/main)"
+# Expect exit 0 and "Archive smoke check passed."
+```
+
+Then confirm the next `Vercel Deployment` job in the `CI` workflow is green
+and its summary names a matching live commit.
+
+If the host serves **200 with the wrong SHA**, the account block has cleared
+but the deploy is stale or broken: that is a code/deployment failure (exit 1),
+not an account block. Check the Vercel deployment and the
+`test.indivisiblefairoaks.org` alias.
+
+If the host serves **402 without `DEPLOYMENT_DISABLED`**, treat it as an
+ordinary application/deployment failure (exit 1); inspect the response and the
+application before assuming billing.
+
+## Where the classification lives
+
+- `scripts/smoke-archive-2026.mjs`
+  - `isVercelDeploymentBlock()` — exact `x-vercel-error: DEPLOYMENT_DISABLED`
+    marker on any status, or a 402 whose body carries the marker.
+  - `classifyDeploymentProbe()` — `ready` / `wrong-commit` /
+    `vercel-account-blocked` / `unavailable`.
+  - exit code **2** for the account block; the summary and annotation carry the
+    owner action and this runbook path.
+- `scripts/__tests__/smoke-archive-2026.test.mjs` — no-network tests for the
+  correct SHA, the wrong SHA, the 402/header block, the 402/body block, a 5xx
+  with the header, a bare 402, and the summary/annotation contents.

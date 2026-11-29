@@ -1,15 +1,23 @@
 // @vitest-environment node
 
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
   ARCHIVE_ITEMS,
+  classifyDeploymentProbe,
   DOCUMENTS,
+  EXIT_VERCEL_ACCOUNT_BLOCKED,
   inspectArchive,
   inspectVoterInfo,
+  isVercelDeploymentBlock,
   main,
   pathnameOf,
   sectionFor,
+  VERCEL_BLOCK_ERROR,
+  VERCEL_BLOCK_RUNBOOK,
 } from '../smoke-archive-2026.mjs';
 
 const OWNED = (slug) =>
@@ -156,6 +164,60 @@ describe('pathnameOf', () => {
   });
 });
 
+describe('classifyDeploymentProbe', () => {
+  const SHA = 'a'.repeat(40);
+
+  it('passes only the exact expected commit', () => {
+    expect(classifyDeploymentProbe({ status: 200, commit: SHA }, SHA)).toMatchObject({
+      outcome: 'ready',
+      commit: SHA,
+    });
+  });
+
+  it('keeps a stale 200 as a wrong-commit failure', () => {
+    expect(classifyDeploymentProbe({ status: 200, commit: 'b'.repeat(40) }, SHA)).toMatchObject({
+      outcome: 'wrong-commit',
+    });
+  });
+
+  it('classifies the Vercel header on 402 and on a structurally equivalent 5xx', () => {
+    expect(
+      classifyDeploymentProbe(
+        { status: 402, vercelError: VERCEL_BLOCK_ERROR, body: 'Payment required' },
+        SHA
+      )
+    ).toMatchObject({ outcome: 'vercel-account-blocked', status: 402 });
+    expect(
+      classifyDeploymentProbe(
+        { status: 503, vercelError: VERCEL_BLOCK_ERROR, body: 'unavailable' },
+        SHA
+      )
+    ).toMatchObject({ outcome: 'vercel-account-blocked', status: 503 });
+  });
+
+  it('does not excuse a bare 402', () => {
+    expect(
+      classifyDeploymentProbe({ status: 402, body: 'Payment required' }, SHA)
+    ).toMatchObject({ outcome: 'unavailable' });
+  });
+});
+
+describe('isVercelDeploymentBlock', () => {
+  it('accepts the exact header or a 402 body marker', () => {
+    expect(isVercelDeploymentBlock({ status: 402, vercelError: 'DEPLOYMENT_DISABLED' })).toBe(true);
+    expect(isVercelDeploymentBlock({ status: 402, body: 'Payment required\n\nDEPLOYMENT_DISABLED' })).toBe(
+      true
+    );
+  });
+
+  it('does not classify a plain 402 or an unrelated marker', () => {
+    expect(isVercelDeploymentBlock({ status: 402, body: 'Payment required' })).toBe(false);
+    expect(isVercelDeploymentBlock({ status: 402, vercelError: 'NOT_DEPLOYMENT_DISABLED' })).toBe(
+      false
+    );
+  });
+});
+
 describe('main', () => {
   const siteUrl = 'https://example.test';
   const SHA = 'a'.repeat(40);
@@ -168,13 +230,17 @@ describe('main', () => {
     linkStatus = 200,
     healthSha = SHA,
     healthStatus = 200,
+    healthVercelError = '',
+    healthBody,
   } = {}) {
     return async (url) => {
       if (url.endsWith('/api/health')) {
-        return new Response(JSON.stringify({ status: 'ok', deployment: { commit: healthSha } }), {
-          status: healthStatus,
-          headers: { 'content-type': 'application/json' },
-        });
+        const headers = { 'content-type': 'application/json' };
+        if (healthVercelError) headers['x-vercel-error'] = healthVercelError;
+        return new Response(
+          healthBody ?? JSON.stringify({ status: 'ok', deployment: { commit: healthSha } }),
+          { status: healthStatus, headers }
+        );
       }
       if (url.endsWith('/archive')) return new Response(archive, { status: 200 });
       if (url.endsWith('/voter-info')) return new Response(voter, { status: 200 });
@@ -235,9 +301,84 @@ describe('main', () => {
   });
 
   it('refuses to smoke a host serving a different commit', async () => {
+    const errors = [];
     const code = await main(
       [`--site-url=${siteUrl}`, `--expect-sha=${SHA}`, '--health-budget-ms=0'],
-      { ...FAST, fetch: fakeFetch({ healthSha: 'b'.repeat(40) }), log: () => {} }
+      {
+        ...FAST,
+        fetch: fakeFetch({ healthSha: 'b'.repeat(40) }),
+        log: () => {},
+        error: (line) => errors.push(line),
+      }
+    );
+    expect(code).toBe(1);
+    expect(errors.join('\n')).toContain('Refusing to smoke a different build.');
+  });
+
+  it('reports the Vercel account block as exit 2 with the owner action, summary and runbook', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'smoke-block-'));
+    const summaryPath = join(dir, 'summary.md');
+    const calls = [];
+    const errors = [];
+    try {
+      const code = await main(
+        [`--site-url=${siteUrl}`, `--expect-sha=${SHA}`, '--health-budget-ms=0'],
+        {
+          ...FAST,
+          fetch: async (url, init) => {
+            calls.push(url);
+            return fakeFetch({
+              healthStatus: 402,
+              healthVercelError: VERCEL_BLOCK_ERROR,
+            })(url, init);
+          },
+          log: () => {},
+          error: (line) => errors.push(line),
+          summaryPath,
+        }
+      );
+      expect(code).toBe(EXIT_VERCEL_ACCOUNT_BLOCKED);
+      expect(calls.every((url) => url.endsWith('/api/health'))).toBe(true);
+
+      const summary = await readFile(summaryPath, 'utf8');
+      expect(summary).toContain(`Vercel deployment blocked — ${VERCEL_BLOCK_ERROR}`);
+      expect(summary).toContain('x-vercel-error: DEPLOYMENT_DISABLED');
+      expect(summary).toContain('Settings → Billing/Usage');
+      expect(summary).toContain(VERCEL_BLOCK_RUNBOOK);
+      expect(errors.join('\n')).toContain('::error title=Vercel deployment blocked');
+      expect(errors.join('\n')).toContain(VERCEL_BLOCK_RUNBOOK);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('accepts the 402 body marker when the header is absent', async () => {
+    const code = await main(
+      [`--site-url=${siteUrl}`, `--expect-sha=${SHA}`, '--health-budget-ms=0'],
+      {
+        ...FAST,
+        fetch: fakeFetch({
+          healthStatus: 402,
+          healthBody: 'Payment required\n\nDEPLOYMENT_DISABLED\n',
+        }),
+        log: () => {},
+        error: () => {},
+        summaryPath: '',
+      }
+    );
+    expect(code).toBe(EXIT_VERCEL_ACCOUNT_BLOCKED);
+  });
+
+  it('does not treat a bare 402 as an account block', async () => {
+    const code = await main(
+      [`--site-url=${siteUrl}`, `--expect-sha=${SHA}`, '--health-budget-ms=0'],
+      {
+        ...FAST,
+        fetch: fakeFetch({ healthStatus: 402, healthBody: 'Payment required\n' }),
+        log: () => {},
+        error: () => {},
+        summaryPath: '',
+      }
     );
     expect(code).toBe(1);
   });
