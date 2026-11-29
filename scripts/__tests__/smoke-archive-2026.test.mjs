@@ -374,7 +374,9 @@ describe('main', () => {
     const summaryPath = join(dir, 'summary.md');
     const calls = [];
     try {
-      const code = await main([`--site-url=${siteUrl}`, '--block-only'], {
+      const code = await main(
+        [`--site-url=${siteUrl}`, '--block-only', `--summary-path=${summaryPath}`],
+        {
         ...FAST,
         fetch: async (url, init) => {
           calls.push(url);
@@ -385,8 +387,8 @@ describe('main', () => {
         },
         log: () => {},
         error: () => {},
-        summaryPath,
-      });
+        }
+      );
       expect(code).toBe(EXIT_VERCEL_ACCOUNT_BLOCKED);
       expect(calls).toEqual([`${siteUrl}/api/health`]);
       expect(await readFile(summaryPath, 'utf8')).toContain(

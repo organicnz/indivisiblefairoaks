@@ -569,6 +569,9 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   }
   const siteUrl = siteUrlArg.replace(/\/+$/, '');
   const expectSha = argv.find((arg) => arg.startsWith('--expect-sha='))?.slice('--expect-sha='.length);
+  const summaryPathArg = argv
+    .find((arg) => arg.startsWith('--summary-path='))
+    ?.slice('--summary-path='.length);
   const healthBudgetArg = argv
     .find((arg) => arg.startsWith('--health-budget-ms='))
     ?.slice('--health-budget-ms='.length);
@@ -578,6 +581,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   const error = deps.error ?? console.error;
   const sleep = deps.sleep ?? defaultSleep;
   const retryDelays = deps.retryDelays ?? RETRY_DELAYS_MS;
+  const summaryPath = deps.summaryPath ?? (summaryPathArg || undefined);
   const failures = [];
 
   const blockExit = async (response) => {
@@ -586,7 +590,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
       siteUrl,
       status: response.status,
       vercelError: response.vercelError,
-      summaryPath: deps.summaryPath,
+      summaryPath,
       log,
       error,
     });
@@ -606,7 +610,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
         siteUrl,
         status: probe.status,
         vercelError: probe.vercelError,
-        summaryPath: deps.summaryPath,
+          summaryPath,
         log,
         error,
       });
@@ -628,7 +632,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
           siteUrl,
           status: live.probe.status,
           vercelError: live.probe.vercelError,
-          summaryPath: deps.summaryPath,
+        summaryPath,
           log,
           error,
         });

@@ -784,7 +784,8 @@ jobs:
         run: |
           bun scripts/smoke-archive-2026.mjs \
             --site-url=${{ vars.NEXT_PUBLIC_SITE_URL }} \
-            --block-only
+            --block-only \
+            --summary-path="$GITHUB_STEP_SUMMARY"
 
       - name: Confirm the deployment
         env:
@@ -809,7 +810,8 @@ jobs:
         run: |
           bun scripts/smoke-archive-2026.mjs \
             --site-url=${{ vars.NEXT_PUBLIC_SITE_URL }} \
-            --expect-sha=${{ github.sha }}
+            --expect-sha=${{ github.sha }} \
+            --summary-path="$GITHUB_STEP_SUMMARY"
 
       # The step summary is the durable owner-action signal, but a reader who
       # only has the job log cannot otherwise see what the failed step wrote to
@@ -818,8 +820,12 @@ jobs:
       - name: Print the failure summary
         if: failure()
         run: |
+          echo "summary_path=${GITHUB_STEP_SUMMARY:-<unset>}"
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$GITHUB_STEP_SUMMARY" ]; then
+            wc -c "$GITHUB_STEP_SUMMARY"
             cat "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No GitHub step summary file was available for this job."
           fi
 
       # Every production deploy leaves its evidence: the scrubbed full build

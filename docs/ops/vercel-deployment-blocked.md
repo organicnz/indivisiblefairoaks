@@ -36,7 +36,9 @@ response, so it adds no gate on the normal path.
 
 On failure the job also prints the runner's actual `$GITHUB_STEP_SUMMARY` into
 the job log, so the owner-action block is auditable without a signed-in
-repository session.
+repository session. The workflow passes that path to the script explicitly, so
+the summary write does not depend on how the Bun process sees the runner's
+environment.
 
 The same job with a wrong/stale SHA exits **1** and says
 `Refusing to smoke a different build.` A bare 402 without the marker also
