@@ -40,10 +40,14 @@ export default defineConfig({
     // needs a DOM says so loudly rather than slowly.
     environment: 'node',
     globals: true,
-    // One fork, on purpose. Two measured 1.9× faster and peaked at 979–1 062 MiB
-    // of RSS — at or above this container's 1 024 MiB cap and above the 887 MiB
-    // the runner host has — so the gate stays single-process. The variants and
-    // their numbers are in docs/ci-runners.md, "The unit gate is one process".
+    // One fork, on purpose. Two are a real 2× faster — 54.5–59.0 s against
+    // 112.2 s — but every two-worker configuration measured a transient at or
+    // above the container's 1 024 MiB cap: 1 052 MiB in the default order, and
+    // 752–1 017 MiB with a sequencer that separates the visual-edit suites into
+    // a heavy lane and a buffer lane. The 887 MiB host cannot absorb that, and
+    // the buffers that hold the second worker are themselves 260–450 MiB. Full
+    // record, per-file profile and the rejected order: docs/ci-runners.md,
+    // "The unit gate is one process".
     fileParallelism: false,
     testTimeout: 30000,
     teardownTimeout: 60000,

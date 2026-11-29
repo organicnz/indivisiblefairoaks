@@ -312,6 +312,54 @@ window across files to save that is `isolate: false` under another name.
 So the config keeps one fork, and now says why. On this host the unit gate's
 lever is capacity, not configuration.
 
+### Two workers with a memory-aware order: 2× faster, still not shippable
+
+The next pass asked whether the transient heavy-heavy overlap could be ordered
+away. It can be reduced, not removed.
+
+Profiling the full suite under two forks with the JSON reporter gives per-file
+start and end times, and correlating them with a 0.2 s RSS sample names the
+spike exactly: at +16.3 s `VisualEditOverlay.composer.test.tsx` and
+`VisualComposerInspector.test.tsx` open together and take the tree from ~600
+to 1 058 MiB. Isolated runs (one file, one worker, coverage on) put the
+visual-edit group at 506–605 MiB, twenty DOM files at 313–449 MiB and node
+files at 190–288 MiB. Pair probes: heavy + heavy 994 MiB, heavy + node 740 MiB,
+heavy + `CRMPanel` 584 MiB, node + node 396 MiB.
+
+A custom `BaseSequencer` was built to pair each run of visual-edit files with a
+single long file that outlasts it, so the two workers separate into a heavy
+lane and a buffer lane. It is applied — the first six files start exactly as
+planned — and it is a real 2×. It is also still over the line:
+
+| Configuration (full suite) | Wall | Peak RSS |
+|---|---:|---:|
+| two forks, `--smol` on the workers | 60.8 s | 1 212 MiB |
+| two forks, memory-aware order, run 1 | 57.1 s | 752 MiB |
+| … same config, run 2 | 56.4 s | 1 017 MiB |
+| … same config, run 3 | 54.5 s | 896 MiB |
+
+The 896 MiB reading is a single 0.2 s sample at a handoff, and it is the point:
+the same configuration produced 752, 896 and 1 017 MiB on three runs. The cause
+is arithmetic rather than tuning. A buffer holds the other worker only if it is
+*longer* than the heavy run it covers, and every long file in this suite is
+itself heavy: `CRMPanel` 449 MiB, `CRMBroadcastComposer.history` 379 MiB,
+`crm-mutations` 263 MiB against a 9.6 s runtime. A buffer that outlasts a 3.8 s
+visual-edit file therefore adds ~450 MiB at the same moment — the 900 MiB
+handoff. Short node files are light but cannot hold a worker: both workers eat
+a block of them, and the heavy worker then starts its own next heavy.
+
+With 24.0 s of node work against 24.7 s of jsdom work and a 1.5× buffer
+requirement, there is not enough light time to cover every heavy file. That is
+a property of this suite, not of the sequencer, and it is why no two-worker
+configuration ships. The measured 2× is recorded here rather than bought with
+a transient that crosses the host's memory ceiling.
+
+The same margin shows from the other side. A re-run of the **single-fork**
+gate on the same workstation after an hour of profiling peaked at 836 MiB —
+below the cap, but only 51 MiB under it, with no second worker at all. This
+host is close to the line even single-process when it is busy; two processes
+need the headroom the numbers above do not leave.
+
 `next.config.ts` disables `turbopackFileSystemCacheForBuild` only for e2e builds.
 There is no warm `.next/cache` in a fresh CI container, and the persistent cache
 kept its snapshot resident: a cold build measured **2.87 GiB peak RSS** with it
