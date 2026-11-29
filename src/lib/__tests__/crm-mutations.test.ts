@@ -175,6 +175,39 @@ describe('CRM mutation failure paths', () => {
       });
     });
 
+    it('keeps the duplicate sentence when the follow-up lookup fails', async () => {
+      // The insert loses the race, then the read that would name the winner
+      // throws. A lookup failure must not replace the sentence the editor can
+      // act on with a raw database error.
+      tables.crm_contacts = {
+        rows: [],
+        insertError: { code: '23505', message: 'duplicate key' },
+      };
+      const base = createMockAdminClient(tables);
+      let contactReads = 0;
+      mockAdminClient.from.mockImplementation((table: string) => {
+        const builder = base.from(table);
+        if (table !== 'crm_contacts') return builder;
+        contactReads += 1;
+        if (contactReads === 2) {
+          // The second read is the lookup that would name the winner.
+          builder.select = () => {
+            throw new Error('lookup unavailable');
+          };
+        }
+        return builder;
+      });
+
+      const res = await saveCRMContact({ email: 'A@B.co', first_name: 'Robin' });
+
+      expect(res).toMatchObject({
+        success: false,
+        reason: 'duplicate_email',
+        error: 'That email already belongs to another constituent.',
+      });
+      expect(res.duplicateContact).toBeUndefined();
+    });
+
     it('returns the contact that won the race when the update hits the constraint', async () => {
       const validUuid = 'a1b2c3d4-e5f6-4a1b-8c2d-3e4f5a6b7c8d';
       // The insert path is covered above. An edit can lose the same race when
@@ -694,6 +727,40 @@ describe('CRM mutation failure paths', () => {
 
       expect(res).toMatchObject({ success: false, error: 'connection reset' });
       expect(mockAdminClient.rpc).not.toHaveBeenCalled();
+    });
+
+    it('audits a merge whose second read fails', async () => {
+      // The keep read succeeded and the remove read failed. The merge must not
+      // be reported as "both contacts must exist" — the database failed, and
+      // that is what the audit and the organizer are told.
+      const base = createMockAdminClient(tables);
+      let reads = 0;
+      mockAdminClient.from.mockImplementation((table: string) => {
+        const builder = base.from(table);
+        if (table !== 'crm_contacts') return builder;
+        reads += 1;
+        if (reads === 2) {
+          // The remove read, after the keep read has already succeeded.
+          builder.maybeSingle = async () => ({
+            data: null,
+            error: { message: 'remove read failed' },
+          });
+        }
+        return builder;
+      });
+      tables.crm_contacts = { rows: [{ id: 'keep-1', email: 'keep@example.org' }] };
+      tables.admin_audit_log = { rows: [] };
+
+      const res = await mergeCRMContacts({ keepId: 'keep-1', removeId: 'dup-1' });
+
+      expect(res).toEqual({ success: false, error: 'remove read failed' });
+      expect(tables.crm_contacts.rows).toHaveLength(1);
+      expect(tables.admin_audit_log.rows?.[0]).toMatchObject({
+        action: 'crm.contact.merge',
+        target_id: 'keep-1',
+        outcome: 'failure',
+        error: 'remove read failed',
+      });
     });
   });
 

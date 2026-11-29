@@ -559,6 +559,68 @@ describe('CRM Supabase S3 Storage Media & Edge Function API', () => {
       expect(mockStorageFrom.remove).not.toHaveBeenCalled();
     });
 
+    it('refuses a content/ asset only a saved broadcast references', async () => {
+      // Nothing in the page tables names this file, but a broadcast body does.
+      // Deleting it would break a message that was already sent and is the
+      // reason the broadcast table is consulted for content/ at all.
+      mockAdminClient.from.mockImplementation((table: string) => ({
+        select: vi.fn(() => ({
+          like: vi.fn(() => ({
+            limit: vi
+              .fn()
+              .mockResolvedValue(
+                table === 'crm_broadcasts'
+                  ? { data: [{ id: 'b1' }], error: null }
+                  : { data: [], error: null }
+              ),
+          })),
+          eq: vi.fn(() => ({
+            limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+          })),
+        })),
+      }));
+
+      const res = await deleteCRMMedia('content/sent-broadcast.jpg');
+
+      expect(res).toEqual({
+        success: false,
+        error: 'This image is still used in a saved broadcast and cannot be deleted yet.',
+      });
+      expect(mockStorageFrom.remove).not.toHaveBeenCalled();
+      expect(recordAdminAudit).toHaveBeenCalledWith(
+        mockAdminClient,
+        expect.objectContaining({
+          action: 'media.delete',
+          targetId: 'content/sent-broadcast.jpg',
+          outcome: 'denied',
+          error: expect.stringContaining('saved broadcast'),
+        })
+      );
+    });
+
+    it('audits a delete whose reference check throws', async () => {
+      // A thrown client error is not a refusal the caller can see, so the
+      // attempt still has to reach the audit log with the path it was for.
+      mockAdminClient.from.mockImplementation(() => {
+        throw new Error('database unavailable');
+      });
+
+      const res = await deleteCRMMedia('crm/stranded.jpg');
+
+      expect(res).toEqual({ success: false, error: 'database unavailable' });
+      expect(mockStorageFrom.remove).not.toHaveBeenCalled();
+      expect(recordAdminAudit).toHaveBeenCalledWith(
+        mockAdminClient,
+        expect.objectContaining({
+          action: 'media.delete',
+          targetId: 'crm/stranded.jpg',
+          targetLabel: 'stranded.jpg',
+          outcome: 'failure',
+          error: 'database unavailable',
+        })
+      );
+    });
+
     it('removes allowed crm/ assets no broadcast references', async () => {
       // `mediaReferenceReason` checks broadcasts + content + revisions for a
       // `crm/` path, so all three reads resolve empty here.

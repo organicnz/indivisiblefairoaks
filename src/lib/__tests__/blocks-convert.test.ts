@@ -132,6 +132,62 @@ describe('blocks convert', () => {
     expect(convertBlock(c, 'callout', { calloutTone: 'action' })).toBe(c);
   });
 
+  it('converts to code as plain text, with a placeholder when there is none', () => {
+    const p: Block = { id: 'p-code', type: 'paragraph', html: 'const <strong>x</strong> = 1;' };
+    expect(convertBlock(p, 'code')).toEqual({ id: 'p-code', type: 'code', text: 'const x = 1;' });
+
+    const empty: Block = { id: 'p-empty', type: 'divider' };
+    expect(convertBlock(empty, 'code')).toEqual({ id: 'p-empty', type: 'code', text: '// code' });
+  });
+
+  it('converts to image with the copy as alt text and caption', () => {
+    const h: Block = { id: 'h-img', type: 'heading', level: 2, html: 'March at the capitol' };
+
+    expect(convertBlock(h, 'image')).toEqual({
+      id: 'h-img',
+      type: 'image',
+      src: '',
+      alt: 'March at the capitol',
+      caption: 'March at the capitol',
+      width: null,
+      height: null,
+    });
+  });
+
+  it('converts to a table with the copy in the first body cell', () => {
+    const p: Block = { id: 'p-table', type: 'paragraph', html: '<em>Budget</em>' };
+
+    expect(convertBlock(p, 'table')).toEqual({
+      id: 'p-table',
+      type: 'table',
+      head: ['Column A', 'Column B'],
+      rows: [
+        ['Budget', 'Data'],
+        ['Row 2', 'Data'],
+      ],
+    });
+  });
+
+  it('drops content for a divider and keeps the raw markup for unsupported', () => {
+    const q: Block = { id: 'q1', type: 'quote', html: '<p>Legacy markup</p>' };
+
+    expect(convertBlock(q, 'divider')).toEqual({ id: 'q1', type: 'divider' });
+    // Unsupported exists so a legacy payload survives a round trip; flattening
+    // it to stripped text would discard the thing it is preserving.
+    expect(convertBlock(q, 'unsupported')).toEqual({
+      id: 'q1',
+      type: 'unsupported',
+      html: '<p>Legacy markup</p>',
+    });
+
+    const empty: Block = { id: 'q2', type: 'divider' };
+    expect(convertBlock(empty, 'unsupported')).toEqual({
+      id: 'q2',
+      type: 'unsupported',
+      html: 'Content',
+    });
+  });
+
   it('handles empty text with sensible fallbacks', () => {
     const div: Block = { id: 'd1', type: 'divider' };
     const p = convertBlock(div, 'paragraph');

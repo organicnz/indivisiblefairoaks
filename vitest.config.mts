@@ -354,20 +354,58 @@ export default defineConfig({
 
         /**
          * The contact writes' failure half: the duplicate-email race on an
-         * edit, a delete the database refuses (audited, row kept), and the
-         * bulk preview's runtime validation. Two lines stay uncovered by
-         * design or by mock limit: the defensive catch around the duplicate
-         * lookup, and the merge's second-read error, which cannot be isolated
-         * because both reads filter the same column.
+         * edit, a delete the database refuses (audited, row kept), the bulk
+         * preview's runtime validation, a duplicate lookup that itself
+         * throws, and a merge whose second read fails.
+         *
+         * The last two were recorded here as unreachable — the first as
+         * defensive, the second because the row mock keys errors on filters
+         * and both merge reads filter `id`. Both verdicts were wrong: a client
+         * that fails exactly one call reaches them, and the tests now pin
+         * that the duplicate sentence survives a failed lookup and the merge
+         * audits the read error instead of claiming a missing contact.
          */
         'src/lib/actions/crm/contacts-write.ts': {
-          // 98.28 statements / 88.96 branches / 100 functions / 99.30 lines
-          // as the coverage map counts them; the floor sits at the measured
-          // whole number, not at lcov's slightly different denominator.
+          // 98.92 statements as the coverage map counts them, and 100 lines.
+          // lcov reports 100 statements for the same run; the two count the
+          // denominator differently, so the floor follows the gate.
           statements: 98,
-          branches: 88,
+          branches: 89,
           functions: 100,
-          lines: 99,
+          lines: 100,
+        },
+
+        /**
+         * Image deletion. Two branches were untested: an asset that only a
+         * saved broadcast references (the page tables are empty, so the
+         * generic "still used" refusal would name the wrong reason), and an
+         * unexpected throw during the reference check, which must still be
+         * audited against the path. Both now assert the exact refusal and the
+         * audit row. The two uncovered lines are the upload action's outer
+         * catch and the folder fallthrough, which the folder guard above it
+         * makes unreachable.
+         */
+        'src/lib/actions/crm/media.ts': {
+          statements: 97,
+          branches: 84,
+          functions: 100,
+          lines: 98,
+        },
+
+        /**
+         * Legacy block conversion. Every target type's return was untested
+         * except the handful the editor exercises interactively, so a legacy
+         * payload could convert in the suite only for those. All five now
+         * assert their exact output, including the code placeholder and the
+         * `Content` fallback for an empty unsupported block. The remaining
+         * branch coverage is on defensive `||` defaults inside otherwise
+         * covered conversions, not on the conversions themselves.
+         */
+        'src/lib/blocks/convert.ts': {
+          statements: 100,
+          branches: 93,
+          functions: 100,
+          lines: 100,
         },
 
         /**
