@@ -162,6 +162,31 @@ describe('previewBulkCRMContactUpdate', () => {
     expect(mockAdminClient.from).not.toHaveBeenCalled();
   });
 
+  it('refuses a value outside the schema, not just an ambiguous plan', async () => {
+    // The union types are a compile-time promise about the caller, and this is
+    // a server action: the payload arrives as JSON. Each of these is a value
+    // the form cannot produce and a hand-written request can.
+    const invalidStatus = await previewBulkCRMContactUpdate({
+      contactIds: ['c1'],
+      status: 'not-a-status' as never,
+    });
+    expect(invalidStatus).toEqual({ success: false, error: 'Invalid status' });
+
+    const invalidConsent = await previewBulkCRMContactUpdate({
+      contactIds: ['c1'],
+      consent: 'maybe' as never,
+    });
+    expect(invalidConsent).toEqual({ success: false, error: 'Invalid consent value' });
+
+    const blankDistrict = await previewBulkCRMContactUpdate({
+      contactIds: ['c1'],
+      district: '   ',
+    });
+    expect(blankDistrict).toEqual({ success: false, error: 'District is required' });
+
+    expect(mockAdminClient.from).not.toHaveBeenCalled();
+  });
+
   it('surfaces a read failure instead of showing an empty distribution', async () => {
     tables.crm_contacts = { rows: [], error: { message: 'connection reset' } };
 

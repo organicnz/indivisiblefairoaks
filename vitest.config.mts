@@ -335,6 +335,42 @@ export default defineConfig({
         },
 
         /**
+         * The direct-email ledger's race paths, measured 2026-11-29: an
+         * invalid idempotency key, an unreadable ledger, a retry whose contact
+         * is gone, a failed claim, a lost claim and a duplicate insert. Each
+         * now fails or reports in-progress before Resend is called, which is
+         * the property those branches exist for.
+         *
+         * The single uncovered statement is the `!created.data` guard. It is
+         * unreachable through PostgREST: a zero-row `.single()` is a PGRST116
+         * error, so the error branch above it runs instead.
+         */
+        'src/lib/actions/crm/direct-email.ts': {
+          statements: 97,
+          branches: 95,
+          functions: 100,
+          lines: 98,
+        },
+
+        /**
+         * The contact writes' failure half: the duplicate-email race on an
+         * edit, a delete the database refuses (audited, row kept), and the
+         * bulk preview's runtime validation. Two lines stay uncovered by
+         * design or by mock limit: the defensive catch around the duplicate
+         * lookup, and the merge's second-read error, which cannot be isolated
+         * because both reads filter the same column.
+         */
+        'src/lib/actions/crm/contacts-write.ts': {
+          // 98.28 statements / 88.96 branches / 100 functions / 99.30 lines
+          // as the coverage map counts them; the floor sits at the measured
+          // whole number, not at lcov's slightly different denominator.
+          statements: 98,
+          branches: 88,
+          functions: 100,
+          lines: 99,
+        },
+
+        /**
          * `theme.ts` had no floor of its own, and the group above could not
          * give it one: that entry is an aggregate over every non-ratchet
          * file, so a pure module could sit at 81% and the gate stayed green.

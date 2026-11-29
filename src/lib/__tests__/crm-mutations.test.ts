@@ -175,6 +175,30 @@ describe('CRM mutation failure paths', () => {
       });
     });
 
+    it('returns the contact that won the race when the update hits the constraint', async () => {
+      const validUuid = 'a1b2c3d4-e5f6-4a1b-8c2d-3e4f5a6b7c8d';
+      // The insert path is covered above. An edit can lose the same race when
+      // another organizer re-keys a contact between this one's read and write,
+      // and the editor needs the same Open/Merge answer rather than a Postgres
+      // code it cannot act on.
+      tables.crm_contacts = {
+        rows: [
+          { id: validUuid, email: 'old@example.com', updated_at: null },
+          { id: 'race-winner', email: 'new@example.com' },
+        ],
+        updateError: { code: '23505', message: 'duplicate key' },
+      };
+
+      const res = await saveCRMContact({ id: validUuid, email: 'New@Example.com' });
+
+      expect(res).toMatchObject({
+        success: false,
+        reason: 'duplicate_email',
+        error: 'That email already belongs to another constituent.',
+        duplicateContact: { id: 'race-winner', email: 'new@example.com' },
+      });
+    });
+
     it('warns when an updated contact could not be audited', async () => {
       const validUuid = 'a1b2c3d4-e5f6-4a1b-8c2d-3e4f5a6b7c8d';
       tables.crm_contacts = {
@@ -277,6 +301,33 @@ describe('CRM mutation failure paths', () => {
       const res = await deleteCRMContact('11111111-2222-4333-8444-555555555555');
       expect(res.success).toBe(false);
       expect(res.error).toBe('fk violation');
+    });
+
+    it('audits a delete the database refused and keeps the row', async () => {
+      const id = '11111111-2222-4333-8444-555555555555';
+      // The read finds the contact and the delete is refused — an FK still
+      // points at it. The failure has to be audited like any other delete
+      // attempt: reporting success would tell the organizer a live row is gone.
+      tables.crm_contacts = {
+        rows: [{ id, email: 'robin@example.org' }],
+        deleteError: { message: 'update or delete violates foreign key constraint' },
+      };
+      tables.admin_audit_log = { rows: [] };
+
+      const res = await deleteCRMContact(id);
+
+      expect(res).toEqual({
+        success: false,
+        error: 'update or delete violates foreign key constraint',
+      });
+      expect(tables.crm_contacts.rows).toHaveLength(1);
+      expect(tables.admin_audit_log.rows?.[0]).toMatchObject({
+        action: 'crm.contact.delete',
+        target_id: id,
+        outcome: 'failure',
+        error: 'update or delete violates foreign key constraint',
+        before: { id, email: 'robin@example.org' },
+      });
     });
 
     it('deletes cleanly, and the row is actually gone afterwards', async () => {
@@ -662,6 +713,138 @@ describe('CRM mutation failure paths', () => {
       seq += 1;
       session.adminUserId = `admin-user-send-${seq}`;
     };
+
+    const SEND_KEY = '44444444-5555-4666-8777-888888888888';
+
+    /** A ledger row shaped like the one `createDirectEmailSend` writes. */
+    const ledgerRow = (overrides: Record<string, unknown> = {}) => ({
+      id: 'send-1',
+      idempotency_key: SEND_KEY,
+      contact_id: 'c1',
+      actor_user_id: 'admin-user-send-fixture',
+      recipient_email: 'a@b.co',
+      subject: 'Hi',
+      message: 'There',
+      status: 'pending',
+      provider_id: null,
+      provider_status: null,
+      error: null,
+      attempts: 1,
+      // Older than the two-minute lease, so a retry may reclaim it.
+      started_at: new Date(Date.now() - 3 * 60_000).toISOString(),
+      accepted_at: null,
+      created_at: new Date(Date.now() - 3 * 60_000).toISOString(),
+      updated_at: new Date(Date.now() - 3 * 60_000).toISOString(),
+      ...overrides,
+    });
+
+    const sendWithKey = (idempotencyKey: string = SEND_KEY) =>
+      sendCRMDirectEmail({
+        contactId: 'c1',
+        subject: 'Hi',
+        message: 'There',
+        idempotencyKey,
+      });
+
+    it('refuses a key that cannot identify a retry', async () => {
+      freshAdmin();
+
+      const res = await sendWithKey('retry-1');
+
+      // The key is the deduplication contract with Resend. A value that is not
+      // a UUID would be accepted by the provider and deduplicate nothing, so a
+      // retry after a timeout would send a second copy.
+      expect(res).toEqual({ success: false, error: 'A valid idempotency key is required' });
+      expect(tables.crm_direct_email_sends.rows).toHaveLength(0);
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('refuses to send when the ledger cannot be read', async () => {
+      freshAdmin();
+      tables.crm_direct_email_sends = { rows: [], error: { message: 'ledger offline' } };
+
+      const res = await sendWithKey();
+
+      // Sending without the ledger would defeat its whole purpose: the row is
+      // what stops a retry from mailing the same person twice.
+      expect(res).toEqual({
+        success: false,
+        error: 'Could not check the email send ledger: ledger offline',
+      });
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('reports a retry whose contact has since been removed', async () => {
+      freshAdmin();
+      // A definite rejection keeps the row retry-safe; the contact foreign key
+      // was then cleared, so there is nobody left to mail.
+      tables.crm_direct_email_sends = {
+        rows: [ledgerRow({ status: 'failed', contact_id: null, provider_status: 422 })],
+      };
+
+      const res = await sendWithKey();
+
+      expect(res).toEqual({
+        success: false,
+        error: 'The contact for this send no longer exists',
+      });
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('refuses to resume an attempt it cannot claim', async () => {
+      freshAdmin();
+      tables.crm_contacts = { rows: [{ id: 'c1', email: 'a@b.co', do_not_email: false }] };
+      tables.crm_direct_email_sends = {
+        rows: [ledgerRow()],
+        updateError: { message: 'claim unavailable' },
+      };
+
+      const res = await sendWithKey();
+
+      // A failed claim means this request does not own the attempt. Calling
+      // Resend anyway would race the owner for the same idempotency key.
+      expect(res).toEqual({
+        success: false,
+        error: 'Could not resume this email send: claim unavailable',
+      });
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('reports in-progress when another request claims the stale attempt first', async () => {
+      freshAdmin();
+      tables.crm_contacts = { rows: [{ id: 'c1', email: 'a@b.co', do_not_email: false }] };
+      tables.crm_direct_email_sends = {
+        rows: [ledgerRow()],
+        // The conditional update matched the row the mock read, but the real
+        // second request loses the race and gets no row back.
+        omitUpdateResponseIds: ['send-1'],
+      };
+
+      const res = await sendWithKey();
+
+      expect(res.success).toBe(true);
+      expect(res.warning).toMatch(/already being sent/i);
+      expect(res.requiresReconcile).toBe(true);
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('reports in-progress when a concurrent submit wins the insert', async () => {
+      freshAdmin();
+      tables.crm_contacts = { rows: [{ id: 'c1', email: 'a@b.co', do_not_email: false }] };
+      tables.crm_direct_email_sends = {
+        rows: [],
+        insertError: { code: '23505', message: 'duplicate key value violates unique constraint' },
+      };
+
+      const res = await sendWithKey();
+
+      // The winner's provider call is the only one. Reporting a duplicate as a
+      // failure would invite the organizer to retry a send that is in flight.
+      expect(res.success).toBe(true);
+      expect(res.warning).toMatch(/already being sent/i);
+      expect(res.requiresReconcile).toBe(true);
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
 
     it('refuses to send to someone who opted out', async () => {
       freshAdmin();
