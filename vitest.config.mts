@@ -218,7 +218,9 @@ export default defineConfig({
       // else. Naming both globs makes the split explicit and lets the stricter
       // number actually apply.
       //
-      // Aligned with the lefthook pre-push coverage gate (90%).
+      // Aligned with the CI coverage gate in `.github/workflows/ci.yml` (90%).
+      // The pre-push hook runs `vitest --run` without coverage, deliberately:
+      // it is the CI job that owns this check.
       thresholds: {
         // Everything except `crm.ts` and `content.ts`, which are on the
         // ratchets below.
@@ -330,6 +332,27 @@ export default defineConfig({
           branches: 90,
           functions: 90,
           lines: 90,
+        },
+
+        /**
+         * `theme.ts` had no floor of its own, and the group above could not
+         * give it one: that entry is an aggregate over every non-ratchet
+         * file, so a pure module could sit at 81% and the gate stayed green.
+         *
+         * Measured 2026-11-29 before its tests: 81.57 statements / 70.73
+         * branches / 78.57 functions / 81.48 lines. The missing 20 lines were
+         * the parts that only a browser exercises — the `theme-color` meta
+         * repaint, the per-mode vibration patterns, the suspended-context
+         * resume, the system chord, the stereo-panner clamp, and the graph's
+         * close. All of them are now pinned, and the floor is set at the
+         * measured result rather than at the old number, so a regression in
+         * any of them fails the gate instead of moving an aggregate by 0.1.
+         */
+        'src/lib/theme.ts': {
+          statements: 99,
+          branches: 90,
+          functions: 100,
+          lines: 99,
         },
       },
     },

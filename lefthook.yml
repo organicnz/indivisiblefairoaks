@@ -8,7 +8,8 @@
     # suppress-count baseline: 31  (checked in pre-push; composition is
     # documented beside the BASELINE below)
 
-# coverage threshold     : 90% (checked in pre-push + vitest.config.mts)
+# coverage threshold     : 90% (checked in CI + vitest.config.mts; pre-push
+#                          runs the suite without coverage, on purpose)
 # env contract           : every code-referenced env var exists in .env.example
 # lockfile contract      : package.json and bun.lock must move together
 # deps contract          : all non-optional peerDependencies must be satisfied

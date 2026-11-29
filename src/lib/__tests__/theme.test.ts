@@ -200,6 +200,26 @@ describe('applyThemeAttribute', () => {
     expect(style.colorScheme).toBe('light');
     expect(toggle).toHaveBeenCalledWith('dark', false);
   });
+
+  it('repaints every theme-color meta tag', () => {
+    // The browser paints its address bar from these after hydration, so a
+    // stale tag is a light chrome around a dark page. Real metas, not a stub:
+    // the query is part of what is being tested.
+    const metas = ['first', 'second'].map(() => {
+      const meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      document.head.appendChild(meta);
+      return meta;
+    });
+    try {
+      applyThemeAttribute({ setAttribute: vi.fn() }, 'dark');
+      expect(metas.map((meta) => meta.getAttribute('content'))).toEqual(['#16305c', '#16305c']);
+      applyThemeAttribute({ setAttribute: vi.fn() }, 'light');
+      expect(metas.map((meta) => meta.getAttribute('content'))).toEqual(['#eef4ff', '#eef4ff']);
+    } finally {
+      for (const meta of metas) meta.remove();
+    }
+  });
 });
 
 describe('themeBootstrapScript', () => {
@@ -326,6 +346,170 @@ describe('playThemeHaptic', () => {
     try {
       playThemeHaptic('dark', 'dark');
       expect(MockAudioContext).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  /** A recording Web Audio graph: every node and every call the haptic makes. */
+  function audioGraph({
+    filterNode = true,
+    state = 'running' as AudioContextState,
+  }: {
+    filterNode?: boolean;
+    state?: AudioContextState;
+  } = {}) {
+    const osc = {
+      type: '',
+      frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+      onended: null as (() => void) | null,
+    };
+    const gain = {
+      gain: {
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
+      },
+      connect: vi.fn(),
+    };
+    const filter = {
+      type: '',
+      frequency: { setValueAtTime: vi.fn() },
+      Q: { setValueAtTime: vi.fn() },
+      connect: vi.fn(),
+    };
+    const panner = { pan: { setValueAtTime: vi.fn() }, connect: vi.fn() };
+    const ctx = {
+      currentTime: 0,
+      destination: {},
+      resume: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      createOscillator: vi.fn(() => osc),
+      createGain: vi.fn(() => gain),
+      createStereoPanner: vi.fn(() => panner),
+    };
+    class MockAudioContext {
+      currentTime = ctx.currentTime;
+      state = state;
+      destination = ctx.destination;
+      resume = ctx.resume;
+      close = ctx.close;
+      createOscillator = ctx.createOscillator;
+      createGain = ctx.createGain;
+      // Setting this to `undefined` is how a browser without the node looks to
+      // the feature test in `playThemeHaptic`.
+      createBiquadFilter = filterNode ? vi.fn(() => filter) : undefined;
+      createStereoPanner = ctx.createStereoPanner;
+    }
+    return { osc, gain, filter, panner, ctx, MockAudioContext };
+  }
+
+  it('plays the system chord, pans to the pointer, resumes, and closes on end', () => {
+    const { osc, panner, ctx, MockAudioContext } = audioGraph({ state: 'suspended' });
+    const vibrate = vi.fn();
+    vi.stubGlobal('AudioContext', MockAudioContext);
+    vi.stubGlobal('navigator', { vibrate });
+    try {
+      // Dead centre is the one pan value that does not depend on the viewport.
+      playThemeHaptic('system', 'dark', { x: window.innerWidth / 2 });
+
+      // A suspended context is the browser's autoplay policy, not a failure.
+      expect(ctx.resume).toHaveBeenCalledTimes(1);
+
+      // The system chord is its own pair of ramps, not a fallthrough to light.
+      expect(osc.frequency.setValueAtTime).toHaveBeenCalledWith(800, 0);
+      expect(osc.frequency.exponentialRampToValueAtTime).toHaveBeenCalledWith(1100, 0.042);
+      expect(osc.frequency.setValueAtTime).toHaveBeenCalledWith(1064, 0);
+      expect(osc.frequency.exponentialRampToValueAtTime).toHaveBeenCalledWith(1463, 0.042);
+
+      // Centre pans to 0, and the panner is spliced in before the destination.
+      expect(panner.pan.setValueAtTime).toHaveBeenCalledWith(0, 0);
+      expect(panner.connect).toHaveBeenCalledWith(ctx.destination);
+      expect(vibrate).toHaveBeenCalledWith([8, 25, 8]);
+
+      osc.onended?.();
+      expect(ctx.close).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('clamps panning to the audible field at both edges', () => {
+    const { panner, MockAudioContext } = audioGraph();
+    vi.stubGlobal('AudioContext', MockAudioContext);
+    try {
+      playThemeHaptic('light', 'light', { x: window.innerWidth * 100 });
+      expect(panner.pan.setValueAtTime).toHaveBeenLastCalledWith(0.85, 0);
+      playThemeHaptic('light', 'light', { x: -window.innerWidth * 100 });
+      expect(panner.pan.setValueAtTime).toHaveBeenLastCalledWith(-0.85, 0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('maps each mode to its vibration pattern and survives a blocked vibrator', () => {
+    const vibrate = vi.fn();
+    vi.stubGlobal('navigator', { vibrate });
+    try {
+      // No AudioContext is stubbed here: the haptic half still has to run.
+      playThemeHaptic('light', 'light');
+      expect(vibrate).toHaveBeenLastCalledWith(10);
+      playThemeHaptic('dark', 'dark');
+      expect(vibrate).toHaveBeenLastCalledWith(15);
+
+      // Some browsers expose `vibrate` and refuse the call; that is not an
+      // error the page should see.
+      vibrate.mockImplementation(() => {
+        throw new Error('vibration blocked by user agent');
+      });
+      expect(() => playThemeHaptic('system', 'light')).not.toThrow();
+      expect(vibrate).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('falls back to webkitAudioContext and routes without a filter node', () => {
+    const { gain, ctx, MockAudioContext } = audioGraph({ filterNode: false });
+    vi.stubGlobal('AudioContext', undefined);
+    vi.stubGlobal('webkitAudioContext', MockAudioContext);
+    try {
+      playThemeHaptic('dark', 'dark');
+      // No filter means the gain is the source that reaches the destination.
+      expect(gain.connect).toHaveBeenCalledWith(ctx.destination);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('swallows a close rejection when the context is already gone', async () => {
+    const { osc, ctx, MockAudioContext } = audioGraph();
+    ctx.close.mockRejectedValueOnce(new Error('context already closed'));
+    vi.stubGlobal('AudioContext', MockAudioContext);
+    try {
+      playThemeHaptic('dark', 'dark');
+      osc.onended?.();
+      // Let the rejection reach the .catch that is the point of the test.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(ctx.close).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('degrades silently when the audio graph cannot be constructed', () => {
+    class BrokenAudioContext {
+      currentTime = 0;
+      createOscillator() {
+        throw new Error('audio hardware unavailable');
+      }
+    }
+    vi.stubGlobal('AudioContext', BrokenAudioContext);
+    try {
+      expect(() => playThemeHaptic('dark', 'dark')).not.toThrow();
     } finally {
       vi.unstubAllGlobals();
     }
