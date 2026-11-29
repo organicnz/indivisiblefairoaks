@@ -348,6 +348,16 @@ const HTML_SANITIZE_OPTIONS: IOptions = {
       tagName: 'a',
       attribs: attribs.target === '_blank' ? { ...attribs, rel: 'noopener noreferrer' } : attribs,
     }),
+    // Inline styles and WordPress class names are rewritten here, on the
+    // parsed attribute map, rather than by regexes over the source document.
+    // The source-level passes this replaces matched attribute-shaped *prose*:
+    // a paragraph ending `style=` lost its closing tag and published as
+    // `style&gt;`, `class="wp-block"` written in a sentence was deleted along
+    // with the words around it, and a class value could even span sibling
+    // elements. A text node cannot carry an attribute, so the parser is the
+    // only place this work is safe. It also catches unquoted `class=wp-x`,
+    // which the source regexes never did.
+    '*': sanitizeElementAttributes,
   },
 };
 
@@ -484,6 +494,56 @@ function cleanStyleDeclarations(style: string): string {
       return true;
     })
     .join('; ');
+}
+
+/** WordPress-generated class names that carry no meaning outside the WP theme. */
+function isLegacyWordPressClass(className: string): boolean {
+  return (
+    className.startsWith('wp-') ||
+    className.startsWith('elementor-') ||
+    className.startsWith('freshio-') ||
+    className === 'woocommerce' ||
+    className.startsWith('yith-')
+  );
+}
+
+/**
+ * Normalizes the style and class attributes of one parsed tag.
+ *
+ * Runs from `transformTags`' wildcard, so it only ever sees attributes the
+ * parser actually found on an element. The regexes this replaces ran over the
+ * whole document and treated attribute-shaped text as markup: a paragraph
+ * ending in `style=` lost its closing tag and published as `0&gt;`, and
+ * `class="wp-block"` mentioned in a sentence was deleted with the surrounding
+ * words. Neither is possible here — text nodes are not attributes.
+ *
+ * Doing this after parsing also makes the rewrite complete and precise in two
+ * ways the source regexes were not: an unquoted `class=wp-x` is filtered, and
+ * a `class`/`style`-shaped string inside another attribute's quoted value
+ * (a `title`, say) is left alone.
+ */
+function sanitizeElementAttributes(tagName: string, attribs: Record<string, string>) {
+  const sanitized: Record<string, string> = {};
+
+  for (const [name, value] of Object.entries(attribs)) {
+    if (name === 'style') {
+      const style = cleanStyleDeclarations(value);
+      if (style) sanitized[name] = style;
+      continue;
+    }
+    if (name === 'class') {
+      const classes = value
+        .split(/\s+/)
+        .filter((className) => className.length > 0 && !isLegacyWordPressClass(className))
+        .join(' ')
+        .trim();
+      if (classes) sanitized[name] = classes;
+      continue;
+    }
+    sanitized[name] = value;
+  }
+
+  return { tagName, attribs: sanitized };
 }
 
 /**
@@ -650,7 +710,7 @@ export function sanitizeWPContent(html: string): string {
     // 5. Remove blocks of 3+ consecutive links
     clean = clean.replace(/(<a\s[^>]*?>[\s\S]*?<\/a>\s*){3,}/gi, '');
 
-    // 6. Remove JavaScript event handlers and sanitize inline style attributes.
+    // 6. Remove JavaScript event handlers.
     // Unquoted (onload=alert(1), onload=`alert(1)`) previously bypassed the filter.
     //
     // Only tags are rewritten. Applied to the whole document, the handler
@@ -664,46 +724,15 @@ export function sanitizeWPContent(html: string): string {
     clean = clean.replace(/<[^>]*>/g, (tag) =>
       tag.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|`[^`]*`|[^\s>]+)/gi, '')
     );
-    clean = clean.replace(
-      /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`|([^\s>]+))/gi,
-      (_match, q1, q2, q3, unq) => {
-        const raw = q1 ?? q2 ?? q3 ?? unq ?? '';
-        const sanitized = cleanStyleDeclarations(raw);
-        return sanitized ? ` style="${sanitized}"` : '';
-      }
-    );
 
-    // 7. Remove WordPress class names (wp-, elementor-, freshio-, woocommerce, yith-)
-    clean = clean.replace(/\bclass\s*=\s*"([^"]*)"/gi, (_match, classValue: string) => {
-      const filtered = classValue
-        .split(/\s+/)
-        .filter(
-          (cls) =>
-            !cls.startsWith('wp-') &&
-            !cls.startsWith('elementor-') &&
-            !cls.startsWith('freshio-') &&
-            cls !== 'woocommerce' &&
-            !cls.startsWith('yith-')
-        )
-        .join(' ')
-        .trim();
-      return filtered ? `class="${filtered}"` : '';
-    });
-    clean = clean.replace(/\bclass\s*=\s*'([^']*)'/gi, (_match, classValue: string) => {
-      const filtered = classValue
-        .split(/\s+/)
-        .filter(
-          (cls) =>
-            !cls.startsWith('wp-') &&
-            !cls.startsWith('elementor-') &&
-            !cls.startsWith('freshio-') &&
-            cls !== 'woocommerce' &&
-            !cls.startsWith('yith-')
-        )
-        .join(' ')
-        .trim();
-      return filtered ? `class="${filtered}"` : '';
-    });
+    // 7. Inline styles and WordPress class names are normalized on the parsed
+    // tag, not here — see `sanitizeElementAttributes` in
+    // `HTML_SANITIZE_OPTIONS`. The source-level regexes this replaces matched
+    // attribute-shaped prose anywhere in the document: `0 style=` consumed
+    // its own closing tag and published as `0&gt;`, `class="wp-block"` in a
+    // sentence was deleted with the words around it, and a class value could
+    // span sibling elements. A parsed tag is the only place an attribute
+    // exists.
 
     // 8. Remove empty paragraphs
     clean = clean.replace(/<p>\s*<\/p>/g, '');

@@ -60,6 +60,54 @@ describe('sanitizeWPContent() — unquoted attribute bypasses', () => {
   });
 });
 
+describe('sanitizeWPContent() — attribute-shaped prose is text', () => {
+  it('does not treat style-shaped text in content as an attribute', () => {
+    // The same text-corruption class as the handler fix above. The style pass
+    // ran over the whole document, so the unquoted-value branch consumed the
+    // closing tag and the serializer stored a bare `>` as an entity.
+    expect(sanitizeWPContent('<p>0 style=</p>')).toBe('<p>0 style=</p>');
+    expect(sanitizeWPContent('<p>set style=size</p>')).toBe('<p>set style=size</p>');
+  });
+
+  it('does not treat class-shaped text in content as an attribute', () => {
+    expect(sanitizeWPContent('<p>Add class="wp-block" here</p>')).toBe(
+      '<p>Add class="wp-block" here</p>'
+    );
+  });
+
+  it('does not let class-shaped text span sibling elements', () => {
+    // The whole-document class regex matched from `class="` in one paragraph
+    // to the next `"` in a sibling, deleting everything between them.
+    expect(sanitizeWPContent('<p>Use class="wp-x</p><p>y" for it</p>')).toBe(
+      '<p>Use class="wp-x</p><p>y" for it</p>'
+    );
+  });
+
+  it('does not rewrite attribute-shaped text inside another attribute', () => {
+    expect(sanitizeWPContent('<p title="use style=x here">ok</p>')).toBe(
+      '<p title="use style=x here">ok</p>'
+    );
+    expect(sanitizeWPContent('<p title=\'use class="wp-x" here\'>ok</p>')).toBe(
+      '<p title="use class=&quot;wp-x&quot; here">ok</p>'
+    );
+  });
+
+  it('still strips dangerous styles after another attribute contains >', () => {
+    // The parser sees the whole quoted value, so moving the pass after parsing
+    // does not narrow style protection to tags with a `>`-free attribute list.
+    expect(sanitizeWPContent('<p title="a > b" style="position:fixed">x</p>')).toBe(
+      '<p title="a &gt; b">x</p>'
+    );
+  });
+
+  it('still filters WordPress classes on real tags, including unquoted ones', () => {
+    expect(sanitizeWPContent('<p class="wp-block custom">ok</p>')).toBe('<p class="custom">ok</p>');
+    expect(sanitizeWPContent('<p class=wp-x>ok</p>')).toBe('<p>ok</p>');
+    expect(sanitizeWPContent('<p class="">x</p>')).toBe('<p>x</p>');
+    expect(sanitizeWPContent('<p style="">x</p>')).toBe('<p>x</p>');
+  });
+});
+
 describe('sanitizeWPContent() — protocol-relative links', () => {
   it('drops untrusted protocol-relative links', () => {
     expect(sanitizeWPContent('<a href=//evil.com>x</a>')).toBe('');
