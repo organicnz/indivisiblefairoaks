@@ -34,6 +34,10 @@ The preflight runs before `Confirm the deployment` because that verifier probes
 the smoke step. It uses the same classifier and exits 0 for every non-block
 response, so it adds no gate on the normal path.
 
+On failure the job also prints the runner's actual `$GITHUB_STEP_SUMMARY` into
+the job log, so the owner-action block is auditable without a signed-in
+repository session.
+
 The same job with a wrong/stale SHA exits **1** and says
 `Refusing to smoke a different build.` A bare 402 without the marker also
 exits **1**. Only the marker is treated as an owner-action block, so an

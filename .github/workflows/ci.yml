@@ -811,6 +811,17 @@ jobs:
             --site-url=${{ vars.NEXT_PUBLIC_SITE_URL }} \
             --expect-sha=${{ github.sha }}
 
+      # The step summary is the durable owner-action signal, but a reader who
+      # only has the job log cannot otherwise see what the failed step wrote to
+      # $GITHUB_STEP_SUMMARY on a private repository. Print the runner's actual
+      # summary on failure; this is evidence only and does not affect a gate.
+      - name: Print the failure summary
+        if: failure()
+        run: |
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$GITHUB_STEP_SUMMARY" ]; then
+            cat "$GITHUB_STEP_SUMMARY"
+          fi
+
       # Every production deploy leaves its evidence: the scrubbed full build
       # log plus a summary (state, verdict, tail). `always()` because an ERROR
       # deploy is when the log matters most; `continue-on-error` because a
