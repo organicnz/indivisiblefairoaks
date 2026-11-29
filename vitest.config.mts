@@ -455,6 +455,39 @@ export default defineConfig({
         },
 
         /**
+         * Contact detail read. Its two count queries are separate round-trips
+         * from the lists they total, so a count failure has its own message: the
+         * activity and task panels must not read "0" because the count broke
+         * while the list succeeded. Both are asserted by failing only the second
+         * read of the table.
+         *
+         * Gate: 98.26 statements / 88.81 branches / 100 functions / 100 lines.
+         * lcov reports 100 statements for the same run; the statement
+         * denominator differs, so the floor follows the gate.
+         */
+        'src/lib/actions/crm/contacts-read.ts': {
+          statements: 98,
+          branches: 88,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * Dashboard KPI counts. The per-table fallback now pins the "count
+         * unavailable" refusal: a successful response without a total must fail
+         * the dashboard, not render zeros that read as an empty chapter.
+         * Asserted on the exact error.
+         *
+         * Gate: 100 statements / 100 branches / 100 functions / 100 lines.
+         */
+        'src/lib/actions/crm/stats.ts': {
+          statements: 100,
+          branches: 100,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
          * Legacy block conversion. Every target type's return was untested
          * except the handful the editor exercises interactively, so a legacy
          * payload could convert in the suite only for those. All five now

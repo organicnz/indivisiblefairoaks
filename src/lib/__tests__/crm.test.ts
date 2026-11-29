@@ -493,6 +493,22 @@ describe('Civic CRM Server Actions', () => {
 
       await expect(getCRMStats()).rejects.toThrow(/Failed to load CRM stats.*connection reset/i);
     });
+
+    it('fails instead of reporting zero when a fallback count is unavailable', async () => {
+      // A successful response with no total is not an empty chapter. Rendering
+      // zero would turn a database fault into "this chapter has no tasks", so
+      // the dashboard has to fail with the count-specific message.
+      mockAdminClient.rpc = vi.fn().mockResolvedValue({
+        data: null,
+        error: { message: 'function does not exist' },
+      });
+      tables.crm_contacts = { rows: [{ id: 'c1', status: 'supporter' }] };
+      tables.crm_tasks = { rows: [], count: null };
+
+      await expect(getCRMStats()).rejects.toThrow(
+        'Failed to load CRM stats: a count was unavailable'
+      );
+    });
   });
 
   describe('getCRMContacts', () => {

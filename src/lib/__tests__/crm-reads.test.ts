@@ -1764,6 +1764,61 @@ describe('CRM reads and bookkeeping', () => {
       await expect(getCRMContactDetail('c1')).rejects.toThrow(/failed to load contact activities/i);
     });
 
+    it('names the activity count when only its query fails', async () => {
+      // The list and its total are two queries on the same table and filters,
+      // so a table-wide error would fail the list first. Failing only the
+      // second read is what separates the two outcomes: the panel must not
+      // render "0 activities" because the count round-trip broke.
+      tables.crm_contacts = { rows: [{ id: 'c1', first_name: 'Robin' }] };
+      tables.crm_activities = { rows: [] };
+      tables.crm_tasks = { rows: [] };
+
+      const base = createMockAdminClient(tables);
+      let activityCalls = 0;
+      mockAdminClient.from.mockImplementation((table: string) => {
+        if (table === 'crm_activities') {
+          activityCalls += 1;
+          if (activityCalls === 2) {
+            return createMockAdminClient({
+              crm_activities: { error: { message: 'count scan failed' } },
+            }).from('crm_activities');
+          }
+        }
+        return base.from(table);
+      });
+
+      await expect(getCRMContactDetail('c1')).rejects.toThrow(
+        'Failed to count contact activities: count scan failed'
+      );
+    });
+
+    it('names the task count when only its query fails', async () => {
+      // Same split as the activity count, one table over: the list succeeds and
+      // the total does not. A rendered panel would show the capped list as the
+      // total — the "Follow-ups (50)" bug this count was added to fix.
+      tables.crm_contacts = { rows: [{ id: 'c1', first_name: 'Robin' }] };
+      tables.crm_activities = { rows: [] };
+      tables.crm_tasks = { rows: [] };
+
+      const base = createMockAdminClient(tables);
+      let taskCalls = 0;
+      mockAdminClient.from.mockImplementation((table: string) => {
+        if (table === 'crm_tasks') {
+          taskCalls += 1;
+          if (taskCalls === 2) {
+            return createMockAdminClient({
+              crm_tasks: { error: { message: 'count scan failed' } },
+            }).from('crm_tasks');
+          }
+        }
+        return base.from(table);
+      });
+
+      await expect(getCRMContactDetail('c1')).rejects.toThrow(
+        'Failed to count contact tasks: count scan failed'
+      );
+    });
+
     it('throws when the open-task count fails even though the list succeeded', async () => {
       // The open count is a second head-query on the same table, so a
       // table-level error fails the list first and never reaches it. Failing
