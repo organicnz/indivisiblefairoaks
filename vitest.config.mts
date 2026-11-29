@@ -518,23 +518,69 @@ export default defineConfig({
         },
 
         /**
+         * Task status changes. The status control sends whatever a stale tab
+         * holds, so the validation guard is the user-visible refusal: a
+         * malformed id returns "Invalid UUID" and an unknown status returns the
+         * enum message, rather than a thrown ZodError or a database call with
+         * `undefined` in it. Both exact strings are asserted.
+         *
+         * Gate: 100 statements / 87.61 branches / 100 functions / 100 lines.
+         */
+        'src/lib/actions/crm/tasks.ts': {
+          statements: 100,
+          branches: 87,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * The homepage's next-meeting choice. Every earlier fixture had at most
+         * one qualifying event, so the sort comparator had never run; a test
+         * with two upcoming chapter meetings in reverse order now pins that the
+         * card announces the earlier date, not the first array row.
+         *
+         * Gate: 100 statements / 85.71 branches / 100 functions / 100 lines.
+         */
+        'src/lib/civic-events.ts': {
+          statements: 100,
+          branches: 85,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * Draft recovery. Reading `window.localStorage` itself throws in
+         * private-mode Safari and some webviews, so the storage accessor's catch
+         * is what lets the editor open without a draft; the test makes the
+         * property throw and asserts read/write/clear stay non-throwing.
+         *
+         * Gate: 100 statements / 95.65 branches / 100 functions / 100 lines.
+         */
+        'src/lib/draft-recovery.ts': {
+          statements: 100,
+          branches: 95,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
          * Site identity. `buildRobots()` was dead code — a repo-wide grep found
          * only its definition, while `rootRobots()` is what the layout,
          * metadata and tests call — so it was deleted rather than covered by a
-         * test of a function nothing could reach. That removed its uncovered
-         * ternary and left two real but untested convenience branches:
-         * `siteUrl()` called with no argument (the default `'/'`) and
-         * `assetUrl()` given a path without a leading slash. They are not
-         * user-facing outcomes on any current call site, so the branch floor
-         * records them instead of implying coverage.
+         * test of a function nothing could reach.
          *
-         * Gate: 100 statements / 71.42 branches / 100 functions / 100 lines.
-         * lcov rounds the same branch numbers to 71.43; the floor follows the
-         * gate.
+         * `siteUrl()` with no argument (the root default) is now pinned to the
+         * configured origin in the same test that exercises slash
+         * normalisation. The one remaining branch is `assetUrl()`'s
+         * leading-slash ternary: every non-empty path normalises to the same
+         * URL through `siteUrl`, so it is an incidental shape rather than an
+         * untested outcome.
+         *
+         * Gate: 100 statements / 85.71 branches / 100 functions / 100 lines.
          */
         'src/config/site.ts': {
           statements: 100,
-          branches: 71,
+          branches: 85,
           functions: 100,
           lines: 100,
         },

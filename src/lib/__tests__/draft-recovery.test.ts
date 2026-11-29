@@ -49,6 +49,27 @@ describe('draft recovery storage', () => {
     expect(readDraft(7, NOW)).toBeNull();
   });
 
+  it('treats an unreadable localStorage as absent instead of throwing', () => {
+    // Private-mode Safari and some webviews throw when the property itself is
+    // read, not when a method is called. The editor must open without a draft
+    // rather than fail at the first read/write.
+    const own = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('SecurityError');
+      },
+    });
+    try {
+      expect(readDraft(7, NOW)).toBeNull();
+      expect(() => writeDraft(7, 'x', NOW)).not.toThrow();
+      expect(() => clearDraft(7)).not.toThrow();
+    } finally {
+      if (own) Object.defineProperty(window, 'localStorage', own);
+      else Reflect.deleteProperty(window, 'localStorage');
+    }
+  });
+
   it('discards and removes a draft older than a week', () => {
     // A week-old draft is not a rescue, and offering one is a confusing thing to
     // find in an editor.

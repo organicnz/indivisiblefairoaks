@@ -112,6 +112,19 @@ describe('selectUpcomingMeetingEvent', () => {
     );
   });
 
+  it('announces the earlier of two upcoming meetings regardless of array order', () => {
+    // Both qualify (Meetings, upcoming, highlighted), so this is the one case
+    // that exercises the date comparator. Array order must not decide which
+    // meeting the homepage says is next.
+    const later = {
+      ...UPCOMING_MEETING,
+      id: 'monthly-gathering-jan',
+      isoDateStart: '20270105T183000',
+      isoDateEnd: '20270105T200000',
+    };
+    expect(selectUpcomingMeetingEvent([later, UPCOMING_MEETING], NOW)).toBe(UPCOMING_MEETING);
+  });
+
   it('does not let a future rehearsal or coffee klatch inherit the chapter-meeting card', () => {
     const rehearsal: CardEvent = {
       ...UPCOMING_MEETING,

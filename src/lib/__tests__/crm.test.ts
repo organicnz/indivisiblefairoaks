@@ -1130,6 +1130,22 @@ describe('Civic CRM Server Actions', () => {
       expect(res).toEqual({ success: false, error: 'That follow-up no longer exists' });
     });
 
+    it('refuses a malformed task id or status with the validation message', async () => {
+      // The status control sends whatever a stale tab holds, so bad input has
+      // to come back as a result the toast can render rather than a thrown
+      // ZodError or a database call with `undefined` in it.
+      expect(await setCRMTaskStatus({ id: 'not-a-uuid', status: 'open' })).toEqual({
+        success: false,
+        error: 'Invalid UUID',
+      });
+      expect(
+        await setCRMTaskStatus({
+          id: 'a1b2c3d4-e5f6-4a1b-8c2d-3e4f5a6b7c8d',
+          status: 'cancelled' as unknown as 'done',
+        })
+      ).toEqual({ success: false, error: 'Invalid option: expected one of "open"|"done"' });
+    });
+
     it('deletes a task by id', async () => {
       // Two tasks, so "the row is gone" and "the table is empty" cannot be
       // confused. The old assertion — that `.delete()` had been called and

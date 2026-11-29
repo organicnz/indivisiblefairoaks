@@ -47,6 +47,7 @@ describe('site identity', () => {
     expect(site.siteUrl('/about')).toBe(`${PRODUCTION}/about`);
     expect(site.siteUrl('about')).toBe(`${PRODUCTION}/about`);
     expect(site.siteUrl('/')).toBe(PRODUCTION);
+    expect(site.siteUrl()).toBe(PRODUCTION);
   });
 
   it('indexes the production apex and noindexes everywhere else', async () => {
