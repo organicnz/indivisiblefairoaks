@@ -25,10 +25,19 @@ describe('sanitizeWPContent() — unquoted attribute bypasses', () => {
   });
 
   it('does not treat handler-shaped text in the content as an attribute', () => {
-    // The handler pass used to run over the whole document. A label that ends
-    // in something like `onA=` matched, took the closing tag as its unquoted
-    // value, and published the text as `0&gt;`.
+    // A source-level handler pass used to run here. A label that ended in
+    // something like `onA=` matched, took the closing tag as its unquoted
+    // value, and published the text as `0&gt;`. The pass is gone; the parser's
+    // attribute allowlist drops real handlers.
     expect(sanitizeWPContent('<p>0 onA=</p>')).toBe('<p>0 onA=</p>');
+  });
+
+  it('does not treat handler-shaped text inside another attribute as a handler', () => {
+    // The tag-scoped handler regex still rewrote quoted attribute values; a
+    // title that mentioned `onload=` lost the rest of its sentence.
+    expect(sanitizeWPContent('<p title="see onload=alert(1) here">ok</p>')).toBe(
+      '<p title="see onload=alert(1) here">ok</p>'
+    );
   });
 
   it('neutralizes unquoted script-scheme URLs', () => {

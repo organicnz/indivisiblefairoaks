@@ -720,20 +720,18 @@ export function sanitizeWPContent(html: string): string {
     // 5. Remove blocks of 3+ consecutive links
     clean = clean.replace(/(<a\s[^>]*?>[\s\S]*?<\/a>\s*){3,}/gi, '');
 
-    // 6. Remove JavaScript event handlers.
-    // Unquoted (onload=alert(1), onload=`alert(1)`) previously bypassed the filter.
+    // 6. JavaScript event handlers are dropped by `allowedAttributes` when the
+    // document is parsed — there is no source-level handler regex here.
     //
-    // Only tags are rewritten. Applied to the whole document, the handler
-    // pattern also matched ordinary prose: a label ending `onA=` matched as an
-    // attribute, consumed the closing tag as its unquoted value, and left the
-    // text as `0>` — which the HTML serializer then stored as `0&gt;`. Text
-    // cannot carry an attribute, so restricting the pass to `<...>` loses no
-    // protection; sanitize-html's `allowedAttributes` still drops a handler
-    // the tag matcher does not see (for example after a `>` inside a quoted
-    // attribute value).
-    clean = clean.replace(/<[^>]*>/g, (tag) =>
-      tag.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|`[^`]*`|[^\s>]+)/gi, '')
-    );
+    // That regex had already been narrowed to tags after it ate prose, but it
+    // still rewrote the inside of a quoted attribute: a title reading
+    // `see onload=alert(1) here` lost everything from `onload=` onward. It was
+    // also redundant. A handler exists only as a parsed attribute, and
+    // `allowedAttributes` has no `on*` entry at all, so the parser drops every
+    // one of them — quoted, unquoted or backticked — on every tag it keeps,
+    // while a tag it discards takes its handlers with it. Removing the pass
+    // therefore loses no protection and makes this class of corruption
+    // structurally impossible rather than merely narrower.
 
     // 7. Inline styles and WordPress class names are normalized on the parsed
     // tag, not here — see `sanitizeElementAttributes` in
