@@ -369,6 +369,59 @@ describe('main', () => {
     expect(code).toBe(EXIT_VERCEL_ACCOUNT_BLOCKED);
   });
 
+  it('preflights the Vercel account block before a generic health failure can win', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'smoke-preflight-'));
+    const summaryPath = join(dir, 'summary.md');
+    const calls = [];
+    try {
+      const code = await main([`--site-url=${siteUrl}`, '--block-only'], {
+        ...FAST,
+        fetch: async (url, init) => {
+          calls.push(url);
+          return fakeFetch({
+            healthStatus: 402,
+            healthVercelError: VERCEL_BLOCK_ERROR,
+          })(url, init);
+        },
+        log: () => {},
+        error: () => {},
+        summaryPath,
+      });
+      expect(code).toBe(EXIT_VERCEL_ACCOUNT_BLOCKED);
+      expect(calls).toEqual([`${siteUrl}/api/health`]);
+      expect(await readFile(summaryPath, 'utf8')).toContain(
+        `Vercel deployment blocked — ${VERCEL_BLOCK_ERROR}`
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('preflight exits 0 for a non-block response and does not run the page checks', async () => {
+    const calls = [];
+    const code = await main([`--site-url=${siteUrl}`, '--block-only'], {
+      ...FAST,
+      fetch: async (url, init) => {
+        calls.push(url);
+        return fakeFetch()(url, init);
+      },
+      log: () => {},
+      error: () => {},
+    });
+    expect(code).toBe(0);
+    expect(calls).toEqual([`${siteUrl}/api/health`]);
+  });
+
+  it('preflight leaves a bare 402 to the normal deploy gates', async () => {
+    const code = await main([`--site-url=${siteUrl}`, '--block-only'], {
+      ...FAST,
+      fetch: fakeFetch({ healthStatus: 402, healthBody: 'Payment required\n' }),
+      log: () => {},
+      error: () => {},
+    });
+    expect(code).toBe(0);
+  });
+
   it('does not treat a bare 402 as an account block', async () => {
     const code = await main(
       [`--site-url=${siteUrl}`, `--expect-sha=${SHA}`, '--health-budget-ms=0'],

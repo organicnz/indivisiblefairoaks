@@ -774,6 +774,18 @@ jobs:
       # No dependency install: small scripts on the built-in fetch. That is
       # what makes the job cheap enough to keep — the old one needed nothing
       # either, but occupied a runner for a fixed sleep.
+      #
+      # Check for the account block BEFORE the deploy verifier. That verifier
+      # probes /api/health and would exit 1 on Vercel's 402 before the smoke
+      # step could emit the distinct owner-action report. `--block-only` uses
+      # the same classifier: exit 2 plus the summary/annotation on the marker,
+      # exit 0 for every other response. It adds no gate on the normal path.
+      - name: Detect the Vercel account block
+        run: |
+          bun scripts/smoke-archive-2026.mjs \
+            --site-url=${{ vars.NEXT_PUBLIC_SITE_URL }} \
+            --block-only
+
       - name: Confirm the deployment
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

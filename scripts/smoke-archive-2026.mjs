@@ -45,8 +45,15 @@
  * status, or a 402 whose body carries the same marker. A bare 402 is ordinary
  * failure, because an application-level payment error must not be excused.
  *
+ * `--block-only` is the workflow's preflight: it probes `/api/health` once,
+ * reports exit 2 on the same marker, and exits 0 for every other response. It
+ * runs before the deploy verifier so a 402 cannot be pre-empted by that
+ * verifier's generic "unexpected status" failure. It is not a replacement for
+ * the full smoke check or the SHA assertion.
+ *
  * Usage:
  *   bun scripts/smoke-archive-2026.mjs --site-url=https://test.indivisiblefairoaks.org
+ *   bun scripts/smoke-archive-2026.mjs --site-url=... --block-only
  *   bun scripts/smoke-archive-2026.mjs --site-url=... --expect-sha=<full-sha>
  *
  * `--site-url` is required. There is no default host: the repo has repeatedly
@@ -591,6 +598,22 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   }
 
   log(`Smoke-checking ${siteUrl}`);
+
+  if (argv.includes('--block-only')) {
+    const probe = await fetchText(fetchImpl, `${siteUrl}/api/health`, { delays: [], sleep });
+    if (isVercelDeploymentBlock(probe)) {
+      return reportVercelDeploymentBlock({
+        siteUrl,
+        status: probe.status,
+        vercelError: probe.vercelError,
+        summaryPath: deps.summaryPath,
+        log,
+        error,
+      });
+    }
+    log('  ✅ no Vercel account block detected');
+    return 0;
+  }
 
   if (expectSha) {
     log(`Waiting for ${siteUrl} to serve ${expectSha.slice(0, 8)}…`);

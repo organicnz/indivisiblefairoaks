@@ -22,12 +22,17 @@ DEPLOYMENT_DISABLED
 ```
 
 The CI job `Vercel Deployment` reaches the
-`Smoke-check the voter payload boundary` step and exits with code **2**, with a
-step summary and an annotation titled:
+`Detect the Vercel account block` step and exits with code **2**, with a step
+summary and an annotation titled:
 
 ```text
 Vercel deployment blocked — DEPLOYMENT_DISABLED
 ```
+
+The preflight runs before `Confirm the deployment` because that verifier probes
+`/api/health` and would otherwise fail first with a generic `HTTP 402` and skip
+the smoke step. It uses the same classifier and exits 0 for every non-block
+response, so it adds no gate on the normal path.
 
 The same job with a wrong/stale SHA exits **1** and says
 `Refusing to smoke a different build.` A bare 402 without the marker also
@@ -107,6 +112,8 @@ application before assuming billing.
     marker on any status, or a 402 whose body carries the marker.
   - `classifyDeploymentProbe()` — `ready` / `wrong-commit` /
     `vercel-account-blocked` / `unavailable`.
+  - `--block-only` — the pre-verifier check used by CI: one `/api/health`
+    probe, exit 2 on the block marker, exit 0 otherwise.
   - exit code **2** for the account block; the summary and annotation carry the
     owner action and this runbook path.
 - `scripts/__tests__/smoke-archive-2026.test.mjs` — no-network tests for the
