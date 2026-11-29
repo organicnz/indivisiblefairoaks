@@ -106,6 +106,31 @@ describe('sanitizeWPContent() — attribute-shaped prose is text', () => {
     expect(sanitizeWPContent('<p class="">x</p>')).toBe('<p>x</p>');
     expect(sanitizeWPContent('<p style="">x</p>')).toBe('<p>x</p>');
   });
+
+  it('does not neutralize URL-shaped prose', () => {
+    // The script-scheme pass ran over the whole document too, so a sentence
+    // that *named* a dangerous URL was rewritten as if it carried the
+    // attribute.
+    expect(sanitizeWPContent('<p>Never write href=javascript:alert(1) in a post</p>')).toBe(
+      '<p>Never write href=javascript:alert(1) in a post</p>'
+    );
+    expect(sanitizeWPContent('<p>Never write src=data:text/html,x in a post</p>')).toBe(
+      '<p>Never write src=data:text/html,x in a post</p>'
+    );
+    expect(sanitizeWPContent('<p>see href=vbscript:x here</p>')).toBe(
+      '<p>see href=vbscript:x here</p>'
+    );
+  });
+
+  it('still neutralizes script-scheme attributes on real tags', () => {
+    // The prose guard must not come at the cost of the original protection.
+    expect(sanitizeWPContent('<a href="javascript:alert(1)">click</a>')).toBe(
+      '<a href="#">click</a>'
+    );
+    expect(sanitizeWPContent("<a href='DATA:text/html,<b>x</b>'>y</a>")).toBe('<a href="#">y</a>');
+    // The image keeps an inert relative URL rather than the script scheme.
+    expect(sanitizeWPContent('<img src="javascript:alert(1)">')).toBe('<img src="/#" />');
+  });
 });
 
 describe('sanitizeWPContent() — protocol-relative links', () => {

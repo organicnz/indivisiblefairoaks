@@ -611,10 +611,20 @@ export function sanitizeWPContent(html: string): string {
     );
     // Strip lone opening tags that survived without a close (e.g. <svg onload=...>)
     clean = clean.replace(/<(?:svg|math|iframe|object|embed|script|style|video|audio)[^>]*$/gi, '');
-    // Neutralize script-scheme URLs in href/src/xlink:href — quoted, single-quoted AND unquoted.
-    clean = clean.replace(
-      /(\s(?:href|src|xlink:href)\s*=\s*)(?:"\s*(?:javascript|data|vbscript)[^"]*"|'\s*(?:javascript|data|vbscript)[^']*'|[^\s>]*?(?:javascript|data|vbscript):[^\s>]*)/gi,
-      '$1"#"'
+    // Neutralize script-scheme URLs in href/src/xlink:href — quoted,
+    // single-quoted AND unquoted — inside complete tags only.
+    //
+    // Applied to the whole document, this pattern also rewrote prose: a
+    // sentence containing `href=javascript:...` published as `href="#"`.
+    // An attribute exists only inside a tag, so the scan is tag-scoped. The
+    // quoted runs are consumed as a unit because an attribute value may itself
+    // contain `>`; stopping at the first `>` would miss the real href and
+    // leave the quoted remainder to leak as text.
+    clean = clean.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, (tag) =>
+      tag.replace(
+        /(\s(?:href|src|xlink:href)\s*=\s*)(?:"\s*(?:javascript|data|vbscript)[^"]*"|'\s*(?:javascript|data|vbscript)[^']*'|[^\s>]*?(?:javascript|data|vbscript):[^\s>]*)/gi,
+        '$1"#"'
+      )
     );
 
     for (const phrase of GOOGLE_SITES_PHRASES) {
