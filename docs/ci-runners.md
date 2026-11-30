@@ -28,6 +28,12 @@ personal-organicnz, frontend-runner, backend-runner`. The distinction between
 `frontend-runner` and `backend-runner` was already collapsed on the host side,
 so it is collapsed here too.
 
+The fourth host, `pool-backend`, carries the `ram-4g` capability (4 vCPU /
+24 GiB, ARM64). It is the only host that can hold the e2e shards and, since
+2026-11-30, `Tests & Coverage` and `Lint & Types`. The `ram-*` labels there are
+capability grades, not architecture pins — a selector asks for `ram-4g` and
+never for `ARM64`.
+
 **The wait is queue depth against the slots, not a label.** `ci.yml` keys
 production pushes by their unique run id, so a newer push queues behind a run
 already testing an earlier commit instead of cancelling it; pull-request runs
@@ -41,8 +47,9 @@ the fleet serves jobs concurrently. The queue can still be long on a busy day;
 per-run groups mean each accepted push is eventually tested rather than being
 dropped by the next one.
 
-The measurements below use **`ghrunner-1`**, one of the three x86_64 Linux hosts
-reached over Tailscale. Its labels are:
+The starved-host measurements below use **`ghrunner-1`**, one of the three
+x86_64 Linux hosts reached over Tailscale. The pinned-host sections use
+`pool-backend`. `ghrunner-1`'s labels are:
 
 ```
 self-hosted, Linux, X64, ghrunner, personal, personal-organicnz, frontend-runner, backend-runner
@@ -325,24 +332,27 @@ The pinned-host run is `46523025476` (2026-11-30, commit `5e06ec34`): the first
 whose unit gate and lint ran on `ram-4g` by selector rather than by scheduler
 luck.
 
+The unit gate and lint are recorded once, in the table under "The unit gate
+is not sharded"; this table is the e2e phase only.
+
 | Job | Host | Wall clock | Reported test time | Result |
 |---|---|---:|---:|---|
-| Tests & Coverage | `pool-backend` | 5m24s | — | green (pinned) |
-| Lint & Types | `pool-backend` | 31s | — | green (pinned) |
 | build | `pool-backend` | 1m06s | — | green |
 | e2e 1/4 (a11y) | `pool-backend` | 2m32s | 89.4 s | 2 passed, 1 skipped |
 | e2e 2/4 (ice-alerts) | `pool-backend` | 2m34s | 91.1 s | 22 passed, 1 skipped |
 | e2e 3/4 | `pool-backend` | 2m19s | 79.9 s | 50 passed, 6 skipped |
 | e2e 4/4 | `pool-backend` | 2m15s | 73.0 s | 49 passed, 8 skipped |
 
-The phase ran 22:31:32–22:47:22 (15m50s) for 10m46s of job time. Queue waits
-inside it ranged from 43 s (build) to 12m05s (`Lint & Types`, behind the unit
-gate on the single `ram-4g` runner); the four shard waits were 1m10s, 4m31s,
-7m45s and 11m01s. That is the cost of one host, not of the suite.
+The phase ran 22:31:32–22:47:22 (15m50s) for 10m46s of job time. The build
+waited 43 s; the four shard waits were 1m10s, 4m31s, 7m45s and 11m01s. Before
+the phase began, `Lint & Types` waited 12m05s for the same host (see the
+unit-gate table). That is the cost of one host, not of the suite.
 
 The four JSON reports were read back through the artifacts API and parsed with
-the recipe the partition uses (`suites[].specs[].tests[].results[].duration`,
-summed per file). The listing named `playwright-timings-1` (2,820 B), `-2`
+the recipe in "Rebalancing" below: descend every `suites[]` (the top level is
+files with `specs: 0`; the specs sit one level down), summing
+`tests[].results[].duration` per `file`. The listing named
+`playwright-timings-1` (2,820 B), `-2`
 (4,257 B), `-3` (7,620 B) and `-4` (7,256 B); each unzips to
 `playwright-results.json` and sums to the test times in the table above. Across
 the four: 123 passed, 16 skipped, 0 unexpected, 0 flaky. A skip contributes no
@@ -366,10 +376,24 @@ spec on the green run, is 90.4 / 78.8 / 76.4 / 76.4 s over 322 s of test time,
 with `a11y` and `ice-alerts` each alone in a shard.
 
 `assertCostModel()` enforces that table at config load: every assigned spec
-must have a measured weight, a shard may own at most one spec of 60 s or more,
-and the heaviest shard may not exceed 1.25× the mean. A new spec cannot be
-added without measuring it, and a heavy spec cannot be dropped into a full
-shard — the two ways a measured partition rots back into a counted one.
+must have a measured, positive weight, a shard may own at most one spec of
+60 s or more, and the heaviest shard may not exceed 1.25× the mean. A new spec
+cannot be added without measuring it, and a heavy spec cannot be dropped into
+a full shard — the two ways a measured partition rots back into a counted one.
+
+### Rebalancing
+
+1. Run the suite on `ram-4g` (`E2E_SHARD=…` or the whole suite).
+2. Download the run's `playwright-timings-*` artifacts and walk the JSON
+   recursively: the top-level `suites[]` are files with `specs: 0`, and the
+   specs sit in nested `suites[]`, so descend every level and sum
+   `tests[].results[].duration` per `file`. Keep retries — a spec that needs a
+   retry costs that too, and the workflow writes the report even for a failed
+   shard.
+3. Update `SPEC_SECONDS` in `e2e/shards.ts`, then assign heaviest-first into
+   the lightest shard, at most one spec of 60 s or more per shard. That table
+   is the only copy of the weights; the guards refuse a partition that breaks
+   the rule.
 
 ### The server was not the thing that stopped answering
 
@@ -445,12 +469,13 @@ four shards. The observations behind it, all from job timestamps:
 | `46517157852` | Tests & Coverage | `pool-ghrunner-2` | 30m52s, cancelled at the 30-minute ceiling |
 | `46519008993` | Tests & Coverage | `pool-backend` | 8m09s (unpinned; the scheduler picked the host) |
 | `46523025476` | Tests & Coverage | `pool-backend` | 5m24s (pinned) |
+| `46531133069` | Tests & Coverage | `pool-backend` | 5m37s (pinned) |
 | `46519008993` | Lint & Types | `pool-backend` | 34s |
 | `46517157852` | Lint & Types | `pool-ghrunner-1` | 1m12s |
 | `46523025476` | Lint & Types | `pool-backend` | 31s (pinned) |
 
 The 30-minute timeout, the retries and the single coverage map are unchanged.
-The gate no longer runs on a host with 884 MiB of physical RAM against a
+The gate no longer runs on a host with 887 MiB of physical RAM against a
 640 MiB peak; the cost is that the merge gates serialise on one runner, which
 is the trade the e2e phase already makes — in `46523025476`, `Lint & Types`
 waited 12m05s behind the unit gate before running its 31 s.

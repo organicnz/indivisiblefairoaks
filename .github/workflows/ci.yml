@@ -367,7 +367,7 @@ jobs:
     name: Tests & Coverage
     # Pinned to the host that can hold the suite, for the same reason as the
     # e2e shards below. The gate peaks at 640 MiB (`fileParallelism: false`),
-    # and `pool-ghrunner-1..3` have 884 MiB of physical RAM, so the container
+    # and `pool-ghrunner-1..3` have 887 MiB of physical RAM, so the container
     # swaps. Measured: 5m29s on `pool-backend` (run 46499917950), 7m14s on
     # `pool-ghrunner-1` (run 46508336553), and 30m52s on `pool-ghrunner-2`
     # until its ceiling cancelled it (run 46517157852). Pinned here it ran

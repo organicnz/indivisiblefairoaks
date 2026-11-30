@@ -2,22 +2,15 @@
  * Measured four-way partition of the Playwright suite.
  *
  * Playwright's `--shard=N/4` balances by test count; cost is not count. The
- * `SPEC_SECONDS` table below is the measured cost in runner seconds, from run
- * `46499917950` (`pool-backend`), and it is the only copy of those numbers. The
- * evidence, the starved-host history and the rebalance recipe live in
- * `docs/ci-runners.md` under "The four shards are measured, not counted" — do
- * not restate them here, because two copies with no owner is how the last few
- * rounds of stale numbers happened.
+ * table below is the measured cost in runner seconds from run `46499917950`
+ * (`pool-backend`), and it is the only copy of the weights. The evidence and
+ * the rebalance recipe live in `docs/ci-runners.md` under "Rebalancing";
+ * follow it there rather than restating it here.
  *
- * `assertPartitionCovers()` and `assertCostModel()` run at config load. Between
- * them they refuse an unassigned spec, an unweighted one, a duplicated one, two
- * expensive specs in one shard, a group numbered outside the matrix, and a
- * partition whose heaviest shard exceeds 1.25× the mean.
- *
- * The weights are runner seconds, not local seconds: locally a11y takes 30 s
- * and a fresh context costs 0.2 s, while the same context-plus-render measured
- * 16–52 s on a loaded runner. The partition is sized for the `ram-4g` host the
- * suite runs on; `docs/ci-runners.md` records why that pin is load-bearing.
+ * The guards below run at config load and refuse a partition the cost model
+ * cannot justify. Weights are runner seconds, not local seconds: the partition
+ * is sized for the `ram-4g` host, and `docs/ci-runners.md` records why that pin
+ * is load-bearing.
  */
 
 /** Number of `build-e2e-test` jobs. The job name and this value must agree. */
@@ -219,12 +212,12 @@ export function assertCostModel(): void {
 
   const invalid = assigned.filter((file) => {
     const seconds = SPEC_SECONDS[file];
-    return !Number.isFinite(seconds) || seconds < 0;
+    return !Number.isFinite(seconds) || seconds <= 0;
   });
   if (invalid.length > 0) {
     throw new Error(
-      `E2E shard weights must be finite and non-negative; invalid: ${invalid.join(', ')}. ` +
-        'A NaN weight would make every comparison false and pass the balance check.'
+      `E2E shard weights must be finite and positive; invalid: ${invalid.join(', ')}. ` +
+        'A zero or NaN weight would let an unmeasured spec in and understate its shard.'
     );
   }
 
@@ -250,7 +243,7 @@ export function assertCostModel(): void {
       `E2E shard partition is imbalanced: the heaviest is ${heaviest.toFixed(1)}s, ` +
         `${(heaviest / mean).toFixed(2)}× the ${mean.toFixed(1)}s mean ` +
         `(limit ${MAX_SHARD_IMBALANCE}×).\n${table}\n` +
-        'Re-derive the groups from SPEC_SECONDS (see the header) before merging.'
+        'Re-derive the groups from SPEC_SECONDS (see docs/ci-runners.md, Rebalancing).'
     );
   }
 }
