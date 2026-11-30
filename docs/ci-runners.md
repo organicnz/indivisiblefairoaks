@@ -406,6 +406,24 @@ than its ceiling, and the variance is the host's. Dividing it needs a coverage
 merge that preserves the per-file floors — a change to the gate itself, to be
 built and verified as one.
 
+**The variance was the host's, and the host is selectable (2026-11-30).**
+`Tests & Coverage` and `Lint & Types` now run on
+`[self-hosted, linux, ram-4g]` — the same capability as the e2e build and the
+four shards. The observations behind it, all from job timestamps:
+
+| Run | Job | Host | Wall clock |
+|---|---|---|---:|
+| `46499917950` | Tests & Coverage | `pool-backend` | 5m29s |
+| `46508336553` | Tests & Coverage | `pool-ghrunner-1` | 7m14s |
+| `46517157852` | Tests & Coverage | `pool-ghrunner-2` | still running at 17m; cancelled at its 30-minute ceiling |
+| `46519008993` | Lint & Types | `pool-backend` | 34s |
+| `46517157852` | Lint & Types | `pool-ghrunner-1` | 1m12s |
+
+The 30-minute timeout, the retries and the single coverage map are unchanged.
+The gate no longer runs on a host with 884 MiB of physical RAM against a
+640 MiB peak; the cost is that the merge gates serialise on one runner, which
+is the trade the e2e phase already makes.
+
 ### The unit gate is one process, and that is measured too
 
 `fileParallelism: false` had no recorded reason. It was added by `f635a846`

@@ -1,77 +1,23 @@
 /**
- * Deterministic, measured four-way partition of the Playwright suite.
+ * Measured four-way partition of the Playwright suite.
  *
- * ## Why this file exists
+ * Playwright's `--shard=N/4` balances by test count; cost is not count. The
+ * `SPEC_SECONDS` table below is the measured cost in runner seconds, from run
+ * `46499917950` (`pool-backend`), and it is the only copy of those numbers. The
+ * evidence, the starved-host history and the rebalance recipe live in
+ * `docs/ci-runners.md` under "The four shards are measured, not counted" — do
+ * not restate them here, because two copies with no owner is how the last few
+ * rounds of stale numbers happened.
  *
- * Playwright's `--shard=N/4` divides by **file, balanced by test count**. Test
- * count is not cost. Run `46467956783` (2026-11-30) measured the split it
- * produced, in reported test seconds per shard:
+ * `assertPartitionCovers()` and `assertCostModel()` run at config load. Between
+ * them they refuse an unassigned spec, an unweighted one, a duplicated one, two
+ * expensive specs in one shard, a group numbered outside the matrix, and a
+ * partition whose heaviest shard exceeds 1.25× the mean.
  *
- *   shard 1 = 1026 s (a11y, contact, account-entry, admin-*)
- *   shard 2 =   26 s (core-journeys, edge-functions, editability)
- *   shard 3 =  485 s (header-clearance/content/fit, ice-alerts)
- *   shard 4 =   78 s (mfa, navigation, search, theme)
- *
- * Two shards carried 40× the work of the other two. `a11y.spec.ts` was a single
- * test case scanning 21 routes in both themes; `contact.spec.ts` submits the
- * form seven times; `header-fit.spec.ts` walks eight viewports. Each is one
- * test, so the count sees none of it.
- *
- * That run also produced the first partition, measured on a host the suite no
- * longer runs on: 483/483/483/482 s, one expensive spec per shard. It is kept
- * in the history because it is why this file exists, not because it is the
- * current cost — see the next section.
- *
- * ## The weights are measured on the host the suite runs on
- *
- * Run `46499917950` (2026-11-30) is the first green four-shard run after the
- * suite moved to `pool-backend` (`ram-4g`), and it is the basis for the table
- * below. It measured 26 spec files and 322.0 s of test time; the partition
- * inherited from the starved host divided that 29 / 111 / 53 / 129 s — 4.4×
- * between the lightest and the heaviest shard, because the old weights carried
- * costs that no longer exist: the `load`-event waits were removed and the a11y
- * sweep became two tests, one per theme.
- *
- * Re-derived from this run, the partition is 90.4 / 78.8 / 76.4 / 76.4 s.
- * `a11y` and `ice-alerts` are each about a quarter of the suite's test time,
- * so each owns a shard; the remaining 24 specs fill the other two.
- *
- * The table is data, and `assertCostModel()` enforces it at config load: every
- * assigned spec must have a measured weight, a shard may own at most one spec
- * of 60 s or more, and the heaviest shard may not exceed 1.25× the mean. A new
- * spec cannot be added without measuring it, and a heavy spec cannot be
- * dropped into a full shard. That is the difference between a measured
- * partition and a comment claiming one.
- *
- * ## The seeded-session specs are weighted at their skip cost
- *
- * `admin-authenticated.spec.ts`, `mfa-challenge.spec.ts` and
- * `visual-editor-shell.spec.ts` carry credential-gated tests, and this
- * repository has no `E2E_ADMIN_*` / `E2E_MFA_*` secrets — so those tests never
- * run here and their weights are the cost of a skip, not of the surface. If the
- * secrets are ever added, re-measure: a large change will break the balance
- * check, a small one will not, so a config that loads is not proof the weights
- * are current.
- *
- * ## Rebalancing
- *
- *   1. Run the suite on the `ram-4g` runner (`E2E_SHARD=…` or the whole suite).
- *   2. Download the run's `playwright-timings-*` artifacts and sum
- *      `results[].duration` per spec file, keeping retries — a spec that needs
- *      a retry costs that too. The workflow sets `PLAYWRIGHT_JSON_OUTPUT_NAME`
- *      for every shard, so the report exists even for a failed run.
- *   3. Update `SPEC_SECONDS`, then assign heaviest-first into the lightest
- *      shard, at most one spec of 60 s or more per shard.
- *
- * The config refuses to start when the table and the groups disagree.
- *
- * ## Why the weights are runner seconds, not local seconds
- *
- * Locally a11y takes 30 s and the whole suite about two minutes. The gate is
- * sized for the runner, where a fresh browser context plus its first render
- * against a loaded `next start` cost 16–52 s against 0.17–0.21 s locally
- * (`docs/ci-runners.md`). Local seconds would put a11y and the header specs on
- * the same shard, which is the imbalance this file removes.
+ * The weights are runner seconds, not local seconds: locally a11y takes 30 s
+ * and a fresh context costs 0.2 s, while the same context-plus-render measured
+ * 16–52 s on a loaded runner. The partition is sized for the `ram-4g` host the
+ * suite runs on; `docs/ci-runners.md` records why that pin is load-bearing.
  */
 
 /** Number of `build-e2e-test` jobs. The job name and this value must agree. */
@@ -91,6 +37,11 @@ export const MAX_SHARD_IMBALANCE = 1.25;
  * (16 more skipped, and a skip contributes no time). The setup project and
  * per-file worker startup add 3–4 s per shard; they are roughly constant and
  * deliberately not part of the weights.
+ *
+ * The three credential-gated specs (`admin-authenticated`, `mfa-challenge`,
+ * `visual-editor-shell`) are weighted at what their skip costs here: this
+ * repository has no `E2E_ADMIN_*` / `E2E_MFA_*` secrets. Re-measure if those
+ * secrets are added.
  */
 export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'a11y.spec.ts': 90.4,
@@ -223,7 +174,7 @@ export function assertPartitionCovers(specFilesOnDisk: readonly string[]): void 
     throw new Error(
       'E2E shard partition is out of date with e2e/*.spec.ts. ' +
         `Unassigned: ${missing.join(', ') || 'none'}. Missing from disk: ${unknown.join(', ') || 'none'}. ` +
-        'Re-derive e2e/shards.ts from a measured run (see its header).'
+        'Re-derive e2e/shards.ts from a measured run (see docs/ci-runners.md).'
     );
   }
 }
