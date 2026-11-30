@@ -79,7 +79,7 @@ describe('voter-info data-point keys', () => {
   it('asks Supabase for exactly those keys', async () => {
     const calls: unknown[][] = [];
     const builder = {} as Record<string, unknown>;
-    for (const method of ['select', 'in']) {
+    for (const method of ['select', 'in', 'abortSignal']) {
       builder[method] = vi.fn((...args: unknown[]) => {
         calls.push([method, ...args]);
         return builder;
@@ -94,6 +94,7 @@ describe('voter-info data-point keys', () => {
     const map = await getDataPointsForKeys(VOTER_INFO_DATA_POINT_KEYS);
 
     expect(calls).toContainEqual(['in', 'key', [...VOTER_INFO_DATA_POINT_KEYS].sort()]);
+    expect(calls.some(([method]) => method === 'abortSignal')).toBe(true);
     expect(calls.some(([method]) => method === 'eq')).toBe(false);
     expect(map).toEqual({ 'voter.hero.title': 'Voter Information & Guides' });
   });

@@ -1291,19 +1291,23 @@ export async function recordIceCrawlTick(
   if (error) throw new Error(`crawl tick write failed: ${error.message}`);
 
   // Recovery should clear the stale alert immediately instead of waiting for
-  // the next watchdog run. A resolve failure is not worth failing the crawl;
-  // the watchdog will retry the resolution.
-  if (summary.status === 'ok' || summary.status === 'degraded') {
-    try {
-      await resolveIceOperationalAlerts(store, ['stale-source-crawl']);
-    } catch (resolveError) {
-      console.error(
-        JSON.stringify({
-          event: 'ice_crawl_alert_resolve_failed',
-          error: resolveError instanceof Error ? resolveError.message : String(resolveError),
-        })
-      );
-    }
+  // the next watchdog run. Any tick proves the scheduled call reached the
+  // route, so the dispatch alert clears even when the crawl itself failed; the
+  // stale-success alert clears only when the crawl actually ran and finished.
+  // A resolve failure is not worth failing the crawl; the watchdog retries.
+  const alertFingerprints =
+    summary.status === 'ok' || summary.status === 'degraded'
+      ? ['stale-source-crawl', 'crawl-dispatch-failed']
+      : ['crawl-dispatch-failed'];
+  try {
+    await resolveIceOperationalAlerts(store, alertFingerprints);
+  } catch (resolveError) {
+    console.error(
+      JSON.stringify({
+        event: 'ice_crawl_alert_resolve_failed',
+        error: resolveError instanceof Error ? resolveError.message : String(resolveError),
+      })
+    );
   }
 
   return summary;
@@ -1338,6 +1342,18 @@ export async function recordIceCrawlFailure(
     errors: summary.errors,
   });
   if (error) throw new Error(`crawl failure tick write failed: ${error.message}`);
+
+  // The route was reached; only the dispatch alert is disproved by this row.
+  try {
+    await resolveIceOperationalAlerts(store, ['crawl-dispatch-failed']);
+  } catch (resolveError) {
+    console.error(
+      JSON.stringify({
+        event: 'ice_crawl_alert_resolve_failed',
+        error: resolveError instanceof Error ? resolveError.message : String(resolveError),
+      })
+    );
+  }
   return summary;
 }
 

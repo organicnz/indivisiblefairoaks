@@ -217,6 +217,7 @@ describe('buildStaleCrawlAlerts', () => {
     const health = evaluateIceCrawlHealth(
       healthRow({
         last_source_crawl_at: '2026-11-26T09:00:00Z',
+        last_source_crawl_attempt_at: '2026-11-26T09:00:00Z',
         last_discovery_at: '2026-11-26T08:00:00Z',
       }),
       NOW
@@ -225,13 +226,32 @@ describe('buildStaleCrawlAlerts', () => {
 
     expect(alerts.map((alert) => alert.fingerprint)).toEqual([
       'stale-source-crawl',
+      'crawl-dispatch-failed',
       'stale-discovery',
     ]);
     expect(alerts[0].severity).toBe('critical');
     expect(alerts[0].message).toContain('limit 45m');
     expect(alerts[0].message).toContain('2026-11-26T09:00:00Z');
-    expect(alerts[1].severity).toBe('warning');
-    expect(alerts[1].message).toContain('limit 60m');
+    expect(alerts[1].severity).toBe('critical');
+    expect(alerts[1].message).toContain('has not reached the crawler');
+    expect(alerts[1].message).toContain('pg_cron may still report the enqueue as succeeded');
+    expect(alerts[1].details.attemptAgeMinutes).toBe(180);
+    expect(alerts[2].severity).toBe('warning');
+    expect(alerts[2].message).toContain('limit 60m');
+  });
+
+  it('does not blame dispatch when a recent tick proves the route was reached', () => {
+    const health = evaluateIceCrawlHealth(
+      healthRow({
+        last_source_crawl_at: '2026-11-26T09:00:00Z',
+        last_source_crawl_attempt_at: '2026-11-26T11:55:00Z',
+      }),
+      NOW
+    );
+    const alerts = buildStaleCrawlAlerts(health);
+
+    expect(alerts.map((alert) => alert.fingerprint)).toEqual(['stale-source-crawl']);
+    expect(alerts[0].message).toContain('last status');
   });
 
   it('returns no alerts when both schedules are fresh or the view is unknown', () => {
@@ -266,17 +286,18 @@ describe('recordIceCrawlTick', () => {
       },
     ]);
     expect(updates).toHaveLength(1);
-    expect(updates[0].fingerprints).toEqual(['stale-source-crawl']);
+    expect(updates[0].fingerprints).toEqual(['stale-source-crawl', 'crawl-dispatch-failed']);
     expect(typeof updates[0].patch.resolved_at).toBe('string');
   });
 
-  it('does not resolve the alert when the tick failed', async () => {
+  it('resolves only the dispatch alert when the tick reached the route but failed', async () => {
     const { store, ticks, updates } = fakeStore();
 
     await recordIceCrawlTick(store, [{ source: 'Alpha', summary: { error: 'blocked' } }], 0, 10);
 
     expect(ticks[0].status).toBe('failed');
-    expect(updates).toEqual([]);
+    expect(updates).toHaveLength(1);
+    expect(updates[0].fingerprints).toEqual(['crawl-dispatch-failed']);
   });
 
   it('records a route-level failure so a 503 is visible as a failed attempt', async () => {
@@ -295,6 +316,7 @@ describe('recordIceCrawlTick', () => {
         errors: ['crawl sources failed: connection reset'],
       },
     ]);
-    expect(updates).toEqual([]);
+    expect(updates).toHaveLength(1);
+    expect(updates[0].fingerprints).toEqual(['crawl-dispatch-failed']);
   });
 });

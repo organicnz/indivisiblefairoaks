@@ -240,7 +240,11 @@ if (crawlEvaluation && !skipAlerts) {
     }
 
     const active = new Set(wanted.map((alert) => alert.fingerprint));
-    for (const fingerprint of ['stale-source-crawl', 'stale-discovery']) {
+    for (const fingerprint of [
+      'stale-source-crawl',
+      'crawl-dispatch-failed',
+      'stale-discovery',
+    ]) {
       if (active.has(fingerprint)) continue;
       await rest(
         `ice_operational_alerts?fingerprint=eq.${fingerprint}&resolved_at=is.null`,

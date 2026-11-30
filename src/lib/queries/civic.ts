@@ -106,6 +106,17 @@ export interface DataPointRow {
   label: string;
 }
 
+/**
+ * Data points are the root layout's blocking read: every page waits for this
+ * query before it can stream `<main>`. Supabase's client has no default request
+ * deadline, so a slow or black-holed connection held the entire route open;
+ * the CI browser suite saw 20-second navigations and missing landmarks while
+ * the server was still waiting on Postgres. Fall back to the component copy
+ * after this bound instead of failing the page. The value is cached for hours
+ * on a successful read, so the normal path pays it once per revalidation.
+ */
+const DATA_POINTS_QUERY_TIMEOUT_MS = 5_000;
+
 export async function getEvents(): Promise<CivicEvent[]> {
   'use cache';
   cacheLife('hours');
@@ -315,7 +326,7 @@ export async function getDataPoints(group?: string): Promise<Record<string, stri
     if (group) {
       query = query.eq('group_name', group);
     }
-    const { data } = await query;
+    const { data } = await query.abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
     const rows = (data ?? []) as DataPointRow[];
     const map: Record<string, string> = {};
     for (const r of rows) {
@@ -338,7 +349,8 @@ export async function getDataPointsForKeys(
     const { data } = await supabase
       .from('data_points')
       .select('key, value')
-      .in('key', [...keys].sort());
+      .in('key', [...keys].sort())
+      .abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
     const map: Record<string, string> = {};
     for (const row of (data ?? []) as Pick<DataPointRow, 'key' | 'value'>[]) {
       map[row.key] = row.value;
@@ -360,7 +372,8 @@ export async function getDataPointsForGroups(
     const { data } = await supabase
       .from('data_points')
       .select('key, value')
-      .in('group_name', [...groups].sort());
+      .in('group_name', [...groups].sort())
+      .abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
     const map: Record<string, string> = {};
     for (const row of (data ?? []) as Pick<DataPointRow, 'key' | 'value'>[]) {
       map[row.key] = row.value;
@@ -381,7 +394,7 @@ export async function getDataPointRows(group?: string): Promise<DataPointRow[]> 
     if (group) {
       query = query.eq('group_name', group);
     }
-    const { data } = await query;
+    const { data } = await query.abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
     return (data ?? []) as DataPointRow[];
   } catch {
     return [];

@@ -29,6 +29,24 @@ seeded by [`scripts/seed-ice-alert-cron.mjs`](../scripts/seed-ice-alert-cron.mjs
 to run every ten minutes. It selects enabled sources least-recently-crawled
 first, so the limit rotates instead of re-crawling the same first row.
 
+### A missing tick is its own alert
+
+`pg_cron` reports the `ice-source-crawl` job as **succeeded** whenever
+`net.http_post` enqueues the request. That is not evidence the request reached
+the route. A gateway error, a disabled deployment, or a DNS/TLS failure leaves
+no `ice_crawl_ticks` row while the cron ledger stays green.
+
+The twenty-minute [`ice-scan-watchdog`](../.github/workflows/ice-scan-watchdog.yml)
+run already evaluates `ice_crawl_health` and upserts durable
+`ice_operational_alerts`; it now records a separate
+`crawl-dispatch-failed` fingerprint when the last attempt is older than the
+source-crawl window (or no attempt exists). The alert is available through the
+same `active_alerts` array as every other operational alert and is shown by
+`/api/health`. The message names the last attempt, says pg_cron may still
+report the enqueue as succeeded, and points at the gateway and `pg_net`
+response. It resolves automatically when any tick — including a `failed` tick —
+proves the route was reached.
+
 ## The tick budget is the contract
 
 `/api/ice-crawl/run` has `maxDuration = 60`. The sources-only mode passes a

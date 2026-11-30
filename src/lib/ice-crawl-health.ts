@@ -64,6 +64,7 @@ export type IceCrawlSourceHealth = IceCrawlJobHealth & {
   lastStatus: string | null;
   lastReports: number | null;
   lastAttemptAt: string | null;
+  attemptAgeMinutes: number | null;
 };
 
 export type IceCrawlHealthEvaluation = {
@@ -201,6 +202,7 @@ export function evaluateIceCrawlHealth(
         lastStatus: null,
         lastReports: null,
         lastAttemptAt: null,
+        attemptAgeMinutes: null,
       },
       discovery: {
         lastSuccessAt: null,
@@ -214,6 +216,7 @@ export function evaluateIceCrawlHealth(
   }
 
   const sourceAge = minutesSince(row.last_source_crawl_at, now);
+  const sourceAttemptAge = minutesSince(row.last_source_crawl_attempt_at, now);
   const discoveryAge = minutesSince(row.last_discovery_at, now);
   const sourceStale = sourceAge === null || sourceAge > sourceWindow;
   const discoveryStale = discoveryAge === null || discoveryAge > discoveryWindow;
@@ -229,6 +232,7 @@ export function evaluateIceCrawlHealth(
       lastStatus: row.last_source_crawl_status,
       lastReports: row.last_source_crawl_reports,
       lastAttemptAt: row.last_source_crawl_attempt_at,
+      attemptAgeMinutes: sourceAttemptAge,
     },
     discovery: {
       lastSuccessAt: row.last_discovery_at,
@@ -269,6 +273,37 @@ export function buildStaleCrawlAlerts(
         windowMinutes: health.sourceCrawl.windowMinutes,
       },
     });
+
+    // A stale success and a stale attempt are different failures. The first
+    // says the crawl ran and failed (or degraded); this one says the scheduled
+    // HTTP call never reached the route at all. pg_cron cannot distinguish
+    // those: `net.http_post` only enqueues, so the job still reports success
+    // when a gateway 402/503 blocks the call. Record the missing attempt as
+    // its own durable alert so the existing watchdog escalates it without a
+    // human reading the cron ledger.
+    if (
+      health.sourceCrawl.attemptAgeMinutes === null ||
+      health.sourceCrawl.attemptAgeMinutes > health.sourceCrawl.windowMinutes
+    ) {
+      const attemptAge = health.sourceCrawl.attemptAgeMinutes;
+      alerts.push({
+        fingerprint: 'crawl-dispatch-failed',
+        kind: 'crawl-dispatch-failed',
+        severity: 'critical',
+        message: `Scheduled source crawl has not reached the crawler${
+          attemptAge === null ? ' yet' : ` for ${formatAgeMinutes(attemptAge)}`
+        } (limit ${health.sourceCrawl.windowMinutes}m). No crawl tick has recorded an attempt${
+          health.sourceCrawl.lastAttemptAt ? ` since ${health.sourceCrawl.lastAttemptAt}` : ''
+        }; pg_cron may still report the enqueue as succeeded. Check the deployment/gateway and the pg_net response.`,
+        details: {
+          job: 'ice-source-crawl',
+          lastSuccessAt: health.sourceCrawl.lastSuccessAt,
+          lastAttemptAt: health.sourceCrawl.lastAttemptAt,
+          attemptAgeMinutes: attemptAge === null ? null : Number(attemptAge.toFixed(1)),
+          windowMinutes: health.sourceCrawl.windowMinutes,
+        },
+      });
+    }
   }
 
   if (health.discovery.stale) {

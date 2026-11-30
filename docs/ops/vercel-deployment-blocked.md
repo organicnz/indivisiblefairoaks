@@ -80,7 +80,10 @@ The visible ledger is therefore:
 - `ice_crawl_health.last_source_crawl_attempt_at` stays at the last real tick;
 - the watchdog reports `source crawl has not succeeded for …` and, since the
   2026-11-30 hardening, `source crawl has recorded no tick since …; the
-  scheduled HTTP call is not reaching the crawler`.
+  scheduled HTTP call is not reaching the crawler`. It also records the
+  durable `crawl-dispatch-failed` alert in `ice_operational_alerts`, so the
+  missing call is visible through `/api/health` and the alert surface without a
+  human running the diagnostic.
 
 That is the correct diagnosis, not a crawler defect: a deployment that never
 reaches the route cannot write a tick. Do not weaken the freshness window or
