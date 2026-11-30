@@ -321,6 +321,33 @@ clock for 9m58s of job time. Run `46499917950` was 16m54s for 9m13s. The work
 is under ten minutes on the host; the rest is queueing, which is capacity and
 not suite cost.
 
+The pinned-host run is `46523025476` (2026-11-30, commit `5e06ec34`): the first
+whose unit gate and lint ran on `ram-4g` by selector rather than by scheduler
+luck.
+
+| Job | Host | Wall clock | Reported test time | Result |
+|---|---|---:|---:|---|
+| Tests & Coverage | `pool-backend` | 5m24s | — | green (pinned) |
+| Lint & Types | `pool-backend` | 31s | — | green (pinned) |
+| build | `pool-backend` | 1m06s | — | green |
+| e2e 1/4 (a11y) | `pool-backend` | 2m32s | 89.4 s | 2 passed, 1 skipped |
+| e2e 2/4 (ice-alerts) | `pool-backend` | 2m34s | 91.1 s | 22 passed, 1 skipped |
+| e2e 3/4 | `pool-backend` | 2m19s | 79.9 s | 50 passed, 6 skipped |
+| e2e 4/4 | `pool-backend` | 2m15s | 73.0 s | 49 passed, 8 skipped |
+
+The phase ran 22:31:32–22:47:22 (15m50s) for 10m46s of job time. Queue waits
+inside it ranged from 43 s (build) to 12m05s (`Lint & Types`, behind the unit
+gate on the single `ram-4g` runner); the four shard waits were 1m10s, 4m31s,
+7m45s and 11m01s. That is the cost of one host, not of the suite.
+
+The four JSON reports were read back through the artifacts API and parsed with
+the recipe the partition uses (`suites[].specs[].tests[].results[].duration`,
+summed per file). The listing named `playwright-timings-1` (2,820 B), `-2`
+(4,257 B), `-3` (7,620 B) and `-4` (7,256 B); each unzips to
+`playwright-results.json` and sums to the test times in the table above. Across
+the four: 123 passed, 16 skipped, 0 unexpected, 0 flaky. A skip contributes no
+duration, and `auth.setup.ts` costs 0 s in every shard.
+
 **The partition is balanced for the pinned host, and that is a trade-off.**
 Shards 3 and 4 now carry 55 and 56 tests, against a 34-test maximum under the
 old partition, because the cheap specs no longer have to be spread against a
@@ -415,14 +442,18 @@ four shards. The observations behind it, all from job timestamps:
 |---|---|---|---:|
 | `46499917950` | Tests & Coverage | `pool-backend` | 5m29s |
 | `46508336553` | Tests & Coverage | `pool-ghrunner-1` | 7m14s |
-| `46517157852` | Tests & Coverage | `pool-ghrunner-2` | still running at 17m; cancelled at its 30-minute ceiling |
+| `46517157852` | Tests & Coverage | `pool-ghrunner-2` | 30m52s, cancelled at the 30-minute ceiling |
+| `46519008993` | Tests & Coverage | `pool-backend` | 8m09s (unpinned; the scheduler picked the host) |
+| `46523025476` | Tests & Coverage | `pool-backend` | 5m24s (pinned) |
 | `46519008993` | Lint & Types | `pool-backend` | 34s |
 | `46517157852` | Lint & Types | `pool-ghrunner-1` | 1m12s |
+| `46523025476` | Lint & Types | `pool-backend` | 31s (pinned) |
 
 The 30-minute timeout, the retries and the single coverage map are unchanged.
 The gate no longer runs on a host with 884 MiB of physical RAM against a
 640 MiB peak; the cost is that the merge gates serialise on one runner, which
-is the trade the e2e phase already makes.
+is the trade the e2e phase already makes — in `46523025476`, `Lint & Types`
+waited 12m05s behind the unit gate before running its 31 s.
 
 ### The unit gate is one process, and that is measured too
 

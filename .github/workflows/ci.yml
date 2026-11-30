@@ -199,9 +199,9 @@ jobs:
     name: Lint & Types
     # Pinned with the unit gate below, for the same capacity reason: the slow
     # part is `bun install`, and it inherits the host's variance. Measured 34s
-    # on `pool-backend` (run 46519008993) and 1m12s on `pool-ghrunner-1` (run
-    # 46517157852). The 120-minute ceiling and its install-bound reason are
-    # unchanged; this only chooses the host.
+    # on `pool-backend` (run 46519008993), 1m12s on `pool-ghrunner-1` (run
+    # 46517157852), and 31s pinned (run 46523025476). The 120-minute ceiling
+    # and its install-bound reason are unchanged; this only chooses the host.
     runs-on: [self-hosted, linux, ram-4g]
     needs: [changes]
     if: needs.changes.outputs.runtime == 'true'
@@ -369,9 +369,10 @@ jobs:
     # e2e shards below. The gate peaks at 640 MiB (`fileParallelism: false`),
     # and `pool-ghrunner-1..3` have 884 MiB of physical RAM, so the container
     # swaps. Measured: 5m29s on `pool-backend` (run 46499917950), 7m14s on
-    # `pool-ghrunner-1` (run 46508336553), and still running after 17 minutes on
-    # `pool-ghrunner-2` (run 46517157852); on 2026-11-28 the same job was
-    # cancelled at the unchanged 30-minute ceiling.
+    # `pool-ghrunner-1` (run 46508336553), and 30m52s on `pool-ghrunner-2`
+    # until its ceiling cancelled it (run 46517157852). Pinned here it ran
+    # 5m24s (run 46523025476); on 2026-11-28 the same job was cancelled at the
+    # unchanged 30-minute ceiling.
     #
     # This is capacity, not a ceiling change. The gate is not shardable — one
     # coverage map with per-file floors — so the host is the lever; see
