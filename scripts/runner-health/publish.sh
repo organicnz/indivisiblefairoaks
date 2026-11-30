@@ -44,7 +44,7 @@ REGISTRY_RC=0
 REGISTRY_JSON=""
 if command -v gh >/dev/null 2>&1; then
   REGISTRY_JSON="$(timeout 30 gh api "repos/${REPO}/actions/runners" \
-    --jq '[.runners[] | {name, status, labels: [.labels[].name]}]' 2>&1)" || REGISTRY_RC=$?
+    --jq '[.runners[] | {name, status, busy, labels: [.labels[].name]}]' 2>&1)" || REGISTRY_RC=$?
 else
   REGISTRY_RC=127
   REGISTRY_JSON="gh is not installed"
@@ -99,6 +99,7 @@ else:
                 {
                     "name": str(runner.get("name", "")),
                     "status": str(runner.get("status", "unknown")),
+                    "busy": runner.get("busy") is True,
                     "pool_labels": pool_labels,
                 }
             )

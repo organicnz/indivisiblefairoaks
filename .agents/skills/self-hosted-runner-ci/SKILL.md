@@ -120,13 +120,13 @@ gh run view <id> --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'
   check; `allow_unverified_slots=true` is the explicit partial-check escape
   hatch and still records every unverified slot as unverified. It
   opens/comments on one long-lived outage issue rather than a new issue per tick.
-- The discovery job probes every target itself over the private tailnet. Do not
-  reintroduce a matrix of per-host probe jobs: GitHub has no API to cancel a
-  queued job, so a probe a host never picks up would wedge the run. Exporters
-  bind only to loopback and the host's private Tailscale IPv4, never `0.0.0.0`.
-- The watchdog cancels a run only when one of its **in-progress jobs** is older
-  than 50 minutes. It does not use the run's `startedAt`; a long queue wait must
-  not kill a healthy job.
+- The health discovery rejects a registered runner that is already **busy**
+  with a named "health was not observed" error instead of queueing a probe
+  behind it. GitHub's job timeout starts only when a runner picks the job up,
+  so a queued probe cannot be bounded by `timeout-minutes`.
+- The wedged-run guard cancels a run only when one of its **in-progress jobs**
+  is older than 50 minutes. It does not use the run's `startedAt`; a long queue
+  wait must not kill a healthy job.
 - A `Set up job` failure with
   `_PipelineMapping/.../PipelineFolder.json` access denied is a runner
   filesystem ownership problem, not a code failure. Confirm the runner name,
