@@ -596,9 +596,15 @@ jobs:
     # This is a capacity pin, not a timeout workaround: the ceiling, retries and
     # shard count are unchanged. The trade-off is serialisation — the four shards
     # queue on one runner and take roughly 4 × 4 minutes instead of running in
-    # parallel. Revert to `[self-hosted, linux]` when the pool has a second host
-    # with the RAM to run a browser suite.
-    runs-on: [self-hosted, Linux, X64, pool-backend]
+    # parallel. Drop the `ram-4g` label when the pool has a second host with the
+    # RAM to run a browser suite.
+    #
+    # `ram-4g` is the fleet's own capability label (`ram-1g` … `ram-4g`), not a
+    # host name: it keeps working if the host is renamed or replaced, and a new
+    # large host can join without touching this file. Do NOT add `X64` here —
+    # the pool runner registers `ARM64` instead, so an `X64` requirement selects
+    # no runner at all and every shard queues until the job times out.
+    runs-on: [self-hosted, linux, ram-4g]
     needs: [build-e2e-build]
     if: needs.build-e2e-build.result == 'success'
     # Four shards of one suite, one container each. The measured reason is in
