@@ -521,7 +521,12 @@ jobs:
   # a slow Supabase Storage response cannot stall every page load.
   build-e2e-build:
     name: Build + E2E (build)
-    runs-on: [self-hosted, linux]
+    # Same capacity reason as the shards below, and older than this change:
+    # the e2e build peaks at 2.45 GiB (measured, see docs/ci-runners.md), and
+    # `pool-ghrunner-1..3` have 884 MiB of physical RAM. Measured on run
+    # 46496637123, the build took 9+ minutes on `pool-ghrunner-1` before it was
+    # cancelled, against 1m13s on `pool-backend` (run 46486453328).
+    runs-on: [self-hosted, linux, ram-4g]
     # Wait for the test verdict before starting the build; a red test blocks the
     # build, which is the correct gate and also avoids spending 20 minutes on a
     # failed tree.
