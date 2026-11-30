@@ -47,6 +47,12 @@ report the enqueue as succeeded, and points at the gateway and `pg_net`
 response. It resolves automatically when any tick — including a `failed` tick —
 proves the route was reached.
 
+A red scheduled workflow is not an alert. The watchdog therefore also keeps one
+open **`ICE pipeline unhealthy`** issue while any check fails, carrying the
+captured failing lines and the run URL, and closes it on the first passing run.
+A repeat failure comments at most once every six hours, so a long outage stays
+visible without a comment every twenty minutes.
+
 ## The tick budget is the contract
 
 `/api/ice-crawl/run` has `maxDuration = 60`. The sources-only mode passes a

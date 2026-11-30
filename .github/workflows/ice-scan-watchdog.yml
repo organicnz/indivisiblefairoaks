@@ -11,14 +11,23 @@ name: ICE scan watchdog
 # The edge function's Postgres lease makes a collision with the primary cron
 # harmless: the second caller gets a clear "lease held" answer instead of
 # double-spending model calls.
+#
+# A red scheduled workflow sends no notification. This job therefore keeps one
+# open `ICE pipeline unhealthy` issue for as long as any check fails, and closes
+# it on the first passing run — the same unprompted channel `runner-health.yml`
+# uses. Without it, a two-day crawl dispatch outage sat behind a green-looking
+# pg_cron ledger and an unread red run.
 
 on:
   schedule:
-    - cron: '*/20 * * * *'
+    - cron: "*/20 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
+  # The outage issue is the alert channel. GITHUB_TOKEN cannot open one without
+  # this scope; the job otherwise only reads the repository.
+  issues: write
 
 concurrency:
   group: ice-scan-watchdog
@@ -38,8 +47,72 @@ jobs:
         with:
           bun-version: canary
 
+      # Capture instead of letting the step die: the failing output is the
+      # issue body, and GitHub gives a later step no way to read a failed one's
+      # log. The job is still failed at the end of the chain.
       - name: Trigger one bounded scan and verify pipeline health
+        id: health
+        continue-on-error: true
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-        run: bun scripts/check-ice-scan-health.mjs --trigger --require-runs --max-age-min 60 --crawl-age-min 45 --discovery-age-min 60
+        run: |
+          set +e
+          bun scripts/check-ice-scan-health.mjs --trigger --require-runs --max-age-min 60 --crawl-age-min 45 --discovery-age-min 60 \
+            > "$RUNNER_TEMP/ice-health.log" 2>&1
+          STATUS=$?
+          cat "$RUNNER_TEMP/ice-health.log"
+          echo "status=${STATUS}" >> "$GITHUB_OUTPUT"
+
+      # Make the outage reachable. ~72 red runs a day are not an alert on their
+      # own; one long-lived issue, updated in place, is the unprompted channel.
+      - name: Raise or update the pipeline-outage issue
+        if: always() && steps.health.outputs.status != '0'
+        env:
+          GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TITLE="ICE pipeline unhealthy"
+          LOG="${RUNNER_TEMP}/ice-health.log"
+          DETAILS=$(head -c 3500 "$LOG" 2>/dev/null || echo "no output was captured")
+          BODY=$(printf 'The scheduled ICE pipeline failed its watchdog check.\n\n```text\n%s\n```\n\nRun: %s/%s/actions/runs/%s\n\nThe durable `ice_operational_alerts` rows are shown by `/api/health`. This issue closes on the first passing watchdog run.\n' \
+            "$DETAILS" "${GITHUB_SERVER_URL}" "${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}")
+          EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
+            --search "${TITLE} in:title" --json number --jq '.[0].number // empty')
+          if [[ -z "$EXISTING" ]]; then
+            echo "Opening a new pipeline-outage issue"
+            gh issue create --repo "${GITHUB_REPOSITORY}" --title "$TITLE" --body "$BODY"
+            exit 0
+          fi
+          UPDATED=$(gh issue view "$EXISTING" --repo "${GITHUB_REPOSITORY}" --json updatedAt --jq .updatedAt)
+          if ! UPDATED_EPOCH=$(date -u -d "$UPDATED" +%s 2>/dev/null); then
+            # Never turn an unreadable timestamp into "very old": that would
+            # comment on every tick instead of throttling. Staying silent keeps
+            # the issue open (already visible) and the job red.
+            echo "::warning::Could not parse issue #${EXISTING} updatedAt '${UPDATED}'; skipping the repeat comment."
+            exit 0
+          fi
+          AGE_HOURS=$(( ($(date -u +%s) - UPDATED_EPOCH) / 3600 ))
+          if [[ "$AGE_HOURS" -lt 6 ]]; then
+            echo "Issue #${EXISTING} was updated ${AGE_HOURS}h ago; not commenting again yet."
+            exit 0
+          fi
+          gh issue comment "$EXISTING" --repo "${GITHUB_REPOSITORY}" --body "$BODY"
+
+      - name: Resolve the pipeline-outage issue when healthy
+        if: always() && steps.health.outputs.status == '0'
+        env:
+          GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
+            --search "ICE pipeline unhealthy in:title" --json number --jq '.[0].number // empty')
+          [[ -z "$EXISTING" ]] && exit 0
+          gh issue close "$EXISTING" --repo "${GITHUB_REPOSITORY}" \
+            --comment "Watchdog passed at $(date -u +%Y-%m-%dT%H:%M:%SZ). Closing the pipeline outage."
+
+      - name: Fail the job when the pipeline is unhealthy
+        if: always() && steps.health.outputs.status != '0'
+        run: |
+          echo "::error::The ICE pipeline failed its watchdog check; see the open 'ICE pipeline unhealthy' issue for the captured output."
+          exit 1
