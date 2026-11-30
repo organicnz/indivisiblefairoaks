@@ -166,6 +166,8 @@ jobs:
             if printf '%s' "$POOL" | jq -e --arg label "$LABEL" \
               '[.[] | .pool_labels[]?] | index($label)' >/dev/null 2>&1; then
               REGISTERED_FOR_SLOT=yes
+            elif printf '%s' "$FORCED_JSON" | jq -e --arg label "$LABEL" 'index($label)' >/dev/null 2>&1; then
+              REGISTERED_FOR_SLOT="no (forced probe)"
             else
               MISSING+=("$SLOT")
             fi
@@ -175,7 +177,7 @@ jobs:
           MISSING_CSV=$(IFS=,; echo "${MISSING[*]}")
           echo "expected_missing=${MISSING_CSV}" >> "$GITHUB_OUTPUT"
           if [[ -n "$MISSING_CSV" ]]; then
-            echo "::warning::Expected pool slots not registered to this repository at discovery: ${MISSING_CSV}. They are not treated as healthy and are absent from the normal probe matrix; pass force_probe_labels to exercise them."
+            echo "::warning::Expected pool slots not registered to this repository at discovery and not forced for probing: ${MISSING_CSV}. They are not treated as healthy; pass force_probe_labels to exercise them."
           fi
 
           REGISTERED=$(printf '%s' "$POOL" | jq 'length')
