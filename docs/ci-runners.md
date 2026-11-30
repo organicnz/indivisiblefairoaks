@@ -298,6 +298,29 @@ share one `ram-4g` runner with other repositories' work — the gap between shar
 suite cost. It is also the reason this job is a fixture rather than a merge
 gate.
 
+The re-derived partition's first run is `46508336553` (2026-11-30): same host,
+same ceiling, retries unchanged.
+
+| Job | Wall clock | Reported test time | Result |
+|---|---:|---:|---|
+| build | 1m33s | — | green |
+| e2e 1/4 (a11y) | 2m18s | 1.4m | 2 passed, 1 skipped |
+| e2e 2/4 (ice-alerts) | 2m37s | 1.7m | 22 passed, 1 skipped |
+| e2e 3/4 | 2m47s | 1.9m | 49 passed, 6 skipped, 1 flaky |
+| e2e 4/4 | 2m16s | 1.3m | 49 passed, 8 skipped |
+
+The flake was a budget mismatch in the gate, not a missing heading:
+`structure.spec.ts` gave `/this-page-does-not-exist` 2 seconds to produce its
+h1, while `gotoRoute` allows 20 seconds for the same shell. The run caught the
+page between its streamed `main` and its h1, and the retry passed. The spec now
+waits on the navigation budget, and a missing h1 is still reported as a finding.
+
+This run also shows the cost of one runner: shard 1 waited 21 minutes for the
+host while another repository's job held it, so the phase took 23m23s of wall
+clock for 9m58s of job time. Run `46499917950` was 16m54s for 9m13s. The work
+is under ten minutes on the host; the rest is queueing, which is capacity and
+not suite cost.
+
 **The partition was re-derived from that run, because the old weights no longer
 described the suite.** The 483/483/483/482 table came from run `46467956783`,
 where `load`-event waits and a single 42-scan a11y test dominated. On

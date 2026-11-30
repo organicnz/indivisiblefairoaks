@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { gotoRoute } from './helpers/navigation';
+import { gotoRoute, ROUTE_READY_TIMEOUT_MS } from './helpers/navigation';
 
 /**
  * Public-page structure and reflow gate.
@@ -52,10 +52,15 @@ test('public routes keep one h1, ordered headings, one main, and no overflow', a
     // The login form is a client component under Suspense; its heading can
     // arrive a beat after the document load event. Wait for it, then run the
     // outline check — a missing h1 still fails below.
+    //
+    // The wait uses the same navigation budget as `gotoRoute`, not a smaller
+    // local one. Run 46508336553 (2026-11-30) caught `/this-page-does-not-exist`
+    // between its streamed `main` and its h1: a 2-second wait gave up on a page
+    // that rendered on retry, so the gate failed a route that was correct.
     await page
       .locator('h1')
       .first()
-      .waitFor({ state: 'visible', timeout: 2000 })
+      .waitFor({ state: 'visible', timeout: ROUTE_READY_TIMEOUT_MS })
       .catch(() => {});
     await page.waitForTimeout(100);
 
@@ -91,7 +96,7 @@ test('public routes keep one h1, ordered headings, one main, and no overflow', a
         reason: `expected exactly one visible h1, found ${structure.h1Count}`,
       });
     }
-    if (!structure.firstHeading || structure.firstHeading.level !== 1) {
+    if (structure.firstHeading?.level !== 1) {
       failures.push({
         route: route.name,
         reason: `first visible heading is ${structure.firstHeading ? `h${structure.firstHeading.level}` : 'missing'}`,

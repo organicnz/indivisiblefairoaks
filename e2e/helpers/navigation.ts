@@ -33,7 +33,7 @@ import { expect, type Page } from '@playwright/test';
  * navigation changes nothing about what is asserted: a page that never renders
  * still fails here, with the same message.
  */
-const ROUTE_READY_TIMEOUT_MS = 20_000;
+export const ROUTE_READY_TIMEOUT_MS = 20_000;
 
 export async function gotoRoute(
   page: Page,
