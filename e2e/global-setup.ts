@@ -90,7 +90,32 @@ function servedBuildIds(html: string): string[] {
 const STREAM_READ_TIMEOUT_MS = 15_000;
 
 /**
- * The served HTML, read only until the server has identified its build.
+ * Finish reading a response the build-id check has already accepted.
+ *
+ * A PPR response is not done when the flight payload names the build; the
+ * dynamic holes are still streaming. Cancelling here sends a reset to the
+ * render that is still producing those holes, and Next holds the route's
+ * cache single-flight until that render settles. On 2026-11-30 the first
+ * shard's cold `/` took 4.5–5.9s, the check cancelled it, and every later `/`
+ * navigation hung for 20s while the three warm shards (0.7–1.1s) passed.
+ *
+ * Draining costs nothing on the caller's clock — this runs after the check has
+ * returned — and lets the render finish so the next request can reuse it.
+ */
+async function drainBody(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) return;
+    }
+  } catch {
+    // The page closed after identification. The build id was already read;
+    // this drain exists to release the server's render, not to validate HTML.
+  }
+}
+
+/**
+ * The served HTML, read until the server has identified its build.
  *
  * `/` is a partial prerender: `next start` sends the static shell at once and
  * streams the dynamic holes behind it. `await response.text()` waits for the
@@ -104,30 +129,44 @@ const STREAM_READ_TIMEOUT_MS = 15_000;
  * them kept its log, so the emptiness was real and not a logging artifact.
  *
  * The build id arrives in the first few kilobytes of the shell's flight
- * payload (measured at about 4 KB on this homepage), so the check can finish
- * while the holes are still streaming. If the shell has not identified itself
- * within `STREAM_READ_TIMEOUT_MS`, the caller reports a stalled stream instead
- * of waiting for a page that may never finish.
+ * payload (measured at about 4 KB on this homepage), so the check returns as
+ * soon as it is present. The response is then drained rather than cancelled:
+ * see `drainBody` for the render-lock failure that cancellation caused. If the
+ * shell has not identified itself within `STREAM_READ_TIMEOUT_MS`, the caller
+ * reports a stalled stream instead of waiting for a page that may never
+ * finish; that failure path is still cancelled because there is no render to
+ * preserve.
  */
-async function readUntilIdentified(
-  response: Response
+export async function readUntilIdentified(
+  response: Response,
+  timeoutMs = STREAM_READ_TIMEOUT_MS
 ): Promise<{ html: string; stalled: boolean }> {
   if (!response.body) return { html: '', stalled: false };
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   // One deadline for the whole read: this bounds the check, not the page.
-  const deadline = Bun.sleep(STREAM_READ_TIMEOUT_MS).then(() => 'deadline' as const);
+  const deadline = Bun.sleep(timeoutMs).then(() => 'deadline' as const);
   let html = '';
+  let identified = false;
   try {
     for (;;) {
       const next = await Promise.race([reader.read(), deadline]);
       if (next === 'deadline') return { html, stalled: true };
       if (next.done) return { html: html + decoder.decode(), stalled: false };
       html += decoder.decode(next.value, { stream: true });
-      if (servedBuildIds(html).length > 0) return { html, stalled: false };
+      if (servedBuildIds(html).length > 0) {
+        identified = true;
+        // Do not await: the caller only needs the build id, while this read
+        // must continue so the server can finish the render and release its
+        // cache single-flight.
+        void drainBody(reader);
+        return { html, stalled: false };
+      }
     }
   } finally {
-    await reader.cancel().catch(() => {});
+    if (!identified) {
+      await reader.cancel().catch(() => {});
+    }
   }
 }
 
