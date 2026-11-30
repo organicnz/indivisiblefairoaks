@@ -54,6 +54,22 @@ runs out of time, the rest of its queue is saved for the next tick; if a manual
 run hits its page limit, it reports the unfetched URLs and leaves the decision
 to the operator.
 
+### Transient fetch policy
+
+A source fetch retries at most three times for a network failure or a
+`408`, `425`, `429`, `500`, `502`, `503`, or `504` response. Backoff is
+exponential from 500 ms, capped at 4 seconds, and a `Retry-After` header is
+honored as a lower bound (also capped). A permanent response such as `403` or
+`404` is not retried.
+
+The source deadline is checked before every attempt and before every backoff.
+A retry that cannot finish inside the current source slice is abandoned rather
+than pushing the whole tick past its 35-second budget. The failure then names
+the source in the tick summary; `crawlAllIceSources` still writes the tick even
+when a source throws. If the route fails before a rotation exists, the route
+writes a `failed` tick before returning its 503, so pg_cron's HTTP enqueue
+status is not the only evidence.
+
 ## DOJ press releases and the resumable cursor
 
 ### Why the API, not the site
@@ -149,6 +165,10 @@ ice-evidence/<source_id>/<dedupe_key>.webp
   provenance and later duplicates do not create a second row.
 - `image_url` is also an idempotence check: revisiting a page does not download
   and re-encode an image already indexed.
+- A publisher's `http://` preview URL is upgraded to `https://` before the
+  fetch, dedupe and row insert. The database contract requires HTTPS, so an
+  HTTP-only host is a normal download failure, not a constraint violation after
+  the object was uploaded.
 - The bucket is private. There is no public URL and no anon read policy.
 - Upload is WebP, long edge at most 1400 px, quality 72, EXIF rotation applied,
   metadata dropped. The download is SSRF-guarded and capped at 5.5 MB with an

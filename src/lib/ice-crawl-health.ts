@@ -116,6 +116,15 @@ export function summarizeIceCrawlTick(
       if (summary.status === 'blocked' && summary.errors.length === 0) {
         errors.push(`${result.source}: ${summary.note || 'source blocked'}`);
       }
+      // A partial crawl is degraded even when every skipped URL was a budget
+      // stop rather than a page error. Name the source and the reason anyway:
+      // an empty `errors` array makes the tick impossible to diagnose from
+      // `ice_crawl_ticks` alone (the production 2026-11-28 06:30 tick did
+      // exactly that).
+      if (summary.status === 'partial' && summary.errors.length === 0) {
+        const reason = summary.note || `${summary.skipped} discovered URL(s) skipped`;
+        errors.push(`${result.source}: partial crawl; ${reason}`);
+      }
     }
 
     for (const error of summary.errors) {

@@ -206,6 +206,16 @@ if (!crawlHealth) {
 } else if (crawlEvaluation) {
   if (crawlEvaluation.sourceCrawl.stale) {
     failures.push(staleFailure('source crawl', crawlEvaluation.sourceCrawl));
+    const attemptAge = ageMinutes(crawlEvaluation.sourceCrawl.lastAttemptAt);
+    if (attemptAge === null || attemptAge > crawlAgeMin) {
+      failures.push(
+        `source crawl has recorded no tick since ${
+          crawlEvaluation.sourceCrawl.lastAttemptAt ?? 'ever'
+        }${
+          attemptAge === null ? '' : ` (${formatAgeMinutes(attemptAge)})`
+        }; the scheduled HTTP call is not reaching the crawler`
+      );
+    }
   }
   if (crawlEvaluation.discovery.stale) {
     failures.push(staleFailure('discovery', crawlEvaluation.discovery));

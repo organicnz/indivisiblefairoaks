@@ -3,7 +3,11 @@ import { isE2EMode } from '@/lib/e2e-mode';
 import { env } from '@/lib/env';
 import { crawlAllIceSources } from '@/lib/ice-crawl';
 import { discoverNationwideIceCandidates } from '@/lib/ice-crawl-discovery';
-import { getIceCrawlStore, insertIceCrawlDiscoveries } from '@/lib/ice-crawl-store';
+import {
+  getIceCrawlStore,
+  insertIceCrawlDiscoveries,
+  recordIceCrawlFailure,
+} from '@/lib/ice-crawl-store';
 
 export const maxDuration = 60;
 
@@ -47,6 +51,7 @@ export async function POST(req: Request) {
     queued: number;
     errors: string[];
   } | null = null;
+  const startedAt = Date.now();
   try {
     const store = sourcesOnly ? null : getIceCrawlStore();
     if (store) {
@@ -86,7 +91,19 @@ export async function POST(req: Request) {
       sources: results.length,
       results,
     });
-  } catch {
-    return json({ ok: false, code: 'crawler-not-configured' }, 503);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Crawler failed.';
+    try {
+      const store = getIceCrawlStore();
+      if (store) await recordIceCrawlFailure(store, message, startedAt);
+    } catch (recordError) {
+      console.error(
+        JSON.stringify({
+          event: 'ice_crawl_failure_tick_record_failed',
+          error: recordError instanceof Error ? recordError.message : String(recordError),
+        })
+      );
+    }
+    return json({ ok: false, code: 'crawler-failed', error: message }, 503);
   }
 }

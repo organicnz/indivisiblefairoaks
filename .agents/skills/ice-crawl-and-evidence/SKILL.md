@@ -117,6 +117,13 @@ is no test for bucket deletion; the exact-path re-check is the control.
 
 ## Common mistakes
 
+- Reading pg_cron's `last_status = succeeded` as a crawl success. It means
+  `net.http_post` enqueued the call. A Vercel `402 DEPLOYMENT_DISABLED` (or any
+  gateway failure) leaves no `ice_crawl_ticks` attempt; the watchdog's
+  “no tick since …” line is the diagnosis, not a reason to synthesize one.
+- Adding a retry outside the source deadline. Transient fetches retry at most
+  three times with 500 ms exponential backoff (capped at 4 s, `Retry-After`
+  honored), and a source slice must never be pushed past its budget for one.
 - Treating `max_pages` as the way to reach older DOJ pages. It is a manual-run
   bound; the frontier is the resumable path.
 - Re-fetching pages 0–11 on every tick while backfilling. The cursor deliberately

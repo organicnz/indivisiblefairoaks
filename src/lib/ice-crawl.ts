@@ -70,6 +70,14 @@ import { US_STATE_CODES } from '@/lib/rapid-city-match';
 const USER_AGENT =
   'IndivisibleFairOaks-ReportCrawler/1.0 (+https://indivisiblefairoaks.org; source-attributed report archive)';
 const FETCH_TIMEOUT_MS = 12_000;
+// A publisher's transient 429/5xx is retried within the same source slice, so
+// a single bad response does not make the whole rotation look degraded. The
+// deadline remains the outer bound: a retry never starts if it cannot finish
+// before the tick expires.
+const FETCH_MAX_ATTEMPTS = 3;
+const FETCH_RETRY_BASE_MS = 500;
+const FETCH_RETRY_MAX_MS = 4_000;
+const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const AI_TIMEOUT_MS = 30_000;
 // Monthly feeds can be several megabytes. A 2 MB cap silently skipped an
 // entire source page once its archive grew, so keep a bounded but realistic
@@ -312,10 +320,10 @@ export function validatePublicUrl(rawUrl: string) {
  */
 export async function fetchCrawlDocument(
   rawUrl: string,
-  options: { timeoutMs?: number; maxRedirects?: number } = {}
+  options: { timeoutMs?: number; maxRedirects?: number; deadline?: number } = {}
 ): Promise<CrawlDocument> {
   const target = await assertPublicUrl(rawUrl);
-  const robots = await readRobots(target, options.timeoutMs);
+  const robots = await readRobots(target, options.timeoutMs, options.deadline);
   if (!robotsAllows(robots, target)) {
     throw new Error(`Blocked by robots.txt: ${target.toString()}`);
   }
@@ -324,18 +332,52 @@ export async function fetchCrawlDocument(
     MAX_BYTES,
     DEFAULT_ACCEPT,
     options.timeoutMs,
-    options.maxRedirects
+    options.maxRedirects,
+    options.deadline
   );
 }
 
-async function fetchPublicPage(
-  rawUrl: string,
-  maxBytes = MAX_BYTES,
-  accept = DEFAULT_ACCEPT,
-  timeoutMs = FETCH_TIMEOUT_MS,
-  maxRedirects = MAX_REDIRECTS
+class SourceFetchFailure extends Error {
+  readonly retryable: boolean;
+  readonly retryAfterMs: number;
+
+  constructor(message: string, options: { retryable?: boolean; retryAfterMs?: number } = {}) {
+    super(message);
+    this.name = 'SourceFetchFailure';
+    this.retryable = options.retryable ?? false;
+    this.retryAfterMs = options.retryAfterMs ?? 0;
+  }
+}
+
+function retryAfterHeaderMs(response: Response) {
+  const raw = response.headers.get('retry-after')?.trim();
+  if (!raw) return 0;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds)) return Math.max(0, Math.round(seconds * 1_000));
+  const date = Date.parse(raw);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 0;
+}
+
+function retryDelayMs(attempt: number, failure: SourceFetchFailure | null) {
+  const exponential = FETCH_RETRY_BASE_MS * 2 ** attempt;
+  // A Retry-After is a lower bound, but never an unbounded sleep. The caller
+  // still checks it against the source deadline before waiting.
+  return Math.min(FETCH_RETRY_MAX_MS, Math.max(exponential, failure?.retryAfterMs ?? 0));
+}
+
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+/** One fetch attempt, including the bounded redirect walk. */
+async function fetchPageOnce(
+  target: URL,
+  maxBytes: number,
+  accept: string,
+  timeoutMs: number,
+  maxRedirects: number
 ): Promise<FetchedPage> {
-  let current = await assertPublicUrl(rawUrl);
+  let current = target;
 
   for (let redirect = 0; redirect <= maxRedirects; redirect += 1) {
     const { controller, timer } = timeoutSignal(timeoutMs);
@@ -351,23 +393,29 @@ async function fetchPublicPage(
 
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
-        if (!location)
-          throw new Error(`Source redirected without a location (${response.status}).`);
+        if (!location) {
+          throw new SourceFetchFailure(
+            `Source redirected without a location (${response.status}).`
+          );
+        }
         current = await assertPublicUrl(new URL(location, current).toString());
         continue;
       }
 
       if (!response.ok) {
-        throw new Error(`Source returned HTTP ${response.status}.`);
+        throw new SourceFetchFailure(`Source returned HTTP ${response.status}.`, {
+          retryable: RETRYABLE_HTTP_STATUSES.has(response.status),
+          retryAfterMs: retryAfterHeaderMs(response),
+        });
       }
 
       const contentLength = Number(response.headers.get('content-length') ?? 0);
       if (contentLength > maxBytes) {
-        throw new Error('Source page is larger than the crawler limit.');
+        throw new SourceFetchFailure('Source page is larger than the crawler limit.');
       }
 
       const reader = response.body?.getReader();
-      if (!reader) throw new Error('Source returned no response body.');
+      if (!reader) throw new SourceFetchFailure('Source returned no response body.');
       const chunks: Uint8Array[] = [];
       let total = 0;
       while (true) {
@@ -376,7 +424,7 @@ async function fetchPublicPage(
         total += value.byteLength;
         if (total > maxBytes) {
           await reader.cancel();
-          throw new Error('Source page is larger than the crawler limit.');
+          throw new SourceFetchFailure('Source page is larger than the crawler limit.');
         }
         chunks.push(value);
       }
@@ -404,7 +452,46 @@ async function fetchPublicPage(
     }
   }
 
-  throw new Error('Source redirected too many times.');
+  throw new SourceFetchFailure('Source redirected too many times.');
+}
+
+async function fetchPublicPage(
+  rawUrl: string,
+  maxBytes = MAX_BYTES,
+  accept = DEFAULT_ACCEPT,
+  timeoutMs = FETCH_TIMEOUT_MS,
+  maxRedirects = MAX_REDIRECTS,
+  deadline?: number
+): Promise<FetchedPage> {
+  const target = await assertPublicUrl(rawUrl);
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < FETCH_MAX_ATTEMPTS; attempt += 1) {
+    const remaining = deadline === undefined ? timeoutMs : deadline - Date.now();
+    if (remaining <= 0) {
+      throw new Error('Crawl time budget exhausted before the source fetch.');
+    }
+    try {
+      return await fetchPageOnce(
+        target,
+        maxBytes,
+        accept,
+        Math.min(timeoutMs, remaining),
+        maxRedirects
+      );
+    } catch (error) {
+      lastError = error;
+      const failure = error instanceof SourceFetchFailure ? error : null;
+      if (failure && !failure.retryable) throw error;
+      if (attempt === FETCH_MAX_ATTEMPTS - 1) throw error;
+
+      const delay = retryDelayMs(attempt, failure);
+      if (deadline !== undefined && Date.now() + delay >= deadline) throw error;
+      await sleep(delay);
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error('Source fetch failed.');
 }
 
 function parseRobots(content: string): RobotsRules {
@@ -432,7 +519,11 @@ function parseRobots(content: string): RobotsRules {
   return { disallow, sitemaps };
 }
 
-async function readRobots(target: URL, timeoutMs?: number): Promise<RobotsRules> {
+async function readRobots(
+  target: URL,
+  timeoutMs?: number,
+  deadline?: number
+): Promise<RobotsRules> {
   const origin = target.origin;
   let rules = robotsCache.get(origin);
   if (!rules) {
@@ -441,7 +532,9 @@ async function readRobots(target: URL, timeoutMs?: number): Promise<RobotsRules>
         `${origin}/robots.txt`,
         120_000,
         DEFAULT_ACCEPT,
-        timeoutMs
+        timeoutMs,
+        MAX_REDIRECTS,
+        deadline
       );
       rules = parseRobots(response.text);
     } catch {
@@ -1099,7 +1192,7 @@ export async function crawlIceSource(
       continue;
     }
 
-    const robots = await readRobots(target);
+    const robots = await readRobots(target, undefined, options.deadline);
     const robotSitemaps: string[] = [];
     for (const sitemap of robots.sitemaps) {
       try {
@@ -1137,7 +1230,14 @@ export async function crawlIceSource(
 
     let page: FetchedPage;
     try {
-      page = await fetchPublicPage(item.url, MAX_BYTES, acceptForUrl(item.url));
+      page = await fetchPublicPage(
+        item.url,
+        MAX_BYTES,
+        acceptForUrl(item.url),
+        FETCH_TIMEOUT_MS,
+        MAX_REDIRECTS,
+        options.deadline
+      );
     } catch (error) {
       skipped += 1;
       const message = error instanceof Error ? error.message : 'Fetch failed.';
@@ -1430,7 +1530,12 @@ export async function crawlIceSource(
             reports,
             isPublicUrl: assertPublicUrl,
             hash: sha256,
-            fetchArticle: (url) => fetchCrawlDocument(url, { timeoutMs: 8_000, maxRedirects: 2 }),
+            fetchArticle: (url) =>
+              fetchCrawlDocument(url, {
+                timeoutMs: 8_000,
+                maxRedirects: 2,
+                deadline: options.deadline,
+              }),
             deadline: options.deadline,
             lookupBudget: feedImageBudget,
           });

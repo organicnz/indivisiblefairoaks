@@ -53,6 +53,23 @@ function decodeEntities(value: string) {
     .replace(/&#39;/g, "'");
 }
 
+/**
+ * The database contract requires `image_url` to be HTTPS, while publishers
+ * still declare `http://` preview URLs (StopICE does). Fetch and store the
+ * HTTPS form; an HTTP-only host then fails as a normal download error instead
+ * of violating `ice_crawl_page_images_image_url_check` after the bytes were
+ * already uploaded.
+ */
+function secureImageUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'http:') url.protocol = 'https:';
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
+
 function attribute(tag: string, name: string) {
   const match = new RegExp(`${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(tag);
   return match?.[1] ?? null;
@@ -250,7 +267,8 @@ export async function ingestIcePageImageUrls(deps: IngestImageUrlsDeps, urls: re
   let skipped = 0;
   const errors: string[] = [];
 
-  for (const imageUrl of urls) {
+  for (const rawImageUrl of urls) {
+    const imageUrl = secureImageUrl(rawImageUrl);
     if (deps.deadline !== undefined && Date.now() >= deps.deadline) {
       errors.push('image capture stopped at the route deadline.');
       break;

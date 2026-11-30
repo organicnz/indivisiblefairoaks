@@ -1309,6 +1309,38 @@ export async function recordIceCrawlTick(
   return summary;
 }
 
+/**
+ * Record a route-level failure that happened before a source rotation produced
+ * any per-source results (for example the source list read failed). Without
+ * this row the only evidence is a 503 response, and pg_cron still reports the
+ * HTTP enqueue as successful, so the watchdog cannot tell a failed crawl from
+ * a scheduler that never called the route.
+ */
+export async function recordIceCrawlFailure(
+  store: IceCrawlStore,
+  message: string,
+  startedAt: number,
+  finishedAt = Date.now()
+): Promise<IceCrawlTickSummary> {
+  const summary: IceCrawlTickSummary = {
+    status: 'failed',
+    sources: 0,
+    reports: 0,
+    errors: [message.slice(0, 300)],
+  };
+  const { error } = await store.from('ice_crawl_ticks').insert({
+    status: summary.status,
+    started_at: new Date(startedAt).toISOString(),
+    finished_at: new Date(finishedAt).toISOString(),
+    duration_ms: Math.max(0, Math.round(finishedAt - startedAt)),
+    sources: summary.sources,
+    reports: summary.reports,
+    errors: summary.errors,
+  });
+  if (error) throw new Error(`crawl failure tick write failed: ${error.message}`);
+  return summary;
+}
+
 export async function resolveIceOperationalAlerts(
   store: IceCrawlStore,
   fingerprints: readonly string[]

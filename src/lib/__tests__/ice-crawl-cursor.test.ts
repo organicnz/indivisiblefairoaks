@@ -23,7 +23,7 @@ vi.mock('@/lib/ice-crawl-store', () => ({
   upsertIceCrawlPage: vi.fn(async () => ({ id: 'page-1' })),
 }));
 
-import { crawlIceSource } from '@/lib/ice-crawl';
+import { crawlIceSource, fetchCrawlDocument } from '@/lib/ice-crawl';
 import { justiceReleasePageNumber, justiceReleasePageUrls } from '@/lib/ice-crawl-justice';
 import { listIceCrawlFrontier, saveIceCrawlFrontier } from '@/lib/ice-crawl-store';
 import type { IceCrawlSource } from '@/lib/ice-crawl-types';
@@ -137,5 +137,63 @@ describe('DOJ crawl cursor', () => {
     expect(summary.pagesFetched).toBe(12);
     expect(fetchedPages).toEqual(Array.from({ length: 12 }, (_, index) => index + 12));
     expect(savedPages()).toEqual([24]);
+  });
+});
+
+describe('source fetch retry', () => {
+  function requestUrl(input: string | URL | Request) {
+    return new URL(
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    );
+  }
+
+  it('retries a transient 503 and then succeeds', async () => {
+    let targetAttempts = 0;
+    installFetchMock(
+      vi.fn(async (input: string | URL | Request) => {
+        const url = requestUrl(input);
+        if (url.pathname === '/robots.txt') {
+          return new Response('User-agent: *\nAllow: /\n', {
+            status: 200,
+            headers: { 'content-type': 'text/plain' },
+          });
+        }
+        targetAttempts += 1;
+        if (targetAttempts === 1) {
+          return new Response('busy', { status: 503 });
+        }
+        return new Response('<html><body>recovered</body></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        });
+      })
+    );
+
+    const page = await fetchCrawlDocument('https://retry.example/story');
+
+    expect(targetAttempts).toBe(2);
+    expect(page.text).toContain('recovered');
+  });
+
+  it('does not retry a permanent 403', async () => {
+    let targetAttempts = 0;
+    installFetchMock(
+      vi.fn(async (input: string | URL | Request) => {
+        const url = requestUrl(input);
+        if (url.pathname === '/robots.txt') {
+          return new Response('User-agent: *\nAllow: /\n', {
+            status: 200,
+            headers: { 'content-type': 'text/plain' },
+          });
+        }
+        targetAttempts += 1;
+        return new Response('forbidden', { status: 403 });
+      })
+    );
+
+    await expect(fetchCrawlDocument('https://forbidden.example/story')).rejects.toThrow(
+      'Source returned HTTP 403.'
+    );
+    expect(targetAttempts).toBe(1);
   });
 });

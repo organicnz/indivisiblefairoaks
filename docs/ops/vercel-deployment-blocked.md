@@ -69,6 +69,25 @@ The affected surface is the Vercel-hosted test/staging deployment and the CI
 delivery check that verifies it. The public apex remained reachable through
 Google Sites at the time of the incident.
 
+## Source-crawl symptom
+
+The approved-source crawl is also hosted on this deployment. pg_cron's
+`ice-source-crawl` job reports **succeeded** because `net.http_post` only
+enqueues the request; the blocked host returns 402 before the Next route runs.
+The visible ledger is therefore:
+
+- `ice_crawl_ticks` has no new attempt (not a run of `failed` ticks);
+- `ice_crawl_health.last_source_crawl_attempt_at` stays at the last real tick;
+- the watchdog reports `source crawl has not succeeded for …` and, since the
+  2026-11-30 hardening, `source crawl has recorded no tick since …; the
+  scheduled HTTP call is not reaching the crawler`.
+
+That is the correct diagnosis, not a crawler defect: a deployment that never
+reaches the route cannot write a tick. Do not weaken the freshness window or
+insert a synthetic tick to clear it. The hardening retries transient source
+fetches and writes a failed tick when the route does run and fails, but only
+the owner action below restores the Vercel-hosted schedule.
+
 ## Cause
 
 Vercel has applied a fair-use block to the `organicnz2222` Vercel team. The

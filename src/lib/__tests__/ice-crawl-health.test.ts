@@ -7,7 +7,11 @@ import {
   type IceCrawlTickSourceResult,
   summarizeIceCrawlTick,
 } from '@/lib/ice-crawl-health';
-import { type IceCrawlStore, recordIceCrawlTick } from '@/lib/ice-crawl-store';
+import {
+  type IceCrawlStore,
+  recordIceCrawlFailure,
+  recordIceCrawlTick,
+} from '@/lib/ice-crawl-store';
 import type { IceCrawlSummary } from '@/lib/ice-crawl-types';
 
 const NOW = Date.parse('2026-11-26T12:00:00Z');
@@ -122,6 +126,26 @@ describe('summarizeIceCrawlTick', () => {
     const tick = summarizeIceCrawlTick(results);
     expect(tick.status).toBe('degraded');
     expect(tick.errors).toEqual(['Alpha: robots.txt']);
+  });
+
+  it('names the source and reason for a partial tick with no page error', () => {
+    const results: IceCrawlTickSourceResult[] = [
+      {
+        source: 'DOJ national press releases',
+        summary: summary({
+          status: 'partial',
+          skipped: 6,
+          note: 'Time budget reached; 6 URL(s) queued for the next tick.',
+        }),
+      },
+      { source: 'DHS newsroom', summary: summary() },
+    ];
+
+    const tick = summarizeIceCrawlTick(results);
+    expect(tick.status).toBe('degraded');
+    expect(tick.errors).toEqual([
+      'DOJ national press releases: partial crawl; Time budget reached; 6 URL(s) queued for the next tick.',
+    ]);
   });
 
   it('skips an empty rotation and bounds recorded errors', () => {
@@ -252,6 +276,25 @@ describe('recordIceCrawlTick', () => {
     await recordIceCrawlTick(store, [{ source: 'Alpha', summary: { error: 'blocked' } }], 0, 10);
 
     expect(ticks[0].status).toBe('failed');
+    expect(updates).toEqual([]);
+  });
+
+  it('records a route-level failure so a 503 is visible as a failed attempt', async () => {
+    const { store, ticks, updates } = fakeStore();
+
+    await recordIceCrawlFailure(store, 'crawl sources failed: connection reset', 0, 10);
+
+    expect(ticks).toEqual([
+      {
+        status: 'failed',
+        started_at: new Date(0).toISOString(),
+        finished_at: new Date(10).toISOString(),
+        duration_ms: 10,
+        sources: 0,
+        reports: 0,
+        errors: ['crawl sources failed: connection reset'],
+      },
+    ]);
     expect(updates).toEqual([]);
   });
 });

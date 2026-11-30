@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodeBase64 } from '@/lib/base64';
-import { ingestFeedReportImages } from '@/lib/ice-crawl-images';
+import { ingestFeedReportImages, ingestIcePageImages } from '@/lib/ice-crawl-images';
 import type { IceCrawlStore } from '@/lib/ice-crawl-store';
 
 // A real 1x1 PNG, so the test exercises the actual WebP encoder rather than a
@@ -233,5 +233,30 @@ describe('ingestFeedReportImages', () => {
     expect(result).toMatchObject({ stored: 0, skipped: 1, lookups: 1 });
     expect(result.errors).toEqual([]);
     expect(uploads).toHaveLength(0);
+  });
+});
+
+describe('ingestIcePageImages', () => {
+  it('upgrades an HTTP preview URL before downloading and storing provenance', async () => {
+    const { store, uploads, rows } = fakeImageStore();
+    const calls = stubImageFetch();
+
+    const result = await ingestIcePageImages({
+      store,
+      sourceId: 'source-1',
+      pageId: 'page-1',
+      pageUrl: 'https://news.test/story',
+      html: '<meta property="og:image" content="http://cdn.test/preview.jpg">',
+      isPublicUrl,
+      hash,
+    });
+
+    expect(result.stored).toBe(1);
+    expect(calls).toEqual(['https://cdn.test/preview.jpg']);
+    expect(uploads).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      image_url: 'https://cdn.test/preview.jpg',
+      storage_path: expect.stringMatching(/^source-1\/h\d+\.webp$/),
+    });
   });
 });
