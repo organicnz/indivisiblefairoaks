@@ -458,7 +458,20 @@ ssh ghrunner-2 'XDG_RUNTIME_DIR=/run/user/$(id -u) bash /tmp/runner-health/insta
 
 `Runner Health` now fails if the runner API is unreadable, if any registered
 pool runner is offline or unmapped, or if any registered pool runner's sidecar
-does not answer with a fresh `200` and its own slot name.
+does not answer with a fresh `200` and its own slot name. It also publishes the
+pool's `POOL_EXPECTED_SLOTS` in the same private status and prints a
+`Expected slot | Registered at discovery` table. A slot that is expected but
+not registered is called out as a warning instead of disappearing from a green
+run; the normal matrix still probes only registered runners, because an idle
+ephemeral slot has no runner to schedule onto.
+
+For a deterministic diagnostic run, `workflow_dispatch` accepts
+`check_runner` (pin discovery to one pool label, e.g. `pool-backend`) and
+`force_probe_labels` (comma-separated pool labels to add to the probe matrix
+even when not registered at discovery). The forced labels are validated as
+`pool-*`, and a forced probe starts its host's on-demand runner. This is how the
+unhealthy-run verification exercises a deliberately broken exporter without
+opening any port or stopping the service.
 
 ## Why it looked like nothing could ever run
 

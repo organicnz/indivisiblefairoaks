@@ -23,20 +23,33 @@ on:
   schedule:
     - cron: '7 * * * *'
   workflow_dispatch:
+    inputs:
+      check_runner:
+        description: 'Optional pool label to pin the discovery job (e.g. pool-backend). Empty uses any pool host.'
+        required: false
+        default: ''
+      force_probe_labels:
+        description: 'Optional comma-separated pool labels to probe even when not registered at discovery.'
+        required: false
+        default: ''
 
 concurrency:
   group: runner-health
-  cancel-in-progress: true
+  # A scheduled health check must not cancel an operator's diagnostic run.
+  cancel-in-progress: false
 
 jobs:
   check-runners:
     name: Verify pool registration
-    runs-on: [self-hosted, linux]
+    # workflow_dispatch may pin the discovery host when one host is deliberately
+    # unhealthy. Scheduled runs use any healthy pool host.
+    runs-on: ${{ (github.event.inputs.check_runner != null && github.event.inputs.check_runner != '') && fromJSON(format('["self-hosted","linux","{0}"]', github.event.inputs.check_runner)) || fromJSON('["self-hosted","linux"]') }}
     timeout-minutes: 5
     outputs:
       api_ok: ${{ steps.check.outputs.api_ok }}
       probe_matrix: ${{ steps.check.outputs.probe_matrix }}
       offline: ${{ steps.check.outputs.offline }}
+      expected_missing: ${{ steps.check.outputs.expected_missing }}
       all_ok: ${{ steps.check.outputs.all_ok }}
     steps:
       - name: Check curl + jq availability
@@ -59,6 +72,7 @@ jobs:
         id: check
         env:
           EXPECTED_RUNNER: ${{ runner.name }}
+          FORCED_LABELS: ${{ github.event.inputs.force_probe_labels }}
         run: |
           set -euo pipefail
           SIDECAR="http://ghrunner-health:9100"
@@ -103,6 +117,7 @@ jobs:
           echo "api_ok=true" >> "$GITHUB_OUTPUT"
           echo "all_ok=false" >> "$GITHUB_OUTPUT"
           echo "probe_matrix=[]" >> "$GITHUB_OUTPUT"
+          echo "expected_missing=" >> "$GITHUB_OUTPUT"
 
           if ! printf '%s' "$BODY" | jq -e '.healthy == true' >/dev/null 2>&1; then
             echo "::error::Private exporter is not healthy: $(printf '%s' "$BODY" | jq -r '.error // .healthy // "unknown"')"
@@ -121,11 +136,53 @@ jobs:
           fi
 
           POOL=$(printf '%s' "$BODY" | jq -c '.registry.pool_runners // []')
+          EXPECTED=$(printf '%s' "$BODY" | jq -c '.registry.expected_slots // []')
+          if ! printf '%s' "$BODY" | jq -e '(.registry.expected_slots // []) | type == "array"' >/dev/null 2>&1; then
+            echo "::error::The exporter's expected_slots is not an array; cannot reconcile the expected fleet."
+            exit 1
+          fi
+
+          FORCED_JSON='[]'
+          FORCED_CSV=''
+          FORCED_RAW="${FORCED_LABELS:-}"
+          if [[ -n "${FORCED_RAW//[[:space:],]/}" ]]; then
+            FORCED_LIST=$(printf '%s' "$FORCED_RAW" | tr ',' ' ' | tr ' ' '\n' | sed '/^$/d' | sort -u)
+            INVALID_FORCED=$(printf '%s\n' "$FORCED_LIST" | grep -Ev '^pool-[a-z0-9-]+$' || true)
+            if [[ -n "$INVALID_FORCED" ]]; then
+              echo "::error::force_probe_labels contains invalid pool labels: ${INVALID_FORCED}"
+              exit 1
+            fi
+            FORCED_JSON=$(printf '%s\n' "$FORCED_LIST" | jq -R . | jq -s -c .)
+            FORCED_CSV=$(printf '%s\n' "$FORCED_LIST" | tr '\n' ',' | sed 's/,$//')
+          fi
+
+          echo "| Expected slot | Registered at discovery | Registry label |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          MISSING=()
+          while IFS= read -r SLOT; do
+            [[ -z "$SLOT" ]] && continue
+            LABEL="pool-${SLOT}"
+            REGISTERED_FOR_SLOT=no
+            if printf '%s' "$POOL" | jq -e --arg label "$LABEL" \
+              '[.[] | .pool_labels[]?] | index($label)' >/dev/null 2>&1; then
+              REGISTERED_FOR_SLOT=yes
+            else
+              MISSING+=("$SLOT")
+            fi
+            echo "| \`${SLOT}\` | ${REGISTERED_FOR_SLOT} | \`${LABEL}\` |" >> "$GITHUB_STEP_SUMMARY"
+          done < <(printf '%s' "$EXPECTED" | jq -r '.[]')
+
+          MISSING_CSV=$(IFS=,; echo "${MISSING[*]}")
+          echo "expected_missing=${MISSING_CSV}" >> "$GITHUB_OUTPUT"
+          if [[ -n "$MISSING_CSV" ]]; then
+            echo "::warning::Expected pool slots not registered to this repository at discovery: ${MISSING_CSV}. They are not treated as healthy and are absent from the normal probe matrix; pass force_probe_labels to exercise them."
+          fi
+
           REGISTERED=$(printf '%s' "$POOL" | jq 'length')
           echo "registered_pool_runners=${REGISTERED}"
-          if [[ "$REGISTERED" -eq 0 ]]; then
-            echo "::error::No registered pool runner carries a pool-* label. There is nothing to probe, so this is not a healthy pool."
-            echo "offline=none registered" >> "$GITHUB_OUTPUT"
+          if [[ "$REGISTERED" -eq 0 && "$FORCED_JSON" == "[]" ]]; then
+            echo "::error::No registered pool runner carries a pool-* label. Expected slots are: ${MISSING_CSV:-none published}. There is nothing to probe, so this is not a healthy pool."
+            echo "offline=none registered; expected: ${MISSING_CSV:-unknown}" >> "$GITHUB_OUTPUT"
             exit 1
           fi
 
@@ -137,7 +194,9 @@ jobs:
           fi
 
           OFFLINE=$(printf '%s' "$POOL" | jq -r '[.[] | select(.status != "online") | "\(.name) (\(.status))"] | join(", ")')
-          PROBE_MATRIX=$(printf '%s' "$POOL" | jq -c '[.[] | select(.status == "online") | .pool_labels[]] | unique')
+          ONLINE_LABELS=$(printf '%s' "$POOL" | jq -c '[.[] | select(.status == "online") | .pool_labels[]] | unique')
+          PROBE_MATRIX=$(jq -cn --argjson registered "$ONLINE_LABELS" --argjson forced "$FORCED_JSON" '($registered + $forced) | unique')
+          echo "forced_probe_labels=${FORCED_CSV}" >> "$GITHUB_OUTPUT"
           echo "probe_matrix=${PROBE_MATRIX}" >> "$GITHUB_OUTPUT"
           echo "offline=${OFFLINE}" >> "$GITHUB_OUTPUT"
 
@@ -145,9 +204,13 @@ jobs:
             echo "::error::Registered pool runner not online: ${OFFLINE}. An offline runner cannot be probed, so the pool is not healthy."
             exit 1
           fi
+          if [[ "$(printf '%s' "$PROBE_MATRIX" | jq 'length')" -eq 0 ]]; then
+            echo "::error::No probe targets were discovered or forced. This is not a healthy pool."
+            exit 1
+          fi
 
           echo "all_ok=true" >> "$GITHUB_OUTPUT"
-          echo "::notice::Every registered pool runner is online; probing ${PROBE_MATRIX} at the private exporter."
+          echo "::notice::Registered pool runners online; probing ${PROBE_MATRIX} at the private exporter. Expected slots missing at discovery: ${MISSING_CSV:-none}."
 
       # Make the outage reachable. A red workflow is not an alert. One
       # long-lived issue, updated in place, is the only unprompted channel
@@ -241,11 +304,14 @@ jobs:
           HEALTH=false
           SLOT=""
           AGE=""
+          ERROR=""
           if printf '%s' "$BODY" | jq -e . >/dev/null 2>&1; then
             HEALTH=$(printf '%s' "$BODY" | jq -r '.healthy // false')
             SLOT=$(printf '%s' "$BODY" | jq -r '.slot // ""')
             AGE=$(printf '%s' "$BODY" | jq -r '.age_seconds // ""')
+            ERROR=$(printf '%s' "$BODY" | jq -r '.error // ""')
           fi
+          ERROR_CELL=$(printf '%s' "${ERROR:-}" | sed 's/|/\\|/g')
 
           echo "runner_label=${EXPECTED_LABEL}"
           echo "expected_slot=${EXPECTED_SLOT}"
@@ -253,8 +319,10 @@ jobs:
           echo "curl_exit=${CURL_RC} http_status=${HTTP_STATUS}"
           echo "response=${BODY}"
 
-          printf '| `%s` | `%s` | `%s` | `%s` | `%s` |\n' \
-            "$EXPECTED_LABEL" "$HTTP_STATUS" "$HEALTH" "$SLOT" "$AGE" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Runner | HTTP | Healthy | Slot | Age (s) | Error |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          printf '| `%s` | `%s` | `%s` | `%s` | `%s` | `%s` |\n' \
+            "$EXPECTED_LABEL" "$HTTP_STATUS" "$HEALTH" "$SLOT" "$AGE" "${ERROR_CELL:-}" >> "$GITHUB_STEP_SUMMARY"
 
           if [[ "$CURL_RC" -ne 0 ]]; then
             echo "::error::Runner ${EXPECTED_LABEL} exporter probe could not connect to ${URL} (curl exit ${CURL_RC}). The private sidecar is missing, stopped, or its network endpoint is unreachable."

@@ -52,7 +52,8 @@ fi
 
 STATE_DIR="${STATE_DIR}" STATUS_FILE="${STATUS_FILE}" RC="${RC}" SLOT="${SLOT}" \
   OUTPUT="${OUTPUT}" REPO="${REPO}" REGISTRY_RC="${REGISTRY_RC}" \
-  REGISTRY_JSON="${REGISTRY_JSON}" python3 - <<'PY'
+  REGISTRY_JSON="${REGISTRY_JSON}" EXPECTED_SLOTS="${POOL_EXPECTED_SLOTS:-}" \
+  python3 - <<'PY'
 import json
 import os
 import tempfile
@@ -70,6 +71,9 @@ registry_rc = int(os.environ["REGISTRY_RC"])
 registry_raw = os.environ.get("REGISTRY_JSON", "")
 registry_error = None
 pool_runners = []
+expected_slots = [
+    slot for slot in os.environ.get("EXPECTED_SLOTS", "").split() if slot
+]
 
 if registry_rc != 0:
     registry_error = (
@@ -105,7 +109,7 @@ if registry_error:
 
 healthy = rc == 0 and registry_error is None
 payload = {
-    "schema": 2,
+    "schema": 3,
     "slot": slot,
     "healthy": healthy,
     "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -117,6 +121,7 @@ payload = {
         "checked_at_epoch": now,
         "error": registry_error_text or None,
         "pool_runners": pool_runners,
+        "expected_slots": expected_slots,
     },
 }
 if rc != 0:
