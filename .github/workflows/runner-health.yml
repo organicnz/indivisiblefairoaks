@@ -217,8 +217,17 @@ jobs:
             exit 1
           fi
 
-          OFFLINE=$(printf '%s' "$POOL" | jq -r '[.[] | select(.status != "online") | "\(.name) (\(.status))"] | join(", ")')
-          ONLINE_LABELS=$(printf '%s' "$POOL" | jq -c '[.[] | select(.status == "online") | .pool_labels[]] | unique')
+          # The ephemeral discovery runner can read `offline` in the runner
+          # API while it is executing this job: a job cannot run on an offline
+          # runner. Treat only this runner as online for the probe matrix; any
+          # other registered runner that is offline still fails below, and the
+          # probe itself remains the health verdict.
+          SELF_STATUS=$(printf '%s' "$POOL" | jq -r --arg self "$EXPECTED_RUNNER" '.[] | select(.name == $self) | .status' | head -n 1)
+          if [[ -n "$SELF_STATUS" && "$SELF_STATUS" != "online" ]]; then
+            echo "::warning::Discovery runner ${EXPECTED_RUNNER} reported status '${SELF_STATUS}' while executing this job; treating it as online for probing. A job cannot run on an offline runner."
+          fi
+          OFFLINE=$(printf '%s' "$POOL" | jq -r --arg self "$EXPECTED_RUNNER" '[.[] | select(.status != "online" and .name != $self) | "\(.name) (\(.status))"] | join(", ")')
+          ONLINE_LABELS=$(printf '%s' "$POOL" | jq -c --arg self "$EXPECTED_RUNNER" '[.[] | select(.status == "online" or .name == $self) | .pool_labels[]] | unique')
           PROBE_MATRIX=$(jq -cn --argjson registered "$ONLINE_LABELS" --argjson forced "$FORCED_JSON" '($registered + $forced) | unique')
           echo "forced_probe_labels=${FORCED_CSV}" >> "$GITHUB_OUTPUT"
           echo "probe_matrix=${PROBE_MATRIX}" >> "$GITHUB_OUTPUT"

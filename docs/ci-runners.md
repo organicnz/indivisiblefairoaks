@@ -466,6 +466,11 @@ per slot saying its health was not observed. A default dispatch can therefore
 no longer go green while the ephemeral fleet is partly absent. The normal
 matrix still probes only registered runners when those slots are verified;
 an idle ephemeral slot has no runner to schedule onto unless it is forced.
+The discovery runner itself is the one narrow status exception: an ephemeral
+runner can read `offline` in the runner API while it is executing the discovery
+job, which is impossible. Discovery treats only that runner as online for the
+matrix and says so in a warning; every other offline registered runner still
+fails, and the forced/registered probe remains the health verdict.
 
 For a deterministic diagnostic run, `workflow_dispatch` accepts
 `check_runner` (pin discovery to one pool label, e.g. `pool-backend`) and
