@@ -12,6 +12,10 @@ name: Runner Health
 # Self-hosted-only is repository policy. A dead pool queues this workflow; that
 # is the unavoidable outer alert. Once it runs, every registered pool runner
 # must be online and every one must answer its own exporter, or this fails.
+# An expected slot that is neither registered nor forced is unverified and
+# fails discovery. It is never treated as healthy; the only exception is the
+# explicit allow_unverified_slots dispatch input for an intentional partial
+# check, which still reports each such slot as unverified.
 permissions:
   contents: read
   # The wedged-run watchdog cancels runs. Scoped to this workflow only.
@@ -32,6 +36,11 @@ on:
         description: 'Optional comma-separated pool labels to probe even when not registered at discovery.'
         required: false
         default: ''
+      allow_unverified_slots:
+        description: 'Explicit partial check: report expected slots missing at discovery as unverified warnings instead of failing. Default false.'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: runner-health
@@ -73,8 +82,10 @@ jobs:
         env:
           EXPECTED_RUNNER: ${{ runner.name }}
           FORCED_LABELS: ${{ github.event.inputs.force_probe_labels }}
+          ALLOW_UNVERIFIED_SLOTS: ${{ github.event.inputs.allow_unverified_slots || 'false' }}
         run: |
           set -euo pipefail
+          ALLOW_UNVERIFIED_SLOTS="${ALLOW_UNVERIFIED_SLOTS:-false}"
           SIDECAR="http://ghrunner-health:9100"
           RESPONSE=""
           BODY=""
@@ -177,7 +188,18 @@ jobs:
           MISSING_CSV=$(IFS=,; echo "${MISSING[*]}")
           echo "expected_missing=${MISSING_CSV}" >> "$GITHUB_OUTPUT"
           if [[ -n "$MISSING_CSV" ]]; then
-            echo "::warning::Expected pool slots not registered to this repository at discovery and not forced for probing: ${MISSING_CSV}. They are not treated as healthy; pass force_probe_labels to exercise them."
+            echo "**Unverified expected slots:** \`${MISSING_CSV}\` — health was not observed." >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$ALLOW_UNVERIFIED_SLOTS" == "true" ]]; then
+              for SLOT in "${MISSING[@]}"; do
+                echo "::warning::Expected pool slot '${SLOT}' was not registered at discovery and was not forced for probing; its health was not observed. Partial check explicitly allowed by allow_unverified_slots."
+              done
+            else
+              for SLOT in "${MISSING[@]}"; do
+                echo "::error::Expected pool slot '${SLOT}' was not registered at discovery and was not forced for probing; its health was not observed. Force it with force_probe_labels, or pass allow_unverified_slots=true for an explicit partial check."
+              done
+              echo "::error::Refusing to report a healthy pool: ${#MISSING[@]} expected slot(s) were unverified: ${MISSING_CSV}."
+              exit 1
+            fi
           fi
 
           REGISTERED=$(printf '%s' "$POOL" | jq 'length')
@@ -211,7 +233,11 @@ jobs:
             exit 1
           fi
 
-          echo "all_ok=true" >> "$GITHUB_OUTPUT"
+          if [[ -z "$MISSING_CSV" ]]; then
+            echo "all_ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "all_ok=false" >> "$GITHUB_OUTPUT"
+          fi
           echo "::notice::Registered pool runners online; probing ${PROBE_MATRIX} at the private exporter. Expected slots missing at discovery: ${MISSING_CSV:-none}."
 
       # Make the outage reachable. A red workflow is not an alert. One
@@ -222,15 +248,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
           OFFLINE: ${{ steps.check.outputs.offline }}
+          EXPECTED_MISSING: ${{ steps.check.outputs.expected_missing }}
         run: |
           TITLE="Runner fleet offline"
-          BODY=$(printf 'A registered self-hosted pool runner is offline or the private exporter registry is unavailable.\n\n%s\n\nNo exporter probe is possible for an offline or unregistered host. CI jobs routed to it sit `queued` indefinitely.\n\n**Recovery:** re-register the affected pool host with `scripts/setup-runner.sh`, then run `scripts/runner-health/install.sh` on that host and re-run Runner Health.\n' "${OFFLINE:-unknown}")
+          BODY=$(printf 'A registered self-hosted pool runner is offline, or an expected pool slot could not be verified.\n\nOffline registered runners: %s\nExpected slots not verified: %s\n\nNo exporter probe is possible for an offline or unregistered host. CI jobs routed to it sit `queued` indefinitely.\n\n**Recovery:** re-register the affected pool host with `scripts/setup-runner.sh`, then run `scripts/runner-health/install.sh` on that host and re-run Runner Health. For a deliberate partial check, pass `allow_unverified_slots=true`; the unverified slots remain reported as unverified, not healthy.\n' "${OFFLINE:-none}" "${EXPECTED_MISSING:-none}")
           EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
             --search "$TITLE in:title" --json number --jq '.[0].number // empty')
           if [[ -n "$EXISTING" ]]; then
             echo "Commenting on existing issue #${EXISTING}"
             gh issue comment "$EXISTING" --repo "${GITHUB_REPOSITORY}" \
-              --body "Still unhealthy at $(date -u +%Y-%m-%dT%H:%M:%SZ) — ${OFFLINE:-unknown}."
+              --body "Still unhealthy at $(date -u +%Y-%m-%dT%H:%M:%SZ) — offline: ${OFFLINE:-none}; unverified expected slots: ${EXPECTED_MISSING:-none}."
           else
             echo "Opening a new outage issue"
             gh issue create --repo "${GITHUB_REPOSITORY}" \

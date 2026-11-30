@@ -460,18 +460,28 @@ ssh ghrunner-2 'XDG_RUNTIME_DIR=/run/user/$(id -u) bash /tmp/runner-health/insta
 pool runner is offline or unmapped, or if any registered pool runner's sidecar
 does not answer with a fresh `200` and its own slot name. It also publishes the
 pool's `POOL_EXPECTED_SLOTS` in the same private status and prints a
-`Expected slot | Registered at discovery` table. A slot that is expected but
-not registered is called out as a warning instead of disappearing from a green
-run; the normal matrix still probes only registered runners, because an idle
-ephemeral slot has no runner to schedule onto.
+`Expected slot | Registered at discovery` table. An expected slot that is
+neither registered nor forced is a **hard failure**, with one error annotation
+per slot saying its health was not observed. A default dispatch can therefore
+no longer go green while the ephemeral fleet is partly absent. The normal
+matrix still probes only registered runners when those slots are verified;
+an idle ephemeral slot has no runner to schedule onto unless it is forced.
 
 For a deterministic diagnostic run, `workflow_dispatch` accepts
 `check_runner` (pin discovery to one pool label, e.g. `pool-backend`) and
 `force_probe_labels` (comma-separated pool labels to add to the probe matrix
 even when not registered at discovery). The forced labels are validated as
-`pool-*`, and a forced probe starts its host's on-demand runner. This is how the
-unhealthy-run verification exercises a deliberately broken exporter without
-opening any port or stopping the service.
+`pool-*`, a forced slot satisfies expected-slot reconciliation, and a forced
+probe starts its host's on-demand runner. This is how the unhealthy-run
+verification exercises a deliberately broken exporter without opening any port
+or stopping the service.
+
+The only escape hatch is the explicit boolean
+`allow_unverified_slots=true`. It permits an intentional partial check: every
+unverified expected slot still gets its own warning and step-summary line, and
+the discovery job deliberately keeps `all_ok=false`, so the slot is never
+reported as healthy. Defaults (including the scheduled run) are `false` and
+fail on any unverified expected slot.
 
 ## Why it looked like nothing could ever run
 

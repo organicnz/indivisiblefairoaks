@@ -113,10 +113,13 @@ gh run view <id> --log-failed | tail -40
 gh run view <id> --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'
 ```
 
-- `runner-health.yml` runs hourly. Its API check degrades to a warning when the
-  token cannot list runners; the independent smoke jobs are the primary liveness
-  signal. It opens/comments on one long-lived outage issue rather than a new
-  issue per tick.
+- `runner-health.yml` runs hourly. Discovery is fail-closed: an unreadable
+  runner list, an offline registered runner, or an expected fleet slot that is
+  neither registered nor forced is a hard failure. Each unverified expected slot
+  gets its own error line. `force_probe_labels` satisfies a slot for a full
+  check; `allow_unverified_slots=true` is the explicit partial-check escape
+  hatch and still records every unverified slot as unverified. It
+  opens/comments on one long-lived outage issue rather than a new issue per tick.
 - The watchdog cancels a run only when one of its **in-progress jobs** is older
   than 50 minutes. It does not use the run's `startedAt`; a long queue wait must
   not kill a healthy job.

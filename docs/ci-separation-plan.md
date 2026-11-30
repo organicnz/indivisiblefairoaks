@@ -196,7 +196,11 @@ never masquerades as an outage:
 - **raise/update** — one long-lived issue, commented on per 30-minute tick
   rather than opened fresh, so a night-long outage is a readable timeline and
   not dozens of duplicates;
-- **resolve** — closes it when every runner reports `online`.
+- **resolve** — closes it only when every expected slot is verified
+  (registered or forced) and every registered runner reports `online`. A slot
+  that is neither registered nor forced keeps the issue open and fails
+  discovery; `allow_unverified_slots=true` is the explicit partial-check escape
+  hatch and does not make the slot healthy.
 
 Needs `issues: write`, scoped to that workflow.
 
