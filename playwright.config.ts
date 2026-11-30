@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 import * as ports from './e2e/helpers/ports';
-import { assertPartitionCovers, specFilesForShard } from './e2e/shards';
+import { assertCostModel, assertPartitionCovers, specFilesForShard } from './e2e/shards';
 
 /**
  * Load `.env.local`, without a dotenv dependency; CI injects real env instead.
@@ -106,6 +106,11 @@ assertPartitionCovers(
     .map((entry) => entry.split(/[\\/]/).pop() ?? entry)
     .filter((file) => file.endsWith('.spec.ts'))
 );
+
+// Coverage is not balance: a spec file can be assigned and still put 4× the
+// work on one shard. The weights are measured runner seconds, and the check is
+// arithmetic over that table, so it cannot flake.
+assertCostModel();
 
 const includeOptionalMobileBrowsers = Bun.env.PW_MOBILE_BROWSERS === '1';
 

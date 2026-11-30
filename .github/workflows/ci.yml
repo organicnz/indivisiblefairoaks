@@ -525,7 +525,8 @@ jobs:
     # the e2e build peaks at 2.45 GiB (measured, see docs/ci-runners.md), and
     # `pool-ghrunner-1..3` have 884 MiB of physical RAM. Measured on run
     # 46496637123, the build took 9+ minutes on `pool-ghrunner-1` before it was
-    # cancelled, against 1m13s on `pool-backend` (run 46486453328).
+    # cancelled, against 1m13s on `pool-backend` (run 46486453328). Run
+    # 46499917950 (2026-11-30) confirmed the pin: 1m18s, green.
     runs-on: [self-hosted, linux, ram-4g]
     # Wait for the test verdict before starting the build; a red test blocks the
     # build, which is the correct gate and also avoids spending 20 minutes on a
@@ -599,10 +600,12 @@ jobs:
     # own 20-minute timeout, because the starved runner could not enforce it.
     #
     # This is a capacity pin, not a timeout workaround: the ceiling, retries and
-    # shard count are unchanged. The trade-off is serialisation — the four shards
-    # queue on one runner and take roughly 4 × 4 minutes instead of running in
-    # parallel. Drop the `ram-4g` label when the pool has a second host with the
-    # RAM to run a browser suite.
+    # shard count are unchanged. The trade-off is serialisation — one runner
+    # takes the four jobs one at a time. Measured on run `46499917950`, the four
+    # jobs took 1m25s, 2m48s, 1m51s and 3m09s; with the queue gaps between them
+    # the phase was 16m54s wall clock against 9m13s of job time. Drop the
+    # `ram-4g` label when the pool has a second host with the RAM to run a
+    # browser suite.
     #
     # `ram-4g` is the fleet's own capability label (`ram-1g` … `ram-4g`), not a
     # host name: it keeps working if the host is renamed or replaced, and a new
@@ -636,10 +639,11 @@ jobs:
     #
     # `--shard=N/4` divided by test count, and test count is not cost: run
     # 46467956783 (2026-11-30) reported 1026 s of test time on shard 1 and 26 s
-    # on shard 2. `e2e/shards.ts` now holds a partition derived from those
-    # measured per-spec runtimes: 483/483/483/482 s, with one expensive spec per
-    # shard. The step runs `E2E_SHARD`, and the config refuses to start if any
-    # spec file is missing from the partition.
+    # on shard 2. `e2e/shards.ts` holds a partition derived from measured
+    # per-spec runtimes — 90.4 / 78.8 / 76.4 / 76.4 s from run 46499917950, the
+    # first green run on this host. The step runs `E2E_SHARD`; the config refuses
+    # to start if a spec file is missing from the partition, if an assigned spec
+    # has no measured weight, or if the shards are more than 1.25× apart.
     timeout-minutes: 20
     strategy:
       # A red shard must not cancel the others: a cancelled shard leaves no

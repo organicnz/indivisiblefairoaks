@@ -240,12 +240,18 @@ count. Run `46467956783` reported, in test seconds per shard:
 `a11y.spec.ts` alone was one test case scanning 21 routes twice: 3.2 minutes on
 the first attempt and 3.1 on the retry, neither reaching its fifth page.
 
-`e2e/shards.ts` now holds a partition derived from those measured runtimes:
-heaviest spec first into the lightest shard, with at most one spec of 150 s or
-more per shard. The measured totals become 483 / 483 / 483 / 482 s, and each
-shard owns exactly one of the expensive specs. The config reads `E2E_SHARD`,
-and `assertPartitionCovers()` throws if any `e2e/*.spec.ts` is missing from the
+`e2e/shards.ts` held the first partition, derived from that run: heaviest spec
+first into the lightest shard, with at most one spec of 150 s or more per
+shard. The totals were 483 / 483 / 483 / 482 s, and each shard owned exactly
+one of the expensive specs. The config reads `E2E_SHARD`, and
+`assertPartitionCovers()` throws if any `e2e/*.spec.ts` is missing from the
 table — a new spec cannot silently run in no shard.
+
+That partition was measured against a host and a suite that no longer exist:
+the `load`-event waits were removed, the a11y sweep became two tests, and the
+shard jobs moved to `pool-backend`. The weights were therefore re-derived on
+the host that runs them — see "The pin is measured, and the partition was
+re-derived on the host" below.
 
 The 20-minute ceiling, the per-test timeout, the retry count and the shard
 count are unchanged.
@@ -263,6 +269,47 @@ Two spec-level defects were removed at the same time, both measured:
 A draft PR's smoke subset keeps Playwright's `--shard` (a fine division for
 five files) and clears `E2E_SHARD`, so the two filters cannot intersect and
 select nothing.
+
+### The pin is measured, and the partition was re-derived on the host (2026-11-30)
+
+Run `46499917950` is the first green four-shard run after the move, and it is
+what the capacity pin was for:
+
+| Job | Host | Wall clock | Reported test time | Result |
+|---|---|---:|---:|---|
+| build | `pool-backend` | 1m18s | — | green |
+| e2e 1/4 | `pool-backend` | 1m25s | 32.4 s | 21 passed, 7 skipped |
+| e2e 2/4 | `pool-backend` | 2m48s | 1m54s | 54 passed, 1 skipped |
+| e2e 3/4 | `pool-backend` | 1m51s | 56.7 s | 25 passed, 7 skipped |
+| e2e 4/4 | `pool-backend` | 3m09s | 2m12s | 23 passed, 1 skipped |
+
+Every job finished under four minutes against the unchanged 20-minute ceiling;
+the same suite that had a shard past 28 minutes on `pool-ghrunner-2` finished
+its longest job in 3m09s. The 14 skips are credential-gated: shard 1 skipped
+all seven tests in `admin-authenticated.spec.ts`, and shard 3 skipped seven of
+the fourteen in `mfa-challenge.spec.ts`. This repository has no `E2E_ADMIN_*`
+or `E2E_MFA_*` secrets, so those tests skip by design rather than weakening an
+assertion — and the skips are not evidence that the admin surface passes.
+
+The phase still takes 16m54s of wall clock for 9m13s of job time. The four jobs
+share one `ram-4g` runner with other repositories' work — the gap between shard
+1 finishing and shard 3 starting was 5m33s — and that queueing is capacity, not
+suite cost. It is also the reason this job is a fixture rather than a merge
+gate.
+
+**The partition was re-derived from that run, because the old weights no longer
+described the suite.** The 483/483/483/482 table came from run `46467956783`,
+where `load`-event waits and a single 42-scan a11y test dominated. On
+`pool-backend` those weights divided the suite 29 / 111 / 53 / 129 s — 4.4×
+between the lightest and the heaviest shard. The current table, measured per
+spec on the green run, is 90.4 / 78.8 / 76.4 / 76.4 s over 322 s of test time,
+with `a11y` and `ice-alerts` each alone in a shard.
+
+`assertCostModel()` enforces that table at config load: every assigned spec
+must have a measured weight, a shard may own at most one spec of 60 s or more,
+and the heaviest shard may not exceed 1.25× the mean. A new spec cannot be
+added without measuring it, and a heavy spec cannot be dropped into a full
+shard — the two ways a measured partition rots back into a counted one.
 
 ### The server was not the thing that stopped answering
 
