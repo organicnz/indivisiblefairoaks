@@ -9,7 +9,7 @@ Type=simple
 SyslogIdentifier=ghrunner-health
 ExecStartPre=-/usr/bin/podman rm -f ghrunner-health
 ExecStartPre=/bin/bash -c 'for _ in $(seq 1 30); do /usr/bin/podman network inspect ghrunner-pool >/dev/null 2>&1 && exit 0; sleep 2; done; exit 1'
-ExecStart=/usr/bin/podman run --rm --name ghrunner-health --network ghrunner-pool --publish 127.0.0.1:9100:9100 --volume %h/.local/share/ghrunner-health:/health:ro --read-only --tmpfs /tmp:rw,noexec,nosuid,size=8m --cap-drop=all --security-opt=no-new-privileges --pids-limit=32 --memory=32m --memory-swap=64m --env PYTHONDONTWRITEBYTECODE=1 --label io.ghrunner.health-exporter=1 --entrypoint /usr/bin/python3 localhost/ghrunner-pool:latest /health/exporter.py
+ExecStart=%h/.local/bin/ghrunner-health-exporter
 ExecStop=-/usr/bin/podman stop -t 5 ghrunner-health
 Restart=always
 RestartSec=5

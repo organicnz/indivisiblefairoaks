@@ -11,14 +11,18 @@ name: Runner Health
 #
 # Self-hosted-only is repository policy. A dead pool queues this workflow; that
 # is the unavoidable outer alert. Once it runs, every registered pool runner
-# must be online and every one must answer its own exporter, or this fails.
+# must be online and every one must answer its exporter, or this fails.
+# Probes run inside the one discovery job over the private tailnet. They are
+# deliberately not matrix jobs: GitHub cannot cancel a queued job, and a probe
+# a host never picks up would wedge the run. Bounded curl calls in the running
+# job make an unreachable target a loud, prompt failure instead.
 # An expected slot that is neither registered nor forced is unverified and
 # fails discovery. It is never treated as healthy; the only exception is the
 # explicit allow_unverified_slots dispatch input for an intentional partial
 # check, which still reports each such slot as unverified.
 permissions:
   contents: read
-  # The wedged-run watchdog cancels runs. Scoped to this workflow only.
+  # The wedged in-progress run cancellation step needs this.
   actions: write
   # Only for the outage-issue steps below.
   issues: write
@@ -49,18 +53,18 @@ concurrency:
 
 jobs:
   check-runners:
-    name: Verify pool registration
+    name: Verify and probe pool exporters
     # workflow_dispatch may pin the discovery host when one host is deliberately
     # unhealthy. Scheduled runs use any healthy pool host.
     runs-on: ${{ (github.event.inputs.check_runner != null && github.event.inputs.check_runner != '') && fromJSON(format('["self-hosted","linux","{0}"]', github.event.inputs.check_runner)) || fromJSON('["self-hosted","linux"]') }}
     timeout-minutes: 5
     outputs:
       api_ok: ${{ steps.check.outputs.api_ok }}
-      probe_matrix: ${{ steps.check.outputs.probe_matrix }}
+      probe_labels: ${{ steps.check.outputs.probe_labels }}
       offline: ${{ steps.check.outputs.offline }}
       expected_missing: ${{ steps.check.outputs.expected_missing }}
       all_ok: ${{ steps.check.outputs.all_ok }}
-      check_label: ${{ steps.check.outputs.check_label }}
+      self_slot: ${{ steps.check.outputs.self_slot }}
     steps:
       - name: Check curl + jq availability
         id: tools
@@ -128,8 +132,7 @@ jobs:
           fi
           echo "api_ok=true" >> "$GITHUB_OUTPUT"
           echo "all_ok=false" >> "$GITHUB_OUTPUT"
-          echo "check_label=${EXPECTED_RUNNER}" >> "$GITHUB_OUTPUT"
-          echo "probe_matrix=[]" >> "$GITHUB_OUTPUT"
+          echo "probe_labels=[]" >> "$GITHUB_OUTPUT"
           echo "expected_missing=" >> "$GITHUB_OUTPUT"
 
           if ! printf '%s' "$BODY" | jq -e '.healthy == true' >/dev/null 2>&1; then
@@ -149,16 +152,15 @@ jobs:
           fi
 
           # This runner is already executing a job, so its own exporter is a
-          # real probe rather than a registry claim. Check its slot, record the
-          # notice, and exclude it from the scheduled matrix: the watchdog
-          # below runs on this same runner and must not contend with a probe
-          # job for the one host that is known to be alive.
+          # real probe rather than a registry claim. Check its slot and record
+          # the notice; the probe step below re-reads it over the same network.
           SELF_SLOT=$(printf '%s' "$BODY" | jq -r '.slot // ""')
           EXPECTED_SELF_SLOT="${EXPECTED_RUNNER#pool-}"
           if [[ "$SELF_SLOT" != "$EXPECTED_SELF_SLOT" ]]; then
             echo "::error::Discovery runner ${EXPECTED_RUNNER} reached exporter slot '${SELF_SLOT}', expected '${EXPECTED_SELF_SLOT}'. The job is on the wrong host network."
             exit 1
           fi
+          echo "self_slot=${SELF_SLOT}" >> "$GITHUB_OUTPUT"
           echo "::notice::HEALTHY runner=${EXPECTED_RUNNER} slot=${SELF_SLOT} source=discovery_self_probe"
 
           POOL=$(printf '%s' "$BODY" | jq -c '.registry.pool_runners // []')
@@ -234,7 +236,7 @@ jobs:
 
           # The ephemeral discovery runner can read `offline` in the runner
           # API while it is executing this job: a job cannot run on an offline
-          # runner. Treat only this runner as online for the probe matrix; any
+          # runner. Treat only this runner as online for the probe list; any
           # other registered runner that is offline still fails below, and the
           # probe itself remains the health verdict.
           SELF_STATUS=$(printf '%s' "$POOL" | jq -r --arg self "$EXPECTED_RUNNER" '.[] | select(.name == $self) | .status' | head -n 1)
@@ -243,16 +245,16 @@ jobs:
           fi
           OFFLINE=$(printf '%s' "$POOL" | jq -r --arg self "$EXPECTED_RUNNER" '[.[] | select(.status != "online" and .name != $self) | "\(.name) (\(.status))"] | join(", ")')
           ONLINE_LABELS=$(printf '%s' "$POOL" | jq -c --arg self "$EXPECTED_RUNNER" '[.[] | select((.status == "online" or .name == $self) and .name != $self) | .pool_labels[]] | unique')
-          PROBE_MATRIX=$(jq -cn --argjson registered "$ONLINE_LABELS" --argjson forced "$FORCED_JSON" --arg self "$EXPECTED_RUNNER" '($registered + $forced) | unique | map(select(. != $self))')
+          PROBE_LABELS=$(jq -cn --argjson registered "$ONLINE_LABELS" --argjson forced "$FORCED_JSON" --arg self "$EXPECTED_RUNNER" '($registered + $forced) | unique | map(select(. != $self))')
           echo "forced_probe_labels=${FORCED_CSV}" >> "$GITHUB_OUTPUT"
-          echo "probe_matrix=${PROBE_MATRIX}" >> "$GITHUB_OUTPUT"
+          echo "probe_labels=${PROBE_LABELS}" >> "$GITHUB_OUTPUT"
           echo "offline=${OFFLINE}" >> "$GITHUB_OUTPUT"
 
           if [[ -n "$OFFLINE" ]]; then
             echo "::error::Registered pool runner not online: ${OFFLINE}. An offline runner cannot be probed, so the pool is not healthy."
             exit 1
           fi
-          if [[ "$(printf '%s' "$PROBE_MATRIX" | jq 'length')" -eq 0 ]]; then
+          if [[ "$(printf '%s' "$PROBE_LABELS" | jq 'length')" -eq 0 ]]; then
             echo "::notice::The discovery runner is the only probe target; its exporter was verified in discovery."
           fi
 
@@ -261,26 +263,101 @@ jobs:
           else
             echo "all_ok=false" >> "$GITHUB_OUTPUT"
           fi
-          echo "::notice::Registered pool runners online; probing ${PROBE_MATRIX} at the private exporter. Expected slots missing at discovery: ${MISSING_CSV:-none}."
+          echo "::notice::Registered pool runners online; probing ${PROBE_LABELS} at the private exporter. Expected slots missing at discovery: ${MISSING_CSV:-none}."
+
+      - name: Probe every exporter over the private tailnet
+        if: steps.check.outputs.api_ok == 'true'
+        id: probe
+        env:
+          PROBE_LABELS: ${{ steps.check.outputs.probe_labels }}
+          SELF_LABEL: ${{ runner.name }}
+          SELF_SLOT: ${{ steps.check.outputs.self_slot }}
+        run: |
+          set -uo pipefail
+          FAILED=()
+          echo "| Runner | HTTP | Healthy | Slot | Age (s) | URL | Error |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+
+          probe() {
+            local LABEL="$1" URL="$2" EXPECTED_SLOT="$3"
+            local RESPONSE CURL_RC=0 HTTP_STATUS BODY HEALTH=false SLOT="" AGE="" ERROR=""
+            RESPONSE=$(curl -sS --max-time 10 -w '\n%{http_code}' "$URL" 2>&1) || CURL_RC=$?
+            HTTP_STATUS=$(printf '%s\n' "$RESPONSE" | tail -n 1)
+            BODY=$(printf '%s\n' "$RESPONSE" | sed '$d')
+            if printf '%s' "$BODY" | jq -e . >/dev/null 2>&1; then
+              HEALTH=$(printf '%s' "$BODY" | jq -r '.healthy // false')
+              SLOT=$(printf '%s' "$BODY" | jq -r '.slot // ""')
+              AGE=$(printf '%s' "$BODY" | jq -r '.age_seconds // ""')
+              ERROR=$(printf '%s' "$BODY" | jq -r '.error // ""')
+            fi
+            local ERROR_CELL
+            ERROR_CELL=$(printf '%s' "${ERROR:-}" | sed 's/|/\\|/g')
+            printf '| `%s` | `%s` | `%s` | `%s` | `%s` | `%s` | `%s` |\n' \
+              "$LABEL" "$HTTP_STATUS" "$HEALTH" "$SLOT" "$AGE" "$URL" "${ERROR_CELL:-}" \
+              >> "$GITHUB_STEP_SUMMARY"
+            echo "runner_label=${LABEL} expected_slot=${EXPECTED_SLOT} probe_url=${URL} curl_exit=${CURL_RC} http_status=${HTTP_STATUS}"
+
+            if [[ "$CURL_RC" -ne 0 ]]; then
+              echo "::error::Runner ${LABEL} exporter probe could not connect to ${URL} (curl exit ${CURL_RC}); its health was not observed."
+              FAILED+=("$LABEL")
+              return
+            fi
+            if [[ "$HTTP_STATUS" != "200" ]]; then
+              echo "::error::Runner ${LABEL} exporter returned HTTP ${HTTP_STATUS}, not 200; its health was not observed. Body: ${BODY}"
+              FAILED+=("$LABEL")
+              return
+            fi
+            if [[ "$HEALTH" != "true" ]]; then
+              echo "::error::Runner ${LABEL} exporter reported healthy=${HEALTH}; its health was not observed. Body: ${BODY}"
+              FAILED+=("$LABEL")
+              return
+            fi
+            if [[ "$SLOT" != "$EXPECTED_SLOT" ]]; then
+              echo "::error::Runner ${LABEL} reached exporter slot '${SLOT}', expected '${EXPECTED_SLOT}'; its health was not observed."
+              FAILED+=("$LABEL")
+              return
+            fi
+            echo "::notice::HEALTHY runner=${LABEL} slot=${SLOT} age_seconds=${AGE} probe=${URL}"
+          }
+
+          # The local sidecar is the discovery host's own exporter. It is
+          # reachable by service name inside ghrunner-pool and is not a remote
+          # Tailscale lookup.
+          probe "$SELF_LABEL" "http://ghrunner-health:9100" "$SELF_SLOT"
+
+          while IFS= read -r LABEL; do
+            [[ -z "$LABEL" ]] && continue
+            SLOT="${LABEL#pool-}"
+            probe "$LABEL" "http://${SLOT}:9100" "$SLOT"
+          done < <(printf '%s' "$PROBE_LABELS" | jq -r '.[]')
+
+          FAILED_CSV=$(IFS=,; echo "${FAILED[*]}")
+          echo "failures=${FAILED_CSV}" >> "$GITHUB_OUTPUT"
+          if [[ "${#FAILED[@]}" -gt 0 ]]; then
+            echo "::error::Exporter probe failed for: ${FAILED_CSV}. Their health was not observed in a bounded 10-second request."
+            exit 1
+          fi
+          echo "::notice::All exporter probes passed over the private tailnet."
 
       # Make the outage reachable. A red workflow is not an alert. One
       # long-lived issue, updated in place, is the only unprompted channel
       # available under the self-hosted-only policy.
       - name: Raise or update the runner-outage issue
-        if: always() && steps.check.outputs.api_ok == 'true' && steps.check.outputs.all_ok != 'true'
+        if: always() && steps.check.outputs.api_ok == 'true' && (steps.check.outputs.all_ok != 'true' || steps.probe.outcome == 'failure')
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
           OFFLINE: ${{ steps.check.outputs.offline }}
           EXPECTED_MISSING: ${{ steps.check.outputs.expected_missing }}
+          PROBE_FAILURES: ${{ steps.probe.outputs.failures }}
         run: |
           TITLE="Runner fleet offline"
-          BODY=$(printf 'A registered self-hosted pool runner is offline, or an expected pool slot could not be verified.\n\nOffline registered runners: %s\nExpected slots not verified: %s\n\nNo exporter probe is possible for an offline or unregistered host. CI jobs routed to it sit `queued` indefinitely.\n\n**Recovery:** re-register the affected pool host with `scripts/setup-runner.sh`, then run `scripts/runner-health/install.sh` on that host and re-run Runner Health. For a deliberate partial check, pass `allow_unverified_slots=true`; the unverified slots remain reported as unverified, not healthy.\n' "${OFFLINE:-none}" "${EXPECTED_MISSING:-none}")
+          BODY=$(printf 'A registered self-hosted pool runner is offline, an exporter probe failed, or an expected pool slot could not be verified.\n\nOffline registered runners: %s\nExpected slots not verified: %s\nExporter probes failed: %s\n\nNo exporter probe is possible for an offline or unregistered host. CI jobs routed to it sit `queued` indefinitely.\n\n**Recovery:** re-register the affected pool host with `scripts/setup-runner.sh`, then run `scripts/runner-health/install.sh` on that host and re-run Runner Health. For a deliberate partial check, pass `allow_unverified_slots=true`; the unverified slots remain reported as unverified, not healthy.\n' "${OFFLINE:-none}" "${EXPECTED_MISSING:-none}" "${PROBE_FAILURES:-none}")
           EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
             --search "$TITLE in:title" --json number --jq '.[0].number // empty')
           if [[ -n "$EXISTING" ]]; then
             echo "Commenting on existing issue #${EXISTING}"
             gh issue comment "$EXISTING" --repo "${GITHUB_REPOSITORY}" \
-              --body "Still unhealthy at $(date -u +%Y-%m-%dT%H:%M:%SZ) — offline: ${OFFLINE:-none}; unverified expected slots: ${EXPECTED_MISSING:-none}."
+              --body "Still unhealthy at $(date -u +%Y-%m-%dT%H:%M:%SZ) — offline: ${OFFLINE:-none}; unverified expected slots: ${EXPECTED_MISSING:-none}; exporter probe failures: ${PROBE_FAILURES:-none}."
           else
             echo "Opening a new outage issue"
             gh issue create --repo "${GITHUB_REPOSITORY}" \
@@ -290,9 +367,9 @@ jobs:
           fi
 
       # The inverse: when every registered pool runner is online, close the
-      # issue. The probe jobs still have to pass before the run is green.
-      - name: Resolve the runner-outage issue when registration is healthy
-        if: steps.check.outputs.api_ok == 'true' && steps.check.outputs.all_ok == 'true'
+      # issue. The exporter probes still have to pass before the run is green.
+      - name: Resolve the runner-outage issue when registration and probes are healthy
+        if: steps.check.outputs.api_ok == 'true' && steps.check.outputs.all_ok == 'true' && steps.probe.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
@@ -326,129 +403,4 @@ jobs:
             else
               echo "  run ${id} oldest in-progress job is ${AGE}m old — left alone"
             fi
-          done
-
-  probe-runners:
-    name: Probe ${{ matrix.label }}
-    needs: check-runners
-    if: needs.check-runners.outputs.probe_matrix != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        label: ${{ fromJSON(needs.check-runners.outputs.probe_matrix) }}
-    # This is the pool label, so the job is scheduled on the host whose
-    # exporter it must measure. The endpoint is private to that host's
-    # ghrunner-pool network; no host/public/Tailscale port is opened.
-    runs-on: [self-hosted, linux, '${{ matrix.label }}']
-    # Bounds a job that starts; the watchdog above bounds a probe job that is
-    # never picked up, which GitHub's job timeout does not cover.
-    timeout-minutes: 5
-    steps:
-      - name: Probe the private exporter
-        env:
-          EXPECTED_LABEL: ${{ matrix.label }}
-        run: |
-          set +e
-          EXPECTED_SLOT="${EXPECTED_LABEL#pool-}"
-          URL="http://ghrunner-health:9100"
-          RESPONSE=$(curl -sS --max-time 10 --retry 2 --retry-connrefused -w '\n%{http_code}' "$URL" 2>&1)
-          CURL_RC=$?
-          HTTP_STATUS=$(printf '%s\n' "$RESPONSE" | tail -n 1)
-          BODY=$(printf '%s\n' "$RESPONSE" | sed '$d')
-          HEALTH=false
-          SLOT=""
-          AGE=""
-          ERROR=""
-          if printf '%s' "$BODY" | jq -e . >/dev/null 2>&1; then
-            HEALTH=$(printf '%s' "$BODY" | jq -r '.healthy // false')
-            SLOT=$(printf '%s' "$BODY" | jq -r '.slot // ""')
-            AGE=$(printf '%s' "$BODY" | jq -r '.age_seconds // ""')
-            ERROR=$(printf '%s' "$BODY" | jq -r '.error // ""')
-          fi
-          ERROR_CELL=$(printf '%s' "${ERROR:-}" | sed 's/|/\\|/g')
-
-          echo "runner_label=${EXPECTED_LABEL}"
-          echo "expected_slot=${EXPECTED_SLOT}"
-          echo "probe_url=${URL}"
-          echo "curl_exit=${CURL_RC} http_status=${HTTP_STATUS}"
-          echo "response=${BODY}"
-
-          echo "| Runner | HTTP | Healthy | Slot | Age (s) | Error |" >> "$GITHUB_STEP_SUMMARY"
-          echo "|---|---|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          printf '| `%s` | `%s` | `%s` | `%s` | `%s` | `%s` |\n' \
-            "$EXPECTED_LABEL" "$HTTP_STATUS" "$HEALTH" "$SLOT" "$AGE" "${ERROR_CELL:-}" >> "$GITHUB_STEP_SUMMARY"
-
-          if [[ "$CURL_RC" -ne 0 ]]; then
-            echo "::error::Runner ${EXPECTED_LABEL} exporter probe could not connect to ${URL} (curl exit ${CURL_RC}). The private sidecar is missing, stopped, or its network endpoint is unreachable."
-            exit 1
-          fi
-          if [[ "$HTTP_STATUS" != "200" ]]; then
-            echo "::error::Runner ${EXPECTED_LABEL} exporter returned HTTP ${HTTP_STATUS}, not 200. Body: ${BODY}"
-            exit 1
-          fi
-          if [[ "$HEALTH" != "true" ]]; then
-            echo "::error::Runner ${EXPECTED_LABEL} exporter reported healthy=${HEALTH}. Body: ${BODY}"
-            exit 1
-          fi
-          if [[ "$SLOT" != "$EXPECTED_SLOT" ]]; then
-            echo "::error::Runner ${EXPECTED_LABEL} reached exporter slot '${SLOT}', expected '${EXPECTED_SLOT}'. The job is on the wrong host network."
-            exit 1
-          fi
-          echo "::notice::HEALTHY runner=${EXPECTED_LABEL} slot=${SLOT} age_seconds=${AGE} probe=${URL}"
-
-  probe-watchdog:
-    name: Watch probe queue
-    needs: check-runners
-    if: needs.check-runners.outputs.probe_matrix != '[]'
-    # The check runner is excluded from the probe matrix and already probed
-    # itself. Reusing it here means this watchdog cannot be queued behind the
-    # very probes it is meant to bound, and it never opens a port.
-    runs-on: [self-hosted, linux, '${{ needs.check-runners.outputs.check_label }}']
-    timeout-minutes: 8
-    steps:
-      - name: Fail a probe that never starts
-        env:
-          # This token has the workflow's actions: write permission; the
-          # cancellation must not depend on a PAT's separate scope.
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PROBE_MATRIX: ${{ needs.check-runners.outputs.probe_matrix }}
-        run: |
-          set -euo pipefail
-          DEADLINE=$((SECONDS + 240))
-          while :; do
-            JOBS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" --jq '.jobs')
-            PENDING=0
-            PENDING_LINES=""
-            while IFS= read -r LABEL; do
-              [[ -z "$LABEL" ]] && continue
-              NAME="Probe ${LABEL}"
-              STATUS=$(printf '%s' "$JOBS" | jq -r --arg name "$NAME" '[.[] | select(.name == $name) | .status][0] // "missing"')
-              JOB_ID=$(printf '%s' "$JOBS" | jq -r --arg name "$NAME" '[.[] | select(.name == $name) | .id][0] // empty')
-              if [[ "$STATUS" != "completed" ]]; then
-                PENDING=$((PENDING + 1))
-                PENDING_LINES+="${LABEL} (${STATUS}, job ${JOB_ID:-not-created})"$'\n'
-              fi
-            done < <(printf '%s' "$PROBE_MATRIX" | jq -r '.[]')
-
-            if [[ "$PENDING" -eq 0 ]]; then
-              echo "All probe jobs completed."
-              exit 0
-            fi
-            if [[ "$SECONDS" -ge "$DEADLINE" ]]; then
-              while IFS= read -r LABEL; do
-                [[ -z "$LABEL" ]] && continue
-                NAME="Probe ${LABEL}"
-                STATUS=$(printf '%s' "$JOBS" | jq -r --arg name "$NAME" '[.[] | select(.name == $name) | .status][0] // "missing"')
-                JOB_ID=$(printf '%s' "$JOBS" | jq -r --arg name "$NAME" '[.[] | select(.name == $name) | .id][0] // empty')
-                if [[ "$STATUS" == "completed" ]]; then continue; fi
-                echo "::error::Probe ${LABEL} was not picked up or did not complete within 4 minutes (status: ${STATUS}); its health was not observed."
-                if [[ -n "$JOB_ID" ]]; then
-                  gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/jobs/${JOB_ID}/cancel" >/dev/null 2>&1 \
-                    || echo "::warning::failed to cancel probe job ${JOB_ID} for ${LABEL}"
-                fi
-              done < <(printf '%s' "$PROBE_MATRIX" | jq -r '.[]')
-              exit 1
-            fi
-            echo "Waiting for ${PENDING} probe job(s): ${PENDING_LINES//$'\n'/; }"
-            sleep 10
           done

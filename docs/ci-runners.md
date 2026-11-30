@@ -444,12 +444,14 @@ bash scripts/check-runners.sh
 ssh ghrunner-2 'curl -sS http://127.0.0.1:9100'
 ```
 
-The `100.x:9100` tailnet path is intentionally closed. The sidecar publishes
-only to `127.0.0.1:9100` and listens inside the rootless network; do not replace
-that with a public listener. The host publisher uses the pool service's existing
-`GH_TOKEN` to list this repository's registered pool runners, so CI does not
-need a second admin PAT; the workflow waits for its own just-registered runner
-to appear in the published registry before it treats the list as complete. Install or repair one host with:
+The sidecar also publishes on the host's private Tailscale IPv4 (`100.x`), so
+the running discovery job can probe every host without scheduling a job on it.
+Those are the only listeners: loopback and the private tailnet. There is no
+`0.0.0.0` publish and no public listener. The host publisher uses the pool
+service's existing `GH_TOKEN` to list this repository's registered pool
+runners, so CI does not need a second admin PAT; the workflow waits for its own
+just-registered runner to appear in the published registry before it treats the
+list as complete. Install or repair one host with:
 
 ```bash
 scp -r scripts/runner-health ghrunner-2:/tmp/runner-health
@@ -463,35 +465,33 @@ pool's `POOL_EXPECTED_SLOTS` in the same private status and prints a
 `Expected slot | Registered at discovery` table. An expected slot that is
 neither registered nor forced is a **hard failure**, with one error annotation
 per slot saying its health was not observed. A default dispatch can therefore
-no longer go green while the ephemeral fleet is partly absent. The normal
-matrix still probes only registered runners when those slots are verified;
-an idle ephemeral slot has no runner to schedule onto unless it is forced.
+no longer go green while the ephemeral fleet is partly absent.
 The discovery runner itself is the one narrow status exception: an ephemeral
 runner can read `offline` in the runner API while it is executing the discovery
-job, which is impossible. Discovery treats only that runner as online for the
-matrix and says so in a warning; every other offline registered runner still
-fails, and the forced/registered probe remains the health verdict.
-The discovery job also probes its own exporter and records a `HEALTHY ...
-source=discovery_self_probe` notice, then excludes that runner from the matrix.
-The remaining probes have a five-minute job timeout. A watchdog on the
-discovery runner waits four minutes for every scheduled probe to complete;
-any probe still queued or running is named in an error and canceled, so a
-registered-but-unavailable host fails the run within a bounded time instead of
-leaving an unbounded queued probe. The job timeout alone cannot bound a job
-GitHub never picks up, which is why the watchdog exists.
+job, which is impossible. Discovery treats only that runner as online and says
+so in a warning; every other offline registered runner still fails, and the
+forced/registered probe remains the health verdict.
+The probes run as a step in the discovery job, not as a matrix. Each target is
+requested at `http://<slot>:9100` over the private tailnet, with a ten-second
+`curl --max-time`; the discovery host's own exporter is requested at
+`http://ghrunner-health:9100` inside the pool network. The job has a five-minute
+ceiling, so a host that never answers produces a named failure in bounded time
+instead of a probe job that GitHub queues forever. There is no queued probe job
+to cancel: GitHub has no API to cancel an individual queued job. A forced label
+that is not registered has no tailnet host and fails the same bounded way.
 The explicit `allow_unverified_slots=true` escape hatch still leaves each
 unverified expected slot in the summary and issue text as unverified, never
-healthy; it does not bypass the self probe, the scheduled probes, or the
-watchdog.
+healthy; it does not bypass the self probe or the remote probes.
 
 For a deterministic diagnostic run, `workflow_dispatch` accepts
 `check_runner` (pin discovery to one pool label, e.g. `pool-backend`) and
-`force_probe_labels` (comma-separated pool labels to add to the probe matrix
+`force_probe_labels` (comma-separated pool labels to add to the probe list
 even when not registered at discovery). The forced labels are validated as
-`pool-*`, a forced slot satisfies expected-slot reconciliation, and a forced
-probe starts its host's on-demand runner. This is how the unhealthy-run
-verification exercises a deliberately broken exporter without opening any port
-or stopping the service.
+`pool-*`, a forced slot satisfies expected-slot reconciliation, and it is
+probed over the private tailnet. A forced label with no registered host fails
+as an unobserved exporter instead of starting a queued runner. This is how the
+unhealthy-run verification exercises a deliberately broken exporter without
+opening any public port or stopping the service.
 
 The only escape hatch is the explicit boolean
 `allow_unverified_slots=true`. It permits an intentional partial check: every
