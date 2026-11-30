@@ -471,6 +471,18 @@ runner can read `offline` in the runner API while it is executing the discovery
 job, which is impossible. Discovery treats only that runner as online for the
 matrix and says so in a warning; every other offline registered runner still
 fails, and the forced/registered probe remains the health verdict.
+The discovery job also probes its own exporter and records a `HEALTHY ...
+source=discovery_self_probe` notice, then excludes that runner from the matrix.
+The remaining probes have a five-minute job timeout. A watchdog on the
+discovery runner waits four minutes for every scheduled probe to complete;
+any probe still queued or running is named in an error and canceled, so a
+registered-but-unavailable host fails the run within a bounded time instead of
+leaving an unbounded queued probe. The job timeout alone cannot bound a job
+GitHub never picks up, which is why the watchdog exists.
+The explicit `allow_unverified_slots=true` escape hatch still leaves each
+unverified expected slot in the summary and issue text as unverified, never
+healthy; it does not bypass the self probe, the scheduled probes, or the
+watchdog.
 
 For a deterministic diagnostic run, `workflow_dispatch` accepts
 `check_runner` (pin discovery to one pool label, e.g. `pool-backend`) and

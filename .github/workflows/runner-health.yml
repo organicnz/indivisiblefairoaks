@@ -60,6 +60,7 @@ jobs:
       offline: ${{ steps.check.outputs.offline }}
       expected_missing: ${{ steps.check.outputs.expected_missing }}
       all_ok: ${{ steps.check.outputs.all_ok }}
+      check_label: ${{ steps.check.outputs.check_label }}
     steps:
       - name: Check curl + jq availability
         id: tools
@@ -127,6 +128,7 @@ jobs:
           fi
           echo "api_ok=true" >> "$GITHUB_OUTPUT"
           echo "all_ok=false" >> "$GITHUB_OUTPUT"
+          echo "check_label=${EXPECTED_RUNNER}" >> "$GITHUB_OUTPUT"
           echo "probe_matrix=[]" >> "$GITHUB_OUTPUT"
           echo "expected_missing=" >> "$GITHUB_OUTPUT"
 
@@ -145,6 +147,19 @@ jobs:
             echo "::error::Private exporter status is stale (${AGE}s old; max 180s)."
             exit 1
           fi
+
+          # This runner is already executing a job, so its own exporter is a
+          # real probe rather than a registry claim. Check its slot, record the
+          # notice, and exclude it from the scheduled matrix: the watchdog
+          # below runs on this same runner and must not contend with a probe
+          # job for the one host that is known to be alive.
+          SELF_SLOT=$(printf '%s' "$BODY" | jq -r '.slot // ""')
+          EXPECTED_SELF_SLOT="${EXPECTED_RUNNER#pool-}"
+          if [[ "$SELF_SLOT" != "$EXPECTED_SELF_SLOT" ]]; then
+            echo "::error::Discovery runner ${EXPECTED_RUNNER} reached exporter slot '${SELF_SLOT}', expected '${EXPECTED_SELF_SLOT}'. The job is on the wrong host network."
+            exit 1
+          fi
+          echo "::notice::HEALTHY runner=${EXPECTED_RUNNER} slot=${SELF_SLOT} source=discovery_self_probe"
 
           POOL=$(printf '%s' "$BODY" | jq -c '.registry.pool_runners // []')
           EXPECTED=$(printf '%s' "$BODY" | jq -c '.registry.expected_slots // []')
@@ -227,8 +242,8 @@ jobs:
             echo "::warning::Discovery runner ${EXPECTED_RUNNER} reported status '${SELF_STATUS}' while executing this job; treating it as online for probing. A job cannot run on an offline runner."
           fi
           OFFLINE=$(printf '%s' "$POOL" | jq -r --arg self "$EXPECTED_RUNNER" '[.[] | select(.status != "online" and .name != $self) | "\(.name) (\(.status))"] | join(", ")')
-          ONLINE_LABELS=$(printf '%s' "$POOL" | jq -c --arg self "$EXPECTED_RUNNER" '[.[] | select(.status == "online" or .name == $self) | .pool_labels[]] | unique')
-          PROBE_MATRIX=$(jq -cn --argjson registered "$ONLINE_LABELS" --argjson forced "$FORCED_JSON" '($registered + $forced) | unique')
+          ONLINE_LABELS=$(printf '%s' "$POOL" | jq -c --arg self "$EXPECTED_RUNNER" '[.[] | select((.status == "online" or .name == $self) and .name != $self) | .pool_labels[]] | unique')
+          PROBE_MATRIX=$(jq -cn --argjson registered "$ONLINE_LABELS" --argjson forced "$FORCED_JSON" --arg self "$EXPECTED_RUNNER" '($registered + $forced) | unique | map(select(. != $self))')
           echo "forced_probe_labels=${FORCED_CSV}" >> "$GITHUB_OUTPUT"
           echo "probe_matrix=${PROBE_MATRIX}" >> "$GITHUB_OUTPUT"
           echo "offline=${OFFLINE}" >> "$GITHUB_OUTPUT"
@@ -238,8 +253,7 @@ jobs:
             exit 1
           fi
           if [[ "$(printf '%s' "$PROBE_MATRIX" | jq 'length')" -eq 0 ]]; then
-            echo "::error::No probe targets were discovered or forced. This is not a healthy pool."
-            exit 1
+            echo "::notice::The discovery runner is the only probe target; its exporter was verified in discovery."
           fi
 
           if [[ -z "$MISSING_CSV" ]]; then
@@ -326,6 +340,8 @@ jobs:
     # exporter it must measure. The endpoint is private to that host's
     # ghrunner-pool network; no host/public/Tailscale port is opened.
     runs-on: [self-hosted, linux, '${{ matrix.label }}']
+    # Bounds a job that starts; the watchdog above bounds a probe job that is
+    # never picked up, which GitHub's job timeout does not cover.
     timeout-minutes: 5
     steps:
       - name: Probe the private exporter
@@ -379,3 +395,60 @@ jobs:
             exit 1
           fi
           echo "::notice::HEALTHY runner=${EXPECTED_LABEL} slot=${SLOT} age_seconds=${AGE} probe=${URL}"
+
+  probe-watchdog:
+    name: Watch probe queue
+    needs: check-runners
+    if: needs.check-runners.outputs.probe_matrix != '[]'
+    # The check runner is excluded from the probe matrix and already probed
+    # itself. Reusing it here means this watchdog cannot be queued behind the
+    # very probes it is meant to bound, and it never opens a port.
+    runs-on: [self-hosted, linux, '${{ needs.check-runners.outputs.check_label }}']
+    timeout-minutes: 8
+    steps:
+      - name: Fail a probe that never starts
+        env:
+          # This token has the workflow's actions: write permission; the
+          # cancellation must not depend on a PAT's separate scope.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROBE_MATRIX: ${{ needs.check-runners.outputs.probe_matrix }}
+        run: |
+          set -euo pipefail
+          DEADLINE=$((SECONDS + 240))
+          while :; do
+            JOBS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" --jq '.jobs')
+            PENDING=0
+            PENDING_LINES=""
+            while IFS= read -r LABEL; do
+              [[ -z "$LABEL" ]] && continue
+              NAME="Probe ${LABEL}"
+              STATUS=$(printf '%s' "$JOBS" | jq -r --arg name "$NAME" '[.[] | select(.name == $name) | .status][0] // "missing"')
+              JOB_ID=$(printf '%s' "$JOBS" | jq -r --arg name "$NAME" '[.[] | select(.name == $name) | .id][0] // empty')
+              if [[ "$STATUS" != "completed" ]]; then
+                PENDING=$((PENDING + 1))
+                PENDING_LINES+="${LABEL} (${STATUS}, job ${JOB_ID:-not-created})"$'\n'
+              fi
+            done < <(printf '%s' "$PROBE_MATRIX" | jq -r '.[]')
+
+            if [[ "$PENDING" -eq 0 ]]; then
+              echo "All probe jobs completed."
+              exit 0
+            fi
+            if [[ "$SECONDS" -ge "$DEADLINE" ]]; then
+              while IFS= read -r LABEL; do
+                [[ -z "$LABEL" ]] && continue
+                NAME="Probe ${LABEL}"
+                STATUS=$(printf '%s' "$JOBS" | jq -r --arg name "$NAME" '[.[] | select(.name == $name) | .status][0] // "missing"')
+                JOB_ID=$(printf '%s' "$JOBS" | jq -r --arg name "$NAME" '[.[] | select(.name == $name) | .id][0] // empty')
+                if [[ "$STATUS" == "completed" ]]; then continue; fi
+                echo "::error::Probe ${LABEL} was not picked up or did not complete within 4 minutes (status: ${STATUS}); its health was not observed."
+                if [[ -n "$JOB_ID" ]]; then
+                  gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/jobs/${JOB_ID}/cancel" >/dev/null 2>&1 \
+                    || echo "::warning::failed to cancel probe job ${JOB_ID} for ${LABEL}"
+                fi
+              done < <(printf '%s' "$PROBE_MATRIX" | jq -r '.[]')
+              exit 1
+            fi
+            echo "Waiting for ${PENDING} probe job(s): ${PENDING_LINES//$'\n'/; }"
+            sleep 10
+          done
