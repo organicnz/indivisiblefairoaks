@@ -284,12 +284,13 @@ what the capacity pin was for:
 | e2e 4/4 | `pool-backend` | 3m09s | 2m12s | 23 passed, 1 skipped |
 
 Every job finished under four minutes against the unchanged 20-minute ceiling;
-the same suite that had a shard past 28 minutes on `pool-ghrunner-2` finished
-its longest job in 3m09s. The 14 skips are credential-gated: shard 1 skipped
-all seven tests in `admin-authenticated.spec.ts`, and shard 3 skipped seven of
-the fourteen in `mfa-challenge.spec.ts`. This repository has no `E2E_ADMIN_*`
-or `E2E_MFA_*` secrets, so those tests skip by design rather than weakening an
-assertion — and the skips are not evidence that the admin surface passes.
+the same suite, whose shard was cancelled at 22 minutes on `pool-ghrunner-2`,
+finished its longest job in 3m09s. The 16 skips are the four `auth.setup.ts`
+runs plus the credential-gated cases: the six seeded tests in
+`admin-authenticated.spec.ts`, five in `mfa-challenge.spec.ts`, and the seeded
+case in `visual-editor-shell.spec.ts`. This repository has no `E2E_ADMIN_*` or
+`E2E_MFA_*` secrets, so they skip by design rather than weakening an
+assertion — and the skips are not evidence that those surfaces pass.
 
 The phase still takes 16m54s of wall clock for 9m13s of job time. The four jobs
 share one `ram-4g` runner with other repositories' work — the gap between shard

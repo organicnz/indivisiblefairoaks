@@ -43,13 +43,15 @@
  * dropped into a full shard. That is the difference between a measured
  * partition and a comment claiming one.
  *
- * ## The two seeded-session specs are weighted at their skip cost
+ * ## The seeded-session specs are weighted at their skip cost
  *
- * `admin-authenticated.spec.ts` and `mfa-challenge.spec.ts` skip in CI because
- * this repository has no `E2E_ADMIN_*` / `E2E_MFA_*` secrets, so their weights
- * (1.1 s and 0.6 s) are what a skip costs, not what the surface costs. If the
- * secrets are ever added, `assertCostModel()` will refuse the stale weights the
- * moment their real cost lands, which is the intended prompt to re-measure.
+ * `admin-authenticated.spec.ts`, `mfa-challenge.spec.ts` and
+ * `visual-editor-shell.spec.ts` carry credential-gated tests, and this
+ * repository has no `E2E_ADMIN_*` / `E2E_MFA_*` secrets — so those tests never
+ * run here and their weights are the cost of a skip, not of the surface. If the
+ * secrets are ever added, re-measure: a large change will break the balance
+ * check, a small one will not, so a config that loads is not proof the weights
+ * are current.
  *
  * ## Rebalancing
  *
@@ -84,8 +86,10 @@ export const MAX_SHARD_IMBALANCE = 1.25;
  * Measured runner seconds per spec file, retries included.
  *
  * Run `46499917950` (2026-11-30, `pool-backend`), summed from the `list`
- * reporter: 26 spec files, 123 tests, 322.0 s. The setup project adds ~3 s per
- * shard and is deliberately not part of the weights — it is constant.
+ * reporter: 26 spec files and 322.0 s of test time from the 123 tests that ran
+ * (16 more skipped, and a skip contributes no time). The setup project and
+ * per-file worker startup add 3–4 s per shard; they are roughly constant and
+ * deliberately not part of the weights.
  */
 export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'a11y.spec.ts': 90.4,
@@ -160,11 +164,23 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
   ],
 };
 
-/** Each shard's measured test seconds, from `SPEC_SECONDS`. */
+/**
+ * Each shard's measured test seconds, from `SPEC_SECONDS`.
+ *
+ * Throws on an unweighted spec rather than counting it as zero: a total that
+ * silently omits a spec is worse than no total, and `assertCostModel()` is the
+ * guard that makes the table complete.
+ */
 export function shardTotals(): Record<number, number> {
   const totals: Record<number, number> = {};
   for (const [shard, files] of Object.entries(SHARD_SPECS)) {
-    totals[Number(shard)] = files.reduce((sum, file) => sum + (SPEC_SECONDS[file] ?? 0), 0);
+    totals[Number(shard)] = files.reduce((sum, file) => {
+      const seconds = SPEC_SECONDS[file];
+      if (seconds === undefined) {
+        throw new Error(`No measured weight for ${file}; run assertCostModel() first.`);
+      }
+      return sum + seconds;
+    }, 0);
   }
   return totals;
 }
@@ -221,6 +237,19 @@ export function assertPartitionCovers(specFilesOnDisk: readonly string[]): void 
  * they do not.
  */
 export function assertCostModel(): void {
+  // A group numbered outside the matrix would pass coverage and never be
+  // scheduled, which is the same silent-loss failure the partition guards.
+  const keys = Object.keys(SHARD_SPECS)
+    .map(Number)
+    .sort((a, b) => a - b);
+  const expected = Array.from({ length: SHARD_COUNT }, (_, index) => index + 1);
+  if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
+    throw new Error(
+      `E2E shard groups must be numbered exactly 1..${SHARD_COUNT}; got ${keys.join(', ')}. ` +
+        'The matrix schedules those numbers and nothing else.'
+    );
+  }
+
   const assigned = Object.values(SHARD_SPECS).flat();
   const unweighted = assigned.filter((file) => !(file in SPEC_SECONDS));
   const orphaned = Object.keys(SPEC_SECONDS).filter((file) => !assigned.includes(file));
@@ -229,6 +258,17 @@ export function assertCostModel(): void {
       'E2E shard cost model is out of date with the partition. ' +
         `Unweighted: ${unweighted.join(', ') || 'none'}. Weighted but unassigned: ${orphaned.join(', ') || 'none'}. ` +
         'Add the measured seconds for the new spec (run 46499917950 is the template) and rebalance.'
+    );
+  }
+
+  const invalid = assigned.filter((file) => {
+    const seconds = SPEC_SECONDS[file];
+    return !Number.isFinite(seconds) || seconds < 0;
+  });
+  if (invalid.length > 0) {
+    throw new Error(
+      `E2E shard weights must be finite and non-negative; invalid: ${invalid.join(', ')}. ` +
+        'A NaN weight would make every comparison false and pass the balance check.'
     );
   }
 

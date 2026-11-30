@@ -595,9 +595,10 @@ jobs:
     # runner containers for EIGHT repositories at once (`ghrunner-audiobookphile-1`,
     # `ghrunner-foodshareclub-1`, …). The e2e container is allowed 1024 MiB there,
     # which is more than the host has, so a Chromium suite swaps and thrashes.
-    # Measured on run `46486453328`: the same shard took 3m27s on `pool-backend`
-    # (24 GiB) and was still running at 28 minutes on `pool-ghrunner-2` — past its
-    # own 20-minute timeout, because the starved runner could not enforce it.
+    # Measured on run `46486453328`: the two shards that landed on the small
+    # hosts were cancelled at 20m32s and 22m17s — the second past its own
+    # 20-minute timeout, because the starved runner could not enforce it — while
+    # the two on `pool-backend` (24 GiB) finished in 3m10s and 3m27s.
     #
     # This is a capacity pin, not a timeout workaround: the ceiling, retries and
     # shard count are unchanged. The trade-off is serialisation — one runner
