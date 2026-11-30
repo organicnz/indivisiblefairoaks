@@ -212,6 +212,15 @@ pre-commit:
       glob: ".github/workflows/*.{yml,yaml}"
       run: bun scripts/hooks/workflow-yaml.mjs {staged_files}
 
+    # ── 23b. E2E shard count contract ──────────────────────────────────────
+    # Body: scripts/check-e2e-shard-count.mjs
+    # Four owners of one number: `SHARD_COUNT`, the matrix, the env var and the
+    # `/4` in the job name. The Lint job runs the same check over the tree.
+    e2e-shard-count:
+      priority: 20
+      glob: "{.github/workflows/ci.yml,e2e/shards.ts}"
+      run: bun scripts/check-e2e-shard-count.mjs
+
     # ── 24. Biome – format + lint staged files ────────────────────────────────
     biome-check:
       priority: 21

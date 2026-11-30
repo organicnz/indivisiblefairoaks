@@ -248,6 +248,14 @@ jobs:
       - name: Workflow YAML and action pinning
         run: bun scripts/hooks/workflow-yaml.mjs .github/workflows/*.yml
 
+      # The shard count has four owners: `SHARD_COUNT` in `e2e/shards.ts`, the
+      # matrix, the `SHARD_COUNT` env var and the `/4` in the job name. Bumping
+      # the constant without the matrix would leave a declared group that no
+      # job ever runs, while the run still shows four completed shards. Static
+      # and token-free, so it also runs on fork PRs.
+      - name: E2E shard count contract
+        run: bun scripts/check-e2e-shard-count.mjs
+
       # `bun <binary>`, not `bunx <binary>`. `bunx` can fall back to the
       # registry when a package is not installed locally, and a linter that
       # silently ran a different version than the lockfile pins is exactly the
@@ -644,7 +652,9 @@ jobs:
     # per-spec runtimes — 90.4 / 78.8 / 76.4 / 76.4 s from run 46499917950, the
     # first green run on this host. The step runs `E2E_SHARD`; the config refuses
     # to start if a spec file is missing from the partition, if an assigned spec
-    # has no measured weight, or if the shards are more than 1.25× apart.
+    # has no measured weight, or if the shards are more than 1.25× apart. Each
+    # shard also uploads its per-test JSON report, which is the input to the
+    # next rebalance — the weights stay an artifact of a real run.
     timeout-minutes: 20
     strategy:
       # A red shard must not cancel the others: a cancelled shard leaves no
@@ -743,6 +753,20 @@ jobs:
           E2E_MFA_ADMIN_EMAIL: ${{ secrets.E2E_MFA_ADMIN_EMAIL }}
           E2E_MFA_ADMIN_PASSWORD: ${{ secrets.E2E_MFA_ADMIN_PASSWORD }}
           E2E_MFA_TOTP_SECRET: ${{ secrets.E2E_MFA_TOTP_SECRET }}
+          # Per-test durations for the next rebalance of e2e/shards.ts. The
+          # upload below runs with `if: always()`, so a failed shard still
+          # contributes measured weights.
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/playwright-results.json
+
+      - name: Upload Playwright timings
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: playwright-timings-${{ matrix.shard }}
+          path: ${{ runner.temp }}/playwright-results.json
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload Playwright report
         if: always()

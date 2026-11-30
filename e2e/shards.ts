@@ -55,10 +55,11 @@
  *
  * ## Rebalancing
  *
- *   1. Run the suite on the `ram-4g` runner
- *      (`E2E_SHARD=…` or the whole suite).
- *   2. Sum `results[].duration` per spec file, keeping retries — a spec that
- *      needs a retry costs that too.
+ *   1. Run the suite on the `ram-4g` runner (`E2E_SHARD=…` or the whole suite).
+ *   2. Download the run's `playwright-timings-*` artifacts and sum
+ *      `results[].duration` per spec file, keeping retries — a spec that needs
+ *      a retry costs that too. The workflow sets `PLAYWRIGHT_JSON_OUTPUT_NAME`
+ *      for every shard, so the report exists even for a failed run.
  *   3. Update `SPEC_SECONDS`, then assign heaviest-first into the lightest
  *      shard, at most one spec of 60 s or more per shard.
  *
@@ -239,10 +240,10 @@ export function assertPartitionCovers(specFilesOnDisk: readonly string[]): void 
 export function assertCostModel(): void {
   // A group numbered outside the matrix would pass coverage and never be
   // scheduled, which is the same silent-loss failure the partition guards.
-  const keys = Object.keys(SHARD_SPECS)
-    .map(Number)
-    .sort((a, b) => a - b);
-  const expected = Array.from({ length: SHARD_COUNT }, (_, index) => index + 1);
+  // Compare the raw keys: `Number('01')` is 1, but `SHARD_SPECS[1]` is not the
+  // '01' entry, so a numeric comparison would accept a group no lookup reaches.
+  const keys = Object.keys(SHARD_SPECS).sort((a, b) => Number(a) - Number(b));
+  const expected = Array.from({ length: SHARD_COUNT }, (_, index) => String(index + 1));
   if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
     throw new Error(
       `E2E shard groups must be numbered exactly 1..${SHARD_COUNT}; got ${keys.join(', ')}. ` +
@@ -273,7 +274,7 @@ export function assertCostModel(): void {
   }
 
   for (const [shard, files] of Object.entries(SHARD_SPECS)) {
-    const heavy = files.filter((file) => (SPEC_SECONDS[file] ?? 0) >= HEAVY_SPEC_SECONDS);
+    const heavy = files.filter((file) => SPEC_SECONDS[file] >= HEAVY_SPEC_SECONDS);
     if (heavy.length > 1) {
       throw new Error(
         `E2E shard ${shard} owns ${heavy.length} specs of ${HEAVY_SPEC_SECONDS}s or more ` +

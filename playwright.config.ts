@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices, type ReporterDescription } from '@playwright/test';
 import * as ports from './e2e/helpers/ports';
 import { assertCostModel, assertPartitionCovers, specFilesForShard } from './e2e/shards';
 
@@ -114,6 +114,16 @@ assertCostModel();
 
 const includeOptionalMobileBrowsers = Bun.env.PW_MOBILE_BROWSERS === '1';
 
+// `list` flushes a line per test, so a killed job still leaves a transcript;
+// `github` is the annotation channel; `html` is the uploaded artifact. The JSON
+// report is written only when the workflow asks for it: it is the input to the
+// next rebalance of `e2e/shards.ts`, so the weights are an artifact of the run
+// rather than a scrape of the log.
+const ciReporters: ReporterDescription[] = [['list'], ['github'], ['html', { open: 'never' }]];
+if (Bun.env.PLAYWRIGHT_JSON_OUTPUT_NAME) {
+  ciReporters.push(['json', { outputFile: Bun.env.PLAYWRIGHT_JSON_OUTPUT_NAME }]);
+}
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
@@ -133,7 +143,7 @@ export default defineConfig({
   // no HTML report, so the run could not be diagnosed at all. `list` writes a
   // line per test as it settles, and it is already flushed when the step is
   // killed; `html` remains for the uploaded artifact.
-  reporter: Bun.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
+  reporter: Bun.env.CI ? ciReporters : 'list',
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: 'retain-on-failure',
