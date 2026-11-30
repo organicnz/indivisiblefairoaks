@@ -583,7 +583,22 @@ jobs:
 
   build-e2e-test:
     name: Build + E2E (e2e ${{ matrix.shard }}/4)
-    runs-on: [self-hosted, linux]
+    # Pinned to the host that can hold the suite, not the general pool.
+    #
+    # `pool-ghrunner-1..3` are 2 vCPU / 884 MiB physical hosts, and each runs
+    # runner containers for EIGHT repositories at once (`ghrunner-audiobookphile-1`,
+    # `ghrunner-foodshareclub-1`, …). The e2e container is allowed 1024 MiB there,
+    # which is more than the host has, so a Chromium suite swaps and thrashes.
+    # Measured on run `46486453328`: the same shard took 3m27s on `pool-backend`
+    # (24 GiB) and was still running at 28 minutes on `pool-ghrunner-2` — past its
+    # own 20-minute timeout, because the starved runner could not enforce it.
+    #
+    # This is a capacity pin, not a timeout workaround: the ceiling, retries and
+    # shard count are unchanged. The trade-off is serialisation — the four shards
+    # queue on one runner and take roughly 4 × 4 minutes instead of running in
+    # parallel. Revert to `[self-hosted, linux]` when the pool has a second host
+    # with the RAM to run a browser suite.
+    runs-on: [self-hosted, Linux, X64, pool-backend]
     needs: [build-e2e-build]
     if: needs.build-e2e-build.result == 'success'
     # Four shards of one suite, one container each. The measured reason is in
