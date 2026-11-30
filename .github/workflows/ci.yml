@@ -607,6 +607,13 @@ jobs:
     #
     # The 20-minute ceiling is unchanged. Sharding is what makes it fit rather
     # than a raised ceiling hiding a slow host.
+    #
+    # `--shard=N/4` divided by test count, and test count is not cost: run
+    # 46467956783 (2026-11-30) reported 1026 s of test time on shard 1 and 26 s
+    # on shard 2. `e2e/shards.ts` now holds a partition derived from those
+    # measured per-spec runtimes: 483/483/483/482 s, with one expensive spec per
+    # shard. The step runs `E2E_SHARD`, and the config refuses to start if any
+    # spec file is missing from the partition.
     timeout-minutes: 20
     strategy:
       # A red shard must not cancel the others: a cancelled shard leaves no
@@ -678,19 +685,24 @@ jobs:
         # pushes run the full delivery gate. Draft status comes from the event
         # payload — no API call, no extra permissions.
         #
-        # `--shard` is applied to whichever set is selected, so a draft PR's
-        # smoke subset is split the same way the full suite is. Exactly one
-        # shard runs each test; there is no filter that could drop one.
+        # The full suite runs `E2E_SHARD`, the measured partition in
+        # `e2e/shards.ts`. The draft smoke subset stays on Playwright's
+        # `--shard`, which is a fine division for five files, so it clears
+        # `E2E_SHARD` for its command — otherwise the two filters would
+        # intersect and a shard could select no tests at all.
         run: |
           SHARD="${{ matrix.shard }}/$SHARD_COUNT"
-          echo "E2E shard $SHARD"
+          echo "E2E shard $SHARD (E2E_SHARD=$E2E_SHARD)"
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
             echo "Draft PR — smoke subset (full suite runs when ready)."
-            bun node_modules/@playwright/test/cli.js test --workers=1 --shard="$SHARD" e2e/account-entry.spec.ts e2e/header-fit.spec.ts e2e/mobile-navigation.spec.ts e2e/search.spec.ts e2e/mfa-challenge.spec.ts
+            E2E_SHARD= bun node_modules/@playwright/test/cli.js test --workers=1 --shard="$SHARD" e2e/account-entry.spec.ts e2e/header-fit.spec.ts e2e/mobile-navigation.spec.ts e2e/search.spec.ts e2e/mfa-challenge.spec.ts
           else
-            bun node_modules/@playwright/test/cli.js test --workers=1 --shard="$SHARD"
+            bun node_modules/@playwright/test/cli.js test --workers=1
           fi
         env:
+          # 1..4, the measured partition in e2e/shards.ts. Empty would run the
+          # whole suite in one job; a value outside 1..4 throws at config load.
+          E2E_SHARD: ${{ matrix.shard }}
           # Seeded admin sessions, so /admin and /auth/mfa stop being the two
           # surfaces with no browser coverage. Both specs test.skip when these
           # are absent rather than weakening an assertion, so an unseeded project

@@ -13,9 +13,17 @@ import { gotoRoute } from './helpers/navigation';
  * Serious/critical violations fail CI. Moderate/minor findings are reported
  * but tolerated so the gate stays actionable instead of noisy.
  *
- * PERF: All pages are scanned in a single test case that loops through them
- * in the same browser context. On a swap-constrained host, each new browser
- * context adds 2-3s of overhead; looping inside one saves ~25-35s.
+ * PERF: pages are scanned in one browser context per theme. Each new context
+ * adds 2-3s of overhead on the swap-constrained host, so looping inside a
+ * test is worth keeping.
+ *
+ * One test per theme, not one test for both. The gate used to scan both themes
+ * inside a single case, which put 42 scans under one 180-second budget. On a
+ * loaded host that budget ran out at the fourth page: run `46467956783`
+ * (2026-11-30) failed the case at 3.2 min and its retry at 3.1 min, and the
+ * error named `goto` on `/voter-info` instead of the budget that had already
+ * been spent. Splitting by theme keeps the same scans and the same assertions,
+ * gives each half its own timeout and retry, and names the theme that failed.
  */
 
 const PAGES: { path: string; name?: string }[] = [
@@ -47,66 +55,67 @@ const PAGES: { path: string; name?: string }[] = [
 
 const THEMES = ['light', 'dark'] as const;
 
-test('a11y: all public pages pass axe WCAG 2.1 A/AA in both themes', async ({ page }) => {
-  test.slow();
-  const failures: { page: string; theme: string; violations: string[] }[] = [];
-
+test.describe('a11y', () => {
   for (const theme of THEMES) {
-    for (const { path, name } of PAGES) {
-      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-      // `load` waits on every subresource; the rendered DOM is what axe scans.
-      // See helpers/navigation.ts for the failure that made that difference a
-      // 360-second test timeout on `/choir`.
-      await gotoRoute(page, path);
-      await page.waitForTimeout(250);
+    test(`all public pages pass axe WCAG 2.1 A/AA in the ${theme} theme`, async ({ page }) => {
+      test.slow();
+      const failures: { page: string; violations: string[] }[] = [];
 
-      // The theme provider reacts to the emulated system scheme. Assert the
-      // rendered surface actually switched before measuring contrast. The
-      // native `color-scheme` must move with the attribute, or the browser
-      // chrome and form controls can stay in the previous palette.
-      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
+      for (const { path, name } of PAGES) {
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        // `load` waits on every subresource; the rendered DOM is what axe scans.
+        // See helpers/navigation.ts for the failure that made that difference a
+        // 360-second test timeout on `/choir`.
+        await gotoRoute(page, path);
+        await page.waitForTimeout(250);
 
-      const results = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-        .exclude('iframe[src*="youtube.com"], iframe[src*="youtube-nocookie.com"]')
-        .analyze();
+        // The theme provider reacts to the emulated system scheme. Assert the
+        // rendered surface actually switched before measuring contrast. The
+        // native `color-scheme` must move with the attribute, or the browser
+        // chrome and form controls can stay in the previous palette.
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
 
-      const serious = results.violations.filter((violation) =>
-        ['serious', 'critical'].includes(violation.impact ?? '')
-      );
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+          .exclude('iframe[src*="youtube.com"], iframe[src*="youtube-nocookie.com"]')
+          .analyze();
 
-      const summary = results.violations
-        .map((v) => `[${v.impact}] ${v.id}: ${v.help} (${v.nodes.length} nodes)`)
-        .join('\n');
-      if (summary) {
-        const detail = results.violations
-          .filter((violation) => ['serious', 'critical'].includes(violation.impact ?? ''))
-          .map((v) =>
-            v.nodes
-              .map((n) => `  ${v.id} → ${n.target.join(' ')} :: ${n.html.slice(0, 140)}`)
-              .join('\n')
-          )
-          .join('\n');
-        console.log(
-          `\naxe findings on ${path} (${theme}):\n${summary}${detail ? `\n${detail}` : ''}`
+        const serious = results.violations.filter((violation) =>
+          ['serious', 'critical'].includes(violation.impact ?? '')
         );
+
+        const summary = results.violations
+          .map((v) => `[${v.impact}] ${v.id}: ${v.help} (${v.nodes.length} nodes)`)
+          .join('\n');
+        if (summary) {
+          const detail = results.violations
+            .filter((violation) => ['serious', 'critical'].includes(violation.impact ?? ''))
+            .map((v) =>
+              v.nodes
+                .map((n) => `  ${v.id} → ${n.target.join(' ')} :: ${n.html.slice(0, 140)}`)
+                .join('\n')
+            )
+            .join('\n');
+          console.log(
+            `\naxe findings on ${path} (${theme}):\n${summary}${detail ? `\n${detail}` : ''}`
+          );
+        }
+
+        if (serious.length > 0) {
+          failures.push({
+            page: name ?? path,
+            violations: serious.map((v) => `${v.id}: ${v.help}`),
+          });
+        }
       }
 
-      if (serious.length > 0) {
-        failures.push({
-          page: name ?? path,
-          theme,
-          violations: serious.map((v) => `${v.id}: ${v.help}`),
-        });
-      }
-    }
+      expect(
+        failures,
+        `serious a11y violations (${theme}):\n${failures
+          .map((f) => `  ${f.page}: ${f.violations.join(', ')}`)
+          .join('\n')}`
+      ).toEqual([]);
+    });
   }
-
-  expect(
-    failures,
-    `serious a11y violations:\n${failures
-      .map((f) => `  ${f.page} (${f.theme}): ${f.violations.join(', ')}`)
-      .join('\n')}`
-  ).toEqual([]);
 });

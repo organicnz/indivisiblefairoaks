@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 import * as ports from './e2e/helpers/ports';
+import { assertPartitionCovers, specFilesForShard } from './e2e/shards';
 
 /**
  * Load `.env.local`, without a dotenv dependency; CI injects real env instead.
@@ -87,6 +88,25 @@ for (const [key, value] of Object.entries(e2eDefaults)) {
 }
 if (placeholderEnv) process.env.E2E_PLACEHOLDER_ENV = '1';
 
+// Measured shard partition — see `e2e/shards.ts` for the runtimes behind it.
+//
+// CI sets `E2E_SHARD`; a local run leaves it unset and runs the whole suite.
+// A malformed value throws in `specFilesForShard` rather than quietly running
+// everything inside a job that is named as one slice.
+const configuredShard = Number(process.env.E2E_SHARD ?? '');
+const shardSpecs =
+  Number.isInteger(configuredShard) && configuredShard > 0
+    ? specFilesForShard(configuredShard)
+    : null;
+
+// A new spec file that is missing from the partition would run in no shard and
+// the gate would still be green. Refuse to start instead.
+assertPartitionCovers(
+  readdirSync('e2e', { recursive: true, encoding: 'utf8' })
+    .map((entry) => entry.split(/[\\/]/).pop() ?? entry)
+    .filter((file) => file.endsWith('.spec.ts'))
+);
+
 const includeOptionalMobileBrowsers = Bun.env.PW_MOBILE_BROWSERS === '1';
 
 export default defineConfig({
@@ -132,12 +152,23 @@ export default defineConfig({
     // writes the file its own describe consumes via test.use cannot bootstrap
     // itself (see e2e/auth.setup.ts).
     { name: 'setup', testMatch: /.*\.setup\.ts/ },
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, dependencies: ['setup'] },
+    {
+      name: 'chromium',
+      testMatch: shardSpecs ?? /\.spec\.ts$/,
+      use: { ...devices['Desktop Chrome'] },
+      dependencies: ['setup'],
+    },
     ...(includeOptionalMobileBrowsers
       ? [
-          { name: 'webkit-mobile', use: { ...devices['iPhone 13'] }, dependencies: ['setup'] },
+          {
+            name: 'webkit-mobile',
+            testMatch: shardSpecs ?? /\.spec\.ts$/,
+            use: { ...devices['iPhone 13'] },
+            dependencies: ['setup'],
+          },
           {
             name: 'chromium-android',
+            testMatch: shardSpecs ?? /\.spec\.ts$/,
             use: { ...devices['Pixel 7'] },
             dependencies: ['setup'],
           },

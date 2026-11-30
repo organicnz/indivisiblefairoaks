@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { gotoRoute } from './helpers/navigation';
 
 const LOCATION_STAMP = 'Fair Oaks · Carmichael, CA';
 
@@ -7,7 +8,9 @@ test.describe('header content', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/');
+    // Commit + landmark, not `load`: a stalled third-party subresource is not
+    // what this spec is about, and waiting on it cost 144 s in run 46467956783.
+    await gotoRoute(page, '/');
 
     // The banner is the real client-rendered header; the Suspense fallback is a
     // plain aria-hidden div, so this also waits for hydration before checking
@@ -41,7 +44,7 @@ test.describe('header content', () => {
 
     // The alert landmark must keep exposing the active-page semantics on its
     // own route, not just exist on the homepage.
-    await page.goto('/ice-alerts');
+    await gotoRoute(page, '/ice-alerts');
     await expect(iceAlert).toHaveAttribute('aria-current', 'page');
   });
 });

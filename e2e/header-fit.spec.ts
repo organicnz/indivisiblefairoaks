@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { gotoRoute } from './helpers/navigation';
 
 /**
  * The header must never overflow horizontally.
@@ -6,6 +7,12 @@ import { expect, test } from '@playwright/test';
  * PERF: Consolidated viewport tests to loop inside one test case. One
  * navigation to `/`, then `page.setViewportSize()` for each width — no
  * re-navigation needed. Saves ~15-25s of context + navigation overhead.
+ *
+ * The navigation uses `gotoRoute`'s commit boundary, not `load`. Waiting for
+ * the load event makes the header measurement depend on every image, font and
+ * iframe on the page; run `46467956783` (2026-11-30) spent 168 s in a single
+ * test here for that reason. The header is rendered long before a third-party
+ * subresource settles.
  */
 
 const WIDTHS = [
@@ -22,8 +29,8 @@ const WIDTHS = [
 test.describe('header layout', () => {
   test('fits the viewport at every width in the matrix', async ({ page }) => {
     test.slow();
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('load').catch(() => {});
+    await gotoRoute(page, '/');
+    // One reflow after the shell paints; the widths below change layout only.
     await page.waitForTimeout(300);
 
     // The real banner must be the visible one. A static fallback can keep the
@@ -93,8 +100,8 @@ test.describe('header layout', () => {
 
   test('keeps the account entry reachable at every width', async ({ page }) => {
     test.slow();
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('load').catch(() => {});
+    await gotoRoute(page, '/');
+    // One reflow after the shell paints; the widths below change layout only.
     await page.waitForTimeout(300);
 
     for (const { name, width, height } of WIDTHS) {
@@ -126,8 +133,8 @@ test.describe('header layout', () => {
 
   test('nav labels stay on one line and inside their control', async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 900 });
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('load').catch(() => {});
+    await gotoRoute(page, '/');
+    // One reflow after the shell paints; the widths below change layout only.
     await page.waitForTimeout(300);
 
     const broken = await page.evaluate(() => {

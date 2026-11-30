@@ -225,8 +225,67 @@ in the same 1 GiB container lost their servers mid-run, competing for the
 memory the browser needed. These are separate jobs on separate hosts, so that
 failure mode is absent.
 
-A draft PR's smoke subset is sharded the same way, and `--shard` is applied
-with no other filter, so exactly one shard runs each selected test.
+### The four shards are measured, not counted (2026-11-30)
+
+`--shard=N/4` divides by file and balances by **test count**. Cost is not
+count. Run `46467956783` reported, in test seconds per shard:
+
+| Shard | Host | Reported test time | Outcome |
+|---|---|---:|---|
+| 1/4 | `pool-ghrunner-1` | 1026 s | cancelled at 20:00 |
+| 2/4 | `pool-backend` | 26 s | green in 2m |
+| 3/4 | `pool-ghrunner-3` | 485 s | cancelled at 20:00 |
+| 4/4 | `pool-backend` | 78 s | green in 2m |
+
+`a11y.spec.ts` alone was one test case scanning 21 routes twice: 3.2 minutes on
+the first attempt and 3.1 on the retry, neither reaching its fifth page.
+
+`e2e/shards.ts` now holds a partition derived from those measured runtimes:
+heaviest spec first into the lightest shard, with at most one spec of 150 s or
+more per shard. The measured totals become 483 / 483 / 483 / 482 s, and each
+shard owns exactly one of the expensive specs. The config reads `E2E_SHARD`,
+and `assertPartitionCovers()` throws if any `e2e/*.spec.ts` is missing from the
+table — a new spec cannot silently run in no shard.
+
+The 20-minute ceiling, the per-test timeout, the retry count and the shard
+count are unchanged.
+
+Two spec-level defects were removed at the same time, both measured:
+
+- `header-fit.spec.ts` and `header-content.spec.ts` waited for the `load`
+  event, which waits on every image, font and iframe. On the loaded host one
+  `header-fit` test spent 168 s there and `header-content` 144 s. Both now use
+  `gotoRoute`'s commit boundary — the rule `navigation.ts` already documents.
+- The a11y sweep is one test per theme instead of one for both. 42 scans under
+  a single 180-second budget fails wherever the budget runs out; 21 scans per
+  test gets its own timeout and its own retry.
+
+A draft PR's smoke subset keeps Playwright's `--shard` (a fine division for
+five files) and clears `E2E_SHARD`, so the two filters cannot intersect and
+select nothing.
+
+### The server was not the thing that stopped answering
+
+The 20-second `goto` timeout reads like a blocked server. Measured under the
+runner's own envelope (`--memory=1024m --memory-swap=5120m --cpus=1.5`, the CI
+build artifact, the same route list), it is not:
+
+| Measurement | Result |
+|---|---|
+| 21 a11y routes, one context | 41.6 s total |
+| First byte per route | 19–390 ms |
+| First navigation in a fresh browser context | 0.30–1.06 s |
+| Container memory at the same time | 346 MiB of 1024 MiB |
+
+What the same host also does is serve other repositories: while that probe ran,
+the host's `pool-ghrunner-1` runner container was at 15.3% CPU with no job from
+this repository in flight. On the failing run the shard's pages cost ~50 s each
+(a11y reached its fourth page in 180 s) — a browser that cannot get CPU, not a
+server that cannot answer. The remedies are headroom per job (the measured
+partition) and deleting waits that multiply host load (`load`, 42 scans under
+one budget), not a longer timeout.
+
+### The unit gate is not sharded, and the reason is measured
 
 ### The unit gate is not sharded, and the reason is measured
 
@@ -967,7 +1026,7 @@ queue long.
 | types | `bun --bun tsrs --noEmit` |
 | production build | `NEXT_E2E_BUILD=true bun run build` |
 | peer deps | `bun scripts/check-peer-deps.mjs --all` |
-| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 135 specs (135 + no running tests) |
+| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 136 specs (136 + no running tests) |
 
 A merge is only as trustworthy as the last full local run, so run all of them
 before merging anything that CI would otherwise have gated.
