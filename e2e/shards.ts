@@ -236,6 +236,10 @@ export function assertPartitionCovers(specFilesOnDisk: readonly string[]): void 
  * count-based `--shard` produced. These checks are arithmetic over static
  * data, so they cannot flake — they either describe the table in this file or
  * they do not.
+ *
+ * This is the cost half only; duplicate and orphan detection lives in
+ * `assertPartitionCovers()`, which needs the disk listing. Call that one first,
+ * then this one — the config does.
  */
 export function assertCostModel(): void {
   // A group numbered outside the matrix would pass coverage and never be

@@ -321,6 +321,15 @@ clock for 9m58s of job time. Run `46499917950` was 16m54s for 9m13s. The work
 is under ten minutes on the host; the rest is queueing, which is capacity and
 not suite cost.
 
+**The partition is balanced for the pinned host, and that is a trade-off.**
+Shards 3 and 4 now carry 55 and 56 tests, against a 34-test maximum under the
+old partition, because the cheap specs no longer have to be spread against a
+starved host's per-test cost. If the `ram-4g` pin were dropped, the same host
+that measured 19 s per test would need about 17.5 minutes for those shards
+before setup — at the unchanged 20-minute ceiling. So the pin is load-bearing
+rather than an optimisation, and the reason the ceiling still holds is that the
+suite runs on the host that can hold it.
+
 **The partition was re-derived from that run, because the old weights no longer
 described the suite.** The 483/483/483/482 table came from run `46467956783`,
 where `load`-event waits and a single 42-scan a11y test dominated. On
@@ -355,8 +364,6 @@ this repository in flight. On the failing run the shard's pages cost ~50 s each
 server that cannot answer. The remedies are headroom per job (the measured
 partition) and deleting waits that multiply host load (`load`, 42 scans under
 one budget), not a longer timeout.
-
-### The unit gate is not sharded, and the reason is measured
 
 ### The unit gate is not sharded, and the reason is measured
 
