@@ -253,7 +253,9 @@ export async function POST(req: Request): Promise<NextResponse> {
       event_type: eventType,
       provider_id: providerId,
       svix_id: svixId,
-      metadata: (event.data ?? {}) as Json,
+      // The column is `jsonb not null`; the generator types it as
+      // `NonNullable<Json>`, which is what `?? {}` already guarantees.
+      metadata: (event.data ?? {}) as NonNullable<Json>,
       occurred_at: occurredAt,
     };
     let { error } = await adminClient.from('crm_email_events').insert(row);
@@ -287,7 +289,11 @@ export async function POST(req: Request): Promise<NextResponse> {
       type: suppression.activityType,
       title: suppression.title,
       description: suppression.description,
-      metadata: { provider_id: providerId, event: event.type, svix_id: svixId } as Json,
+      metadata: {
+        provider_id: providerId,
+        event: event.type,
+        svix_id: svixId,
+      } as NonNullable<Json>,
     });
   }
 
