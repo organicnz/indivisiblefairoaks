@@ -304,6 +304,13 @@ jobs:
       - name: E2E shard count contract
         run: bun scripts/check-e2e-shard-count.mjs
 
+      # The branch-protection plan names checks by job `name:`, and no other
+      # gate reads that list: a rename leaves the plan naming a check GitHub
+      # never reports while every job on the run stays green. Static and
+      # token-free, so it also runs on fork PRs.
+      - name: Required-check names
+        run: bun scripts/check-required-checks.mjs
+
       # `bun <binary>`, not `bunx <binary>`. `bunx` can fall back to the
       # registry when a package is not installed locally, and a linter that
       # silently ran a different version than the lockfile pins is exactly the

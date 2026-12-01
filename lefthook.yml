@@ -313,6 +313,21 @@ pre-commit:
       priority: 27
       run: bun scripts/check-doc-claims.mjs
 
+    # ── 27b. Required checks named in the branch-protection plan ──────────────
+    # `docs/ci-separation-plan.md` §6 names the exact checks to require before
+    # branch protection goes on, and GitHub matches a required check by its job
+    # `name:`. Rename the job and the plan names a check that never reports, so
+    # the gate it was meant to make blocking blocks nothing — and every other
+    # gate stays green, because nothing else reads that list.
+    #
+    # Deliberately no glob, same reasoning as doc-claims above: the drift can
+    # arrive from either side (the workflow rename or the document edit), and a
+    # glob over one of them would let the other through unwatched. It reads
+    # YAML and one Markdown file, so it costs milliseconds.
+    required-checks:
+      priority: 38
+      run: bun scripts/check-required-checks.mjs
+
     # ── 31. Edge Function type-check ─────────────────────────────────────────
     # The command `supabase.yml` runs as its first deploy step, run locally so a
     # type error cannot reach `main` on a runner that may be weeks behind. A
