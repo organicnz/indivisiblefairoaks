@@ -99,10 +99,12 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-          # Promote only the actionable lines. Re-printing every accepted
-          # advisory as an annotation is how a nightly job trains everyone to
-          # ignore its annotations.
-          grep -E '^ +\[[a-z]+\] +NEW ' /tmp/audit.txt | while IFS= read -r line; do
+          # Promote only the failure headlines: one per category the gate can
+          # fail on. The per-advisory detail is in the summary above. Printing
+          # every accepted advisory as an annotation is how a nightly job
+          # trains everyone to ignore its annotations — and the accepted ones
+          # are printed on every run by design.
+          grep -E '^✖  ' /tmp/audit.txt | while IFS= read -r line; do
             echo "::error::$line"
           done || true
 
