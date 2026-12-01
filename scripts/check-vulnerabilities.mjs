@@ -34,9 +34,9 @@
  *
  * The baseline is a **whole-tree** ratchet. It accepts an advisory
  * *anywhere* in the tree, and the reason recorded against it is a human
- * judgement — the accepted `braces` advisory says it is "reachable only
- * through `ts-morph` inside the `vercel` CLI's tree, which is a
- * devDependency and is not shipped".
+ * judgement — each entry in `vulnerabilities-baseline.json` carries one, such
+ * as "reachable only through `@vercel/cli-support` inside the `vercel` CLI
+ * devDependency. Not shipped to production."
  *
  * That judgement is a **manual claim about reachability**, and a manual
  * claim is exactly the kind of thing that stops being true without anyone
@@ -54,9 +54,9 @@
  *
  * `bun audit --production` computes that second set itself, from the
  * dependency graph, rather than from a claim in a JSON file. Today it
- * reports "No vulnerabilities found (checked 250 packages)" against 804
- * installed — so the one accepted advisory really is dev-only, and that is
- * now a *measured* fact rather than an assertion in a reason string.
+ * reports "No vulnerabilities found (checked 261 packages)" — so the accepted
+ * set really is dev-only, and that is now a *measured* fact rather than an
+ * assertion in a reason string.
  *
  * ## Regenerating
  *

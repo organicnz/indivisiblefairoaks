@@ -12,10 +12,11 @@ name: Dependency audit
 # failure must not be cancellable by PR iteration.
 #
 # No dependency install: `bun audit` reads `package.json` and `bun.lock`, and the
-# gate script imports only committed files — verified by running it in a
-# directory containing nothing but those four files. This job therefore executes
-# no code from the dependency tree, so a compromised package cannot run anything
-# by being audited.
+# gate imports only committed files — verified by running it in a directory
+# containing nothing but those two plus `check-vulnerabilities.mjs`,
+# `vulnerabilities-baseline.json` and the `bun-exec.mjs` it imports. This job
+# therefore executes no code from the dependency tree, so a compromised package
+# cannot run anything by being audited.
 #
 # `--strict` is the one difference from the CI invocation. There, an unreachable
 # advisory database is UNKNOWN and does not fail, because a network outage must

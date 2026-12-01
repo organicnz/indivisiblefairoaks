@@ -1610,7 +1610,7 @@ than a red. The job installs nothing — `bun audit` reads `package.json` and
 `bun.lock`, and the gate script imports only committed files — so auditing a
 compromised package cannot execute it.
 
-**The baseline went from 75 advisories to 1**, and the shape of the work is
+**The baseline went from 75 advisories to 19**, and the shape of the work is
 worth recording because it is not the shape you expect:
 
 - **`next` 16.3.2 → 16.3.8** carried three *critical* advisories. `bun audit
@@ -1659,11 +1659,14 @@ exercised — and it is not a reason to leave it. The build and the full e2e
 suite (which exercise the five vgpu components) were re-run against the
 override.
 
-**The one advisory that remains has no fix.** `braces@3.0.3` is the latest
-published version, so there is nothing to pin to; it is reachable only
-through `ts-morph` inside the `vercel` tree, and the related
-`brace-expansion` advisory in the same subtree *did* have a fix and was
-resolved. It is in the baseline with that reason attached.
+**Nineteen advisories remain, and every one of them is in a devDependency's
+tree.** Sixteen `undici`, two `@fastify/busboy` and one `zod`, all reachable
+only through the `vercel` CLI — the `zod` one through `@vercel/backends` and
+`@vercel/cli-auth`, while the project's own runtime `zod` is `^4.6.7` and
+clean. The baseline carries that reason against each entry, and the shipped
+tree gate below is what keeps the claim honest. The set is not frozen:
+`braces` was accepted here while it had no fix and is no longer reported at
+all, so its entry went with the advisory.
 
 **The shipped tree is a second, independent gate — and it has no baseline.**
 The baseline is a *whole-tree* ratchet, and the reason recorded against the
@@ -1684,13 +1687,16 @@ different computations:
 
 `bun audit --production` computes the second set itself, from the dependency
 graph, rather than from a claim in a JSON file. It reports "No
-vulnerabilities found (checked 250 packages)" against 804 installed — so the
-one accepted advisory really is dev-only, and that is now a *measured* fact.
+vulnerabilities found (checked 261 packages)" — so every accepted advisory
+really is dev-only, and that is now a *measured* fact.
 
-**Verified by injection:** adding `braces@3.0.3` to `dependencies` — a
-package the baseline *accepts* — makes the whole-tree half pass and the
-production half fail. The scenario the baseline alone could not catch is the
-one the second gate catches.
+**The two halves are independent, and injection shows it:** promoting a
+package whose advisory the baseline *accepts* to `dependencies` leaves the
+whole-tree half passing — the id is listed — while the production half fails,
+because it computes reachability from the dependency graph instead of reading
+the baseline. That is the scenario the baseline alone cannot catch. It was
+demonstrated this way when `braces` was the accepted advisory; the mechanism
+does not depend on which advisory it is.
 
 ### Supabase Edge Function secrets — a *separate* store
 
