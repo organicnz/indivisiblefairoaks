@@ -29,6 +29,12 @@ It is deliberately not a marketplace action:
   offline rule set covers template injection, dangerous triggers, excessive
   permissions, credential persistence, cache poisoning and unpinned refs, which
   is the surface this repository actually has.
+- **Inline suppressions only.** zizmor would auto-discover a repository-root
+  `zizmor.yml`, which can disable a whole rule and never appears in a workflow
+  diff. The gate passes `--no-config` (inline comments still apply) and refuses
+  to run if any of the four discovery paths exists, so a config file cannot
+  silently take effect. A bare `# zizmor: ignore[rule]` is rejected; the reason
+  is mandatory, not a style note.
 - **Fail-closed on provisioning.** If the archive cannot be fetched or does not
   match its digest, the step fails. A security gate that reports green because
   it could not obtain its analyser is a control that measures nothing.
@@ -40,6 +46,9 @@ audit. A cached executable is never trusted: one that merely prints the right
 version string would otherwise let the gate report a clean audit it never ran.
 The download itself is bounded at 30 seconds and retried three times; a
 persistent failure still fails the step.
+
+The `Change scope` job treats `scripts/` as runtime, so a change to this gate
+runs the job that exercises it. `ci-gate-wiring.test.ts` pins that contract.
 
 ## What the first run found, and what happened to it
 
@@ -74,9 +83,10 @@ allow-unsafe-pr-checkout: true # zizmor: ignore[unsafe-checkout] — why
 
 Rules:
 
-1. **A reason is mandatory.** "It was noisy" is not a reason. Name the boundary
-   that makes the construct safe (what is checked out, what runs, what token is
-   present).
+1. **A reason is mandatory, and the gate enforces it.** "It was noisy" is not
+   a reason. Name the boundary that makes the construct safe (what is checked
+   out, what runs, what token is present). A marker with nothing after the
+   closing `]` fails `bun run check:workflows` before zizmor starts.
 2. **Suppress the exact line, not the rule.** The marker goes on the finding's
    line, or the line immediately above it. Never disable an audit for the whole
    repository.

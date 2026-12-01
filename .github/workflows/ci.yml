@@ -203,7 +203,13 @@ jobs:
           #
           # A path that does not exist in this list is a control that reports
           # success while measuring nothing.
-          if echo "$FILES" | grep -qE '^(src/|e2e/|public/|supabase/|playwright\.config\.ts|next\.config\.ts|middleware\.ts|proxy\.ts|vitest\.config\.mts|package\.json|bun\.lock|scripts/mock-notify-contact\.mjs|\.github/workflows/)'; then
+          #
+          # `scripts/` is runtime code, and several of its files are gates. A
+          # change to `scripts/check-workflows-security.mjs` must run the job
+          # that invokes it; omitting the directory let the commit that changed
+          # a gate skip its own test. The old `scripts/mock-notify-contact.mjs`
+          # special case is subsumed by the directory.
+          if echo "$FILES" | grep -qE '^(src/|e2e/|public/|supabase/|scripts/|playwright\.config\.ts|next\.config\.ts|middleware\.ts|proxy\.ts|vitest\.config\.mts|package\.json|bun\.lock|\.github/workflows/)'; then
             echo "runtime=true" >> "$GITHUB_OUTPUT"
           else
             echo "runtime=false" >> "$GITHUB_OUTPUT"

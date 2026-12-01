@@ -194,6 +194,16 @@ describe('CI gate wiring', () => {
     expect(unwired, 'check script is not invoked by a workflow or lefthook').toEqual([]);
   });
 
+  it('runs the heavy jobs when a check script changes', async () => {
+    const ci = await Bun.file(`${WORKFLOW_DIR}/ci.yml`).text();
+    const pattern = ci.match(/grep -qE '([^']+)'/)?.[1];
+    expect(pattern, 'ci.yml has no change-scope pattern').toBeTruthy();
+
+    const runtimePattern = new RegExp(pattern ?? '');
+    const skipped = checkScripts.filter((script) => !runtimePattern.test(script));
+    expect(skipped, 'changing this script would skip the job that runs it').toEqual([]);
+  });
+
   it('gives SUPABASE_ACCESS_TOKEN only to the two hosted schema checks', () => {
     const findings: string[] = [];
 

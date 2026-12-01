@@ -44,8 +44,13 @@ if (!rangeDiff.trim()) {
 //
 // A guard that skips the work it exists to do is worse than no guard: it
 // reports success, and the push looks delivered.
+//
+// `scripts/` is runtime code, and several of its files are gates. The set must
+// match the `grep -qE` in `.github/workflows/ci.yml`; `ci-gate-wiring.test.ts`
+// pins the CI half, and this comment is the reminder for this one. The old
+// `scripts/mock-notify-contact.mjs` special case is subsumed by the directory.
 const RUNTIME_PATTERN =
-  /^(src\/|e2e\/|public\/|supabase\/|scripts\/mock-notify-contact\.mjs|playwright\.config\.ts|next\.config\.ts|middleware\.ts|proxy\.ts|vitest\.config\.mts|package\.json|bun\.lock)/;
+  /^(src\/|e2e\/|public\/|supabase\/|scripts\/|playwright\.config\.ts|next\.config\.ts|middleware\.ts|proxy\.ts|vitest\.config\.mts|package\.json|bun\.lock)/;
 
 const touchesRuntime = rangeDiff
   .split('\n')

@@ -28,6 +28,14 @@
  * prints the right version string would otherwise make the gate report a clean
  * audit it never ran.
  *
+ * Inline ignores are the only suppression mechanism. zizmor would otherwise
+ * discover a repository-root `zizmor.yml`, which can disable a whole rule with
+ * one file and never appears in the workflow diff. The gate passes
+ * `--no-config` (which still honours inline comments) and refuses to run when
+ * any of the four discovery paths exists, so a config file cannot silently
+ * take effect. A bare `# zizmor: ignore[rule]` is rejected too: the reason is
+ * part of the review, not a formatting preference.
+ *
  * A download failure is a **failure**, not a skip. A security gate that reports
  * green because it could not obtain its analyser is the fake control this
  * repository keeps warning about; the honest outcome is a red step naming the
@@ -86,6 +94,57 @@ if (!release) {
 const repoRoot = join(import.meta.dir, '..');
 const tarballDir = join(tmpdir(), 'zizmor', ZIZMOR_VERSION);
 const tarballPath = join(tarballDir, release.asset);
+const workflowDir = join(repoRoot, '.github/workflows');
+
+/** zizmor's four local-discovery paths, in its documented order. */
+const CONFIG_PATHS = [
+  '.github/zizmor.yml',
+  '.github/zizmor.yaml',
+  'zizmor.yml',
+  'zizmor.yaml',
+];
+
+const IGNORE_MARKER = /#\s*zizmor:\s*ignore\[[a-z0-9-]+\](.*)$/;
+
+/**
+ * A repository-level zizmor config can hide a rule for every workflow at once,
+ * which is exactly the blanket suppression this gate exists to prevent. The
+ * gate runs with `--no-config`, but a file that exists and is silently ignored
+ * is a trap for the next reader, so refuse it outright.
+ */
+function assertInlineOnly() {
+  const found = CONFIG_PATHS.filter((path) => existsSync(join(repoRoot, path)));
+  if (found.length > 0) {
+    throw new Error(
+      `zizmor config files are not used: ${found.join(', ')}. ` +
+        'Suppress a finding inline on the exact construct, with a reason; ' +
+        'see docs/workflow-security.md.'
+    );
+  }
+}
+
+/**
+ * The doc says a suppression must carry a reason. Enforce it here, because a
+ * marker with no explanation is the one form that survives review unnoticed.
+ */
+async function assertIgnoreReasons() {
+  const missing = [];
+  for await (const file of new Bun.Glob('*.{yml,yaml}').scan({ cwd: workflowDir })) {
+    const lines = (await Bun.file(join(workflowDir, file)).text()).split('\n');
+    lines.forEach((line, index) => {
+      const match = line.match(IGNORE_MARKER);
+      if (!match) return;
+      const reason = match[1].replace(/^[\s—–-]+/, '').trim();
+      if (!reason) missing.push(`${file}:${index + 1}`);
+    });
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `zizmor suppressions need a reason after the marker: ${missing.join(', ')}. ` +
+        'Say what makes the construct safe; see docs/workflow-security.md.'
+    );
+  }
+}
 
 async function sha256(path) {
   const hasher = new Bun.CryptoHasher('sha256');
@@ -179,6 +238,8 @@ function extract(runRoot) {
 let runRoot;
 let binary;
 try {
+  assertInlineOnly();
+  await assertIgnoreReasons();
   await ensureTarball();
   runRoot = mkdtempSync(join(tmpdir(), 'zizmor-run-'));
   binary = extract(runRoot);
@@ -198,6 +259,7 @@ try {
       '--persona=regular',
       '--collect=workflows',
       '--strict-collection',
+      '--no-config',
       '.github/workflows',
     ],
     cwd: repoRoot,
