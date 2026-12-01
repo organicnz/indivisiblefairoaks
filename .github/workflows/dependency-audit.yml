@@ -8,10 +8,8 @@ name: Dependency audit
 # on a quiet week the gate cannot fire until somebody commits again. This is the
 # same script and the same baseline, re-run against the live advisory database.
 #
-# Separate from `ci.yml` because the two have different subjects: `ci.yml` is
-# scoped to a commit and keyed on the commit's run id, and a scheduled run has
-# no commit to scope. Kept separate also means a nightly failure cannot be
-# cancelled by PR iteration, or hidden behind a green rewrite of the same job.
+# Separate from `ci.yml`: a scheduled run has no commit to scope, and a nightly
+# failure must not be cancellable by PR iteration.
 #
 # No dependency install: `bun audit` reads `package.json` and `bun.lock`, and the
 # gate script imports only committed files — verified by running it in a
@@ -66,7 +64,6 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
 
       - name: Audit the whole tree and the shipped tree
-        id: audit
         env:
           # `inputs` is null on a schedule event, so the value is read through
           # the environment rather than interpolated into the shell — the same
@@ -104,11 +101,12 @@ jobs:
             echo "::error::$line"
           done || true
 
+          # 0 is the success path and gets no annotation: `boundary` below.
           if [ "$status" -eq 2 ]; then
             echo "::error::The advisory database could not be read. The state of the dependency tree is UNKNOWN, not clean."
           elif [ "$status" -eq 1 ]; then
             echo "::error::The dependency tree no longer matches its baseline. See the job summary: fix the advisory, or record a reviewed decision with 'bun scripts/check-vulnerabilities.mjs --update-baseline'."
-          else
+          elif [ "$status" -ne 0 ]; then
             echo "::error::The audit gate exited $status without producing a verdict. That is a failure in the gate itself, not a finding in the dependency tree — read the summary before changing the baseline."
           fi
           exit "$status"

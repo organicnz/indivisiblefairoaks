@@ -44,9 +44,11 @@ concurrency:
   # One group for every production deploy, whatever the target. Keying on the
   # SHA let two different targets build `--prod --force` at once, and they would
   # race the alias write and the health assertion as well — the second one
-  # winning by accident rather than by intent. `cancel-in-progress: false`
-  # queues the newer dispatch behind the running one, because a cancelled deploy
-  # never reports whether the commit it was building was good.
+  # winning by accident rather than by intent. `cancel-in-progress: false` means
+  # the running deploy is never cancelled. GitHub keeps only one *pending* run
+  # per group, so a third dispatch supersedes the waiting second rather than
+  # queueing behind it; for a manual lane the newest request is the one that
+  # matters, and nothing is abandoned once it has started building.
   group: deploy-vercel-production
   cancel-in-progress: false
 
