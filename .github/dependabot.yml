@@ -1,0 +1,43 @@
+# Dependabot keeps the workflow action pins current.
+#
+# Every `uses:` in this repository is pinned to a full commit SHA, which is the
+# right shape — a floating tag can change what runs in CI with no repository
+# change — but it also means nothing moves unless somebody moves it. Fifty-six
+# references across seven actions, each with a version comment that goes stale,
+# is a manual job that does not happen. Dependabot understands SHA pins: it
+# bumps the commit and rewrites the `# vN` comment in the same edit.
+#
+# GitHub Actions only, deliberately. The `bun` ecosystem is not listed because
+# dependency movement here is a decision rather than a chore: `next` and
+# `react` are exact pins, the `overrides` block is hand-tuned per subtree (see
+# AGENTS.md, "Dependency vulnerabilities"), and `bun audit` is a ratchet whose
+# baseline must lose an entry when a fix lands. A bot opening version bumps
+# against that would produce PRs that cannot be merged without the same review
+# a human-authored bump needs, while adding a second source of lockfile churn.
+# Advisories still arrive promptly: Dependabot security updates are enabled on
+# the repository, and the nightly `dependency-audit.yml` fails on a new one.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule:
+      interval: weekly
+      # Monday, off the hour — the same stagger the cron schedules use, so the
+      # PR does not land in the minute every other scheduled job fires.
+      day: monday
+      time: '06:17'
+      timezone: UTC
+    # One PR for the week's action bumps, not one per action. Each pin lands
+    # as its own line in the same diff, which is what a reviewer wants: the
+    # SHA changes are mechanical and reviewed together.
+    groups:
+      github-actions:
+        patterns:
+          - '*'
+    open-pull-requests-limit: 3
+    commit-message:
+      # `include: scope` produces `chore(deps): …`, matching the conventional
+      # commits the rest of the repository uses.
+      prefix: chore
+      include: scope
