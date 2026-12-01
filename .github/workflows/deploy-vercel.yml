@@ -8,21 +8,36 @@ name: Deploy Vercel production
 #
 # Dispatch with the commit that should be live. The checkout is that commit, so
 # the uploaded source is exactly the requested tree — not the workflow commit.
+#
+# `sha` is optional, and blank means the current `main` HEAD. It used to
+# default to a literal SHA, which is the floating-tag problem in reverse: a
+# default is only correct on the day it is written. A dispatch nine days later
+# would deploy a nine-day-old tree while every step passed — the health check
+# and the archive smoke would both be green about the wrong commit. Resolving
+# at run time makes the default mean what an operator means.
+#
+# `ops-vercel-production.yml` keeps its SHA required: that path is break-glass
+# for one specific commit, and an implicit default there would be a way to
+# deploy something nobody typed.
 
 on:
   workflow_dispatch:
     inputs:
       sha:
-        description: Full commit SHA to deploy
-        required: true
-        default: cab3c59cfc332cd37e399f96826325aadfb17f4e
+        description: Full commit SHA to deploy (blank deploys the current main HEAD)
+        required: false
+        default: ''
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-vercel-${{ inputs.sha }}
+  # A dispatch with no SHA has no commit to key on, so the run id stands in;
+  # two blank dispatches must not share a group and silently queue behind each
+  # other. `cancel-in-progress: false` is unchanged — a cancelled deploy never
+  # reports whether the commit it was building was good.
+  group: deploy-vercel-${{ inputs.sha || github.run_id }}
   cancel-in-progress: false
 
 env:
@@ -30,14 +45,19 @@ env:
 
 jobs:
   deploy:
-    name: Deploy ${{ inputs.sha }} without build cache
+    name: Deploy ${{ inputs.sha || 'main HEAD' }} without build cache
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # `ref` is explicit rather than inherited from the dispatch ref: a
+      # dispatch can be started from any branch, and "deploy production" must
+      # mean `main`, not whichever branch the button was pressed on. The full
+      # SHA is resolved from this checkout below, so a short SHA in the input
+      # still asserts the commit that actually built.
       - name: Check out the requested commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.sha }}
+          ref: ${{ inputs.sha || 'main' }}
           fetch-depth: 0
           persist-credentials: false
 
