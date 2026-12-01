@@ -98,6 +98,19 @@ describe('checkWorkflowHygiene', () => {
     expect(problems[0]).toContain('permissions: {}');
   });
 
+  it('rejects a bare permissions key, which grants nothing while reading as a declaration', () => {
+    const problems = find(workflow({ permissions: null }));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('not a grant GitHub accepts');
+  });
+
+  it('accepts the two GitHub literal scopes and rejects anything else', () => {
+    expect(find(workflow({ permissions: 'read-all' }))).toEqual([]);
+    expect(find(workflow({ permissions: 'write-all' }))).toEqual([]);
+    expect(find(workflow({ permissions: [] }))).toHaveLength(1);
+    expect(find(workflow({ permissions: 'none' }))).toHaveLength(1);
+  });
+
   it('flags a scheduled workflow with no concurrency group', () => {
     const problems = find(
       workflow({
@@ -131,6 +144,25 @@ describe('checkWorkflowHygiene', () => {
     // An `issues:` handler runs once per issue. A shared group would cancel one
     // assignment so another could run, so the rule must not be blanket.
     expect(find(workflow({ on: { issues: { types: ['opened'] } } }))).toEqual([]);
+  });
+
+  it('does not let a job-level concurrency group satisfy the workflow rule', () => {
+    // The group has to cover the whole workflow: a job-level one says nothing
+    // about the other jobs, while a reader skimming the job would think the
+    // workflow was serialized.
+    const problems = find(
+      workflow({
+        on: { workflow_dispatch: null },
+        jobs: {
+          apply: {
+            'timeout-minutes': 10,
+            concurrency: { group: 'apply', 'cancel-in-progress': false },
+          },
+        },
+      })
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('no `concurrency:` group');
   });
 
   it('reports a workflow it cannot read rather than calling it clean', () => {

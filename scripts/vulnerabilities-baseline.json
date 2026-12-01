@@ -1,6 +1,6 @@
 {
   "$comment": "Accepted dependency advisories. Each entry records that a human reviewed the advisory and chose a disposition. The gate fails when an advisory is NOT listed here, and also when a listed advisory no longer applies — so a fix must delete its own excuse. Regenerate with: bun scripts/check-vulnerabilities.mjs --update-baseline",
-  "updated": "2026-11-02",
+  "updated": "2026-12-01",
   "accepted": {
     "GHSA-x8mw-p69m-v3mx": {
       "package": "@fastify/busboy",
@@ -11,6 +11,11 @@
       "package": "@fastify/busboy",
       "severity": "moderate",
       "reason": "Reachable only through undici in @vercel/cli-support inside the vercel CLI devDependency. Not shipped to production."
+    },
+    "GHSA-25mm-r35j-6hgm": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: reached through @vercel/fun, @vercel/container and @mapbox/node-pre-gyp in the vercel CLI tree, and `bun audit --production` reports no advisories, so nothing ships it. The only fix is tar 8, which is a new API: @vercel/container calls extract({ sync: true }) and node-pre-gyp passes a completion callback, and version 8 removed both (separate extractSync, promise-only commands) while raising engines to node >=22. A global override would break the CLI's container path silently rather than loudly. Revisit when the CLI's own dependencies move to tar 8."
     },
     "GHSA-g9mf-h72j-4rw9": {
       "package": "undici",
@@ -57,11 +62,6 @@
       "severity": "moderate",
       "reason": "Reachable only through @vercel/cli-support inside the vercel CLI devDependency. Not shipped to production."
     },
-    "GHSA-vxpw-j846-p89q": {
-      "package": "undici",
-      "severity": "high",
-      "reason": "Reachable only through @vercel/cli-support inside the vercel CLI devDependency. Not shipped to production."
-    },
     "GHSA-g8m3-5g58-fq7m": {
       "package": "undici",
       "severity": "low",
@@ -90,6 +90,11 @@
     "GHSA-9fm3-97px-rjf6": {
       "package": "undici",
       "severity": "moderate",
+      "reason": "Reachable only through @vercel/cli-support inside the vercel CLI devDependency. Not shipped to production."
+    },
+    "GHSA-vxpw-j846-p89q": {
+      "package": "undici",
+      "severity": "high",
       "reason": "Reachable only through @vercel/cli-support inside the vercel CLI devDependency. Not shipped to production."
     },
     "GHSA-mrhx-c7xc-m3w5": {

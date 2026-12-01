@@ -1525,6 +1525,12 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   blanket: an `issues:` handler must run once per event. It found all three on
   the tree it was written against. See
   [`docs/workflow-security.md`](./docs/workflow-security.md).
+  Separately, `ci-gate-wiring.test.ts` pins every workflow that invokes
+  `scripts/apply-migrations.mjs` to one shared `supabase-migrations` concurrency
+  group with `cancel-in-progress: false`: concurrency groups are
+  repository-wide, and two different names never serialize each other, so the
+  manual fallback and `supabase.yml` could otherwise apply the same migrations
+  at once — which is exactly when the fallback is used.
 
 - **Historical fleet record (not the current delivery path).** Every job here
   sat `queued` for weeks because that container never registered.
@@ -1622,6 +1628,18 @@ evidence if it cannot reach it, and a green that measured nothing is worse
 than a red. The job installs nothing — `bun audit` reads `package.json` and
 `bun.lock`, and the gate script imports only committed files — so auditing a
 compromised package cannot execute it.
+
+**A `tar` advisory arrived after that work and is accepted rather than fixed.**
+GHSA-25mm-r35j-6hgm (`high`) is reachable only through the `vercel` CLI's own
+`@vercel/fun` / `@vercel/container` / `@mapbox/node-pre-gyp` tree, and
+`bun audit --production` still reports a clean shipped tree. The only fix is
+`tar` 8, which is a **new API**: `@vercel/container` calls
+`extract({ sync: true })` and `node-pre-gyp` passes a completion callback, and
+version 8 removed both (a separate `extractSync`, promise-only commands) while
+raising `engines.node` to 22. A global override would break the CLI's container
+path silently, so the advisory carries its reason in
+`scripts/vulnerabilities-baseline.json` instead — and the gate fails if it ever
+stops applying. Revisit when the CLI's dependencies move to `tar` 8.
 
 **The baseline went from 75 advisories to 19**, and the shape of the work is
 worth recording because it is not the shape you expect:

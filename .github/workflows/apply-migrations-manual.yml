@@ -12,12 +12,19 @@ on:
 # `scripts/apply-migrations.mjs` is not a lock, so the workflow has to be: two
 # concurrent runs are two clients applying the same pending set.
 #
+# The group is **shared with `supabase.yml`**, and the name matters more than
+# the block. Concurrency groups are repository-wide and two different names
+# never serialize each other: named after this workflow, the fallback could
+# have applied migrations beside a Supabase run that was already in flight —
+# which is exactly when it is used, because it exists for that workflow's
+# outage. `ci-gate-wiring.test.ts` pins the two to one group name.
+#
 # `cancel-in-progress: false` because cancelling a half-applied migration is
 # worse than waiting. GitHub keeps one pending run per group, so a duplicate
-# trigger is dropped instead of raced, and the dropped run is visible in the
-# run list rather than silently overlapping.
+# trigger replaces the queued one instead of racing it, and the dropped run is
+# visible in the run list rather than silently overlapping.
 concurrency:
-  group: apply-migrations-manual
+  group: supabase-migrations
   cancel-in-progress: false
 
 permissions:

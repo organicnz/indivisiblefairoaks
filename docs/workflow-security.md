@@ -150,8 +150,13 @@ Three deliberate limits, each of which is a rule rather than an oversight:
   so another could proceed — the opposite of the fix. `cancel-in-progress` is
   left to the author: it is a decision about the work, not a formatting rule,
   and a cancelled comparison reports nothing at all.
-- **`permissions: {}` passes.** The rule is that the grant is written where it
-  can be reviewed, not that it is non-empty.
+- **`permissions: {}` passes, a bare `permissions:` key does not.** The rule is
+  that the grant is written where it can be reviewed, not that it is non-empty.
+  A key with no body parses to `null` and grants nothing while reading like a
+  declaration, so the value must be a scope mapping, `read-all` or `write-all`.
+- **The rule is checked at workflow level, not job level.** A job-level
+  `concurrency:` group says nothing about the other jobs, while a reader
+  skimming that job would think the workflow was serialized.
 
 ## Related gates
 

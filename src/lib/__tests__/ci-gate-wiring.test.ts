@@ -133,6 +133,16 @@ function hostedCheckIn(step: WorkflowStep): string | undefined {
   return HOSTED_CHECKS.find((script) => step.run?.includes(script));
 }
 
+/** The workflow-level `concurrency` block, when it is declared in mapping form. */
+function concurrencyOf(workflow: Workflow): {
+  group?: unknown;
+  'cancel-in-progress'?: unknown;
+} {
+  const block = workflow.concurrency;
+  if (!block || typeof block !== 'object') return {};
+  return block as { group?: unknown; 'cancel-in-progress'?: unknown };
+}
+
 /** Literal runner labels; a dynamic expression is not a label. */
 function runnerLabels(job: WorkflowJob | undefined): string[] {
   const runsOn = job?.['runs-on'];
@@ -255,6 +265,32 @@ describe('CI gate wiring', () => {
     expect(tokenSteps.map(({ step }) => hostedCheckIn(step)).sort()).toEqual(
       [...HOSTED_CHECKS].sort()
     );
+  });
+
+  it('serializes every workflow that can apply migrations under one group', () => {
+    const appliers = workflows.filter(({ steps }) =>
+      steps.some(({ step }) => (step.run ?? '').includes('scripts/apply-migrations.mjs'))
+    );
+    expect(appliers.map(({ file }) => file).sort()).toEqual([
+      'apply-migrations-manual.yml',
+      'supabase.yml',
+    ]);
+
+    // Concurrency groups are repository-wide, and two different names never
+    // serialize each other. `apply-migrations-manual.yml` exists for the case
+    // where `supabase.yml` is stuck, so with separate names they could apply
+    // the same pending set at once — the applier is not a lock. A shared name
+    // is the only thing that makes the two runs mutually exclusive.
+    const groups = new Set(appliers.map(({ workflow }) => concurrencyOf(workflow).group));
+    expect([...groups], 'two workflows can apply migrations concurrently').toHaveLength(1);
+    expect([...groups][0]).toBe('supabase-migrations');
+
+    for (const { file, workflow } of appliers) {
+      expect(
+        concurrencyOf(workflow)['cancel-in-progress'],
+        `${file} must not cancel a migration apply mid-flight`
+      ).toBe(false);
+    }
   });
 
   it('runs only the fleet probe on self-hosted capacity', () => {

@@ -57,10 +57,13 @@
  *
  *   0  every workflow satisfies all three properties
  *   1  findings — a job with no bound, an undeclared token scope, an
- *      unserialized unattended trigger
- *   2  UNKNOWN — the directory is empty, or a workflow cannot be read or
- *      parsed. A gate that cannot see the file it audits says so rather than
- *      reporting it clean.
+ *      unserialized unattended trigger, or a file that parses to something
+ *      other than a mapping
+ *   2  UNKNOWN — the directory is empty, or a workflow file cannot be read or
+ *      parsed as YAML. A file that *does* parse, to something this gate cannot
+ *      audit, is a finding rather than UNKNOWN: that is a defect in the file,
+ *      not a limit on what the gate can see. A gate that cannot see the file
+ *      it audits says so instead of reporting it clean.
  *
  * Usage: bun scripts/check-workflow-hygiene.mjs
  */
@@ -125,6 +128,20 @@ function timeoutFindings(file, id, declared) {
 }
 
 /**
+ * Whether a declared token scope is readable as a grant.
+ *
+ * GitHub accepts a scope mapping, or the literals `read-all` and `write-all`.
+ * A bare `permissions:` key parses to `null` and grants nothing while reading
+ * like a declaration; an array is not a grant at all. Both are reported, for
+ * the same reason the key is required in the first place: the point is that
+ * the scope can be read where it is reviewed.
+ */
+function permissionsDeclared(value) {
+  if (typeof value === 'string') return value === 'read-all' || value === 'write-all';
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
  * Every finding across the parsed workflows.
  *
  * `workflows` is an array of `{ file, doc }`, where `doc` is the parsed YAML.
@@ -145,6 +162,12 @@ export function checkWorkflowHygiene(workflows) {
         `${file} declares no top-level \`permissions:\`, so every job's token scope is ` +
           'whatever the repository setting says — a value that is not in the diff and is ' +
           'read-only on a fork. Declare it, even as `permissions: {}`'
+      );
+    } else if (!permissionsDeclared(doc.permissions)) {
+      problems.push(
+        `${file} declares \`permissions: ${JSON.stringify(doc.permissions)}\`, which is not a ` +
+          'grant GitHub accepts: use a scope mapping, `read-all` or `write-all`. A bare key ' +
+          'grants nothing while reading as a declaration'
       );
     }
 
@@ -229,7 +252,7 @@ async function main() {
   );
   console.log(
     `✔ Workflow hygiene: ${workflows.length} workflows / ${jobs} jobs bounded, ` +
-      'token scope declared, unattended triggers serialized.'
+      'token scope declared, `schedule`/`workflow_dispatch` serialized.'
   );
   return 0;
 }
