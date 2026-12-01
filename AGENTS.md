@@ -1409,23 +1409,19 @@ The required set lives in **`scripts/ci-env.mjs`**, and
 `scripts/check-ci-env.mjs` diffs it against the workflow files. It runs in the
 pre-commit gate, so drift fails at commit time rather than at 3am.
 
-- **The runner host has no Node, and that is deliberate.**
+- **Historical: the retired self-hosted runner host carried no project Node.**
   `scripts/setup-runner.sh` used to install Node 20 "as a fallback for some
   tools"; nothing needed it, and a second runtime beside Bun is how a project
   ends up running under Node in production after a job quietly falls back to
-  it. The one Node left on that host is the GitHub Actions runner's *own*
-  bundled runtime, which is what executes Node-based actions such as
-  `actions/checkout` — it lives inside the runner package and is independent
-  of the system Node. Nothing in this repository's workflows uses
-  `actions/setup-node`, and no project command can reach the runner's copy.
-- **One Node runtime remains, and it is outside the project.** The GitHub
-  Actions runner's own bundled copy (above) executes Node-based actions such
-  as `actions/checkout`. It lives inside the runner package and is
-  independent of the system Node: nothing in this repository's workflows
+  it. The only Node on that host was the GitHub Actions runner's *own*
+  bundled runtime, which executes Node-based actions such as
+  `actions/checkout`; it lives inside the runner package and is independent
+  of the system Node. Delivery has since moved to GitHub-hosted images (see
+  below). The invariant still holds: nothing in this repository's workflows
   uses `actions/setup-node`, and no project command can reach the runner's
-  copy.
-- **That copy is on Node 24, because the actions are.** The workflow's
-  actions were three majors behind — `actions/checkout@v4`,
+  bundled copy.
+- **The actions runner's bundled Node is on 24, because the actions are.**
+  The workflow's actions were three majors behind — `actions/checkout@v4`,
   `actions/upload-artifact@v4` and `actions/cache@v4` — and every one of them
   targets **Node 20**, which the runners now deprecate:
 
@@ -1539,10 +1535,10 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   `-q '.runners[].labels[].name'` — and check that the runner you *expect* is on
   that list at all, not merely that its labels match.
 
-  The host is still the ceiling: the container runs with `Memory=1073741824`
+  The host was the ceiling: the container ran with `Memory=1073741824`
   (1024 MiB) and `MemorySwap=4294967296` (4096 MiB, backed by 6 GB host swap),
-  so jobs end `cancelled` rather than `failed` once the cgroup is exhausted.
-  `NODE_OPTIONS` is not a memory control on Bun; the build stays inside the
+  so jobs ended `cancelled` rather than `failed` once the cgroup was exhausted.
+  On Bun, `NODE_OPTIONS` was not a memory control; the build stayed inside the
   cgroup with `experimental.cpus: 1` (serial prerendering) and Playwright's
   `--workers=1`. The full record is in [`docs/ci-runners.md`](./docs/ci-runners.md).
 - **Do not put delivery jobs back on the self-hosted fleet without a measured

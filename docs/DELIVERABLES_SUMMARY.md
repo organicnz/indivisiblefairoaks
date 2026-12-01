@@ -1,12 +1,15 @@
-# DELIVERABLES SUMMARY — Indivisible Fair Oaks
+# [ARCHIVED] Deliverables Summary — Indivisible Fair Oaks
 
-> Historical delivery snapshot. The runner table and CI/CD section reflect the
-> current hosted topology; the test, coverage and product counts below are from
-> the phase when this file was written. Current policy lives in
-> [`docs/ci-runners.md`](./ci-runners.md), and current counts come from CI.
+> **Archived — historical delivery snapshot, not maintained.** The counts,
+> runner table and CI/CD section below record the state when this file was
+> written; they are not current status. The runner facts are preserved as
+> recorded: `ubuntu-24.04-arm` for `Lint & Types`, `ubuntu-latest` for the
+> other delivery jobs, and `[self-hosted, linux]` for `Runner Health`. Current
+> policy lives in [`docs/ci-runners.md`](./ci-runners.md); current counts and
+> status come from CI.
 
-## Edge Functions ✅
-All 5 Supabase edge functions are deployed and verifiable:
+## Edge Functions (archived snapshot)
+At the snapshot, all 5 Supabase edge functions were deployed and verifiable:
 - `health` — liveness probe with DB status check
 - `notify-contact` — contact form email delivery (atomic claim, 20/10min volume cap)
 - `search` — full-text search with circuit breaker, rate limiting, spam filtering, analytics
@@ -15,7 +18,7 @@ All 5 Supabase edge functions are deployed and verifiable:
 
 Shared modules: `_shared/spam.ts`, `_shared/shipping.ts`
 
-## Runner Workflows ✅
+## Runner Workflows (archived snapshot)
 | Workflow | Runner | Purpose |
 |---|---|---|
 | `.github/workflows/ci.yml` | `ubuntu-24.04-arm` (`Lint & Types`), `ubuntu-latest` (all other jobs) | Lint, types, tests, build, E2E, Vercel observation |
@@ -31,7 +34,7 @@ Canonical project: https://supabase.com/dashboard/project/<project-ref>/
 - `search.spec.ts` — XSS sanitization, no-results handling, query sanitization
 - `a11y.spec.ts`, `core-journeys.spec.ts`, `api-health.spec.ts`
 
-## CI/CD ✅
+## CI/CD (archived snapshot)
 Push to `main` triggers:
 1. Lint & Types (Biome + oxlint + tsrs + workflow security)
 2. Unit Tests + Coverage
@@ -54,7 +57,7 @@ is the only self-hosted workflow and probes the fleet itself; see
 - `sanitizeWPContent` wraps all Supabase CMS content before render
 - `isSpamContent` shared across edge functions and Next.js app
 
-## Delivered Files
+## Delivered Files (archived snapshot)
 - `supabase/functions/_shared/shipping.ts` — shared shipping module
 - `supabase/functions/health/index.ts`
 - `supabase/functions/notify-contact/index.ts`
@@ -63,7 +66,7 @@ is the only self-hosted workflow and probes the fleet itself; see
 - `supabase/functions/webhook/index.ts`
 - `supabase/functions/_shared/spam.ts`
 
-## Vercel Conservation Mode ✅
+## Vercel Conservation Mode (archived snapshot)
 All settings per AGENTS.md:
 - `cacheLife: "hours"` across catalog/content
 - Middleware scope: `/account`, `/admin`, `/login` only
