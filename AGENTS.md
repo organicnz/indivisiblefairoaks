@@ -1348,7 +1348,7 @@ Three properties are load-bearing. Do not "simplify" them away:
    those stay derived from the three manifests, so there is no fourth list to drift.
 
 `.github/workflows/secret-audit.yml` runs the live reconciliation daily at 04:37 UTC
-(not `:00`, when every scheduled workflow competes for the shared runner fleet) and
+(not `:00`, when scheduled workflows contend for queue slots) and
 on demand. It also asserts the hosted `_dmarc` policy via DNS-over-HTTPS
 (`scripts/check-dmarc.mjs`, no credentials — DNS is public): enforcement stays
 `quarantine`/`reject` and `rua` stays on the Cloudflare DMARC collector. Outstanding

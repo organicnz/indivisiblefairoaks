@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-// The default instance every other module imports. Keeping this static pins
-// the instance coverage sees even when another test file loaded it first; the
-// dynamic imports below cover the production and staging instances instead.
+// The module instance this test file imports by default. Keeping it static
+// pins the instance coverage sees even when another test file loaded its own
+// first; the dynamic imports below cover production and staging instances.
 import * as siteFromBuildEnv from '@/config/site';
 
 // `src/config/site.ts` reads `@/lib/public-env`, which reads process.env at

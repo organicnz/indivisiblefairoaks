@@ -33,6 +33,9 @@ const HOSTED_CHECKS = ['scripts/check-migrations.mjs', 'scripts/check-schema-hyg
 
 const TOKEN_NAME = /SUPABASE_(?:READ_ONLY_)?ACCESS_TOKEN/;
 
+/** The only images a delivery job may use. */
+const HOSTED_LABELS = new Set(['ubuntu-latest', 'ubuntu-24.04-arm']);
+
 type WorkflowStep = {
   name?: string;
   run?: string;
@@ -264,6 +267,21 @@ describe('CI gate wiring', () => {
       'runner-health.yml',
     ]);
 
+    const findings: string[] = [];
+    for (const { file, workflow } of workflows) {
+      if (file === 'runner-health.yml') continue;
+      for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+        const labels = runnerLabels(job);
+        if (labels.length === 0) {
+          findings.push(`${file}:${id}: non-literal runs-on`);
+          continue;
+        }
+        const unexpected = labels.filter((label) => !HOSTED_LABELS.has(label));
+        if (unexpected.length > 0) findings.push(`${file}:${id}: ${unexpected.join(', ')}`);
+      }
+    }
+    expect(findings, 'a delivery job uses a label outside the hosted images').toEqual([]);
+
     const ci = workflows.find(({ file }) => file === 'ci.yml');
     if (!ci) throw new Error('ci.yml must exist');
 
@@ -285,6 +303,7 @@ describe('CI gate wiring', () => {
     const retired = /\b(?:frontend-runner|backend-runner)\b/;
     for (const file of [
       'README.md',
+      'AGENTS.md',
       'docs/DELIVERABLES_SUMMARY.md',
       'docs/ci-separation-plan.md',
     ]) {

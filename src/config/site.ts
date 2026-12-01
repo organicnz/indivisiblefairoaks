@@ -97,8 +97,9 @@ export const ROBOTS = {
 /**
  * Root robots policy, including the staging noindex guard.
  *
- * `isProduction` is injectable so both branches stay testable under any build
- * environment; production callers omit it and use the build-time value.
+ * `isProduction` is a test-only override so both branches stay testable under
+ * any build environment. Application callers must omit it and use the
+ * build-time value.
  */
 export function rootRobots(isProduction = IS_PRODUCTION_SITE) {
   if (!isProduction) {
