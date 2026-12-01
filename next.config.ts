@@ -158,6 +158,7 @@ const nextConfig: NextConfig = {
   // inside Turbopack instead of round-tripping every file through Babel, so the
   // optimization does not cost a second build pipeline. `all_errors` makes a
   // compiler error panic the build; Rules-of-React bailouts can still be skipped.
+  // Measured effect and limits: benchmarks/react-compiler/.
   reactCompiler: { panicThreshold: 'all_errors' },
   // What `/api/health` reports as the running artifact. Both are computed when
   // this config is evaluated at build time and inlined into the server bundle,

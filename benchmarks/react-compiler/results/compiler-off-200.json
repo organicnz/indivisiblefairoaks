@@ -1,0 +1,113 @@
+{
+  "label": "compiler-off-200",
+  "surface": "/ice-alerts?view=history",
+  "interaction": "select Conroe in the city list, then clear the selected city",
+  "compiler": "off",
+  "buildId": "mRUk5Oz-PtPMbb2iJ-LEk",
+  "commit": "23df245fd883233c309bb3339845e895b8b2d008",
+  "baseUrl": "http://127.0.0.1:3313",
+  "measuredAt": "2026-12-01T07:33:27.771Z",
+  "runs": 10,
+  "cyclesPerRun": 20,
+  "batches": [
+    {
+      "selectMedianMs": 16.6,
+      "selectP95Ms": 17.545,
+      "clearMedianMs": 16.65,
+      "clearP95Ms": 18.12,
+      "scriptMsPerCycle": 7.203,
+      "taskMsPerCycle": 17.135,
+      "layoutMsPerCycle": 0.438
+    },
+    {
+      "selectMedianMs": 16.6,
+      "selectP95Ms": 17.915,
+      "clearMedianMs": 16.6,
+      "clearP95Ms": 18.315,
+      "scriptMsPerCycle": 6.917,
+      "taskMsPerCycle": 15.926,
+      "layoutMsPerCycle": 0.41
+    },
+    {
+      "selectMedianMs": 16.6,
+      "selectP95Ms": 17.805,
+      "clearMedianMs": 16.6,
+      "clearP95Ms": 18.12,
+      "scriptMsPerCycle": 7.078,
+      "taskMsPerCycle": 17.016,
+      "layoutMsPerCycle": 0.436
+    },
+    {
+      "selectMedianMs": 16.55,
+      "selectP95Ms": 17.805,
+      "clearMedianMs": 16.7,
+      "clearP95Ms": 18.125,
+      "scriptMsPerCycle": 7.05,
+      "taskMsPerCycle": 16.659,
+      "layoutMsPerCycle": 0.437
+    },
+    {
+      "selectMedianMs": 16.05,
+      "selectP95Ms": 17.84,
+      "clearMedianMs": 16.7,
+      "clearP95Ms": 18.51,
+      "scriptMsPerCycle": 7.105,
+      "taskMsPerCycle": 18.005,
+      "layoutMsPerCycle": 0.432
+    },
+    {
+      "selectMedianMs": 16.35,
+      "selectP95Ms": 18.105,
+      "clearMedianMs": 17.15,
+      "clearP95Ms": 18.5,
+      "scriptMsPerCycle": 7.029,
+      "taskMsPerCycle": 17.169,
+      "layoutMsPerCycle": 0.461
+    },
+    {
+      "selectMedianMs": 16.6,
+      "selectP95Ms": 18,
+      "clearMedianMs": 16.6,
+      "clearP95Ms": 18.125,
+      "scriptMsPerCycle": 7.09,
+      "taskMsPerCycle": 17.243,
+      "layoutMsPerCycle": 0.43
+    },
+    {
+      "selectMedianMs": 16.35,
+      "selectP95Ms": 17.81,
+      "clearMedianMs": 16.8,
+      "clearP95Ms": 18.2,
+      "scriptMsPerCycle": 6.976,
+      "taskMsPerCycle": 17.478,
+      "layoutMsPerCycle": 0.468
+    },
+    {
+      "selectMedianMs": 16.4,
+      "selectP95Ms": 17.835,
+      "clearMedianMs": 17.65,
+      "clearP95Ms": 18.745,
+      "scriptMsPerCycle": 6.747,
+      "taskMsPerCycle": 17.492,
+      "layoutMsPerCycle": 0.429
+    },
+    {
+      "selectMedianMs": 16.5,
+      "selectP95Ms": 17.82,
+      "clearMedianMs": 16.6,
+      "clearP95Ms": 18.41,
+      "scriptMsPerCycle": 6.978,
+      "taskMsPerCycle": 17.582,
+      "layoutMsPerCycle": 0.451
+    }
+  ],
+  "aggregate": {
+    "selectMedianMs": 16.5,
+    "selectP95Ms": 17.905,
+    "clearMedianMs": 16.7,
+    "clearP95Ms": 18.5,
+    "scriptMsPerCycle": 7.04,
+    "taskMsPerCycle": 17.206,
+    "layoutMsPerCycle": 0.437
+  }
+}

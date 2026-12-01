@@ -1,0 +1,68 @@
+{
+  "label": "compiler-off-recheck-100",
+  "surface": "/ice-alerts?view=history",
+  "interaction": "select Conroe in the city list, then clear the selected city",
+  "compiler": "off",
+  "buildId": "mRUk5Oz-PtPMbb2iJ-LEk",
+  "commit": "23df245fd883233c309bb3339845e895b8b2d008",
+  "baseUrl": "http://127.0.0.1:3313",
+  "measuredAt": "2026-12-01T07:33:39.453Z",
+  "runs": 5,
+  "cyclesPerRun": 20,
+  "batches": [
+    {
+      "selectMedianMs": 16.25,
+      "selectP95Ms": 17.515,
+      "clearMedianMs": 17.2,
+      "clearP95Ms": 18.01,
+      "scriptMsPerCycle": 7.339,
+      "taskMsPerCycle": 17.244,
+      "layoutMsPerCycle": 0.436
+    },
+    {
+      "selectMedianMs": 16.6,
+      "selectP95Ms": 18.005,
+      "clearMedianMs": 16.6,
+      "clearP95Ms": 18.6,
+      "scriptMsPerCycle": 6.725,
+      "taskMsPerCycle": 15.168,
+      "layoutMsPerCycle": 0.369
+    },
+    {
+      "selectMedianMs": 16.6,
+      "selectP95Ms": 18.41,
+      "clearMedianMs": 16.6,
+      "clearP95Ms": 17.805,
+      "scriptMsPerCycle": 7.09,
+      "taskMsPerCycle": 17.529,
+      "layoutMsPerCycle": 0.469
+    },
+    {
+      "selectMedianMs": 15.5,
+      "selectP95Ms": 17.55,
+      "clearMedianMs": 16.95,
+      "clearP95Ms": 18.41,
+      "scriptMsPerCycle": 7.121,
+      "taskMsPerCycle": 18.096,
+      "layoutMsPerCycle": 0.509
+    },
+    {
+      "selectMedianMs": 15.7,
+      "selectP95Ms": 17.235,
+      "clearMedianMs": 17.5,
+      "clearP95Ms": 18.405,
+      "scriptMsPerCycle": 6.807,
+      "taskMsPerCycle": 17.978,
+      "layoutMsPerCycle": 0.426
+    }
+  ],
+  "aggregate": {
+    "selectMedianMs": 16.4,
+    "selectP95Ms": 18.11,
+    "clearMedianMs": 16.7,
+    "clearP95Ms": 18.4,
+    "scriptMsPerCycle": 7.09,
+    "taskMsPerCycle": 17.529,
+    "layoutMsPerCycle": 0.436
+  }
+}

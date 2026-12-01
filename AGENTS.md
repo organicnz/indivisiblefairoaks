@@ -92,15 +92,29 @@ but the difference is a property of the two ports, not of the comparison.
 components at build time, and the Rust port runs inside Turbopack rather than
 sending each file through Babel.
 
-Measured on this repository (clean `.next`, darwin-arm64, Bun 1.4.4, one cold
-run each — the timing is indicative, not a benchmark): the production build
-went from 16s to 13s, client JavaScript from 5.79 MB to 6.14 MB raw (+6%, 104
-to 109 files), and the build with the compiler passed the compiled Playwright
-suite (124 passed, 12 intentional skips) and the compiler-independent unit
-suite (384 files / 5,478 tests). 64 client chunks contain the React Compiler
-memo-cache sentinel. The size cost is accepted because the compiler removes
-manual memoization work from the interactive editor surfaces. Re-measure both
-sides before changing the flag.
+**Measured on a real production build, not inferred from the flag.** The
+surface is `/ice-alerts?view=history`; one cycle selects Conroe in the city
+list, waits for the selected panel and brief, then clears it. Across 200 cycles
+(10 batches x 20; Sentry and PostHog DSNs were empty in both builds, so the
+measured browser path was offline) the compiler cut CDP `ScriptDuration` from
+7.04 to 2.00 ms per cycle (−71.6%) and `TaskDuration` from 17.21 to 11.11 ms
+(−35.4%). A reverse-order 100-cycle recheck reproduced it (7.09 → 2.16 ms
+script, −69.5%; task 17.53 → 12.12 ms). Click-to-settled stayed 16.4–16.7 ms
+in both variants; the difference is one frame or less, so this is less
+JavaScript work, not a faster interaction.
+
+The deterministic cost is bundle size: 5.74 MB → 6.14 MB raw client JS (+7.0%,
+101 → 106 JS files), with 64 chunks carrying the memo-cache sentinel. Build
+time is not a win either: the compile phase was 8.1 s with the compiler and
+7.6 s without, one run each with a warm dependency cache. The size cost is
+accepted as a deliberate trade-off, not because the measurement proves a win
+on every surface: the script reduction is measured on the map, and the
+editor/CRM surfaces remain unmeasured. Re-measure before changing the flag;
+the method, both sessions and the reproduction command are in
+[`benchmarks/react-compiler/`](./benchmarks/react-compiler/). The compiled
+Playwright suite (124 passed, 12 intentional skips) and the
+compiler-independent unit suite (384 files / 5,478 tests) passed on the shipped
+tree.
 
 `panicThreshold: 'all_errors'` makes a compiler error panic the build. It is
 not a universal optimization gate: a local probe of a conditional hook and of a

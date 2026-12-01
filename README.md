@@ -13,7 +13,7 @@ Platform for [Indivisible Fair Oaks-Carmichael](https://indivisiblefairoaks.org)
 | Layer | Technology |
 |---|---|
 | Runtime | Bun ≥1.4.4 — **no Node.js anywhere** (server, build, type check, tests, scripts) |
-| Frontend | Next.js 16.4 · App Router · React 19 · React Compiler (experimental native Rust) · tsrs (TypeScript 7 in Rust) |
+| Frontend | Next.js 16.4 · App Router · React 19 · React Compiler (experimental native Rust; measured in [`benchmarks/react-compiler/`](./benchmarks/react-compiler/)) · tsrs (TypeScript 7 in Rust) |
 | Backend | Supabase (PostgreSQL · Auth · Storage · Edge Functions) |
 | Commerce | Catalog only — no online checkout |
 | Styling | Tailwind CSS 4 (native `@theme`, no config file) |
@@ -26,7 +26,7 @@ Platform for [Indivisible Fair Oaks-Carmichael](https://indivisiblefairoaks.org)
 ## Features
 
 ### Visual Composer & Pro In-Context Page Builder
-A modern, 10x pro visual editor allowing direct on-canvas editing and deep element customization:
+A modern, in-context visual editor allowing direct on-canvas editing and deep element customization:
 - **In-Context Direct Editing**: Edit live page text, headings, buttons, and layouts directly on the canvas without leaving the public view.
 - **Visual Composer Inspector (`⌘E`)**:
   - **Multi-Column Grid Engine**: 1-click responsive row layouts (50/50, 33/33/33, 25/25/25/25, 66/33, 33/66) with custom column gutters, alignment, and mobile order inversion.
@@ -90,6 +90,14 @@ bun run types:generate  # regenerate Supabase types (needs SUPABASE_ACCESS_TOKEN
 bun run types:check     # verify generated types; skips locally without a token
 bun run types:check:static  # compare migrations to generated types offline
 ```
+
+### React Compiler measurement
+
+The compiler is measured on the historical ICE map, not assumed: about 70%
+less script work per city select/clear cycle, no measurable click-to-settled
+improvement, and +7% raw client JavaScript. The method, both matched sessions
+and the reproduction command are in
+[`benchmarks/react-compiler/`](./benchmarks/react-compiler/).
 
 > **The runtime is Bun.** There is no Node.js in this project — not for the
 > Next.js server, not for the build, not for the type checker, not for
