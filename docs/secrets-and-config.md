@@ -50,10 +50,22 @@ repository API and asserts the three are `enabled`. It runs in
 | `secret_scanning_validity_checks` | no | Same |
 
 The last two are **reported and never failed**. A free public repository accepts
-the PATCH for them and leaves them `disabled`, so failing on them would be a
-permanently red gate for a plan limitation rather than a defect — the failure
+the PATCH for them and leaves them `disabled` — verified on 2026-12-01, when the
+response was `200` and both fields were unchanged — so failing on them would be
+a permanently red gate for a plan limitation rather than a defect, the failure
 mode this repository keeps removing. They are listed here so the next reader
 does not mistake the state for a half-applied change.
+
+`secret_scanning` and `secret_scanning_push_protection` are free on public
+repositories; `dependabot_security_updates` also needs Dependabot alerts, which
+are enabled by the same settings page. The desired state is one command, so it
+can be restored rather than remembered:
+
+```bash
+gh api -X PATCH repos/organicnz/indivisiblefairoaks --input - <<'JSON'
+{"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"},"dependabot_security_updates":{"status":"enabled"}}}
+JSON
+```
 
 **Unreadable is UNKNOWN, never clean.** The field is returned only to a token
 that can read repository administration, so `GH_AUDIT_TOKEN` needs
