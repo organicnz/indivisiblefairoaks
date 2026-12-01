@@ -139,7 +139,7 @@ migrations, because the applier is not a lock — and
 `supabase-type-freshness.yml` could overlap its own daily cron, where the
 slower run can finish last and report yesterday's schema as today's.
 
-Three deliberate limits, each of which is a rule rather than an oversight:
+Five deliberate limits, each of which is a rule rather than an oversight:
 
 - **`360` is rejected.** It *is* the default, so declaring it bounds nothing
   while looking like a bound. The value must be a literal whole number below

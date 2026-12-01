@@ -272,8 +272,8 @@ async function main() {
     0
   );
   console.log(
-    `✔ Workflow hygiene: ${workflows.length} workflows / ${jobs} jobs bounded, ` +
-      'token scope declared, `schedule`/`workflow_dispatch` serialized.'
+    `✔ Workflow hygiene: ${workflows.length} workflows / ${jobs} jobs — job bounds, ` +
+      'token scope and `schedule`/`workflow_dispatch` groups verified.'
   );
   return 0;
 }

@@ -331,11 +331,8 @@ pre-commit:
     # ── 39. Workflow hygiene: bounded jobs, declared token scope ─────────────
     # Body: scripts/check-workflow-hygiene.mjs
     # GitHub's defaults hide three properties, and every one of them is
-    # invisible in a green run: a job with no `timeout-minutes` may hold a
-    # runner for six hours, a workflow with no top-level `permissions:` takes
-    # its token scope from a settings page, and a `schedule` or
-    # `workflow_dispatch` workflow can run beside itself. The gate found all
-    # three on the tree it was written against.
+    # invisible in a green run. The gate found all three on the tree it was
+    # written against; docs/workflow-security.md states them and their reasons.
     #
     # Deliberately no glob, same reasoning as the two gates above: the drift can
     # arrive in a workflow this commit does not touch (a merge, a regeneration),

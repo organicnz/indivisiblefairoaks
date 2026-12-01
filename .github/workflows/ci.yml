@@ -311,13 +311,10 @@ jobs:
       - name: Required-check names
         run: bun scripts/check-required-checks.mjs
 
-      # The three properties GitHub defaults silently, none of which is visible
-      # in a green run: a job with no `timeout-minutes` may hold a runner for
-      # six hours, a workflow with no top-level `permissions:` takes its token
-      # scope from a settings page, and a `schedule` or `workflow_dispatch`
-      # workflow can run beside itself. Static and token-free, so it also runs
-      # on fork PRs. The gate found all three on the tree it was written
-      # against; docs/workflow-security.md states the rules.
+      # The three properties GitHub defaults silently — job bounds, token
+      # scope and overlapping clock/click runs. Static and token-free, so it
+      # also runs on fork PRs; docs/workflow-security.md states the rules and
+      # the reasons.
       - name: Workflow hygiene
         run: bun scripts/check-workflow-hygiene.mjs
 
