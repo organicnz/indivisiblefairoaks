@@ -1572,6 +1572,10 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   workflow; a leak makes the row-level security model decorative.
 - Full inventory and rationale: [`docs/ci-secrets.md`](./docs/ci-secrets.md).
 - All four stores together: [`docs/secrets-and-config.md`](./docs/secrets-and-config.md).
+- **Repository security settings** — secret scanning, push protection and
+  Dependabot security updates — are not a store, but they are asserted nightly
+  by `scripts/check-github-security.mjs` for the same reason: a control that
+  exists only in a dashboard is a control nobody can review.
 
 ## Dependency vulnerabilities
 
@@ -1599,7 +1603,7 @@ does, which answers "is this tree vulnerable today" — but an advisory
 published tomorrow against a package already in `bun.lock` changes that answer
 without changing a file, and then nothing runs. `.github/workflows/dependency-audit.yml`
 re-runs the same script against the same baseline daily at 05:23 UTC. It is
-the only invocation that passes `--strict`, for the reason above: a nightly
+the only CI invocation that *defaults* to `--strict`, for the reason above: a nightly
 job whose entire purpose is to consult the advisory database has produced no
 evidence if it cannot reach it, and a green that measured nothing is worse
 than a red. The job installs nothing — `bun audit` reads `package.json` and

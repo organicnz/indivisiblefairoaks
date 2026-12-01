@@ -29,6 +29,40 @@ bun run secrets:audit              # live reconciliation of all four stores
 
 ---
 
+## Repository security settings — asserted, not remembered
+
+Secret scanning, push protection and Dependabot security updates are GitHub
+*settings*, not environment variables. They have no file in this repository, so
+no diff, lint or pre-commit hook can see them. All three were **off** until
+2026-12-01, on a public repository that holds a Supabase service-role key and a
+Vercel token, and nothing in the tree said so.
+
+`scripts/check-github-security.mjs` reads `security_and_analysis` from the
+repository API and asserts the three are `enabled`. It runs in
+`secret-audit.yml` next to the store reconciliation, and it is read-only.
+
+| Setting | Asserted | Notes |
+|---|---|---|
+| `secret_scanning` | yes | Free on public repositories |
+| `secret_scanning_push_protection` | yes | Blocks a push that contains a recognized credential |
+| `dependabot_security_updates` | yes | Opens a PR when an advisory lands |
+| `secret_scanning_non_provider_patterns` | no | GitHub Secret Protection; recorded, not failed |
+| `secret_scanning_validity_checks` | no | Same |
+
+The last two are **reported and never failed**. A free public repository accepts
+the PATCH for them and leaves them `disabled`, so failing on them would be a
+permanently red gate for a plan limitation rather than a defect — the failure
+mode this repository keeps removing. They are listed here so the next reader
+does not mistake the state for a half-applied change.
+
+**Unreadable is UNKNOWN, never clean.** The field is returned only to a token
+that can read repository administration, so `GH_AUDIT_TOKEN` needs
+**Administration: read** as well as `Actions: Secrets: read`. Without it the step
+warns and the summary says UNKNOWN; with `strict`, it fails. That is the same
+rule the stores follow, and for the same reason.
+
+---
+
 ## Why the reconciler exists: the gates were all offline
 
 Every checker above runs in pre-commit, and every one of them reads **source and
