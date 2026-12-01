@@ -2,38 +2,29 @@ name: Dependency audit
 
 # The advisory half of the delivery gate, on a clock instead of on a commit.
 #
-# `ci.yml` runs `scripts/check-vulnerabilities.mjs` whenever a commit does. That
-# answers "is the tree I am about to ship vulnerable *today*" — but an advisory
-# published tomorrow against a package that is already in `bun.lock` changes
-# the answer without changing a single file, and then nothing runs. On a quiet
-# week the gate cannot fire until somebody commits again, which is exactly when
-# nobody is looking.
+# `ci.yml` runs `scripts/check-vulnerabilities.mjs` whenever a commit does. An
+# advisory published tomorrow against a package that is already in `bun.lock`
+# changes that answer without changing a single file, and then nothing runs — so
+# on a quiet week the gate cannot fire until somebody commits again. This is the
+# same script and the same baseline, re-run against the live advisory database.
 #
-# So this is the same script, the same baseline and the same two statements —
-# the whole tree ratchets against `scripts/vulnerabilities-baseline.json`, and
-# the shipped tree is zero-tolerance — re-run against the live advisory
-# database on a schedule.
+# Separate from `ci.yml` because the two have different subjects: `ci.yml` is
+# scoped to a commit and keyed on the commit's run id, and a scheduled run has
+# no commit to scope. Kept separate also means a nightly failure cannot be
+# cancelled by PR iteration, or hidden behind a green rewrite of the same job.
 #
-# It is a separate workflow rather than a `schedule:` in `ci.yml` because the
-# two have different subjects: `ci.yml` is scoped to a commit and keyed on the
-# commit's run id, and a scheduled run has no commit to scope. Keeping them
-# apart also means a nightly advisory failure cannot cancel PR iteration, and
-# PR iteration cannot hide a nightly failure behind a green rewrite of the same
-# job.
+# No dependency install: `bun audit` reads `package.json` and `bun.lock`, and the
+# gate script imports only committed files — verified by running it in a
+# directory containing nothing but those four files. This job therefore executes
+# no code from the dependency tree, so a compromised package cannot run anything
+# by being audited.
 #
-# **No dependency install.** `bun audit` reads `package.json` and `bun.lock`,
-# and the gate script imports only committed files — verified by running both
-# audits in a directory containing nothing but those four files. That is worth
-# stating: this job executes no code from the dependency tree, so a
-# compromised package cannot run anything by being audited.
-#
-# **`--strict` is the one difference from the CI invocation.** There, an
-# unreachable advisory database is UNKNOWN and does not fail, because a network
-# outage must not turn a commit red. Here, a job whose entire purpose is to
-# consult that database has produced no evidence if it cannot reach it, and a
-# daily green that measured nothing is the fake control this repository keeps
-# deleting. Exit 2 (UNKNOWN) stays distinguishable from exit 1 (a finding) in
-# the run history.
+# `--strict` is the one difference from the CI invocation. There, an unreachable
+# advisory database is UNKNOWN and does not fail, because a network outage must
+# not turn a commit red. Here, a job whose entire purpose is to consult that
+# database has produced no evidence if it cannot reach it, and a green that
+# measured nothing is the fake control this repository keeps deleting. Exit 2
+# (UNKNOWN) stays distinguishable from exit 1 (a finding) in the run history.
 
 on:
   schedule:
@@ -51,6 +42,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # The same channel `ci.yml` installs. Stated once here rather than repeated in
+  # the step, so a channel change is one edit per workflow, not one per use.
+  BUN_VERSION: "canary"
+
 concurrency:
   group: dependency-audit
   cancel-in-progress: false
@@ -67,7 +63,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: canary
+          bun-version: ${{ env.BUN_VERSION }}
 
       - name: Audit the whole tree and the shipped tree
         id: audit
@@ -110,7 +106,9 @@ jobs:
 
           if [ "$status" -eq 2 ]; then
             echo "::error::The advisory database could not be read. The state of the dependency tree is UNKNOWN, not clean."
-          elif [ "$status" -ne 0 ]; then
+          elif [ "$status" -eq 1 ]; then
             echo "::error::The dependency tree no longer matches its baseline. See the job summary: fix the advisory, or record a reviewed decision with 'bun scripts/check-vulnerabilities.mjs --update-baseline'."
+          else
+            echo "::error::The audit gate exited $status without producing a verdict. That is a failure in the gate itself, not a finding in the dependency tree — read the summary before changing the baseline."
           fi
           exit "$status"

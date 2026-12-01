@@ -2,10 +2,9 @@
 #
 # Every `uses:` in this repository is pinned to a full commit SHA, which is the
 # right shape — a floating tag can change what runs in CI with no repository
-# change — but it also means nothing moves unless somebody moves it. Fifty-six
-# references across seven actions, each with a version comment that goes stale,
-# is a manual job that does not happen. Dependabot understands SHA pins: it
-# bumps the commit and rewrites the `# vN` comment in the same edit.
+# change — but it also means nothing moves unless somebody moves it, and each
+# pin's `# vN` comment goes stale on its own. Dependabot understands SHA pins:
+# it bumps the commit and rewrites the comment in the same edit.
 #
 # GitHub Actions only, deliberately. The `bun` ecosystem is not listed because
 # dependency movement here is a decision rather than a chore: `next` and
@@ -14,7 +13,9 @@
 # baseline must lose an entry when a fix lands. A bot opening version bumps
 # against that would produce PRs that cannot be merged without the same review
 # a human-authored bump needs, while adding a second source of lockfile churn.
-# Advisories still arrive promptly: Dependabot security updates are enabled on
+# That leaves **package version updates manual**, which is the trade this file
+# makes: they are reviewed with the override and baseline consequences in view.
+# Advisories still arrive promptly — Dependabot security updates are enabled on
 # the repository, and the nightly `dependency-audit.yml` fails on a new one.
 version: 2
 
@@ -32,6 +33,14 @@ updates:
     # as its own line in the same diff, which is what a reviewer wants: the
     # SHA changes are mechanical and reviewed together.
     groups:
+      # Majors first: Dependabot assigns a dependency to the first matching
+      # group, so a major lands in its own PR and gets its own read. A grouped
+      # patch bump is mechanical; a major is a changelog to open.
+      github-actions-major:
+        patterns:
+          - '*'
+        update-types:
+          - major
       github-actions:
         patterns:
           - '*'
