@@ -1467,14 +1467,19 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   The token-free checks that inspect PR source also stay in `ci.yml` under
   `Schema checks (PR)`. See [`docs/ci-separation-plan.md`](./docs/ci-separation-plan.md) §2.
 - **CI waits on queue depth, not on a missing label.** `runs-on: [self-hosted,
-  linux]` is the whole selector. Three ghrunner hosts (`ghrunner-1`, `-2`, `-3`)
+  linux]` is the default selector. Three ghrunner hosts (`ghrunner-1`, `-2`, `-3`)
   each register one runner, and every one of them carries both
   `frontend-runner` and `backend-runner`, so the role split never separated
   capacity — it only implied a distinction that did not exist. The role labels
   were dropped from `runs-on` on 2026-11-24; the hosts keep them, so asking for
-  a role would still match, but do not add one. Do not re-add an
-  `X64`/`ARM64` token to pin jobs to one runner either: that is a single point
-  of failure, and it is what took the pipeline down on 2026-10-05. `ci.yml`
+  a role would still match, but do not add one. Seven heavy jobs are the one
+  exception: the e2e build, the four e2e shards, `Tests & Coverage` and
+  `Lint & Types` ask for `ram-4g`, a RAM grade on the fourth host
+  `pool-backend` (4 vCPU / 24 GiB); the three 887 MiB hosts cannot hold a
+  640 MiB unit gate or a 2.45 GiB e2e build. That is capacity, not an arch pin:
+  never write `ARM64` in a selector. Do not re-add an `X64`/`ARM64` token to pin
+  any other job either: that is a single point of failure, and it is what took
+  the pipeline down on 2026-10-05. `ci.yml`
   keeps the branch-scoped group with `cancel-in-progress: true` for pull
   requests, and keys push runs by unique run id so a newer commit queues behind
   a run already testing an earlier one instead of cancelling it;

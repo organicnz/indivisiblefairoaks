@@ -7,32 +7,36 @@
 
 ## The short version
 
-**`runs-on: [self-hosted, linux]` is the whole selector.** Three ghrunner hosts
-each register one runner, and every one of them carries both
-`frontend-runner` and `backend-runner`, so the role split never separated
-capacity — it only implied a distinction that did not exist. The role labels
-were retired from `runs-on` on 2026-11-24; the hosts still carry them, so
-asking for a role would have matched the same three machines. **Do not re-add
-an arch token (`X64` or `ARM64`) either** — a pinned selector is a single
-point of failure, and one took the whole pipeline down on 2026-10-05 when the
-only runner went offline mid-`tsc`.
+**`runs-on: [self-hosted, linux]` is the default selector, and `ram-4g` is the
+one measured exception.** Three ghrunner hosts each register one runner, and
+every one of them carries both `frontend-runner` and `backend-runner`, so the
+role split never separated capacity — it only implied a distinction that did
+not exist. The role labels were retired from `runs-on` on 2026-11-24; the hosts
+still carry them, so asking for a role would have matched the same three
+machines. Seven jobs cannot fit those hosts — the e2e build, the four e2e
+shards, `Tests & Coverage` and `Lint & Types` — and ask instead for `ram-4g`, a
+capability label carried by the fourth host, `pool-backend`. **Do not re-add an
+arch token (`X64` or `ARM64`)**: `ram-4g` is a RAM grade, not an architecture
+pin, and an arch token is a single point of failure that took the whole
+pipeline down on 2026-10-05 when the only runner went offline mid-`tsc`.
 
 | Runner | Host | Slots |
 |---|---|---|
 | `pool-ghrunner-1` | `ghrunner-1` (Quadlet container over Tailscale) | 1 |
 | `pool-ghrunner-2` | `ghrunner-2` | 1 |
 | `pool-ghrunner-3` | `ghrunner-3` | 1 |
+| `pool-backend` | fourth host (4 vCPU / 24 GiB, ARM64) | 1 |
 
-All three carry `self-hosted, Linux, X64, ghrunner, personal,
-personal-organicnz, frontend-runner, backend-runner`. The distinction between
-`frontend-runner` and `backend-runner` was already collapsed on the host side,
-so it is collapsed here too.
+The three `pool-ghrunner-*` runners carry `self-hosted, Linux, X64, ghrunner,
+personal, personal-organicnz, frontend-runner, backend-runner`. The distinction
+between `frontend-runner` and `backend-runner` was already collapsed on the
+host side, so it is collapsed here too.
 
-The fourth host, `pool-backend`, carries the `ram-4g` capability (4 vCPU /
-24 GiB, ARM64). It is the only host that can hold the e2e shards and, since
-2026-11-30, `Tests & Coverage` and `Lint & Types`. The `ram-*` labels there are
-capability grades, not architecture pins — a selector asks for `ram-4g` and
-never for `ARM64`.
+The fourth host, `pool-backend`, carries `self-hosted, Linux, pool-backend,
+ARM64` and the `ram-1g`–`ram-4g` capability grades. It is the only host that
+can hold the e2e shards and, since 2026-11-30, `Tests & Coverage` and
+`Lint & Types`. The `ram-*` labels are capability grades, not architecture
+pins — a selector asks for `ram-4g` and never for `ARM64`.
 
 **The wait is queue depth against the slots, not a label.** `ci.yml` keys
 production pushes by their unique run id, so a newer push queues behind a run
@@ -55,10 +59,10 @@ x86_64 Linux hosts reached over Tailscale. The pinned-host sections use
 self-hosted, Linux, X64, ghrunner, personal, personal-organicnz, frontend-runner, backend-runner
 ```
 
-The labels match the hardware (`uname -m` says `x86_64`). The `runs-on`
+The labels match the hardware (`uname -m` says `x86_64`). The default `runs-on`
 selector names no role and no architecture, so all three hosts' runners serve
-every job. Adding either back reintroduces the single point of failure that
-this history is about.
+every job; the `ram-4g` jobs go to the fourth. Adding a role or arch token back
+reintroduces the single point of failure that this history is about.
 
 ### What actually went wrong, for weeks
 
@@ -213,19 +217,22 @@ each; on the loaded hosts the shards were still testing at 14 minutes. At the
 19 s per test measured on the loaded host, 50 tests plus 6m45s of setup is
 about 22 minutes — over the ceiling, which is what the cancellation shows.
 
-`build-e2e-test` is therefore a matrix of **four** shards (`--shard=N/4`,
-file-granular, so a spec never straddles two jobs), each in its own 1 GiB
-container with its own server and its own unchanged 20-minute ceiling.
-Measured balance from `--list`: 34, 36, 32 and 36 entries (the extra one per
-shard is the setup project). The worst shard is 36 tests: 11.4 minutes at
+`build-e2e-test` is therefore a matrix of **four** shards, each in its own
+1 GiB container with its own server and its own unchanged 20-minute ceiling.
+The first split used `--shard=N/4` (file-granular, so a spec never straddles two
+jobs); the full suite now selects a shard with `E2E_SHARD`, and only a draft
+PR's smoke subset still passes `--shard`.
+That split's balance from `--list` was 34, 36, 32 and 36 entries (the extra one
+per shard is the setup project). Its worst shard was 36 tests: 11.4 minutes at
 19 s per test plus 6.5 minutes of setup is about 18 minutes, inside the
 ceiling. On the 5.9-minute baseline the same shard is about four minutes.
 
-The pool has three slots, so a fourth shard waits for one to free up. That
-wait is in the run's wall clock, not in any shard's budget: `timeout-minutes`
-applies per job. The cost of the split is four installs and four servers;
-total Supabase requests are unchanged, and instantaneous concurrency goes from
-one request to four.
+At the time, the pool had three slots, so a fourth shard waited for one to free
+up. That wait is in the run's wall clock, not in any shard's budget:
+`timeout-minutes` applies per job. The cost of the split is four installs and
+four servers; total Supabase requests are unchanged, and instantaneous
+concurrency goes from one request to four. (The full suite now serialises the
+four shards on the single `ram-4g` host instead; see below.)
 
 Sharding **inside one container** was tried before and reverted: two servers
 in the same 1 GiB container lost their servers mid-run, competing for the
@@ -299,11 +306,12 @@ case in `visual-editor-shell.spec.ts`. This repository has no `E2E_ADMIN_*` or
 `E2E_MFA_*` secrets, so they skip by design rather than weakening an
 assertion — and the skips are not evidence that those surfaces pass.
 
-The phase still takes 16m54s of wall clock for 9m13s of job time. The four jobs
-share one `ram-4g` runner with other repositories' work — the gap between shard
-1 finishing and shard 3 starting was 5m33s — and that queueing is capacity, not
-suite cost. It is also the reason this job is a fixture rather than a merge
-gate.
+From the build's start to the aggregate job's completion — the window used for
+every phase figure here — the phase took 20m43s of wall clock for 10m31s of job
+time. The four jobs share one `ram-4g` runner with other repositories' work —
+the gap between shard 1 finishing and shard 3 starting was 5m33s — and that
+queueing is capacity, not suite cost. It is also the reason this job is a
+fixture rather than a merge gate.
 
 The re-derived partition's first run is `46508336553` (2026-11-30): same host,
 same ceiling, retries unchanged.
@@ -323,10 +331,10 @@ page between its streamed `main` and its h1, and the retry passed. The spec now
 waits on the navigation budget, and a missing h1 is still reported as a finding.
 
 This run also shows the cost of one runner: shard 1 waited 21 minutes for the
-host while another repository's job held it, so the phase took 23m23s of wall
-clock for 9m58s of job time. Run `46499917950` was 16m54s for 9m13s. The work
-is under ten minutes on the host; the rest is queueing, which is capacity and
-not suite cost.
+host while another repository's job held it, so the phase took 27m51s of wall
+clock for 11m31s of job time. Run `46499917950` was 20m43s for 10m31s. The work
+is under twelve minutes on the host; the rest is queueing, which is capacity
+and not suite cost.
 
 The pinned-host run is `46523025476` (2026-11-30, commit `5e06ec34`): the first
 whose unit gate and lint ran on `ram-4g` by selector rather than by scheduler
@@ -343,7 +351,7 @@ is not sharded"; this table is the e2e phase only.
 | e2e 3/4 | `pool-backend` | 2m19s | 79.9 s | 50 passed, 6 skipped |
 | e2e 4/4 | `pool-backend` | 2m15s | 73.0 s | 49 passed, 8 skipped |
 
-The phase ran 22:31:32–22:47:22 (15m50s) for 10m46s of job time. The build
+The e2e jobs ran 22:32:15–22:47:22 (15m07s) for 10m46s of job time. The build
 waited 43 s; the four shard waits were 1m10s, 4m31s, 7m45s and 11m01s. Before
 the phase began, `Lint & Types` waited 12m05s for the same host (see the
 unit-gate table). That is the cost of one host, not of the suite.
@@ -358,14 +366,26 @@ files with `specs: 0`; the specs sit one level down), summing
 the four: 123 passed, 16 skipped, 0 unexpected, 0 flaky. A skip contributes no
 duration, and `auth.setup.ts` costs 0 s in every shard.
 
+Run `46540076161` (2026-12-01, commit `799ab970`) repeated it on the same host: `Tests & Coverage` 5m16s, `Lint &
+Types` 33s, build 1m16s, and shard walls 2m29s / 2m26s / 2m23s / 2m20s. The
+phase ran 00:03:41–00:18:41 (15m00s) for 10m54s of job time. Its artifacts
+(`playwright-timings-1` 2,861 B, `-2` 4,298 B, `-3` 7,676 B, `-4` 7,317 B)
+parse to 89.3 / 91.3 / 78.1 / 79.8 s — 338.5 s for 123 passed and 16 skipped,
+0 unexpected, 0 flaky — a 1.08× heaviest-to-mean ratio, inside the 1.25× guard.
+
+The only red check on the three cited commits (`5e06ec34`, `3c034e47`,
+`799ab970`) is the external Vercel deployment: `HTTP 402` with
+`DEPLOYMENT_DISABLED`, a fair-use block outside this workflow. No CI job
+failed on any of those runs.
+
 **The partition is balanced for the pinned host, and that is a trade-off.**
-Shards 3 and 4 now carry 55 and 56 tests, against a 34-test maximum under the
-old partition, because the cheap specs no longer have to be spread against a
-starved host's per-test cost. If the `ram-4g` pin were dropped, the same host
-that measured 19 s per test would need about 17.5 minutes for those shards
-before setup — at the unchanged 20-minute ceiling. So the pin is load-bearing
-rather than an optimisation, and the reason the ceiling still holds is that the
-suite runs on the host that can hold it.
+Shards 3 and 4 now carry 55 and 56 tests, because the cheap specs no longer have
+to be spread against a starved host's per-test cost; the count-based split's
+worst shard was 36 tests, and the first measured partition's was 54. If the
+`ram-4g` pin were dropped, the same host that measured 19 s per test would need
+about 17.5 minutes for those shards before setup — at the unchanged 20-minute
+ceiling. So the pin is load-bearing rather than an optimisation, and the reason
+the ceiling still holds is that the suite runs on the host that can hold it.
 
 **The partition was re-derived from that run, because the old weights no longer
 described the suite.** The 483/483/483/482 table came from run `46467956783`,
@@ -470,9 +490,11 @@ four shards. The observations behind it, all from job timestamps:
 | `46519008993` | Tests & Coverage | `pool-backend` | 8m09s (unpinned; the scheduler picked the host) |
 | `46523025476` | Tests & Coverage | `pool-backend` | 5m24s (pinned) |
 | `46531133069` | Tests & Coverage | `pool-backend` | 5m37s (pinned) |
+| `46540076161` | Tests & Coverage | `pool-backend` | 5m16s (pinned) |
 | `46519008993` | Lint & Types | `pool-backend` | 34s |
 | `46517157852` | Lint & Types | `pool-ghrunner-1` | 1m12s |
 | `46523025476` | Lint & Types | `pool-backend` | 31s (pinned) |
+| `46540076161` | Lint & Types | `pool-backend` | 33s (pinned) |
 
 The 30-minute timeout, the retries and the single coverage map are unchanged.
 The gate no longer runs on a host with 887 MiB of physical RAM against a

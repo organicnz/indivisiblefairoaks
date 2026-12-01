@@ -4,9 +4,10 @@ description: >-
   Strict operational rules for GitHub Actions on the self-hosted ghrunner pool.
   Use when editing .github/workflows, runner setup or health checks,
   next.config.ts e2e build tuning, Playwright concurrency, or diagnosing queued,
-  cancelled, and "Set up job" failures. Enforces self-hosted-only
-  `[self-hosted, linux]`, no ubuntu-latest, no role/arch pins, Bun-native memory
-  controls, one-worker builds, and the split build-e2e jobs.
+  cancelled, and "Set up job" failures. Enforces self-hosted-only runners,
+  `ram-4g` capacity pins for the heavy jobs, no ubuntu-latest, no role/arch
+  pins, Bun-native memory controls, one-worker builds, and the split build-e2e
+  jobs.
 ---
 
 # Self-hosted runner CI
@@ -18,14 +19,19 @@ contract; the doc is the authority when they disagree.
 ## Non-negotiables
 
 - **Never switch a job to `ubuntu-latest`.** The repository is self-hosted-only.
-- **`runs-on: [self-hosted, linux]` is the whole selector.** Do not add a role
-  label (`frontend-runner` / `backend-runner`) or an architecture token
-  (`X64` / `ARM64`). All three pool hosts carry both role labels; the split
-  never separated capacity, and a pinned selector is a single point of failure.
-- **The pool is three hosts, one runner slot each:** `ghrunner-1`,
-  `ghrunner-2`, `ghrunner-3`. Runners are ephemeral and register per job over
-  Tailscale. A queued job is queue depth against those slots, not a missing
-  repository label.
+- **`runs-on: [self-hosted, linux]` is the default selector; `ram-4g` is the
+  one allowed exception.** Do not add a role label (`frontend-runner` /
+  `backend-runner`) or an architecture token (`X64` / `ARM64`). All three
+  starved hosts carry both role labels; the split never separated capacity, and
+  an arch pin is a single point of failure. The seven jobs that cannot fit
+  those hosts (`build-e2e-build`, the four e2e shards, `Tests & Coverage`,
+  `Lint & Types`) ask for `ram-4g`, a RAM grade on the fourth host
+  `pool-backend` (4 vCPU / 24 GiB). `ram-4g` is capacity, not architecture.
+- **The general pool is three 887 MiB hosts, one runner slot each:**
+  `ghrunner-1`, `ghrunner-2`, `ghrunner-3`; `pool-backend` is the fourth, and
+  the only one that can hold the unit gate or a browser suite. Runners are
+  ephemeral and register per job over Tailscale. A queued job is queue depth
+  against those slots, not a missing repository label.
 - **Do not diagnose a queue from the run list alone.** A queued job and an
   unservable selector look identical there.
 - **Production pushes queue; PR pushes cancel.** `ci.yml` keys PR runs by branch
@@ -35,7 +41,8 @@ contract; the doc is the authority when they disagree.
 
 ## Host and container contract
 
-- Host: ~887 MiB RAM, 2 vCPU, ~6 GiB swap, reached over Tailscale.
+- General-pool host: ~887 MiB RAM, 2 vCPU, ~6 GiB swap, reached over Tailscale.
+- `pool-backend`: 4 vCPU / 24 GiB, the only host that can run `ram-4g` jobs.
 - Container: `Memory=1073741824` (1024 MiB), `MemorySwap=4294967296`
   (4096 MiB), `CpuQuota=150000` (1.5 CPU).
 - Jobs that exhaust the cgroup end **`cancelled`**, not `failed`. That is a host

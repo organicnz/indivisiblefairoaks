@@ -10,12 +10,18 @@ on:
     branches: [main]
 
 # ── Why every job here waited forever, and what actually fixed it ───────────
-# `runs-on: [self-hosted, linux]` is the whole selector. Three ghrunner hosts
+# `runs-on: [self-hosted, linux]` is the default selector. Three ghrunner hosts
 # each register one runner, and every one of them carries both
 # `frontend-runner` and `backend-runner`, so the role split never separated
 # capacity — it only implied a distinction that did not exist. The role labels
 # were dropped from `runs-on` on 2026-11-24; the hosts still carry them, so
 # either spelling matches. The wait is queue depth against three slots.
+#
+# Seven jobs cannot fit those three 887 MiB hosts and ask for `ram-4g`
+# instead: the e2e build, the four e2e shards, `Tests & Coverage` and
+# `Lint & Types`. That label is carried by the fourth host, `pool-backend`
+# (4 vCPU / 24 GiB, ARM64), and it is a RAM grade rather than an arch pin —
+# never replace it with `ARM64`. See docs/ci-runners.md.
 # The `X64` token used to be in that list; it was dropped 2026-10-05 so that
 # `personal-organicnz` (ARM64 Mac, idle) can take jobs while
 # `indivisiblefairoaks-runner-1` (X64 labels on ARM64 hardware, offline since
@@ -548,7 +554,7 @@ jobs:
     name: Build + E2E (build)
     # Same capacity reason as the shards below, and older than this change:
     # the e2e build peaks at 2.45 GiB (measured, see docs/ci-runners.md), and
-    # `pool-ghrunner-1..3` have 884 MiB of physical RAM. Measured on run
+    # `pool-ghrunner-1..3` have 887 MiB of physical RAM. Measured on run
     # 46496637123, the build took 9+ minutes on `pool-ghrunner-1` before it was
     # cancelled, against 1m13s on `pool-backend` (run 46486453328). Run
     # 46499917950 (2026-11-30) confirmed the pin: 1m18s, green.
@@ -616,7 +622,7 @@ jobs:
     name: Build + E2E (e2e ${{ matrix.shard }}/4)
     # Pinned to the host that can hold the suite, not the general pool.
     #
-    # `pool-ghrunner-1..3` are 2 vCPU / 884 MiB physical hosts, and each runs
+    # `pool-ghrunner-1..3` are 2 vCPU / 887 MiB physical hosts, and each runs
     # runner containers for EIGHT repositories at once (`ghrunner-audiobookphile-1`,
     # `ghrunner-foodshareclub-1`, …). The e2e container is allowed 1024 MiB there,
     # which is more than the host has, so a Chromium suite swaps and thrashes.
@@ -629,9 +635,9 @@ jobs:
     # shard count are unchanged. The trade-off is serialisation — one runner
     # takes the four jobs one at a time. Measured on run `46499917950`, the four
     # jobs took 1m25s, 2m48s, 1m51s and 3m09s; with the queue gaps between them
-    # the phase was 16m54s wall clock against 9m13s of job time. Drop the
-    # `ram-4g` label when the pool has a second host with the RAM to run a
-    # browser suite.
+    # the phase was 20m43s wall clock against 10m31s of job time (build start to
+    # aggregate completion). Drop the `ram-4g` label when the pool has a second
+    # host with the RAM to run a browser suite.
     #
     # `ram-4g` is the fleet's own capability label (`ram-1g` … `ram-4g`), not a
     # host name: it keeps working if the host is renamed or replaced, and a new
