@@ -246,6 +246,22 @@ export function evaluateIceCrawlHealth(
 }
 
 /**
+ * True when the scheduled call has not reached the crawler within its window.
+ *
+ * This is the only evidence that the request actually arrived. pg_cron only
+ * enqueues, so a gateway 402/503 — a blocked deployment — leaves the cron job
+ * reporting success with no attempt recorded. The predicate lives here once
+ * because three call sites need it: the durable dispatch alert, the watchdog's
+ * inline finding, and the owner action.
+ */
+export function crawlDispatchMissing(sourceCrawl: IceCrawlSourceHealth): boolean {
+  return (
+    sourceCrawl.attemptAgeMinutes === null ||
+    sourceCrawl.attemptAgeMinutes > sourceCrawl.windowMinutes
+  );
+}
+
+/**
  * What an owner has to do when the schedule is installed but the pipeline is
  * stale.
  *
@@ -266,10 +282,8 @@ export function stalePipelineOwnerAction(health: IceCrawlHealthEvaluation): stri
 
   if (health.sourceCrawl.stale) {
     const age = formatAgeMinutes(health.sourceCrawl.ageMinutes);
-    const attemptAge = health.sourceCrawl.attemptAgeMinutes;
-    const neverReached = attemptAge === null || attemptAge > health.sourceCrawl.windowMinutes;
 
-    if (neverReached) {
+    if (crawlDispatchMissing(health.sourceCrawl)) {
       actions.push(
         `The scheduled source crawl has not reached the app for ${age} (limit ` +
           `${health.sourceCrawl.windowMinutes}m) while pg_cron reports the enqueue as ` +
@@ -336,10 +350,7 @@ export function buildStaleCrawlAlerts(
     // when a gateway 402/503 blocks the call. Record the missing attempt as
     // its own durable alert so the existing watchdog escalates it without a
     // human reading the cron ledger.
-    if (
-      health.sourceCrawl.attemptAgeMinutes === null ||
-      health.sourceCrawl.attemptAgeMinutes > health.sourceCrawl.windowMinutes
-    ) {
+    if (crawlDispatchMissing(health.sourceCrawl)) {
       const attemptAge = health.sourceCrawl.attemptAgeMinutes;
       alerts.push({
         fingerprint: 'crawl-dispatch-failed',

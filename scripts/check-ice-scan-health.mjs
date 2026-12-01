@@ -37,6 +37,7 @@
  */
 import {
   buildStaleCrawlAlerts,
+  crawlDispatchMissing,
   DISCOVERY_WINDOW_MINUTES,
   evaluateIceCrawlHealth,
   formatAgeMinutes,
@@ -231,8 +232,8 @@ if (!crawlHealth) {
 } else if (crawlEvaluation) {
   if (crawlEvaluation.sourceCrawl.stale) {
     stale.push(staleFailure('source crawl', crawlEvaluation.sourceCrawl));
-    const attemptAge = ageMinutes(crawlEvaluation.sourceCrawl.lastAttemptAt);
-    if (attemptAge === null || attemptAge > crawlAgeMin) {
+    if (crawlDispatchMissing(crawlEvaluation.sourceCrawl)) {
+      const attemptAge = crawlEvaluation.sourceCrawl.attemptAgeMinutes;
       stale.push(
         `source crawl has recorded no tick since ${
           crawlEvaluation.sourceCrawl.lastAttemptAt ?? 'ever'
@@ -321,7 +322,10 @@ if (!edgeReadFailed) {
     }
   }
 
-  const requiredJobs = ['ice-scan-discover', 'ice-scan-intake'];
+  // Every row this pipeline installs is required here, including the crawl
+  // dispatch: it is the one whose absence a freshness warning cannot tell
+  // apart from a successful enqueue.
+  const requiredJobs = ['ice-scan-discover', 'ice-scan-intake', 'ice-source-crawl'];
   for (const name of requiredJobs) {
     const job = cron.find((row) => row.jobname === name);
     if (!job) {

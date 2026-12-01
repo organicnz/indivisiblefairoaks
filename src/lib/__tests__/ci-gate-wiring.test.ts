@@ -336,24 +336,37 @@ describe('CI gate wiring', () => {
   });
 
   it('gates ICE pipeline freshness in the watchdog, not the migration delivery job', () => {
-    const runsOf = (file: string): string => {
+    // Per step, not over the joined file: a joined string would pass if one
+    // step used each flag, and it pins line layout rather than the invocation.
+    const healthRunsOf = (file: string): string[] => {
       const loaded = workflows.find((entry) => entry.file === file);
       if (!loaded) throw new Error(`${file} must exist`);
-      return commandLines(loaded.steps.map(({ step }) => step.run ?? '')).join('\n');
+      return loaded.steps
+        .map(({ step }) => step.run ?? '')
+        .filter((run) => run.includes('check-ice-scan-health.mjs'));
     };
 
     // The delivery job ships the schedule. Freshness depends on production
     // answering the scheduled HTTP call, so gating on it there would leave
     // `Migration History` (a `workflow_run` on a successful Supabase run)
-    // unrun for every migration while production is blocked.
-    expect(runsOf('supabase.yml')).toMatch(/check-ice-scan-health\.mjs --install-only/);
-    expect(runsOf('supabase.yml')).not.toMatch(/check-ice-scan-health\.mjs[^\n]*--require-runs/);
+    // unrun for every migration while production is blocked. The manual
+    // applier is the same repair path and must not be red for that outage.
+    for (const file of ['supabase.yml', 'apply-migrations-manual.yml']) {
+      const runs = healthRunsOf(file);
+      expect(runs, `${file} must report the health once`).toHaveLength(1);
+      expect(runs[0], `${file} must not gate on pipeline freshness`).toContain('--install-only');
+      expect(runs[0], `${file} must not gate on pipeline freshness`).not.toContain(
+        '--require-runs'
+      );
+    }
 
     // The gate moved rather than disappeared: the 20-minute watchdog still
     // fails on freshness with the explicit crawl and discovery windows.
-    expect(runsOf('ice-scan-watchdog.yml')).toMatch(
-      /check-ice-scan-health\.mjs[^\n]*--require-runs[^\n]*--crawl-age-min 45[^\n]*--discovery-age-min 60/
-    );
+    const watchdog = healthRunsOf('ice-scan-watchdog.yml');
+    expect(watchdog).toHaveLength(1);
+    expect(watchdog[0]).toContain('--require-runs');
+    expect(watchdog[0]).toContain('--crawl-age-min 45');
+    expect(watchdog[0]).toContain('--discovery-age-min 60');
   });
 
   it('hands stale generated types to the owner as an artifact', () => {

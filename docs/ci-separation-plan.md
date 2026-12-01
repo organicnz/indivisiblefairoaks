@@ -272,6 +272,13 @@ required checks green on a `main` run.
 
 **Not** `Next.js Build` — see §3.
 
+`Dependency vulnerabilities` is listed by name because it left `lint` in
+`6563e114`. It consults a live advisory database, so it can red a run with no
+code change, and while it was a step inside `Lint & Types` that red also
+skipped the build and every e2e shard. A required check is required by its own
+name, so requiring `Lint & Types` alone would leave the advisory gate
+non-blocking — a control that reports success while measuring nothing.
+
 ### Why `Migration History` needed `Supabase` to be able to pass
 
 `Migration History` is a `workflow_run` on a **successful** `Supabase` run, so
@@ -297,13 +304,6 @@ were not delivery defects and could not be fixed from the repository:
   deployment (Vercel 402 `DEPLOYMENT_DISABLED`) made the delivery workflow red
   for an outage it cannot fix — and a required check that can never pass is not
   a gate.
-
-`Dependency vulnerabilities` is listed by name because it left `lint` in
-`6563e114`. It consults a live advisory database, so it can red a run with no
-code change, and while it was a step inside `Lint & Types` that red also
-skipped the build and every e2e shard. A required check is required by its own
-name, so requiring `Lint & Types` alone would leave the advisory gate
-non-blocking — a control that reports success while measuring nothing.
 
 ---
 

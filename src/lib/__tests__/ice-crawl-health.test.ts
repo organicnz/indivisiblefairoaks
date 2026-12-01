@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStaleCrawlAlerts,
+  crawlDispatchMissing,
   evaluateIceCrawlHealth,
   type IceCrawlHealthRow,
   type IceCrawlTickSourceResult,
@@ -258,6 +259,28 @@ describe('buildStaleCrawlAlerts', () => {
   it('returns no alerts when both schedules are fresh or the view is unknown', () => {
     expect(buildStaleCrawlAlerts(evaluateIceCrawlHealth(healthRow(), NOW))).toEqual([]);
     expect(buildStaleCrawlAlerts(evaluateIceCrawlHealth(null, NOW))).toEqual([]);
+  });
+});
+
+describe('crawlDispatchMissing', () => {
+  it('is true only when no attempt landed inside the window', () => {
+    const reached = evaluateIceCrawlHealth(
+      healthRow({ last_source_crawl_attempt_at: '2026-11-26T11:55:00Z' }),
+      NOW
+    ).sourceCrawl;
+    expect(crawlDispatchMissing(reached)).toBe(false);
+
+    const stale = evaluateIceCrawlHealth(
+      healthRow({ last_source_crawl_attempt_at: '2026-11-26T09:00:00Z' }),
+      NOW
+    ).sourceCrawl;
+    expect(crawlDispatchMissing(stale)).toBe(true);
+
+    const never = evaluateIceCrawlHealth(
+      healthRow({ last_source_crawl_attempt_at: null }),
+      NOW
+    ).sourceCrawl;
+    expect(crawlDispatchMissing(never)).toBe(true);
   });
 });
 

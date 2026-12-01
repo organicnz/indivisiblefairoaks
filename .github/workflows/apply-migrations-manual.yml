@@ -103,11 +103,17 @@ jobs:
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
         run: bun scripts/seed-ice-alert-cron.mjs
 
+      # Same split as `supabase.yml`: this step reports, and this workflow can
+      # run while production is blocked. `--install-only` checks the rows the
+      # seeding step just wrote and prints the freshness owner action; the
+      # crawl freshness gate belongs to `ice-scan-watchdog.yml`, not to the
+      # repair path — and it used to run *before* the crawl step below that
+      # would refresh the tick.
       - name: Report ICE scan health
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-        run: bun scripts/check-ice-scan-health.mjs
+        run: bun scripts/check-ice-scan-health.mjs --install-only
 
       - name: Run the approved source crawl
         env:

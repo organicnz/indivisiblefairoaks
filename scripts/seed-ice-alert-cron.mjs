@@ -290,9 +290,9 @@ begin
 
   if (
     select count(*) from cron.job
-     where jobname in ('ice-scan-discover', 'ice-scan-intake')
-  ) <> 2 then
-    raise exception 'ICE scan jobs were not scheduled';
+     where jobname in ('ice-scan-discover', 'ice-scan-intake', 'ice-source-crawl')
+  ) <> 3 then
+    raise exception 'ICE scan and crawl jobs were not scheduled';
   end if;
 end
 $seed$;

@@ -566,8 +566,8 @@ jobs:
   # after a failure uploads it as `supabase-types-generated`. Remediation is
   # then `gh run download` and one commit — no local Management API token and
   # no second generation against a schema that may already have moved. That
-  # also keeps the comparison live-schema-only: no local stack and no Docker,
-  # which this job has neither of.
+  # also keeps the comparison live-schema-only: `--local` would need a local
+  # Supabase stack, and no job in this repository starts one.
   types:
     name: Generated types freshness
     runs-on: ubuntu-latest
