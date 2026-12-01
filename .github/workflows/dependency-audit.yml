@@ -101,7 +101,7 @@ jobs:
             echo "::error::$line"
           done || true
 
-          # 0 is the success path and gets no annotation: `boundary` below.
+          # 0 is the success path and gets no annotation.
           if [ "$status" -eq 2 ]; then
             echo "::error::The advisory database could not be read. The state of the dependency tree is UNKNOWN, not clean."
           elif [ "$status" -eq 1 ]; then
