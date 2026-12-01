@@ -1615,7 +1615,9 @@ worth recording because it is not the shape you expect:
 
 - **`next` 16.3.2 → 16.3.8** carried three *critical* advisories. `bun audit
   fix` bumped the pin; the repo pins `next` exactly, so that is a deliberate
-  pin bump and the build and the full suite were re-run against it.
+  pin bump and the build and the full suite were re-run against it. The pin has
+  since moved on through the same exact-pin process; this records the advisory
+  fix, not the current version.
 - **Most of the rest were inside the `vercel` CLI's dependency tree** — a
   devDependency, not shipped code, whose vulnerable paths (TOML/YAML
   parsing, schema validation, path matching) this repository does not

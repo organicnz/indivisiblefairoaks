@@ -351,8 +351,9 @@ pull request.**
   across six suites.
 - **`bun audit` as a dependency gate**, with a committed baseline of accepted
   advisories. It found 75 advisories on the tree this was run against, three
-  of them *critical* in `next` itself; the baseline now holds one, and that
-  one has no published fix. See AGENTS.md → Dependency vulnerabilities.
+  of them *critical* in `next` itself; the baseline has settled at 19, all of
+  them inside the `vercel` CLI's devDependency tree. See AGENTS.md →
+  Dependency vulnerabilities.
 - **`bun check` for type checking** — verified against `tsc --noEmit` on the
   clean tree, on seven injected type errors across `.ts`, `.tsx`, a
   path-aliased import and a spec file, and on a frozen snapshot of the tree

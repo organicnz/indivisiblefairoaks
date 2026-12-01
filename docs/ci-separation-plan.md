@@ -34,7 +34,7 @@ different jobs.
 
 ## 1. The health check, rebuilt
 
-Replaced `health-probe` (`ci.yml:310-359`) with `vercel-deploy`.
+Replaced the old `health-probe` job with `vercel-deploy`.
 
 **Before:** slept a fixed 90 s, then curled a *guessed* host —
 `vars.NEXT_PUBLIC_SITE_URL` with a hardcoded `test.indivisiblefairoaks.org`
@@ -257,7 +257,12 @@ Enabling it last is an ordering constraint, not a preference: protection must
 not go on before the gates it depends on are green, or it blocks your own
 merges.
 
-### When the fleet is healthy, enable with exactly:
+The trigger is no longer fleet health. The self-hosted fleet has zero
+registered runners and every delivery job is GitHub-hosted (see
+`docs/ci-runners.md`), so the condition that can actually be met is the
+required checks green on a `main` run.
+
+### When those checks are green on `main`, enable with exactly:
 
 - `Lint & Types` (`ci.yml` → `lint`)
 - `Dependency vulnerabilities` (`ci.yml` → `security`)
@@ -280,8 +285,9 @@ non-blocking — a control that reports success while measuring nothing.
 
 - Run `next build` to mirror or pre-validate Vercel's build.
 - Poll or wait for Vercel's deploy from a job that gates anything.
-- Deploy via the Vercel CLI. Removed once already (`ci.yml:316` records why:
-  duplicate previews, doubled upload consumption, free-tier rate limiting).
+- Deploy via the Vercel CLI. Removed once already, for duplicate previews,
+  doubled upload consumption and free-tier rate limiting — the `vercel-deploy`
+  job in `ci.yml` still records that reasoning.
 - Put e2e or test flags in any Vercel environment.
 - Gate merges on Vercel commit statuses — not ours, and Vercel builds previews
   for forks too.
@@ -314,8 +320,9 @@ schedule    →  ops [ours]  secret-audit · walle         ← GitHub-hosted, no
    policy change and was not made.
 2. **Runner outages that take the watching runner with them** are still
    invisible from inside the repo (§4). Needs an external uptime monitor.
-3. **Neither runner was healthy while this was written**
-   (`personal-organicnz` fails `_PipelineMapping` permissions;
-   `indivisiblefairoaks-runner-1` offline), so none of it has run in CI yet.
-   Locally: `tsc` clean, 1294 tests pass, coverage exit 0, all workflows parse,
-   `check-migrations.mjs` exercised against a seeded bad directory.
+3. **Neither runner was healthy while this was written** (2026-10:
+   `personal-organicnz` failed `_PipelineMapping` permissions;
+   `indivisiblefairoaks-runner-1` offline), so the plan's first state was
+   unexercised in CI. The move to hosted runners settled it: every job runs on
+   GitHub-hosted capacity, the type check is `tsrs`, and a `main` run executes
+   5,482 unit tests plus four e2e shards.
