@@ -1,11 +1,14 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+// The default instance every other module imports. Keeping this static pins
+// the instance coverage sees even when another test file loaded it first; the
+// dynamic imports below cover the production and staging instances instead.
+import * as siteFromBuildEnv from '@/config/site';
 
-// `src/config/site.ts` and `src/lib/metadata.ts` both import `@/lib/env`, which
-// Zod-parses process.env at module load. `NEXT_SKIP_ENV_VALIDATION=1` is the
-// switch env.ts already exposes for this, so the modules can be imported without
-// a populated .env. It has to be set before the import is evaluated, hence the
-// dynamic import in beforeEach.
+// `src/config/site.ts` reads `@/lib/public-env`, which reads process.env at
+// module load but has safe defaults. The dynamic import exists to vary
+// `NEXT_PUBLIC_SITE_URL` per test; `NEXT_SKIP_ENV_VALIDATION` is harmless and
+// kept for the metadata module's transitive imports.
 async function loadSite(siteUrl: string) {
   vi.resetModules();
   vi.stubEnv('NEXT_SKIP_ENV_VALIDATION', '1');
@@ -88,6 +91,17 @@ describe('site identity', () => {
     const { site } = await loadSite(STAGING);
     expect(site.organizationJsonLd().url).toBe(STAGING);
     expect(site.webSiteJsonLd().url).toBe(STAGING);
+  });
+
+  it('emits JSON-LD from the module loaded with the build environment', () => {
+    // `loadSite()` builds fresh module instances. This test exercises the
+    // default instance that other modules import, so the JSON-LD builders are
+    // covered even when the suite's file order loads that instance elsewhere.
+    expect(siteFromBuildEnv.organizationJsonLd().url).toBe(siteFromBuildEnv.SITE_URL);
+    expect(siteFromBuildEnv.webSiteJsonLd().url).toBe(siteFromBuildEnv.SITE_URL);
+    expect(siteFromBuildEnv.assetUrl('icon-512.png')).toBe(
+      `${siteFromBuildEnv.SITE_URL}/icon-512.png`
+    );
   });
 });
 
