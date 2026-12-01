@@ -1,6 +1,6 @@
 name: Apply migrations (manual fallback)
 
-# Temporary fallback for the self-hosted runner outage. Uses the same
+# Manual fallback for a delivery-workflow outage. Uses the same
 # Management API applier as the normal Supabase workflow, over HTTPS, so it
 # does not need IPv6 or a database password.
 on:
@@ -51,7 +51,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # Recovery path for a self-hosted runner outage. The normal Supabase
+      # Recovery path for a Supabase workflow outage. The normal Supabase
       # workflow deploys this function; doing it here means a manual migration
       # run is also enough to restore the nationwide scanner.
       - name: Deploy ICE scan edge function

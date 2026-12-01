@@ -6,7 +6,7 @@ name: Warm ICE feed
 #
 # `deployment_status` is emitted by the Vercel GitHub app. GitHub-hosted is
 # deliberate here: the job is one HTTPS request and must not wait behind the
-# self-hosted runner queue.
+# hosted runner queue.
 
 on:
   deployment_status:

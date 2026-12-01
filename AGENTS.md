@@ -1466,24 +1466,23 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   cannot race. A missing token still fails the job rather than skipping it.
   The token-free checks that inspect PR source also stay in `ci.yml` under
   `Schema checks (PR)`. See [`docs/ci-separation-plan.md`](./docs/ci-separation-plan.md) §2.
-- **CI waits on queue depth, not on a missing label.** `runs-on: [self-hosted,
-  linux]` is the default selector. Three ghrunner hosts (`ghrunner-1`, `-2`, `-3`)
-  each register one runner, and every one of them carries both
-  `frontend-runner` and `backend-runner`, so the role split never separated
-  capacity — it only implied a distinction that did not exist. The role labels
-  were dropped from `runs-on` on 2026-11-24; the hosts keep them, so asking for
-  a role would still match, but do not add one. Seven heavy jobs are the one
-  exception: the e2e build, the four e2e shards, `Tests & Coverage` and
-  `Lint & Types` ask for `ram-4g`, a RAM grade on the fourth host
-  `pool-backend` (4 vCPU / 24 GiB). That is capacity, not an arch pin: never
-  write `ARM64` in a selector. The per-job reasons and measurements are in
-  [`docs/ci-runners.md`](./docs/ci-runners.md). Do not re-add an `X64`/`ARM64` token to pin
-  any other job either: that is a single point of failure, and it is what took
-  the pipeline down on 2026-10-05. `ci.yml`
-  keeps the branch-scoped group with `cancel-in-progress: true` for pull
-  requests, and keys push runs by unique run id so a newer commit queues behind
-  a run already testing an earlier one instead of cancelling it;
-  `deploy-vercel.yml` and `supabase.yml` are separate and never cancel.
+- **Delivery runs on GitHub-hosted runners; `Lint & Types` is ARM64.** The
+  self-hosted ghrunner fleet has zero registered runners, so every job that
+  targeted it queued indefinitely. The repository is public, so standard
+  GitHub-hosted minutes are free. `Lint & Types` runs on `ubuntu-24.04-arm`
+  (4 vCPU / 16 GiB) to keep the linux-arm64 path exercised: zizmor selects its
+  `linux-arm64` asset, and `tsrs`, Biome and oxlint resolve native arm64
+  binaries. Every other delivery job runs on `ubuntu-latest` (x64, 4 vCPU /
+  16 GiB); there is no `ubuntu-latest-arm` label. `Runner Health` remains the
+  only self-hosted workflow because it probes the fleet itself, and it queues
+  while the fleet is empty, by design. The old fleet's capacity and failure
+  history is in [`docs/ci-runners.md`](./docs/ci-runners.md); its diagnostic
+  rule still applies — never diagnose a queue from the run list, ask the
+  runners API. `ci.yml` keeps the branch-scoped group with
+  `cancel-in-progress: true` for pull requests, and keys push runs by unique
+  run id so a newer commit queues behind a run already testing an earlier one
+  instead of cancelling it; `deploy-vercel.yml` and `supabase.yml` are separate
+  and never cancel.
 - **Workflow security is a gate, not a review habit.** `bun run check:workflows`
   runs zizmor 1.33.1 over `.github/workflows` in `Lint & Types`, from a pinned
   release archive whose SHA-256 is recorded in the script. Template expansion in
@@ -1492,7 +1491,8 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   triggers and checkouts are suppressed inline with a reason, on the exact
   construct. See [`docs/workflow-security.md`](./docs/workflow-security.md).
 
-  Every job here sat `queued` for weeks because that container never registered.
+- **Historical fleet record (not the current delivery path).** Every job here
+  sat `queued` for weeks because that container never registered.
   Its entrypoint mints a registration token from `api.github.com` before
   starting; with no DNS it failed, so GitHub never saw an X64 runner at all. The
   cause was the podman network: `ghrunner` had DNS enabled, so containers got
@@ -1518,10 +1518,10 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   `NODE_OPTIONS` is not a memory control on Bun; the build stays inside the
   cgroup with `experimental.cpus: 1` (serial prerendering) and Playwright's
   `--workers=1`. The full record is in [`docs/ci-runners.md`](./docs/ci-runners.md).
-- **NEVER switch CI jobs to GitHub-hosted runners (`ubuntu-latest`).** The runner
-  fleet is strictly self-hosted rootless Podman containers on our own server (`ghrunner`).
-  Never attempt to "fix" slow or failing builds by changing `runs-on` to `ubuntu-latest`.
-  Instead, observe the memory and concurrency contract:
+- **Do not put delivery jobs back on the self-hosted fleet without a measured
+  reason.** The fleet is retained only for `Runner Health`; it has zero
+  registered runners and cannot serve delivery. If it returns, pin a job there
+  only with a measurement, and keep the e2e memory contract:
   1. **Memory**: `NODE_OPTIONS` is **not** a Bun memory control — Bun ignores
      `--max-old-space-size` (measured on 1.4.4). Keep prerendering serial with
      `experimental.cpus: 1` rather than adding a V8 heap cap that does nothing.

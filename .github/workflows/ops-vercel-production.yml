@@ -2,17 +2,15 @@ name: Ops - Vercel production env and deploy
 
 # Break-glass operations path, dispatch-only.
 #
-# The Vercel token exists only as `secrets.VERCEL_TOKEN`, so when the
-# self-hosted fleet is at zero there is no way from a developer machine to set
-# a Production environment variable or deploy a commit. This workflow uses the
-# token exactly where it already lives.
+# The Vercel token exists only as `secrets.VERCEL_TOKEN`, so an operator cannot
+# set a Production environment variable or deploy a commit from a laptop without
+# it. This workflow uses the token exactly where it already lives.
 #
-# It is deliberately separate from `deploy-vercel.yml` and changes no other
-# workflow's `runs-on`: the fleet's self-hosted choice stays the normal path,
-# and this job runs on GitHub's runner only because it must not wait behind a
-# queue that is empty. It performs the same deployment shape (force, no cache,
-# explicit commit metadata, alias, SHA assertion) so the two cannot diverge in
-# what "deployed" means.
+# It is deliberately separate from `deploy-vercel.yml`. Both now run on
+# GitHub-hosted runners, so this path no longer differs by host; it remains
+# dispatch-only so a normal production deploy is still the git/Vercel path. It
+# performs the same deployment shape (force, no cache, explicit commit metadata,
+# alias, SHA assertion) so the two cannot diverge in what "deployed" means.
 #
 # The order matters: the environment variable is written before the deployment
 # so the new build never serves a route that reads a missing secret.

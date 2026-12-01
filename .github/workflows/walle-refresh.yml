@@ -14,8 +14,9 @@ concurrency:
 
 jobs:
   refresh:
-    # Self-hosted ONLY per repo policy (no github-hosted runners anywhere).
-    runs-on: [self-hosted, linux]
+    # GitHub-hosted x64. The self-hosted fleet is no longer on the delivery
+    # path; see docs/ci-runners.md.
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Refresh public knowledge snapshot

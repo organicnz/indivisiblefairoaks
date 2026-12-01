@@ -22,8 +22,8 @@ It is deliberately not a marketplace action:
   all four digests in the same commit.
 - **No Python, no container.** The release binary is downloaded from zizmor's
   own GitHub release and extracted with `tar`. The action wrapper needs
-  `python3` and `pip`; this repository's self-hosted runner image does not
-  guarantee either.
+  `python3` and `pip`; the gate must not add a second provisioning dependency
+  for a job that already has a native release asset.
 - **Offline.** Online audits need a GitHub token and the API. The same command
   then means different things on a fork PR, a workstation and the runner. The
   offline rule set covers template injection, dangerous triggers, excessive

@@ -13,9 +13,9 @@ name: Schema hygiene
 # copy the PR gate runs for a same-repo PR.
 on:
   schedule:
-    # Off-peak and off the hour: the shared runner fleet is the constraint for
-    # every scheduled workflow here. 47 past 05:00 keeps this clear of the
-    # 05:17 type-freshness run.
+    # Off-peak and off the hour: scheduled workflows across GitHub fire at :00,
+    # so 47 past 05:00 keeps this clear of the busiest minute. Hosted runners
+    # do not have the old fleet's capacity ceiling. 05:17 type-freshness run.
     - cron: '47 5 * * *'
   # Useful immediately after a restore or a dashboard change, without waiting
   # for the next cron.
@@ -38,7 +38,7 @@ env:
 
 jobs:
   hygiene:
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

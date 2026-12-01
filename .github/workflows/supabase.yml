@@ -9,9 +9,8 @@ name: Supabase
 #   - push to main touching supabase/** or this workflow
 #   - manual dispatch (e.g. redeploy after a secret rotation)
 #
-# Runners: [self-hosted, linux]. The role labels were retired; every pool host
-# carries both, so do not pin this to backend-runner. Frontend jobs still live
-# in ci.yml.
+# Runners: ubuntu-latest (GitHub-hosted x64). The self-hosted fleet is no longer
+# on the delivery path; see docs/ci-runners.md.
 
 on:
   push:
@@ -53,7 +52,7 @@ jobs:
   # ── 1. Deploy all edge functions ─────────────────────────────────────────
   deploy:
     name: Deploy edge functions
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -359,7 +358,7 @@ jobs:
   # and vice versa. Each job reports its own signal.
   migrate:
     name: Push database migrations
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -552,7 +551,7 @@ jobs:
   # what makes this workflow run again for the fix.
   types:
     name: Generated types freshness
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     needs: [migrate]
     timeout-minutes: 10
     steps:
@@ -583,7 +582,7 @@ jobs:
   schedule:
     name: Install ICE scan schedule
     needs: [deploy, migrate]
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -613,7 +612,7 @@ jobs:
   # ── 5. Post-deploy verification (fail loudly if a function is missing) ─────
   verify:
     name: Verify live edge functions
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     needs: [deploy]
     timeout-minutes: 10
     steps:

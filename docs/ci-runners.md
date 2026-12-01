@@ -7,64 +7,47 @@
 
 ## The short version
 
-**`runs-on: [self-hosted, linux]` is the default selector, and `ram-4g` is the
-one measured exception.** Three ghrunner hosts each register one runner, and
-every one of them carries both `frontend-runner` and `backend-runner`, so the
-role split never separated capacity — it only implied a distinction that did
-not exist. The role labels were retired from `runs-on` on 2026-11-24; the hosts
-still carry them, so asking for a role would have matched the same three
-machines. Seven heavy jobs ask instead for `ram-4g`, a capability label carried
-by the fourth host, `pool-backend`: the e2e build (2.45 GiB peak) and the four
-e2e shards (1 GiB containers) do not fit the 887 MiB hosts, and
-`Tests & Coverage` / `Lint & Types` lost the wall clock there — the unit gate
-was cancelled at its 30-minute ceiling, and lint took 1m12s against 31s. **Do not re-add an
-arch token (`X64` or `ARM64`)**: `ram-4g` is a RAM grade, not an architecture
-pin, and an arch token is a single point of failure that took the whole
-pipeline down on 2026-10-05 when the only runner went offline mid-`tsc`.
+**Every delivery workflow runs on GitHub-hosted runners.** The repository is
+public, so standard GitHub-hosted minutes are free and unlimited. The
+self-hosted ghrunner fleet that used to serve this repository has **zero
+registered runners** — verified on 2026-12-01 with:
 
-| Runner | Host | Slots |
+```sh
+gh api repos/organicnz/indivisiblefairoaks/actions/runners
+# {"total_count": 0, "runners": []}
+```
+
+| Job | Runner | Why |
 |---|---|---|
-| `pool-ghrunner-1` | `ghrunner-1` (Quadlet container over Tailscale) | 1 |
-| `pool-ghrunner-2` | `ghrunner-2` | 1 |
-| `pool-ghrunner-3` | `ghrunner-3` | 1 |
-| `pool-backend` | fourth host (4 vCPU / 24 GiB, ARM64) | 1 |
+| `Lint & Types` | `ubuntu-24.04-arm` | linux-arm64 coverage: zizmor's `linux-arm64` asset, `tsrs`, Biome, oxlint |
+| every other CI job | `ubuntu-latest` | x64, 4 vCPU / 16 GiB |
+| `Schema checks (trusted)`, `Supabase`, `deploy-vercel`, scheduled audits | `ubuntu-latest` | no host state or private network |
+| `Runner Health` | `[self-hosted, linux]` | it probes the fleet itself; it queues while the fleet is empty, by design |
 
-The three `pool-ghrunner-*` runners carry `self-hosted, Linux, X64, ghrunner,
-personal, personal-organicnz, frontend-runner, backend-runner`. The distinction
-between `frontend-runner` and `backend-runner` was already collapsed on the
-host side, so it is collapsed here too.
+Both standard images are **4 vCPU / 16 GiB**. `ubuntu-24.04-arm` is a versioned
+label; there is no `ubuntu-latest-arm`. The ARM64 job is deliberate: zizmor
+picks its release asset from `process.arch`, and `tsrs`, Biome and oxlint each
+resolve a native arm64 binary. Putting that job on x64 would silently drop the
+platform path the gate's provisioning was written for.
 
-The fourth host, `pool-backend`, carries `self-hosted, Linux, pool-backend,
-ARM64` and the `ram-1g`–`ram-4g` capability grades. It is the only host that
-can run the e2e build and shards, and since 2026-11-30 the unit gate and lint
-run there too. The `ram-*` labels are capability grades, not architecture
-pins — a selector asks for `ram-4g` and never for `ARM64`.
+**Why not the fleet?** Its capacity was four single-slot hosts, and on
+2026-12-01 none were registered. A GitHub-hosted job gets a fresh 4 vCPU /
+16 GiB VM, which removes the queue-depth constraint as well as the host
+ceiling. The fleet's record is kept below because its diagnostic lesson — a
+queued job and an unservable selector look identical in the run list — is still
+true if a runner is ever added back.
 
-**The wait is queue depth against the slots, not a label.** `ci.yml` keys
-production pushes by their unique run id, so a newer push queues behind a run
-already testing an earlier commit instead of cancelling it; pull-request runs
-keep the branch-scoped group and still cancel their predecessors. Deployments
-are separate workflows and are never affected.
+**Push runs queue; PR runs cancel.** `ci.yml` keys production pushes by their
+unique run id, so a newer push queues behind a run already testing an earlier
+commit instead of cancelling it; pull-request runs keep the branch-scoped group
+and still cancel their predecessors. Deployments are separate workflows and are
+never affected.
 
-**Measured 2026-11-24:** `Change scope`, `Schema checks (PR)`,
-`Tests & Coverage` and `Lint & Types` ran at the same time on
-`pool-ghrunner-1`, `pool-ghrunner-2` and `pool-backend` — the slots are real and
-the fleet serves jobs concurrently. The queue can still be long on a busy day;
-per-run groups mean each accepted push is eventually tested rather than being
-dropped by the next one.
+## Historical: the self-hosted fleet
 
-The starved-host measurements below use **`ghrunner-1`**, one of the three
-x86_64 Linux hosts reached over Tailscale. The pinned-host sections use
-`pool-backend`. `ghrunner-1`'s labels are:
-
-```
-self-hosted, Linux, X64, ghrunner, personal, personal-organicnz, frontend-runner, backend-runner
-```
-
-The labels match the hardware (`uname -m` says `x86_64`). The default `runs-on`
-selector names no role and no architecture, so all three hosts' runners serve
-every job; the `ram-4g` jobs go to the fourth. Adding a role or arch token back
-reintroduces the single point of failure that this history is about.
+The sections below describe the fleet as it was before the switch. They are not
+the current delivery path; they are retained because the failure modes are the
+ones to check if a self-hosted runner is ever added back.
 
 ### What actually went wrong, for weeks
 
@@ -630,11 +613,14 @@ and **2.45 GiB** without it, at the same ~12 s wall clock. `experimental.cpus: 1
 still serialises prerender, and the minifier stays on so the browser suite still
 tests a minified bundle. Production builds keep the cache and the minifier.
 
-### Never switch to `ubuntu-latest`
+### Historical: why the old fleet could not use `ubuntu-latest`
 
-Workflows in this repository run exclusively on self-hosted runners (`[self-hosted, linux]`).
-Do not add a role or architecture label, and do not switch jobs to `ubuntu-latest`.
-When optimizing `build-e2e-build` on the self-hosted host:
+The delivery path used to be self-hosted-only. That policy is retired: the
+repository is public, GitHub-hosted minutes are free, and the fleet has zero
+registered runners. The e2e controls below were written for the 1 GiB
+containers; they are still the current e2e build contract, and they remain
+useful because they bound a wedged prerender and keep the browser suite
+deterministic.
 1. **Single-worker Next.js builds**: `next.config.ts` sets `experimental.cpus: 1` during `NEXT_E2E_BUILD`
    so page collection and static generation run sequentially with one worker rather than spawning one
    build worker per host CPU the container does not have.
@@ -648,7 +634,7 @@ When optimizing `build-e2e-build` on the self-hosted host:
 moved to Bun. `experimental.cpus: 1` and `--workers=1` are the levers that
 actually bound the working set.
 
-## Where the runners come from
+## Historical: where the fleet came from
 
 Self-hosted runners for this organisation are not hand-registered. They are
 provisioned by **`ghrunner`**, a fleet manager that runs as rootless Podman +
@@ -740,7 +726,7 @@ the discovery job deliberately keeps `all_ok=false`, so the slot is never
 reported as healthy. Defaults (including the scheduled run) are `false` and
 fail on any unverified expected slot.
 
-## Why it looked like nothing could ever run
+## Historical: why it looked like nothing could ever run
 
 Five separate defects stacked, and each one on its own looked like a healthy
 system. This is the record, because the failure mode is what generalises.
@@ -808,8 +794,10 @@ gh api repos/organicnz/indivisiblefairoaks/actions/runners \
 cd ../ghrunner && cargo run -q -p fleet-coverage -- --root .
 ```
 
-If (1) is empty or the labels do not match, and (2) reports `UNSERVED`, nothing in
-this repository will run.
+For **delivery**, GitHub-hosted is the path: an empty self-hosted runner list no
+longer blocks CI. For **Runner Health**, the list matters: if (1) is empty, the
+health workflow queues and cannot open its outage issue; if (2) reports
+`UNSERVED`, no pool host is configured to serve this repository.
 
 Two more checks worth doing, because both have produced failures here that the run
 list summarised as a single red job:
@@ -827,7 +815,7 @@ gh run view <id> --log-failed | tail -40
 gh run view <id> --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'
 ```
 
-## "`Set up job` failed" is not a code failure
+## Historical: "`Set up job`" failures on the fleet
 
 A distinct, recurring fault that the run list summarises as one red job and that
 `--log-failed` reports as a single annotation:
@@ -889,7 +877,7 @@ job handed to it while `indivisiblefairoaks-runner-1` was simultaneously
 in CI. Both runners must be healthy; see `docs/ci-separation-plan.md` §4 for why
 this stays invisible until a run is expected to have happened.
 
-## The host is the ceiling
+## Historical: the host was the ceiling
 
 The runner is a **887 MiB / 2 vCPU** VPS. When it is up, jobs are dispatched and
 start, and the typecheck then dies:
@@ -1283,18 +1271,17 @@ The host is ~887 MiB RAM with ~6 GiB swap; each runner container is capped at
    the value is 768, 1280, 3584, or absent). Do not reintroduce the old V8 caps;
    they read as safety rails over a heap that no longer exists.
 2. **Serial prerender.** `experimental.cpus: 1` during `NEXT_E2E_BUILD` makes
-   page collection and static generation sequential instead of one worker per
-   host CPU the container does not have. `staticPageGenerationTimeout: 180`
-   keeps a swap-pressured prerender from entering the default-60s retry spiral.
-3. **Split build and test.** `build-e2e-build` (45-minute ceiling) builds and
+   page collection and static generation sequential for a deterministic e2e
+   bundle. `staticPageGenerationTimeout: 180` keeps a slow prerender from
+   entering the default-60s retry spiral.
+3. **Split build and test.** `build-e2e-build` (40-minute ceiling) builds and
    uploads a compressed `.next` artifact without `.next/cache`;
-   `build-e2e-test` (20-minute ceiling) restores it in a fresh container and
-   runs the suite with `--workers=1`. `build-e2e` is the stable aggregate check.
+   `build-e2e-test` (20-minute ceiling) restores it in a fresh VM and runs the
+   suite with `--workers=1`. `build-e2e` is the stable aggregate check.
 4. **E2E-only build switches.** The throwaway bundle sets
    `typescript.ignoreBuildErrors: true` (types are gated separately), disables
    compression, and disables `turbopackFileSystemCacheForBuild` (no warm cache
-   exists in the fresh container; keeping the snapshot resident measured
-   2.87 GiB peak RSS versus 2.16 GiB without it). Production keeps all three.
+   exists in a fresh VM). Production keeps all three.
 5. **Prerender slug pruning.** In `NEXT_E2E_BUILD`, `getAllProductSlugs()` and
    `getAllPublishedSlugs()` return a few fixture routes instead of the full
    catalog and CMS set; `dynamicParams = true` still serves unprerendered routes
@@ -1303,13 +1290,11 @@ The host is ~887 MiB RAM with ~6 GiB swap; each runner container is capped at
    gallery media through local `public/images/gallery` fixtures, so the browser
    suite does not wait on a slow Supabase Storage fetch. Production keeps Next's
    default loader and the real media.
-7. **Host caches.** The Quadlet container maps
-   `%h/dev/ghrunner/cache/bun` onto `/home/runner/.bun/install/cache`; do not
-   upload that ~1.5 GB cache over WAN from a self-hosted runner. Gate the Bun
-   dependency `actions/cache` step with
-   `if: "!contains(runner.labels, 'self-hosted')"`. Playwright browsers cache at
-   `~/.cache/ms-playwright`; `.next/cache` is keyed on `bun.lock`, but the e2e
-   artifact deliberately excludes it.
+7. **Hosted caches.** `actions/cache` stores Bun's package cache at
+   `~/.bun/install/cache` and Playwright browsers at `~/.cache/ms-playwright`;
+   keys include `runner.os`, `runner.arch` and `bun.lock`. No host-mounted
+   volume exists on a hosted VM. The e2e artifact deliberately excludes
+   `.next/cache`.
 8. **Playwright timeouts.** CI uses `--workers=1`; tests that iterate over 8+
    viewport sizes (for example `header-fit.spec.ts`) declare `test.slow()` so
    serial execution does not hit the standard 60-second timeout.

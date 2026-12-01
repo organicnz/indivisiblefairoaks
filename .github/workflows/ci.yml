@@ -9,8 +9,29 @@ on:
   pull_request:
     branches: [main]
 
-# ── Why every job here waited forever, and what actually fixed it ───────────
-# `runs-on: [self-hosted, linux]` is the default selector. Three ghrunner hosts
+# ── Runners: GitHub-hosted, with one ARM64 job ─────────────────────────────
+# CI runs on GitHub-hosted runners. The self-hosted fleet this workflow used
+# to target has zero registered runners (confirmed via the Actions runners
+# API), so every job queued indefinitely. The repository is public, so the
+# standard GitHub-hosted runners are free and unlimited; no billing decision
+# is involved.
+#
+# `Lint & Types` runs on `ubuntu-24.04-arm` (4 vCPU / 16 GiB, linux-arm64).
+# It is the job where the architecture matters: zizmor selects its
+# `linux-arm64` release asset from `process.arch`, and `tsrs`, Biome and
+# oxlint each resolve a native arm64 binary. Every other job runs on
+# `ubuntu-latest` (x64, 4 vCPU / 16 GiB).
+#
+# Keep the hosted labels versioned (`ubuntu-24.04-arm`), not `-latest-arm`:
+# there is no `ubuntu-latest-arm` label. Caches are keyed on `runner.arch` so
+# the two platforms cannot restore each other's native packages.
+#
+# If the self-hosted fleet returns, do not re-add a selector to these jobs
+# without a measured reason. The history below is kept because its diagnostic
+# lesson is still true; `docs/ci-runners.md` is the current runner map.
+#
+# ── Historical: why the old self-hosted jobs waited forever ────────────────
+# `runs-on: [self-hosted, linux]` was the old default selector. Three ghrunner hosts
 # each register one runner, and every one of them carries both
 # `frontend-runner` and `backend-runner`, so the role split never separated
 # capacity — it only implied a distinction that did not exist. The role labels
@@ -148,12 +169,12 @@ jobs:
   # Docs-only pushes skip the heavy jobs. No third-party filter action: the
   # runtime half mirrors RUNTIME_PATTERN in scripts/hooks/e2e-gate.mjs (the
   # local pre-push gate); this one also watches `.github/workflows/`, which the
-  # local gate deliberately leaves to the workflow guard. Strictly on
-  # self-hosted runner pursuant to AGENTS.md.
+  # local gate deliberately leaves to the workflow guard. Runs on GitHub-hosted
+  # x64; see the runner block at the top of this file.
   # Fail-open: if the diff cannot be computed, runtime=true runs everything.
   changes:
     name: Change scope
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       runtime: ${{ steps.scope.outputs.runtime }}
@@ -220,27 +241,17 @@ jobs:
   # ── 1. Lint & Types ──────────────────────────────────────────────────────────
   lint:
     name: Lint & Types
-    # Pinned with the unit gate below, for the same capacity reason: the slow
-    # part is `bun install`, and it inherits the host's variance. Measured 34s
-    # on `pool-backend` (run 46519008993), 1m12s on `pool-ghrunner-1` (run
-    # 46517157852), and 31s pinned (run 46523025476). The 120-minute ceiling
-    # and its install-bound reason are unchanged; this only chooses the host.
-    runs-on: [self-hosted, linux, ram-4g]
+    # ARM64 on purpose: this is the job that exercises the linux-arm64 path.
+    # zizmor selects its `linux-arm64` asset from `process.arch`, and `tsrs`,
+    # Biome and oxlint resolve native arm64 binaries. A hosted ARM64 runner
+    # keeps that coverage; every other job uses x64.
+    runs-on: ubuntu-24.04-arm
     needs: [changes]
     if: needs.changes.outputs.runtime == 'true'
-    # 120, not 15. Setup (checkout + bun + cache hit + install) costs ~2 min, so a
-    # 15-minute ceiling left the type check about 13 — and tsc was measured at
-    # 8m28s on a quiet host and still running at 13m25s on a loaded one. That is
-    # a wall clock killing a job whose code is correct: biome and oxlint finish
-    # in seconds and fail first, so a real lint error still surfaces
-    # immediately. Measured on the runs of 2026-10-04T20:48 and T22:36, both
-    # killed by this ceiling, both with oxlint reporting 0 warnings and 0
-    # errors. See docs/ci-runners.md.
-    #
-    # The type check itself is no longer the reason for the ceiling — `bun
-    # check` finishes in about a third of a second. `bun install` on the fleet
-    # host still measures ~13 min, so the headroom stays for the install, not
-    # for a V8 heap.
+    # Generous headroom for a hosted runner: a cold `bun install` plus the
+    # native toolchain setup is minutes, and the old self-hosted fleet could
+    # take ~13 minutes to install alone. The type check itself is sub-second.
+    # The ceiling is not a performance target; it only bounds a wedged job.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -252,20 +263,18 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           no-cache: true
 
-      # Ephemeral runners get a fresh container per job, so each of the three
-      # jobs below re-downloaded the whole dependency tree — measured at ~13 min
-      # for `bun install` alone on the fleet host, which is most of why a run
-      # overran its budget there. This caches bun's package cache, not
-      # node_modules: entries are integrity-checked by bun, so a stale or partial
-      # cache cannot produce a wrong tree, and it cannot go stale the way a
-      # cached node_modules does.
+      # A fresh VM per job, so cache Bun's package cache between jobs. This is
+      # the package cache, not node_modules: entries are integrity-checked, so
+      # a stale cache cannot produce a wrong tree. The key includes
+      # `runner.arch` because this job is ARM64 and the others are x64; native
+      # packages must not cross.
       - name: Cache bun dependencies
-        if: "runner.environment != 'self-hosted' && !contains(runner.name, 'personal') && !contains(runner.name, 'ghrunner')"
+        if: "runner.environment == 'github-hosted'"
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -400,19 +409,12 @@ jobs:
   # ── 2. Unit Tests + Coverage ─────────────────────────────────────────────────
   test:
     name: Tests & Coverage
-    # Pinned to the host that can hold the suite, for the same reason as the
-    # e2e shards below. The gate peaks at 640 MiB (`fileParallelism: false`),
-    # and `pool-ghrunner-1..3` have 887 MiB of physical RAM, so the container
-    # swaps. Measured: 5m29s on `pool-backend` (run 46499917950), 7m14s on
-    # `pool-ghrunner-1` (run 46508336553), and 30m52s on `pool-ghrunner-2`
-    # until its ceiling cancelled it (run 46517157852). Pinned here it ran
-    # 5m24s (run 46523025476); on 2026-11-28 the same job was cancelled at the
-    # unchanged 30-minute ceiling.
-    #
-    # This is capacity, not a ceiling change. The gate is not shardable — one
-    # coverage map with per-file floors — so the host is the lever; see
-    # docs/ci-runners.md, "The unit gate is not sharded".
-    runs-on: [self-hosted, linux, ram-4g]
+    # GitHub-hosted x64, 4 vCPU / 16 GiB. The old self-hosted pin was a memory
+    # decision: the gate peaks at 640 MiB (`fileParallelism: false`), and the
+    # 887 MiB pool hosts swapped. Sixteen GiB removes that constraint. The gate
+    # is still not sharded — one coverage map with per-file floors — and the
+    # 30-minute ceiling is unchanged.
+    runs-on: ubuntu-latest
     needs: [changes]
     if: needs.changes.outputs.runtime == 'true'
     # A healthy suite is ~6 minutes. The 2026-11-26 run spent 45 minutes inside
@@ -429,20 +431,18 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           no-cache: true
 
-      # Ephemeral runners get a fresh container per job, so each of the three
-      # jobs below re-downloaded the whole dependency tree — measured at ~13 min
-      # for `bun install` alone on the fleet host, which is most of why a run
-      # overran its budget there. This caches bun's package cache, not
-      # node_modules: entries are integrity-checked by bun, so a stale or partial
-      # cache cannot produce a wrong tree, and it cannot go stale the way a
-      # cached node_modules does.
+      # A fresh VM per job, so cache Bun's package cache between jobs. This is
+      # the package cache, not node_modules: entries are integrity-checked, so
+      # a stale cache cannot produce a wrong tree. The key includes
+      # `runner.arch` because this job is ARM64 and the others are x64; native
+      # packages must not cross.
       - name: Cache bun dependencies
-        if: "runner.environment != 'self-hosted' && !contains(runner.name, 'personal') && !contains(runner.name, 'ghrunner')"
+        if: "runner.environment == 'github-hosted'"
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -458,7 +458,7 @@ jobs:
   # a green result here must not be mistaken for the hosted check having run.
   schema-pr-checks:
     name: Schema checks (PR)
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     # The PR tree is what these checks inspect. The immutability and SQL checks
     # compare it against the trusted base checkout.
@@ -552,42 +552,32 @@ jobs:
   # ── 4. Build + E2E — E2E's fixture, NOT a merge gate ──────────────────────
   # DO NOT add this to branch protection's required checks.
   #
-  # The build and the browser suite are deliberately separate jobs again. They
-  # were merged to avoid an artifact round-trip, but the merged job is the one
-  # the 1 GiB container kills: its build step ran 42 minutes on 2026-11-26 and
-  # never reached the suite. Isolation is worth the handoff. The artifact is
-  # compressed and excludes `.next/cache`; the build command and the full
-  # Playwright suite are unchanged.
+  # The build and the browser suite are deliberately separate jobs. They were
+  # merged to avoid an artifact round-trip, but the merged job compiled Next and
+  # then drove Chromium in one process; isolation keeps a browser failure from
+  # being reported as a build failure and gives each phase a fresh VM. The
+  # artifact is compressed and excludes `.next/cache`; the build command and the
+  # full Playwright suite are unchanged.
   #
-  # It must NOT become a required check, because it is the most memory-hungry
-  # job in the pipeline — it is the one the container's 1024 MiB ceiling kills
-  # first. Making it gate merges would put the least reliable job on the critical
+  # It must NOT become a required check: it is the most expensive job in the
+  # pipeline, and making it gate merges would put the slowest job on the critical
   # path of every PR.
   #   - the e2e-flagged build itself (NEXT_E2E_BUILD + CONTACT_SUBMISSION_TEST_MODE).
   #     Vercel previews are production-mode; pointing E2E at one would send real
   #     broadcasts and real email to real constituents. See docs/ci-separation-plan.md.
-  #   - this job off the required-checks path (see the old build comment below):
-  #     it is the most memory-hungry job in the pipeline.
-  # The prebuild and the browser suite are separate jobs on purpose. The old
-  # merged job compiled Next and then drove Chromium in one 1 GiB container;
-  # on 2026-11-26 its build step spent 42 minutes there before the job was
-  # cancelled. A cold e2e build measured 2.87 GiB peak RSS locally. Disabling
-  # Turbopack's persistent build cache for this throwaway e2e bundle (there is
-  # no warm cache in a fresh CI container) brings that to 2.45 GiB, and the
-  # browser suite now gets a fresh container of its own. The `.next` handoff is
-  # a compressed artifact with the Turbopack cache excluded; the build command,
-  # minifier and full Playwright suite are unchanged. The e2e bundle resolves
-  # external media through the local gallery fixtures (see next.config.ts), so
-  # a slow Supabase Storage response cannot stall every page load.
+  #   - this job off the required-checks path (see the old build comment below).
+  # The e2e bundle disables Turbopack's persistent build cache for the throwaway
+  # bundle (there is no warm cache in a fresh CI VM); the build command, minifier
+  # and full Playwright suite are unchanged. The e2e bundle resolves external
+  # media through the local gallery fixtures (see next.config.ts), so a slow
+  # Supabase Storage response cannot stall every page load.
   build-e2e-build:
     name: Build + E2E (build)
-    # Same capacity reason as the shards below, and older than this change:
-    # the e2e build peaks at 2.45 GiB (measured, see docs/ci-runners.md), and
-    # `pool-ghrunner-1..3` have 887 MiB of physical RAM. Measured on run
-    # 46496637123, the build took 9+ minutes on `pool-ghrunner-1` before it was
-    # cancelled, against 1m13s on `pool-backend` (run 46486453328). Run
-    # 46499917950 (2026-11-30) confirmed the pin: 1m18s, green.
-    runs-on: [self-hosted, linux, ram-4g]
+    # GitHub-hosted x64, 4 vCPU / 16 GiB. The e2e build peaks at 2.45 GiB
+    # (measured; see docs/ci-runners.md), which fits comfortably. The split
+    # from the browser suite remains: it isolates the build from Chromium and
+    # hands over a compressed artifact.
+    runs-on: ubuntu-latest
     # Wait for the test verdict before starting the build; a red test blocks the
     # build, which is the correct gate and also avoids spending 20 minutes on a
     # failed tree.
@@ -609,16 +599,15 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           no-cache: true
 
-      # Ephemeral runners get a fresh container per job. On self-hosted runners,
-      # ~/.bun/install/cache is backed by a host-mounted Quadlet volume (%h/dev/ghrunner/cache/bun)
-      # on NVMe SSD, so downloading and re-uploading across WAN is redundant overhead.
+      # A fresh VM per job, so cache Bun's package cache. The key includes
+      # `runner.arch`; this job and the shards are x64, the lint job is ARM64.
       - name: Cache bun dependencies
-        if: "runner.environment != 'self-hosted' && !contains(runner.name, 'personal') && !contains(runner.name, 'ghrunner')"
+        if: "runner.environment == 'github-hosted'"
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -649,54 +638,19 @@ jobs:
 
   build-e2e-test:
     name: Build + E2E (e2e ${{ matrix.shard }}/4)
-    # Pinned to the host that can hold the suite, not the general pool.
-    #
-    # `pool-ghrunner-1..3` are 2 vCPU / 887 MiB physical hosts, and each runs
-    # runner containers for EIGHT repositories at once (`ghrunner-audiobookphile-1`,
-    # `ghrunner-foodshareclub-1`, …). The e2e container is allowed 1024 MiB there,
-    # which is more than the host has, so a Chromium suite swaps and thrashes.
-    # Measured on run `46486453328`: the two shards that landed on the small
-    # hosts were cancelled at 20m32s and 22m17s — the second past its own
-    # 20-minute timeout, because the starved runner could not enforce it — while
-    # the two on `pool-backend` (24 GiB) finished in 3m10s and 3m27s.
-    #
-    # This is a capacity pin, not a timeout workaround: the ceiling, retries and
-    # shard count are unchanged. The trade-off is serialisation — one runner
-    # takes the four jobs one at a time. Measured on run `46499917950`, the four
-    # jobs took 1m25s, 2m48s, 1m51s and 3m09s; with the queue gaps between them
-    # the phase was 20m43s wall clock against 10m31s of job time (build start to
-    # aggregate completion). Drop the `ram-4g` label when the pool has a second
-    # host with the RAM to run a browser suite.
-    #
-    # `ram-4g` is the fleet's own capability label (`ram-1g` … `ram-4g`), not a
-    # host name: it keeps working if the host is renamed or replaced, and a new
-    # large host can join without touching this file. Do NOT add `X64` here —
-    # the pool runner registers `ARM64` instead, so an `X64` requirement selects
-    # no runner at all and every shard queues until the job times out.
-    runs-on: [self-hosted, linux, ram-4g]
+    # GitHub-hosted x64, 4 vCPU / 16 GiB, one fresh VM per shard. The old
+    # capacity pin existed because the self-hosted pool hosts had 887 MiB.
+    # Sharding stays because the per-test fixture — a fresh browser context and
+    # its first render — is the expense, and the measured partition in
+    # `e2e/shards.ts` divides it almost linearly.
+    runs-on: ubuntu-latest
     needs: [build-e2e-build]
     if: needs.build-e2e-build.result == 'success'
-    # Four shards of one suite, one container each. The measured reason is in
-    # docs/ci-runners.md: on the 2026-11-28 host, a single-navigation test cost
-    # 16–52 s against 0.17–0.21 s locally, while a test that reused one browser
-    # context for 42 page loads ran at 1.1×. The expense is the per-test
-    # fixture — a fresh context plus its first render against a swapping
-    # `next start` — not the pages, so it divides across jobs almost linearly.
-    #
-    # Three was measured and is not enough: at the 19 s per test that host
-    # produced, a 50-test shard plus 6m45s of setup was still running when the
-    # 20-minute ceiling killed it (run 46172716520, attempt 2). A fourth shard
-    # puts the worst slice at 36 tests. Setup does not shard, which is why the
-    # margin is counted from a measured setup time rather than assumed.
-    #
-    # Sharding *inside* one container was tried before and reverted: two
-    # servers in the same 1 GiB container lost their servers mid-run. These are
-    # separate jobs on separate hosts, so that failure mode is not in this
-    # design. Each shard still runs one worker, so the memory contract is the
-    # one the rest of this file is written against.
-    #
-    # The 20-minute ceiling is unchanged. Sharding is what makes it fit rather
-    # than a raised ceiling hiding a slow host.
+    # Four shards of one suite, one VM each. The partition in `e2e/shards.ts`
+    # is derived from measured per-spec runtimes; the config refuses to start if
+    # a spec is missing, unweighted, or the shards are more than 1.25x apart.
+    # Each shard still runs one worker, so the suite's memory contract is
+    # unchanged. The 20-minute ceiling stays; sharding is what makes it fit.
     #
     # `--shard=N/4` divided by test count, and test count is not cost: run
     # 46467956783 (2026-11-30) reported 1026 s of test time on shard 1 and 26 s
@@ -733,12 +687,12 @@ jobs:
           no-cache: true
 
       - name: Cache bun dependencies
-        if: "runner.environment != 'self-hosted' && !contains(runner.name, 'personal') && !contains(runner.name, 'ghrunner')"
+        if: "runner.environment == 'github-hosted'"
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -755,23 +709,22 @@ jobs:
       # Browsers are cached like bun's package cache: keyed on the lockfile
       # that pins the Playwright version, so a version bump re-downloads once.
       - name: Cache Playwright browsers
-        if: "runner.environment != 'self-hosted' && !contains(runner.name, 'personal') && !contains(runner.name, 'ghrunner')"
+        if: "runner.environment == 'github-hosted'"
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-playwright-
+            ${{ runner.os }}-${{ runner.arch }}-playwright-
 
       - name: Install Playwright browsers
-        # No --with-deps: OS dependencies are baked into the runner image and
-        # persist system-wide. Re-add --with-deps after a runner rebuild if
-        # browsers fail to launch with missing shared libraries.
+        # `--with-deps` is required on a fresh GitHub-hosted image: the browser
+        # binary is cached, but the shared libraries it links against are not.
         # The installed package, not `bunx`: `playwright` is only a transitive
         # dependency, so `bunx` would resolve it from the registry and run a
         # different version than the lockfile pins. `bun <file>` runs the
-        # installed CLI on Bun's runtime, so the runner needs no Node.
-        run: bun node_modules/@playwright/test/cli.js install chromium
+        # installed CLI on Bun's runtime, so the job needs no project Node.
+        run: bun node_modules/@playwright/test/cli.js install --with-deps chromium
 
       - name: Run E2E tests
         # Draft PRs run a fast smoke subset for iteration signal; ready PRs and
@@ -833,7 +786,7 @@ jobs:
   # and no coverage; it is green only when both halves above are green.
   build-e2e:
     name: Build + E2E
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     needs: [build-e2e-build, build-e2e-test]
     timeout-minutes: 5
     steps:
@@ -866,12 +819,12 @@ jobs:
   # red. Do not re-add it. This job reads the REST API instead, which is the
   # only shape that works without `vercel link` state (the CLI aborts on CI).
   #
-  # Self-hosted like every other job here, on the backend role: this job is a
-  # sleep-poll over HTTPS plus two file writes. Strictly on self-hosted runner pursuant to AGENTS.md.
-  # Push-only, because a pull request has not shipped anything.
+  # GitHub-hosted x64: this job is a sleep-poll over HTTPS plus two file
+  # writes, and needs no host state. Push-only, because a pull request has not
+  # shipped anything.
   vercel-deploy:
     name: Vercel Deployment
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     # Deliberately NOT `needs: [build]`. This observes Vercel's deploy, which
     # has its own lifecycle; waiting on our build only gave it a reason to be
     # stale. Push-only, because a pull request has not shipped anything.

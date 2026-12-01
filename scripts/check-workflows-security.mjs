@@ -19,7 +19,7 @@
  * Offline on purpose. The online audits need a GitHub token and reach the API;
  * that makes a required check depend on the network twice over. Offline zizmor
  * still covers the rules that matter for this repository, and it runs the same
- * way on a fork PR, a developer's Mac and the self-hosted runner.
+ * way on a fork PR, a developer's Mac and a GitHub-hosted runner.
  *
  * Only an executable extracted from the digest-verified archive **in this run**
  * is executed. The tarball may be cached, and is re-hashed on every use, but

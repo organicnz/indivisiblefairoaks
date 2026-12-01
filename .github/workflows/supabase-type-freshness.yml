@@ -15,8 +15,9 @@ name: Supabase type freshness
 
 on:
   schedule:
-    # Daily, off-peak and deliberately not on :00 — the shared runner fleet is
-    # the constraint for every scheduled workflow in this repository.
+    # Daily, off-peak and deliberately not on :00 — scheduled workflows across
+    # GitHub fire at :00, and hosted runners no longer have the old fleet's
+    # capacity ceiling.
     - cron: '17 5 * * *'
   workflow_dispatch:
 
@@ -32,7 +33,7 @@ env:
 jobs:
   freshness:
     name: Generated types match the live schema
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

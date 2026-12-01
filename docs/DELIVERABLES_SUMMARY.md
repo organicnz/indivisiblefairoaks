@@ -27,15 +27,17 @@ Canonical project: https://supabase.com/dashboard/project/<project-ref>/
 - `a11y.spec.ts`, `core-journeys.spec.ts`, `api-health.spec.ts`
 
 ## CI/CD ✅
-Push to `main`/`mainDeploy` triggers:
-1. Lint & Types (biome + oxlint + tsc)
-2. Unit Tests + Coverage (bun vitest --coverage)
-3. Next.js Build
-4. E2E Tests (playwright test)
-5. Deploy to Vercel (self-hosted runner)
-6. Supabase edge function delivery + verification (supabase.yml on backend-runner)
+Push to `main` triggers:
+1. Lint & Types (Biome + oxlint + tsrs + workflow security)
+2. Unit Tests + Coverage
+3. Build + E2E (build, four shards, aggregate)
+4. Vercel deployment confirmation
+5. Supabase edge function delivery + verification (`supabase.yml`)
 
-All workflows use `[self-hosted, linux, ARM64]` runner labels per policy.
+Delivery jobs run on GitHub-hosted runners: `ubuntu-latest` (x64), with
+`Lint & Types` on `ubuntu-24.04-arm` for linux-arm64 coverage. `Runner Health`
+is the only self-hosted workflow and probes the fleet itself; see
+[`docs/ci-runners.md`](./ci-runners.md).
 
 ## Code Quality ✅
 - 163 tests passing across 15 test files

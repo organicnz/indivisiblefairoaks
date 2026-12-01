@@ -1,63 +1,66 @@
 ---
 name: self-hosted-runner-ci
 description: >-
-  Strict operational rules for GitHub Actions on the self-hosted ghrunner pool.
-  Use when editing .github/workflows, runner setup or health checks,
-  next.config.ts e2e build tuning, Playwright concurrency, or diagnosing queued,
-  cancelled, and "Set up job" failures. Enforces self-hosted-only runners,
-  `ram-4g` capacity pins for the heavy jobs, no ubuntu-latest, no role/arch
-  pins, Bun-native memory controls, one-worker builds, and the split build-e2e
-  jobs.
+  Runner and GitHub Actions operational rules for this repository. Use when
+  editing .github/workflows, changing runs-on, tuning the e2e build or
+  Playwright concurrency, or diagnosing queued, cancelled and "Set up job"
+  failures. Delivery runs on GitHub-hosted runners; `Lint & Types` uses
+  ubuntu-24.04-arm for linux-arm64 coverage; Runner Health is the only
+  self-hosted workflow.
 ---
 
-# Self-hosted runner CI
+# CI runners
 
-Read [`docs/ci-runners.md`](../../../docs/ci-runners.md) for the incident record
-and the measurements behind these rules. This skill is the short operating
+Read [`docs/ci-runners.md`](../../../docs/ci-runners.md) for the current runner
+map and the historical fleet record. This skill is the short operating
 contract; the doc is the authority when they disagree.
 
 ## Non-negotiables
 
-- **Never switch a job to `ubuntu-latest`.** The repository is self-hosted-only.
-- **`runs-on: [self-hosted, linux]` is the default selector; `ram-4g` is the
-  one allowed exception.** Do not add a role label (`frontend-runner` /
-  `backend-runner`) or an architecture token (`X64` / `ARM64`). All three
-  starved hosts carry both role labels; the split never separated capacity, and
-  an arch pin is a single point of failure. Seven heavy jobs (`build-e2e-build`,
-  the four e2e shards, `Tests & Coverage`, `Lint & Types`) run on `ram-4g`, a
-  RAM grade on the fourth host `pool-backend` (4 vCPU / 24 GiB); the per-job
-  reasons and measurements are in `docs/ci-runners.md`. `ram-4g` is capacity,
-  not architecture.
-- **The general pool is three 887 MiB hosts, one runner slot each:**
-  `ghrunner-1`, `ghrunner-2`, `ghrunner-3`; `pool-backend` is the fourth, and
-  the only one that can hold the unit gate or a browser suite. Runners are
-  ephemeral and register per job over Tailscale. A queued job is queue depth
-  against those slots, not a missing repository label.
-- **Do not diagnose a queue from the run list alone.** A queued job and an
-  unservable selector look identical there.
+- **Delivery runs on GitHub-hosted runners.** The default is
+  `runs-on: ubuntu-latest` (x64, 4 vCPU / 16 GiB). The repository is public, so
+  standard GitHub-hosted minutes are free and unlimited.
+- **`Lint & Types` is the one ARM64 job: `runs-on: ubuntu-24.04-arm`.** It is
+  where the linux-arm64 path matters — zizmor selects its `linux-arm64` release
+  asset, and `tsrs`, Biome and oxlint resolve native arm64 binaries. There is no
+  `ubuntu-latest-arm` label; name the version.
+- **`Runner Health` is the only self-hosted workflow.** It probes the fleet
+  itself and cannot run on a hosted VM. With zero registered runners it queues;
+  that is the fleet outage, not a CI failure. Do not route delivery jobs back to
+  it without a measured reason.
+- **Caches are keyed on `runner.arch`.** The ARM64 lint job and the x64 jobs must
+  not restore each other's native package caches.
+- **Do not diagnose a queue from the run list.** A queued job and an
+  unservable selector look identical there. Ask the runners API for status and
+  labels.
 - **Production pushes queue; PR pushes cancel.** `ci.yml` keys PR runs by branch
   with `cancel-in-progress: true`, and push runs by unique run id so a newer
   commit does not kill a run already testing an earlier one. Deploy workflows
   are separate and never share that group.
 
-## Host and container contract
+## Hosted runner contract
 
-- General-pool host: ~887 MiB RAM, 2 vCPU, ~6 GiB swap, reached over Tailscale.
-- `pool-backend`: 4 vCPU / 24 GiB, the only host that can run `ram-4g` jobs.
-- Container: `Memory=1073741824` (1024 MiB), `MemorySwap=4294967296`
-  (4096 MiB), `CpuQuota=150000` (1.5 CPU).
-- Jobs that exhaust the cgroup end **`cancelled`**, not `failed`. That is a host
-  capacity verdict, not a code verdict.
-- **`NODE_OPTIONS` is not a memory control on Bun.** Bun ignores
-  `--max-old-space-size` (measured on 1.4.4: the heap limit stays ~48 MB whether
-  the value is 768, 1280, 3584, or absent). Do not reintroduce V8 heap caps.
-  The controls that actually bound the work are serial prerendering
-  (`experimental.cpus: 1`) and Playwright `--workers=1`.
+- `ubuntu-latest` and `ubuntu-24.04-arm` are both **4 vCPU / 16 GiB / 14 GB SSD**
+  and are created fresh per job. There is no host-mounted cache and no persistent
+  `$HOME`.
+- Use `actions/cache` for Bun's package cache and Playwright browsers. Cache
+  keys include `runner.os`, `runner.arch` and `bun.lock`.
+- Playwright browsers need `install --with-deps chromium` on a fresh hosted
+  image; the browser cache covers the binary, not the shared libraries.
+- Do not add a self-hosted selector just because a job is slow. Measure the job
+  first and read the current map in `docs/ci-runners.md`.
+
+## Historical self-hosted fleet
+
+The self-hosted ghrunner pool is not on the delivery path. Its four single-slot
+hosts, the 1 GiB container ceiling and the registration/DNS incident are
+recorded in `docs/ci-runners.md`. Keep that record for diagnosis if a runner is
+ever added back; do not treat its capacity labels (`ram-4g`, `X64`, `ARM64`) as
+current selectors.
 
 ## Build + e2e contract
 
-`Build + E2E` is split so the build and browser suite each get a fresh 1 GiB
-container:
+`Build + E2E` is split so the build and browser suite each get a fresh VM:
 
 | Job | Ceiling | Does |
 |---|---:|---|
@@ -67,16 +70,13 @@ container:
 
 For the throwaway e2e bundle only, `next.config.ts` sets:
 
-- `experimental.cpus: 1` — serialize prerender instead of one worker per host
-  CPU the container does not have;
-- `staticPageGenerationTimeout: 180` — avoid the default-60s retry spiral
-  during swap pressure;
+- `experimental.cpus: 1` — serialize prerender for a deterministic e2e bundle;
+- `staticPageGenerationTimeout: 180` — avoid the default-60s retry spiral;
 - `typescript.ignoreBuildErrors: true` — types are gated separately by the lint
   job, and `build-e2e` needs that job;
 - `compress: false` — no Gzip/Brotli for localhost fixtures;
 - `experimental.turbopackFileSystemCacheForBuild: false` — no warm `.next/cache`
-  exists in the fresh container, and keeping the snapshot resident measured
-  2.87 GiB peak RSS versus 2.16 GiB without it.
+  exists in a fresh VM.
 
 Production builds keep the type check, Sentry wrapper, compression, and
 Turbopack cache. Do not turn these e2e-only switches on globally.
@@ -88,23 +88,13 @@ slug set and the real media loader.
 ## Playwright
 
 - CI always uses `--workers=1`. Two Chromium processes plus `next start` and the
-  mock server exceed physical RAM.
+  mock server are still not the contract, even with 16 GiB.
 - `playwright.config.ts` already sets `workers: 1` when `CI` is true; passing
   the flag again is harmless and explicit.
 - Tests that iterate 8+ viewport sizes (for example `header-fit.spec.ts`) use
   `test.slow()` so serial execution does not hit the standard 60-second timeout.
 - A full e2e job has a 20-minute ceiling. A run that spends 38 minutes queued
   is not wedged; measure the **job**, not the run.
-
-## Caching
-
-- The Quadlet container maps `%h/dev/ghrunner/cache/bun` onto
-  `/home/runner/.bun/install/cache`; that is the warm dependency cache.
-- Do not upload the ~1.5 GB Bun cache over WAN on self-hosted runners. Gate
-  `actions/cache` for Bun dependencies with
-  `if: "!contains(runner.labels, 'self-hosted')"`.
-- Playwright browsers cache at `~/.cache/ms-playwright`; Next.js `.next/cache`
-  is keyed on `bun.lock`. The e2e artifact deliberately excludes `.next/cache`.
 
 ## Health and diagnosis
 
@@ -113,25 +103,20 @@ slug set and the real media loader.
 gh api repos/:owner/:repo/actions/runners \
   -q '.runners[] | {name, status, busy, labels: [.labels[].name]}'
 
-# Is the fleet configured to serve this repository?
-cd ../ghrunner && cargo run -q -p fleet-coverage -- --root .
-
 # Is this a job failure or a job that never started?
 gh run view <id> --log-failed | tail -40
 gh run view <id> --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'
 ```
 
-- `runner-health.yml` runs hourly. Discovery is fail-closed: an unreadable
-  runner list, an offline registered runner, or an expected fleet slot that is
-  neither registered nor forced is a hard failure. Each unverified expected slot
-  gets its own error line. `force_probe_labels` satisfies a slot for a full
-  check; `allow_unverified_slots=true` is the explicit partial-check escape
-  hatch and still records every unverified slot as unverified. It
-  opens/comments on one long-lived outage issue rather than a new issue per tick.
+- `runner-health.yml` is the only self-hosted workflow. It runs hourly and is
+  fail-closed: an unreadable runner list, an offline registered runner, or an
+  expected fleet slot that is neither registered nor forced is a hard failure.
+  It opens or comments on one long-lived outage issue. With zero registered
+  runners it queues, which is the fleet outage it exists to report.
 - The health discovery rejects a registered runner that is already **busy**
-  with a named "health was not observed" error instead of queueing a probe
-  behind it. GitHub's job timeout starts only when a runner picks the job up,
-  so a queued probe cannot be bounded by `timeout-minutes`.
+  instead of queueing a probe behind it. GitHub starts a job's
+  `timeout-minutes` only after a runner picks it up, so a queued probe cannot be
+  bounded by that ceiling.
 - The wedged-run guard cancels a run only when one of its **in-progress jobs**
   is older than 50 minutes. It does not use the run's `startedAt`; a long queue
   wait must not kill a healthy job.
@@ -147,22 +132,24 @@ gh run view <id> --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'
 
 ## Do not
 
-- Add `sudo` or `actions/setup-node` to a workflow. The host has no project Node
-  runtime; the runner's own bundled Node is only for GitHub's actions.
+- Add `actions/setup-node` to a workflow. The toolchain is Bun; a hosted image's
+  preinstalled Node is only for GitHub's own actions.
 - Add `npx` or `bun <bin>` where `bun --bun <bin>` is required.
+- Add `sudo` by hand. `install --with-deps` is the one sanctioned use, because
+  Playwright installs browser system dependencies with apt.
 - Raise a timeout to hide a queue wait. A passing run's wall clock is not a
   failing run's budget.
-- Treat `cancelled` or exit 137 as a test failure. Check whether the container
-  hit its cgroup or wall clock first.
+- Treat `cancelled` or exit 137 as a test failure. Check the job's memory and
+  wall clock first.
 - Re-add `NODE_OPTIONS: --max-old-space-size=...`; it protects a V8 heap that
-  no longer exists.
+  Bun does not have.
 
 ## Verification
 
-- Workflow YAML: inspect the diff, then run the relevant job or
-  `gh workflow view <file>`; there is no local GitHub Actions runner.
+- Workflow YAML: inspect the diff, then run the job on GitHub; there is no local
+  GitHub Actions runner.
 - Workflow security: `bun run check:workflows` after editing any workflow. It
-  runs pinned zizmor offline in the lint job. Template-injection findings are
+  runs pinned zizmor offline in `Lint & Types`. Template-injection findings are
   fixed by moving the value through `env:`; other rules have their own fix
   (scope a permission, redesign the trigger, pin the ref). Only a deliberate
   construct gets a reasoned `# zizmor: ignore[rule]`. See

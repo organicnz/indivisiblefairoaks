@@ -231,11 +231,10 @@ runner.
 ### Residual limitation — deliberate, and not papered over
 
 This fires only when the workflow **runs**. If the offline runner is the one
-that would execute the job, the job queues and no issue is opened. That case is
-**unobservable from inside this repository** — the self-hosted-only policy rules
-out the independent watcher that would catch it. Closing it needs an external
-uptime monitor against the runner host, not a workflow change. This narrows the
-window; it does not close it.
+that would execute the probe, the job queues and no issue is opened. That case
+is **unobservable from inside this repository**. The delivery path moving to
+GitHub-hosted runners does not change it: closing it needs an external uptime
+monitor against the runner host, not a workflow change.
 
 ---
 
@@ -290,7 +289,8 @@ PR          →  ci.yml         [ours]  lint · typecheck · unit+coverage
 merge main  →  Vercel         [theirs] compile + deploy                   ← untouched
            →  supabase.yml   [ours]  edge fns · migrate · verify
 
-schedule    →  ops [ours]  secret-audit · runner-health (+issue) · walle  ← self-hosted, non-gating
+schedule    →  ops [ours]  secret-audit · walle         ← GitHub-hosted, non-gating
+           →  runner-health (+issue)                    ← self-hosted, fleet-only
 ```
 
 ---

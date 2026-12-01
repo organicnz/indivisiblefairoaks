@@ -9,9 +9,11 @@ name: Runner Health
 # never treated as a runner-list credential. If the sidecar cannot publish the
 # registry or the host health check, this fails.
 #
-# Self-hosted-only is repository policy. A dead pool queues this workflow; that
-# is the unavoidable outer alert. Once it runs, every registered pool runner
-# must be online and every one must answer its own exporter, or this fails.
+# This is the only workflow that stays self-hosted: its job is to probe the
+# pool, not to build or deliver the app. The delivery path moved to GitHub-hosted
+# runners, so a dead pool queues this workflow rather than CI; that is the
+# unavoidable outer alert. Once it runs, every registered pool runner must be
+# online and every one must answer its own exporter, or this fails.
 # An expected slot that is neither registered nor forced is unverified and
 # fails discovery. It is never treated as healthy; the only exception is the
 # explicit allow_unverified_slots dispatch input for an intentional partial
@@ -280,8 +282,8 @@ jobs:
           echo "::notice::Registered pool runners online; probing ${PROBE_MATRIX} at the private exporter. Expected slots missing at discovery: ${MISSING_CSV:-none}."
 
       # Make the outage reachable. A red workflow is not an alert. One
-      # long-lived issue, updated in place, is the only unprompted channel
-      # available under the self-hosted-only policy.
+      # long-lived issue, updated in place, is the only unprompted channel this
+      # self-hosted workflow has.
       - name: Raise or update the runner-outage issue
         if: always() && steps.check.outputs.api_ok == 'true' && steps.check.outputs.all_ok != 'true'
         env:
@@ -290,7 +292,7 @@ jobs:
           EXPECTED_MISSING: ${{ steps.check.outputs.expected_missing }}
         run: |
           TITLE="Runner fleet offline"
-          BODY=$(printf 'A registered self-hosted pool runner is offline, or an expected pool slot could not be verified.\n\nOffline registered runners: %s\nExpected slots not verified: %s\n\nNo exporter probe is possible for an offline or unregistered host. CI jobs routed to it sit `queued` indefinitely.\n\n**Recovery:** re-register the affected pool host with `scripts/setup-runner.sh`, then run `scripts/runner-health/install.sh` on that host and re-run Runner Health. For a deliberate partial check, pass `allow_unverified_slots=true`; the unverified slots remain reported as unverified, not healthy.\n' "${OFFLINE:-none}" "${EXPECTED_MISSING:-none}")
+          BODY=$(printf 'A registered self-hosted pool runner is offline, or an expected pool slot could not be verified.\n\nOffline registered runners: %s\nExpected slots not verified: %s\n\nNo exporter probe is possible for an offline or unregistered host. Runner Health probes routed to it sit `queued` indefinitely.\n\n**Recovery:** re-register the affected pool host with `scripts/setup-runner.sh`, then run `scripts/runner-health/install.sh` on that host and re-run Runner Health. For a deliberate partial check, pass `allow_unverified_slots=true`; the unverified slots remain reported as unverified, not healthy.\n' "${OFFLINE:-none}" "${EXPECTED_MISSING:-none}")
           EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
             --search "$TITLE in:title" --json number --jq '.[0].number // empty')
           if [[ -n "$EXISTING" ]]; then
