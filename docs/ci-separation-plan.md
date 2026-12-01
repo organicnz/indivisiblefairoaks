@@ -323,6 +323,7 @@ schedule    →  ops [ours]  secret-audit · walle         ← GitHub-hosted, no
 3. **Neither runner was healthy while this was written** (2026-10:
    `personal-organicnz` failed `_PipelineMapping` permissions;
    `indivisiblefairoaks-runner-1` offline), so the plan's first state was
-   unexercised in CI. The move to hosted runners settled it: every job runs on
-   GitHub-hosted capacity, the type check is `tsrs`, and a `main` run executes
-   5,482 unit tests plus four e2e shards.
+   unexercised in CI. The move to hosted runners settled it: every *delivery*
+   job runs on GitHub-hosted capacity (`Runner Health` stays self-hosted by
+   design), the type check is `tsrs`, and a `main` run executes 5,482 unit
+   tests plus four e2e shards.
