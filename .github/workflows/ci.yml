@@ -162,10 +162,18 @@ jobs:
           fetch-depth: 0
 
       - id: scope
+        env:
+          # `github.base_ref` is a branch name, and a branch name is free-form
+          # text. Interpolating it into a shell script is the one high-confidence
+          # template injection zizmor found in this repository, so it crosses the
+          # boundary as data: the shell expands `$BASE_REF`, and nothing in the
+          # value can become syntax. The gate in `scripts/check-workflows-security.mjs`
+          # keeps a future attacker-controlled `${{ … }}` out of a `run:` block.
+          BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git fetch --no-tags origin "${{ github.base_ref }}" 2>/dev/null || true
-            RANGE="origin/${{ github.base_ref }}...HEAD"
+            git fetch --no-tags origin "$BASE_REF" 2>/dev/null || true
+            RANGE="origin/$BASE_REF...HEAD"
           else
             BEFORE="${{ github.event.before }}"
             if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
@@ -259,6 +267,18 @@ jobs:
       # guard with --no-verify.
       - name: Workflow YAML and action pinning
         run: bun scripts/hooks/workflow-yaml.mjs .github/workflows/*.yml
+
+      # Parsing and SHA-pinning are not the same question as "can this workflow
+      # be made to execute text a pull request controls". zizmor answers the
+      # second: template injection, dangerous triggers, excessive permissions,
+      # credential persistence. Pinned binary + digest in the script, offline,
+      # no Python and no marketplace action. A fetch failure is a failure, not
+      # a skip. See docs/workflow-security.md.
+      - name: Workflow security — zizmor
+        # Direct path, not the package.json alias: `ci-gate-wiring.test.ts`
+        # reads the workflows for the script itself and would otherwise report
+        # this gate as unwired. The alias stays for local use.
+        run: bun scripts/check-workflows-security.mjs
 
       # The shard count has four owners: `SHARD_COUNT` in `e2e/shards.ts`, the
       # matrix, the `SHARD_COUNT` env var and the `/4` in the job name. Bumping
@@ -852,6 +872,12 @@ jobs:
     # 5-minute cap was the wrong shape for a ~3-4 minute deploy that runs longer
     # under load: it killed the job instead of reporting a state.
     timeout-minutes: 15
+    # The site URL is configuration, not attacker input, but it still crosses
+    # into a shell. Passing it through the environment keeps the quoting rules
+    # in one place and lets zizmor prove there is no template expansion in any
+    # `run:` block here.
+    env:
+      SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -875,7 +901,7 @@ jobs:
         run: |
           code=0
           bun scripts/smoke-archive-2026.mjs \
-            --site-url=${{ vars.NEXT_PUBLIC_SITE_URL }} \
+            --site-url="$SITE_URL" \
             --block-only \
             --summary-path="$GITHUB_STEP_SUMMARY" || code=$?
           # Each Actions step gets its own summary file, so a later step cannot
@@ -893,7 +919,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-        run: bun scripts/check-vercel-deploy.mjs --sha=${{ github.sha }} --out=vercel-logs --site-url=${{ vars.NEXT_PUBLIC_SITE_URL }}
+        run: bun scripts/check-vercel-deploy.mjs --sha=${{ github.sha }} --out=vercel-logs --site-url="$SITE_URL"
 
       # READY proves the build compiled; it says nothing about page content.
       # Run the same payload-boundary gate the manual deploy workflow runs, but
@@ -911,7 +937,7 @@ jobs:
         run: |
           code=0
           bun scripts/smoke-archive-2026.mjs \
-            --site-url=${{ vars.NEXT_PUBLIC_SITE_URL }} \
+            --site-url="$SITE_URL" \
             --expect-sha=${{ github.sha }} \
             --summary-path="$GITHUB_STEP_SUMMARY" || code=$?
           if [ "$code" -eq 2 ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then

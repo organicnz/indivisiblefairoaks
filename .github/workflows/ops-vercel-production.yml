@@ -133,13 +133,14 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          COMMIT_SHA: ${{ steps.commit.outputs.sha }}
         run: |
           set -euo pipefail
           bun --bun node_modules/.bin/vercel deploy \
             --prod \
             --force \
             --yes \
-            --meta githubCommitSha="${{ steps.commit.outputs.sha }}" \
+            --meta githubCommitSha="$COMMIT_SHA" \
             --meta githubCommitRef=main \
             2>&1 | tee vercel-deploy.log
           url=$(grep -oE 'https://[a-z0-9-]+\.vercel\.app' vercel-deploy.log | tail -1)
@@ -151,9 +152,10 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
         run: |
           bun --bun node_modules/.bin/vercel alias set \
-            "${{ steps.deploy.outputs.url }}" \
+            "$DEPLOY_URL" \
             test.indivisiblefairoaks.org \
             --scope organicnz2222 \
             --non-interactive \

@@ -87,13 +87,14 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          COMMIT_SHA: ${{ steps.commit.outputs.sha }}
         run: |
           set -euo pipefail
           bun --bun node_modules/.bin/vercel deploy \
             --prod \
             --force \
             --yes \
-            --meta githubCommitSha="${{ steps.commit.outputs.sha }}" \
+            --meta githubCommitSha="$COMMIT_SHA" \
             --meta githubCommitRef=main \
             2>&1 | tee vercel-deploy.log
           url=$(grep -oE 'https://[a-z0-9-]+\.vercel\.app' vercel-deploy.log | tail -1)
@@ -109,9 +110,10 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
         run: |
           bun --bun node_modules/.bin/vercel alias set \
-            "${{ steps.deploy.outputs.url }}" \
+            "$DEPLOY_URL" \
             test.indivisiblefairoaks.org \
             --scope organicnz2222 \
             --non-interactive \
@@ -122,11 +124,13 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          COMMIT_SHA: ${{ steps.commit.outputs.sha }}
+          SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
         run: |
           bun scripts/check-vercel-deploy.mjs \
-            --sha=${{ steps.commit.outputs.sha }} \
+            --sha="$COMMIT_SHA" \
             --out=vercel-logs \
-            --site-url=${{ vars.NEXT_PUBLIC_SITE_URL }}
+            --site-url="$SITE_URL"
 
       # The step above proves the deployment is READY and that the host serves a
       # healthy app. It does not prove the host serves *this* build: the alias
@@ -154,9 +158,11 @@ jobs:
       # its four document links on the live host, and prove /voter-info carries
       # none of it. Runs after the SHA assertion so a stale alias cannot pass.
       - name: Smoke-check the 2026 archive and the /voter-info boundary
+        env:
+          SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
         run: |
           bun scripts/smoke-archive-2026.mjs \
-            --site-url=${{ vars.NEXT_PUBLIC_SITE_URL }}
+            --site-url="$SITE_URL"
 
       - name: List production environment variable names
         if: always()
@@ -189,9 +195,10 @@ jobs:
         if: always() && steps.deploy.outputs.url != ''
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
         run: |
           bun --bun node_modules/.bin/vercel logs \
-            --deployment "${{ steps.deploy.outputs.url }}" \
+            --deployment "$DEPLOY_URL" \
             --since 20m --limit 50 --json --non-interactive \
             --scope organicnz2222 --token="$VERCEL_TOKEN" > runtime-logs.txt 2>&1 || true
           head -c 20000 runtime-logs.txt

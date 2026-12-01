@@ -25,9 +25,15 @@ name: Schema checks (trusted)
 # event coverage, the merged-migration copy, the ordering and the credential
 # boundary.
 on:
+  # zizmor: ignore[dangerous-triggers] — the tokenless half is data-only: it
+  # reads the merge commit's `supabase/migrations` directory and runs the base
+  # branch's scripts, never the PR's code. The header above is the boundary.
   pull_request_target:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
+  # zizmor: ignore[dangerous-triggers] — this half only runs after the
+  # `Supabase` workflow succeeds on main, and checks out that run's head SHA
+  # for a database that has already been migrated.
   workflow_run:
     workflows: [Supabase]
     types: [completed]
@@ -66,7 +72,7 @@ jobs:
           persist-credentials: false
           # Required for a fork's merge ref under `pull_request_target`.
           # The checkout is data-only: sparse migrations, no PR script run.
-          allow-unsafe-pr-checkout: true
+          allow-unsafe-pr-checkout: true # zizmor: ignore[unsafe-checkout] — migrations are data
 
       # The base commit: the exact code already reviewed and merged. Every
       # process runs from here. A PR cannot rewrite the checker.

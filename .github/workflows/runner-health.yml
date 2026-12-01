@@ -18,10 +18,6 @@ name: Runner Health
 # check, which still reports each such slot as unverified.
 permissions:
   contents: read
-  # The wedged in-progress run cancellation step needs this.
-  actions: write
-  # Only for the outage-issue steps below.
-  issues: write
 
 on:
   schedule:
@@ -50,6 +46,16 @@ concurrency:
 jobs:
   check-runners:
     name: Verify pool registration
+    # Only this job writes. The probe jobs on other hosts are read-only HTTPS
+    # probes, so a workflow-level grant gave every one of them the ability to
+    # cancel runs and open issues. zizmor reports that as excessive permissions;
+    # keep the grant on the one job that uses it.
+    permissions:
+      contents: read
+      # The wedged in-progress run cancellation step needs this.
+      actions: write
+      # Only for the outage-issue steps below.
+      issues: write
     # workflow_dispatch may pin the discovery host when one host is deliberately
     # unhealthy. Scheduled runs use any healthy pool host.
     runs-on: ${{ (github.event.inputs.check_runner != null && github.event.inputs.check_runner != '') && fromJSON(format('["self-hosted","linux","{0}"]', github.event.inputs.check_runner)) || fromJSON('["self-hosted","linux"]') }}

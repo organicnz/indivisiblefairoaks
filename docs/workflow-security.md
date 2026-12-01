@@ -1,0 +1,110 @@
+# Workflow security
+
+> The `.github/workflows` directory is executable infrastructure: a workflow can
+> be made to run text a pull request controls. This page is the gate that
+> watches it, the findings it fixed, and the one way to silence it.
+
+## The gate
+
+```bash
+bun run check:workflows
+```
+
+`scripts/check-workflows-security.mjs` runs [zizmor](https://docs.zizmor.sh/),
+the static analyser for GitHub Actions, over `.github/workflows`. It runs in the
+`Lint & Types` job after the workflow YAML/action-pinning check, and it is
+blocking.
+
+It is deliberately not a marketplace action:
+
+- **Pinned.** zizmor is `1.33.1`, and each platform's release archive is checked
+  against a SHA-256 recorded in the script. Bumping the version means replacing
+  all four digests in the same commit.
+- **No Python, no container.** The release binary is downloaded from zizmor's
+  own GitHub release and extracted with `tar`. The action wrapper needs
+  `python3` and `pip`; this repository's self-hosted runner image does not
+  guarantee either.
+- **Offline.** Online audits need a GitHub token and the API. The same command
+  then means different things on a fork PR, a workstation and the runner. The
+  offline rule set covers template injection, dangerous triggers, excessive
+  permissions, credential persistence, cache poisoning and unpinned refs, which
+  is the surface this repository actually has.
+- **Fail-closed on provisioning.** If the archive cannot be fetched or does not
+  match its digest, the step fails. A security gate that reports green because
+  it could not obtain its analyser is a control that measures nothing.
+
+The binary is cached under the system temp directory for the life of the job, so
+the normal case downloads once. The version string is the cache stamp: a cached
+binary that does not report `zizmor 1.33.1` is discarded rather than trusted.
+
+## What the first run found, and what happened to it
+
+The initial audit on 2026-12-01 reported **20 findings: 17 fixed, 3 suppressed
+with a reason**. No finding was fixed by lowering the rule set.
+
+| Rule | Findings | Resolution |
+|---|---:|---|
+| `template-injection` | 15 | Fixed by passing the value through `env:` and expanding `$NAME` in the shell. Two were high confidence: `github.base_ref` in `ci.yml`'s change-scope job. The rest were `vars.NEXT_PUBLIC_SITE_URL` and `steps.*.outputs` in the Vercel and Supabase workflows. |
+| `excessive-permissions` | 2 | Fixed: `runner-health.yml` had `actions: write` and `issues: write` at workflow level, so every probe job inherited them. Both grants moved to the one `check-runners` job that uses them. |
+| `dangerous-triggers` | 2 | Suppressed in `schema-check-trusted.yml`, which is the workflow whose header explains why: the `pull_request_target` half is data-only and runs base-branch scripts, and the `workflow_run` half starts only after `Supabase` succeeds on `main`. |
+| `unsafe-checkout` | 1 | Suppressed at `allow-unsafe-pr-checkout`, which is required to read a fork's merge ref. The checkout is sparse (`supabase/migrations`) and executes nothing from it. |
+
+The 15 template-injection findings were not all equally dangerous, but the fix
+is the same and cheap: a shell variable cannot become shell syntax. The rule
+does not need a severity judgement at review time if the boundary is uniform.
+
+## Suppressing a finding
+
+There is exactly one mechanism, and it is local to the construct:
+
+```yaml
+# zizmor: ignore[dangerous-triggers] — why this trigger is deliberate here
+some_trigger:
+```
+
+or, on a value:
+
+```yaml
+allow-unsafe-pr-checkout: true # zizmor: ignore[unsafe-checkout] — why
+```
+
+Rules:
+
+1. **A reason is mandatory.** "It was noisy" is not a reason. Name the boundary
+   that makes the construct safe (what is checked out, what runs, what token is
+   present).
+2. **Suppress the exact line, not the rule.** The marker goes on the finding's
+   line, or the line immediately above it. Never disable an audit for the whole
+   repository.
+3. **Never hide a rule.** Do not add a blanket ignore, a config that disables an
+   audit, or a lower `--min-severity`. If a new finding is a false positive, say
+   so in the ignore comment; the next reader can then check the claim.
+4. **The suppression is reviewed like code.** A `zizmor` ignore on a new
+   workflow is the security decision, so it belongs in the diff and in review.
+
+To see what the suppressions are hiding, run zizmor with `--no-ignores` using
+the same pinned binary. The script deliberately takes no flags: the gate in CI
+has one meaning, and auditing through the suppressions is a separate, manual
+question.
+
+## Updating the pin
+
+1. Pick the release and download all four archives:
+   `zizmor-{aarch64,x86_64}-{apple-darwin,unknown-linux-gnu}.tar.gz` from
+   `https://github.com/zizmorcore/zizmor/releases`.
+2. `shasum -a 256` each one and replace `ZIZMOR_VERSION`, the four asset names
+   and the four `sha256` values in `scripts/check-workflows-security.mjs`.
+3. Run `bun run check:workflows` locally. A new rule will show up as a new
+   finding; fix it or suppress it with a reason before shipping the bump.
+4. Push and confirm the `Lint & Types` step passes on the runner. The runner is
+   ARM64 Linux, so it exercises the `linux-arm64` archive that a developer Mac
+   cannot.
+
+## Related gates
+
+| Question | Gate |
+|---|---|
+| Does the workflow parse? | `bun scripts/hooks/workflow-yaml.mjs .github/workflows/*.yml` |
+| Is every `uses:` a full commit SHA? | same script, `scripts/hooks/action-pinning.mjs` |
+| Can the workflow be made to execute attacker-controlled text? | `bun run check:workflows` (this page) |
+| Does the workflow reference a secret/variable that does not exist? | `bun scripts/check-ci-env.mjs` |

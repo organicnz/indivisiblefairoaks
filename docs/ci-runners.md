@@ -1202,6 +1202,7 @@ queue long.
 | documentation claims | `bun scripts/check-doc-claims.mjs` — guards, baseline, spec counts |
 | suppression ratchet | pre-push, baseline 31 |
 | lint | `bun run lint:check` |
+| workflow security | `bun run check:workflows` — pinned zizmor, offline |
 | unit + coverage | `bun run test:coverage` — full suite, per-file thresholds |
 | types | `bun --bun tsrs --noEmit` |
 | production build | `NEXT_E2E_BUILD=true bun run build` |
