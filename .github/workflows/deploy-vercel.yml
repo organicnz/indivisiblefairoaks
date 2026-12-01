@@ -98,7 +98,12 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    name: Deploy ${{ inputs.sha || 'main HEAD' }} without build cache
+    # A static name on purpose. A job name is evaluated when the workflow is
+    # parsed, before a dispatch's `inputs` exist, so `${{ inputs.sha || … }}`
+    # here renders as literal template text in the run list. The resolved
+    # commit is in the resolve job's summary, the step logs and the artifact
+    # name, which is where it is actually useful.
+    name: Deploy production without the build cache
     needs: resolve
     if: ${{ !inputs.resolve_only }}
     runs-on: ubuntu-latest
