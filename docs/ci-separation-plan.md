@@ -260,11 +260,19 @@ merges.
 ### When the fleet is healthy, enable with exactly:
 
 - `Lint & Types` (`ci.yml` → `lint`)
+- `Dependency vulnerabilities` (`ci.yml` → `security`)
 - `Tests & Coverage` (`ci.yml` → `test`)
 - `Schema checks (PR)` (`ci.yml` → `schema-pr-checks`)
 - `Migration History` (`schema-check-trusted.yml` → `schema`)
 
 **Not** `Next.js Build` — see §3.
+
+`Dependency vulnerabilities` is listed by name because it left `lint` in
+`6563e114`. It consults a live advisory database, so it can red a run with no
+code change, and while it was a step inside `Lint & Types` that red also
+skipped the build and every e2e shard. A required check is required by its own
+name, so requiring `Lint & Types` alone would leave the advisory gate
+non-blocking — a control that reports success while measuring nothing.
 
 ---
 
@@ -283,8 +291,9 @@ merges.
 ## 8. Resulting shape
 
 ```
-PR          →  ci.yml         [ours]  lint · typecheck · unit+coverage
-                              →  schema-pr-checks (token-free)             ← REQUIRED
+PR          →  ci.yml         [ours]  lint · typecheck · unit+coverage   ← REQUIRED
+                              →  security   advisory ratchet             ← REQUIRED
+                              →  schema-pr-checks (token-free)           ← REQUIRED
            →  schema-check-trusted.yml [ours]  Migration History      ← REQUIRED
            →  build · e2e                             ← fixture, not a gate
 
