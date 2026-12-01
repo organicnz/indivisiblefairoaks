@@ -749,7 +749,21 @@ jobs:
         # dependency, so `bunx` would resolve it from the registry and run a
         # different version than the lockfile pins. `bun <file>` runs the
         # installed CLI on Bun's runtime, so the job needs no project Node.
-        run: bun node_modules/@playwright/test/cli.js install --with-deps chromium
+        #
+        # One bounded retry, because this step provisions the machine instead
+        # of testing the commit. Run 46733418744 shard 4/4 failed here while
+        # shards 1-3 installed cleanly, with `E: Unable to locate package
+        # fonts-wqy-zenhei` (and two other font packages) from an apt index
+        # caught mid-rollout. `install-deps` runs `apt-get update` itself, so a
+        # retry re-reads the index rather than repeating a stale read. A
+        # second failure still fails the job: a retry that hid a real
+        # inability to provision would be a gate that never fires.
+        run: |
+          if ! bun node_modules/@playwright/test/cli.js install --with-deps chromium; then
+            echo "::warning::Playwright browser install failed; retrying once against a refreshed apt index."
+            sleep 5
+            bun node_modules/@playwright/test/cli.js install --with-deps chromium
+          fi
 
       - name: Run E2E tests
         # Draft PRs run a fast smoke subset for iteration signal; ready PRs and
