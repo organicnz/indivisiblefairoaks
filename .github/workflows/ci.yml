@@ -248,11 +248,10 @@ jobs:
     runs-on: ubuntu-24.04-arm
     needs: [changes]
     if: needs.changes.outputs.runtime == 'true'
-    # Generous headroom for a hosted runner: a cold `bun install` plus the
-    # native toolchain setup is minutes, and the old self-hosted fleet could
-    # take ~13 minutes to install alone. The type check itself is sub-second.
-    # The ceiling is not a performance target; it only bounds a wedged job.
-    timeout-minutes: 120
+    # 45 minutes absorbs a cold `bun install` plus native toolchain setup and
+    # still bounds a wedged job. The lint itself is under a minute on the
+    # hosted image, so the old 120-minute fleet-era ceiling is no longer useful.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

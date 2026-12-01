@@ -130,6 +130,16 @@ function hostedCheckIn(step: WorkflowStep): string | undefined {
   return HOSTED_CHECKS.find((script) => step.run?.includes(script));
 }
 
+/** Literal runner labels; a dynamic expression is not a label. */
+function runnerLabels(job: WorkflowJob | undefined): string[] {
+  const runsOn = job?.['runs-on'];
+  if (typeof runsOn === 'string') return [runsOn];
+  if (Array.isArray(runsOn)) {
+    return runsOn.filter((label): label is string => typeof label === 'string');
+  }
+  return [];
+}
+
 const workflowFiles: string[] = [];
 for await (const file of new Bun.Glob('*.{yml,yaml}').scan({ cwd: WORKFLOW_DIR })) {
   workflowFiles.push(file);
@@ -242,5 +252,49 @@ describe('CI gate wiring', () => {
     expect(tokenSteps.map(({ step }) => hostedCheckIn(step)).sort()).toEqual(
       [...HOSTED_CHECKS].sort()
     );
+  });
+
+  it('runs only the fleet probe on self-hosted capacity', () => {
+    const selfHosted = workflows
+      .filter(({ workflow }) =>
+        Object.values(workflow.jobs ?? {}).some((job) => runnerLabels(job).includes('self-hosted'))
+      )
+      .map(({ file }) => file);
+    expect(selfHosted, 'a delivery job still requires the empty fleet').toEqual([
+      'runner-health.yml',
+    ]);
+
+    const ci = workflows.find(({ file }) => file === 'ci.yml');
+    if (!ci) throw new Error('ci.yml must exist');
+
+    const jobs = Object.entries(ci.workflow.jobs ?? {});
+    const lint = jobs.find(([id]) => id === 'lint')?.[1];
+    expect(runnerLabels(lint), 'the linux-arm64 job must run on the ARM64 image').toEqual([
+      'ubuntu-24.04-arm',
+    ]);
+
+    for (const [id, job] of jobs) {
+      if (id === 'lint') continue;
+      expect(runnerLabels(job), `ci.yml:${id} must use the standard hosted image`).toEqual([
+        'ubuntu-latest',
+      ]);
+    }
+  });
+
+  it('keeps current runner docs aligned with the hosted topology', async () => {
+    const retired = /\b(?:frontend-runner|backend-runner)\b/;
+    for (const file of [
+      'README.md',
+      'docs/DELIVERABLES_SUMMARY.md',
+      'docs/ci-separation-plan.md',
+    ]) {
+      const text = await Bun.file(`${ROOT}/${file}`).text();
+      expect(text, `${file} still names a retired runner label`).not.toMatch(retired);
+    }
+
+    const readme = await Bun.file(`${ROOT}/README.md`).text();
+    expect(readme).toContain('ubuntu-24.04-arm');
+    expect(readme).toContain('ubuntu-latest');
+    expect(readme).toMatch(/GitHub-hosted/);
   });
 });

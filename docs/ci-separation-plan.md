@@ -181,9 +181,11 @@ constituents. `AGENTS.md` already documents that hazard.
 
 ## 4. Runner Health alerting
 
-Self-hosted-only is repo policy (`runner-health.yml:28`, `walle-refresh.yml:17`),
-and `:31` already treats "queued" as the signal. Both constraints were
-respected — the fix is **reach**, not relocation.
+`runner-health.yml` remains self-hosted because it probes the fleet itself;
+every delivery workflow, including `walle-refresh.yml`, now runs on
+GitHub-hosted runners. See [`docs/ci-runners.md`](./ci-runners.md).
+`runner-health.yml` already treats "queued" as the signal, so the fix here is
+**reach**, not relocation.
 
 A red workflow is not an alert. Nobody opens the Actions tab to confirm a
 30-minute cron is still red, which is what happened on 2026-10-05: the container

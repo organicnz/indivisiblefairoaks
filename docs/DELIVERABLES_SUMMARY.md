@@ -1,5 +1,10 @@
 # DELIVERABLES SUMMARY — Indivisible Fair Oaks
 
+> Historical delivery snapshot. The runner table and CI/CD section reflect the
+> current hosted topology; the test, coverage and product counts below are from
+> the phase when this file was written. Current policy lives in
+> [`docs/ci-runners.md`](./ci-runners.md), and current counts come from CI.
+
 ## Edge Functions ✅
 All 5 Supabase edge functions are deployed and verifiable:
 - `health` — liveness probe with DB status check
@@ -10,16 +15,16 @@ All 5 Supabase edge functions are deployed and verifiable:
 
 Shared modules: `_shared/spam.ts`, `_shared/shipping.ts`
 
-## Self-Hosted Runner Workflows ✅ (3/3)
+## Runner Workflows ✅
 | Workflow | Runner | Purpose |
 |---|---|---|
-| `.github/workflows/ci.yml` | `frontend-runner` | Lint, types, tests, build, E2E, Vercel deploy |
-| `.github/workflows/runner-health.yml` | `backend-runner` | Runner health monitoring, smoke tests |
-| `.github/workflows/supabase.yml` | `backend-runner` | **Dedicated SB delivery** — edge functions + migrations + verification |
+| `.github/workflows/ci.yml` | `ubuntu-24.04-arm` (`Lint & Types`), `ubuntu-latest` (all other jobs) | Lint, types, tests, build, E2E, Vercel observation |
+| `.github/workflows/runner-health.yml` | `[self-hosted, linux]` | Runner health monitoring; queues while the fleet is empty |
+| `.github/workflows/supabase.yml` | `ubuntu-latest` | **Dedicated SB delivery** — edge functions + migrations + verification |
 
 Canonical project: https://supabase.com/dashboard/project/<project-ref>/
 
-## E2E Test Coverage ✅ (15 files, 163 tests passing)
+## E2E Test Coverage ✅ (historical snapshot: 15 files, 163 tests passing)
 - `edge-functions.spec.ts` — proves all 5 functions deployed (4xx=alive, 404=not deployed)
 - `contact.spec.ts` — delivery status, sender copy, honeypot protection
 - `cart-checkout.spec.ts` — cart flow, add-to-bag, checkout with real products
@@ -39,7 +44,7 @@ Delivery jobs run on GitHub-hosted runners: `ubuntu-latest` (x64), with
 is the only self-hosted workflow and probes the fleet itself; see
 [`docs/ci-runners.md`](./ci-runners.md).
 
-## Code Quality ✅
+## Code Quality ✅ (historical counts)
 - 163 tests passing across 15 test files
 - Coverage: 95.55% (threshold: 90%)
 - Lint: 0 errors, 5 warnings (pre-existing)
