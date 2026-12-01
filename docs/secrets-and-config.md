@@ -371,8 +371,10 @@ orphans stand as listed.
 
 ### And — the blind spot
 
-`GH_AUDIT_TOKEN` (fine-grained PAT, scoped to `Actions → Secrets: read`) is
-**optional**, and without it the two GitHub stores report UNKNOWN on every run.
+`GH_AUDIT_TOKEN` (fine-grained PAT, scoped to `Actions → Secrets: read` and
+`Administration: read` — the second is what lets the security-settings probe read
+`security_and_analysis`) is **optional**, and without it the two GitHub stores
+and the repository security settings report UNKNOWN on every run.
 That is a correct outcome rather than a pass, but it means the audit is half blind
 — and half-blind is how the drift above went unnoticed. Add it to close the loop.
 
