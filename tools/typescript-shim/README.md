@@ -30,7 +30,7 @@ It then runs that binary twice:
 
 ## The shim is only a launcher
 
-`tsrs` 7.1.0-beta.tsrs4 implements `--showConfig` natively, including the
+`tsrs` 7.1.0-beta.tsrs7 implements `--showConfig` natively, including the
 merged tsconfig chain, the compiler defaults, and the expanded file list.
 Every argument is forwarded unchanged to the native binary.
 

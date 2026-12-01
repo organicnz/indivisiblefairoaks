@@ -64,4 +64,20 @@ export async function gotoHydrated(page: Page, path: string): Promise<void> {
     undefined,
     { timeout: 20_000 }
   );
+  // The router boots before React hydrates. A click dispatched in that window
+  // is swallowed: the mobile drawer test failed that way after a cold build on
+  // 2026-12-01, then passed in 375 ms on retry. React 19 marks the hydrated root
+  // with an internal `__reactFiber$` / `__reactProps$` property; waiting for it
+  // on `document.documentElement` makes every click-driven test deterministic
+  // without a sleep, and it is the root marker rather than one component's.
+  await page.waitForFunction(
+    () => {
+      const root = document.documentElement;
+      return Object.keys(root).some(
+        (key) => key.startsWith('__reactFiber$') || key.startsWith('__reactProps$')
+      );
+    },
+    undefined,
+    { timeout: 20_000 }
+  );
 }

@@ -65,7 +65,7 @@ workflows, pre-commit hooks, and npm scripts exclusively run `tsrs`
 compiler divergence, provides sub-second diagnostics with 70% lower memory,
 and runs identically in local development and CI runners.
 
-**`tsrs` is pinned exactly, and it is the newest release.** `7.1.0-beta.tsrs3`
+**`tsrs` is pinned exactly, and it is the newest release.** `7.1.0-beta.tsrs7`
 was verified three ways — the npm `latest` dist-tag, the publish-time-sorted
 version list, and the GitHub release list — because there is **no canary or
 beta dist-tag for `tsrs`**, only `latest` and a 2024 `snapshot`. The channel
@@ -84,6 +84,36 @@ comments, which suppress the error whatever its code), so the difference never
 reaches a decision. The reference implementation this was measured against
 (`typescript@7.1.0-beta`, the Go `tsc`) is no longer in the tree — see below —
 but the difference is a property of the two ports, not of the comparison.
+
+### React Compiler runs natively in Turbopack
+
+`next.config.ts` enables `reactCompiler: { panicThreshold: 'all_errors' }` and
+`experimental.turbopackRustReactCompiler: true`. The compiler memoizes client
+components at build time, and the Rust port runs inside Turbopack rather than
+sending each file through Babel.
+
+Measured on this repository (clean `.next`, darwin-arm64, Bun 1.4.4, one cold
+run each — the timing is indicative, not a benchmark): the production build
+went from 16s to 13s, client JavaScript from 5.79 MB to 6.14 MB raw (+6%, 104
+to 109 files), and the build with the compiler passed the compiled Playwright
+suite (124 passed, 12 intentional skips) and the compiler-independent unit
+suite (384 files / 5,478 tests). 64 client chunks contain the React Compiler
+memo-cache sentinel. The size cost is accepted because the compiler removes
+manual memoization work from the interactive editor surfaces. Re-measure both
+sides before changing the flag.
+
+`panicThreshold: 'all_errors'` makes a compiler error panic the build. It is
+not a universal optimization gate: a local probe of a conditional hook and of a
+prop mutation both built successfully and produced no memo-cache sentinel, so
+Rules-of-React bailouts can still be skipped. The compiler also skips files the
+fast check says need no transform. The compiled e2e suite is the behavioral
+check, not the presence of the flag.
+
+The Rust path is experimental and only works with Turbopack. It has a known
+dev-only Fast Refresh memo-cache reset gap (vercel/next.js#100085); production
+builds are unaffected. The 12 skipped e2e tests are the credential-gated
+admin/MFA suites, so the editor/CRM compiler behavior on those surfaces is
+unit-covered but not browser-covered until their accounts are configured.
 
 ### The `typescript` package is a shim, and the build type-checks with `tsrs`
 
@@ -106,36 +136,24 @@ const tscBin = typeof packageJson.bin === 'string'
     Object.entries(packageJson.bin ?? {}).find(([name]) => /^tsc\d+$/.test(name))?.[1])
 ```
 
-It then runs that binary **twice**, and the second call is not the one that
-is hard:
+It then runs that binary **twice**; `tsrs` implements both calls natively:
 
 | Call | Purpose | Answered by |
 |---|---|---|
-| `tsc --showConfig --project <tsconfig> --pretty false` | parsed as **JSON**, to read `compilerOptions.incremental` and `.composite` | the shim |
+| `tsc --showConfig --project <tsconfig> --pretty false` | parsed as **JSON**, to read `compilerOptions.incremental` and `.composite` | `tsrs`, natively |
 | `tsc --project <tsconfig> --noEmit --declarationMap false --emitDeclarationOnly false` | the actual type check | `tsrs`, natively |
 
-`tsrs` implements the second call natively. It does **not** implement the
-first — it exits 5 with `error: --showConfig is not supported by tsrs.` — and
-Next.js treats a non-zero exit from that call as a hard failure:
+`tsrs` reports the computed configuration for `--showConfig` — the merged
+chain, the compiler defaults filled in, and the file list expanded — so the
+build's configuration view and its diagnostics come from the same compiler.
+The shim does not parse or merge configuration. It resolves the native binary
+through `tsrs`'s own resolver (platform, musl vs glibc, and the `TSRS_BINARY`
+override) and forwards every argument unchanged.
 
-```ts
-if (result.exitCode !== 0) {
-  throw new Error(/* ... */)
-}
-```
-
-So the shim answers `--showConfig` itself and forwards everything else to the
-native Rust binary, which `tsrs`'s own resolver locates (it knows the platform,
-distinguishes musl from glibc on Linux, and honours a `TSRS_BINARY` override).
-The shim deliberately reuses that resolver rather than carrying a second copy
-of the platform table, so the two cannot drift.
-
-**The `--showConfig` answer is not `tsc --showConfig`, and it says so.**
-`tsc` reports the *computed* configuration: the merged chain, the compiler's
-defaults filled in, and the `files`/`include` globs expanded. The shim reports
-the merged tsconfig chain **as declared**. Next.js reads two booleans out of
-it and both are answered faithfully; the output carries a `_tsrsShim` marker
-so that a human reading the JSON is not misled.
+Older `tsrs` releases did not implement `--showConfig`; a previous version of
+the shim answered that call with a JSONC parser and tsconfig merger. That code
+is gone. Keeping it would mean maintaining a second, subtly different view of
+the project's configuration next to the compiler that actually checks it.
 
 **The shim has no `exports` field, on purpose.** Next.js resolves
 `typescript/package.json` with `resolveFrom`, and a package whose `exports`
@@ -156,11 +174,6 @@ Node.js, so this is toolchain consolidation rather than runtime removal — the
 "no Node.js anywhere" claim was already true without it. What it buys is one
 compiler instead of two, a build-time check at Rust speed, and one fewer
 implementation to keep in step with the language.
-
-**One thing to know if `tsrs` ever implements `--showConfig`:** the shim
-should delegate to it and lose the JSONC parsing. That is the shape of the
-debt, and it is the reason the shim is small and marked as a shim rather
-than presented as a compiler.
 
 **`bunfig.toml` runs package.json scripts on Bun's own shell**, not the
 system `sh`. Bun's shell is a real shell with its own parser — cross-platform

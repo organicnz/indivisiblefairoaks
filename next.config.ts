@@ -87,6 +87,10 @@ const securityHeaders = [
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'X-Frame-Options', value: 'DENY' },
+  // Isolate this origin's browsing-context group. External links open in new
+  // tabs with rel="noopener" and there is no OAuth popup flow, so no legitimate
+  // window.opener relationship is severed. The print window is same-origin.
+  { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   {
     key: 'Permissions-Policy',
@@ -150,6 +154,11 @@ const isE2EBuild = process.env.NEXT_E2E_BUILD === 'true';
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // React Compiler memoizes components at build time. The native Rust port runs
+  // inside Turbopack instead of round-tripping every file through Babel, so the
+  // optimization does not cost a second build pipeline. `all_errors` makes a
+  // compiler error panic the build; Rules-of-React bailouts can still be skipped.
+  reactCompiler: { panicThreshold: 'all_errors' },
   // What `/api/health` reports as the running artifact. Both are computed when
   // this config is evaluated at build time and inlined into the server bundle,
   // so they describe the build that is serving rather than the process that
@@ -192,6 +201,7 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: isE2EBuild,
   },
   experimental: {
+    turbopackRustReactCompiler: true,
     exposeTestingApiInProductionBuild: isE2EBuild,
     ...(isE2EBuild
       ? {

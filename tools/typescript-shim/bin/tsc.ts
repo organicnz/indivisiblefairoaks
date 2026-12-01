@@ -17,7 +17,7 @@
  *
  * ## This is a launcher, not a second implementation
  *
- * `tsrs` 7.1.0-beta.tsrs4 implements both calls Next.js makes:
+ * `tsrs` 7.1.0-beta.tsrs7 implements both calls Next.js makes:
  *
  *   1. `tsc --showConfig --project <tsconfig> --pretty false`, whose JSON
  *      Next.js reads to decide whether the project is incremental.

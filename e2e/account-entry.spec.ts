@@ -28,6 +28,8 @@ test.describe('navbar account entry', () => {
     await gotoHydrated(page, '/');
 
     await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    // The open dialog marks the header inert, so the trigger is intentionally
+    // outside the accessibility tree here; assert the drawer's own account link.
     const account = page.getByRole('link', { name: 'Sign in to your account' });
     await expect(account).toBeVisible();
     await expect(account).toHaveAttribute('href', '/login');
