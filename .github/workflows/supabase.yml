@@ -26,6 +26,12 @@ on:
       - 'scripts/gen-types.mjs'
       - 'scripts/check-supabase-types.mjs'
       - 'scripts/supabase-access-token.mjs'
+      # The `schedule` job runs these against the live project, and they are the
+      # only place an installed cron row is validated. Without them here, a
+      # change to the check or the seed ships unexercised.
+      - 'scripts/check-ice-scan-health.mjs'
+      - 'scripts/seed-ice-alert-cron.mjs'
+      - 'src/lib/ice-crawl-health.ts'
       - '.github/workflows/supabase.yml'
   workflow_dispatch:
 

@@ -59,9 +59,13 @@ const installOnly = args.includes('--install-only');
 // race it for no benefit.
 const skipAlerts = args.includes('--no-alerts') || installOnly;
 
-if (installOnly && trigger) {
-  console.error('--install-only verifies the installed schedule and cannot trigger a scan.');
-  console.error('Use --trigger on its own to wake the scanner.');
+// Both flags ask for the gate --install-only turns off, and a flag a tool does
+// not understand is not a failure — it is a request that silently did nothing.
+if (installOnly && (trigger || requireRuns)) {
+  console.error(
+    '--install-only verifies the installed schedule; --trigger and --require-runs ask it to gate on freshness.'
+  );
+  console.error('Use them on their own to wake the scanner and require fresh runs.');
   process.exit(1);
 }
 
@@ -159,8 +163,8 @@ function staleFailure(label, job) {
 
 const failures = [];
 const warnings = [];
-/** Freshness findings: hard failures for the watchdog, reported with an owner
- *  action under --install-only. */
+/** Stale approved-source schedules. Under --install-only the owner action
+ *  reports these instead, so they are not also printed as terse duplicates. */
 const stale = [];
 
 let health = null;
@@ -302,11 +306,13 @@ if (!edgeReadFailed) {
   lastDiscoveryAge = ageMinutes(health?.last_discovery_at);
   lastIntakeAge = ageMinutes(health?.last_intake_at);
 
+  // Computed only in watchdog mode: these have no owner-action equivalent, so
+  // --install-only does not report them at all.
   if (!installOnly && (requireRuns || trigger)) {
     if (lastFinishedAge === null) {
-      stale.push('no successful scan run has ever been recorded');
+      failures.push('no successful scan run has ever been recorded');
     } else if (lastFinishedAge > maxAgeMin) {
-      stale.push(
+      failures.push(
         `last successful scan is ${formatAgeMinutes(lastFinishedAge)} old (limit ${maxAgeMin}m)`
       );
     }
@@ -314,7 +320,7 @@ if (!edgeReadFailed) {
 
   if (!installOnly && (health?.pending_discoveries ?? 0) > 0) {
     if (lastIntakeAge === null || lastIntakeAge > intakeAgeMin) {
-      stale.push(
+      failures.push(
         `${health.pending_discoveries} pending discoveries and intake last finished ${formatAgeMinutes(
           lastIntakeAge
         )} ago`
@@ -339,9 +345,10 @@ if (!edgeReadFailed) {
   }
 }
 
-// Resolve freshness findings last, so every check above contributes.
+// Resolve the schedule findings last, so every check above contributes. In
+// install-only mode the owner action is the report; the terse duplicates would
+// say the same thing three times for one condition.
 if (installOnly) {
-  warnings.push(...stale);
   if (crawlEvaluation) warnings.push(...stalePipelineOwnerAction(crawlEvaluation));
 } else {
   failures.push(...stale);
