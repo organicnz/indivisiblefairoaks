@@ -1475,9 +1475,9 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   a role would still match, but do not add one. Seven heavy jobs are the one
   exception: the e2e build, the four e2e shards, `Tests & Coverage` and
   `Lint & Types` ask for `ram-4g`, a RAM grade on the fourth host
-  `pool-backend` (4 vCPU / 24 GiB); the three 887 MiB hosts cannot hold a
-  640 MiB unit gate or a 2.45 GiB e2e build. That is capacity, not an arch pin:
-  never write `ARM64` in a selector. Do not re-add an `X64`/`ARM64` token to pin
+  `pool-backend` (4 vCPU / 24 GiB). That is capacity, not an arch pin: never
+  write `ARM64` in a selector. The per-job reasons and measurements are in
+  [`docs/ci-runners.md`](./docs/ci-runners.md). Do not re-add an `X64`/`ARM64` token to pin
   any other job either: that is a single point of failure, and it is what took
   the pipeline down on 2026-10-05. `ci.yml`
   keeps the branch-scoped group with `cancel-in-progress: true` for pull

@@ -17,11 +17,12 @@ on:
 # were dropped from `runs-on` on 2026-11-24; the hosts still carry them, so
 # either spelling matches. The wait is queue depth against three slots.
 #
-# Seven jobs cannot fit those three 887 MiB hosts and ask for `ram-4g`
-# instead: the e2e build, the four e2e shards, `Tests & Coverage` and
-# `Lint & Types`. That label is carried by the fourth host, `pool-backend`
-# (4 vCPU / 24 GiB, ARM64), and it is a RAM grade rather than an arch pin —
-# never replace it with `ARM64`. See docs/ci-runners.md.
+# Seven heavy jobs ask for `ram-4g` instead: the e2e build, the four e2e
+# shards, `Tests & Coverage` and `Lint & Types`. That label is carried by the
+# fourth host, `pool-backend` (4 vCPU / 24 GiB, ARM64), and it is a RAM grade
+# rather than an arch pin — never replace it with `ARM64`. See
+# docs/ci-runners.md for the per-job reasons and measurements.
+#
 # The `X64` token used to be in that list; it was dropped 2026-10-05 so that
 # `personal-organicnz` (ARM64 Mac, idle) can take jobs while
 # `indivisiblefairoaks-runner-1` (X64 labels on ARM64 hardware, offline since

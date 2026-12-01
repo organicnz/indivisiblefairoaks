@@ -13,9 +13,11 @@ every one of them carries both `frontend-runner` and `backend-runner`, so the
 role split never separated capacity — it only implied a distinction that did
 not exist. The role labels were retired from `runs-on` on 2026-11-24; the hosts
 still carry them, so asking for a role would have matched the same three
-machines. Seven jobs cannot fit those hosts — the e2e build, the four e2e
-shards, `Tests & Coverage` and `Lint & Types` — and ask instead for `ram-4g`, a
-capability label carried by the fourth host, `pool-backend`. **Do not re-add an
+machines. Seven heavy jobs ask instead for `ram-4g`, a capability label carried
+by the fourth host, `pool-backend`: the e2e build (2.45 GiB peak) and the four
+e2e shards (1 GiB containers) do not fit the 887 MiB hosts, and
+`Tests & Coverage` / `Lint & Types` lost the wall clock there — the unit gate
+was cancelled at its 30-minute ceiling, and lint took 1m12s against 31s. **Do not re-add an
 arch token (`X64` or `ARM64`)**: `ram-4g` is a RAM grade, not an architecture
 pin, and an arch token is a single point of failure that took the whole
 pipeline down on 2026-10-05 when the only runner went offline mid-`tsc`.
@@ -34,8 +36,8 @@ host side, so it is collapsed here too.
 
 The fourth host, `pool-backend`, carries `self-hosted, Linux, pool-backend,
 ARM64` and the `ram-1g`–`ram-4g` capability grades. It is the only host that
-can hold the e2e shards and, since 2026-11-30, `Tests & Coverage` and
-`Lint & Types`. The `ram-*` labels are capability grades, not architecture
+can run the e2e build and shards, and since 2026-11-30 the unit gate and lint
+run there too. The `ram-*` labels are capability grades, not architecture
 pins — a selector asks for `ram-4g` and never for `ARM64`.
 
 **The wait is queue depth against the slots, not a label.** `ci.yml` keys
@@ -373,10 +375,12 @@ phase ran 00:03:41–00:18:41 (15m00s) for 10m54s of job time. Its artifacts
 parse to 89.3 / 91.3 / 78.1 / 79.8 s — 338.5 s for 123 passed and 16 skipped,
 0 unexpected, 0 flaky — a 1.08× heaviest-to-mean ratio, inside the 1.25× guard.
 
-The only red check on the three cited commits (`5e06ec34`, `3c034e47`,
-`799ab970`) is the external Vercel deployment: `HTTP 402` with
-`DEPLOYMENT_DISABLED`, a fair-use block outside this workflow. No CI job
-failed on any of those runs.
+Every repository job in `ci.yml` is green on `5e06ec34`, `3c034e47` and
+`799ab970`. The only red job in that workflow is `Vercel Deployment`: the
+external service answers `HTTP 402` with `DEPLOYMENT_DISABLED` (a fair-use
+block), which is not a repository check. The separate `Runner Health` workflow
+also failed on `3c034e47` at `Verify pool registration` on `pool-ghrunner-1`;
+that is fleet state, tracked by that workflow rather than here.
 
 **The partition is balanced for the pinned host, and that is a trade-off.**
 Shards 3 and 4 now carry 55 and 56 tests, because the cheap specs no longer have
@@ -393,7 +397,9 @@ where `load`-event waits and a single 42-scan a11y test dominated. On
 `pool-backend` those weights divided the suite 29 / 111 / 53 / 129 s — 4.4×
 between the lightest and the heaviest shard. The current table, measured per
 spec on the green run, is 90.4 / 78.8 / 76.4 / 76.4 s over 322 s of test time,
-with `a11y` and `ice-alerts` each alone in a shard.
+with `a11y` and `ice-alerts` each alone in a shard. The per-shard JSON totals
+run about 13 s higher because each shard pays 3–4 s of worker startup and
+setup-project time; the weights deliberately exclude it.
 
 `assertCostModel()` enforces that table at config load: every assigned spec
 must have a measured, positive weight, a shard may own at most one spec of

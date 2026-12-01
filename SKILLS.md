@@ -142,9 +142,9 @@ Project-specific context:
   `frontend-runner`, `backend-runner`, `X64`, or `ARM64`; the three ghrunner
   hosts each carry both role labels, so a role pin is a single point of failure.
   The one exception is `ram-4g`, a RAM grade on the fourth host `pool-backend`
-  (4 vCPU / 24 GiB), used by the e2e build, the four e2e shards, `Tests &
-  Coverage` and `Lint & Types` because the 887 MiB hosts cannot hold them.
-  `ram-4g` is capacity, not architecture.
+  (4 vCPU / 24 GiB), used by the seven heavy jobs; see
+  `docs/ci-runners.md` for the list and the per-job reasons. `ram-4g` is
+  capacity, not architecture.
 - Never switch a job to `ubuntu-latest`, add `actions/setup-node`, or add a V8
   `NODE_OPTIONS` heap cap. The jobs run on Bun, which ignores
   `--max-old-space-size`; the real controls are `experimental.cpus: 1` and

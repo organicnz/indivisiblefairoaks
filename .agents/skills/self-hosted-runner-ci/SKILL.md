@@ -23,10 +23,11 @@ contract; the doc is the authority when they disagree.
   one allowed exception.** Do not add a role label (`frontend-runner` /
   `backend-runner`) or an architecture token (`X64` / `ARM64`). All three
   starved hosts carry both role labels; the split never separated capacity, and
-  an arch pin is a single point of failure. The seven jobs that cannot fit
-  those hosts (`build-e2e-build`, the four e2e shards, `Tests & Coverage`,
-  `Lint & Types`) ask for `ram-4g`, a RAM grade on the fourth host
-  `pool-backend` (4 vCPU / 24 GiB). `ram-4g` is capacity, not architecture.
+  an arch pin is a single point of failure. Seven heavy jobs (`build-e2e-build`,
+  the four e2e shards, `Tests & Coverage`, `Lint & Types`) run on `ram-4g`, a
+  RAM grade on the fourth host `pool-backend` (4 vCPU / 24 GiB); the per-job
+  reasons and measurements are in `docs/ci-runners.md`. `ram-4g` is capacity,
+  not architecture.
 - **The general pool is three 887 MiB hosts, one runner slot each:**
   `ghrunner-1`, `ghrunner-2`, `ghrunner-3`; `pool-backend` is the fourth, and
   the only one that can hold the unit gate or a browser suite. Runners are
