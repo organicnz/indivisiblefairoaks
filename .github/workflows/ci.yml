@@ -750,18 +750,21 @@ jobs:
         # different version than the lockfile pins. `bun <file>` runs the
         # installed CLI on Bun's runtime, so the job needs no project Node.
         #
-        # One bounded retry, because this step provisions the machine instead
-        # of testing the commit. Run 46733418744 shard 4/4 failed here while
-        # shards 1-3 installed cleanly, with `E: Unable to locate package
-        # fonts-wqy-zenhei` (and two other font packages) from an apt index
-        # caught mid-rollout. `install-deps` runs `apt-get update` itself, so a
-        # retry re-reads the index rather than repeating a stale read. A
-        # second failure still fails the job: a retry that hid a real
-        # inability to provision would be a gate that never fires.
+        # One bounded retry, because this step provisions the machine rather
+        # than testing the commit. `install-deps` runs `apt-get update` on each
+        # attempt, so the retry covers the transient class — an apt lock held
+        # by the image's own startup, a 5xx or a truncated index from the
+        # archive — and not a package the image has genuinely dropped: run
+        # 46733418744 shard 4/4 stopped at `E: Unable to locate package
+        # fonts-wqy-zenhei` while the other three shards installed from the
+        # same commit, and that shard passed on the next run against a fresh
+        # runner. That class needs a new machine, which is what re-running the
+        # job gives; a second failure here still fails the job, so the retry
+        # cannot hide an inability to provision.
         run: |
           if ! bun node_modules/@playwright/test/cli.js install --with-deps chromium; then
-            echo "::warning::Playwright browser install failed; retrying once against a refreshed apt index."
-            sleep 5
+            echo "::warning::Playwright browser install failed; retrying once after a transient provisioning failure."
+            sleep 15
             bun node_modules/@playwright/test/cli.js install --with-deps chromium
           fi
 
