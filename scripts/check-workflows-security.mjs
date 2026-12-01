@@ -21,23 +21,32 @@
  * still covers the rules that matter for this repository, and it runs the same
  * way on a fork PR, a developer's Mac and the self-hosted runner.
  *
+ * Only an executable extracted from the digest-verified archive **in this run**
+ * is executed. The tarball may be cached, and is re-hashed on every use, but
+ * the extracted binary lives in a fresh `mkdtemp` directory and is deleted
+ * after the audit. A cached executable is never trusted: one that merely
+ * prints the right version string would otherwise make the gate report a clean
+ * audit it never ran.
+ *
  * A download failure is a **failure**, not a skip. A security gate that reports
  * green because it could not obtain its analyser is the fake control this
  * repository keeps warning about; the honest outcome is a red step naming the
- * fetch that broke. The cache under the system temp directory means the normal
- * case downloads once per job, not once per step.
+ * fetch that broke. A fetch is bounded at 30 seconds and retried three times,
+ * so a transient GitHub failure is distinguishable from a repository defect.
  *
  * Usage:
  *   bun scripts/check-workflows-security.mjs
  *   bun run check:workflows
  */
 
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const ZIZMOR_VERSION = '1.33.1';
 const RELEASE_BASE = `https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}`;
+const DOWNLOAD_TIMEOUT_MS = 30_000;
+const DOWNLOAD_ATTEMPTS = 3;
 
 /**
  * Release assets and their SHA-256. zizmor publishes no checksum file with its
@@ -75,9 +84,8 @@ if (!release) {
 }
 
 const repoRoot = join(import.meta.dir, '..');
-const cacheRoot = join(tmpdir(), 'zizmor', ZIZMOR_VERSION);
-const binaryPath = join(cacheRoot, 'zizmor');
-const tarballPath = join(cacheRoot, release.asset);
+const tarballDir = join(tmpdir(), 'zizmor', ZIZMOR_VERSION);
+const tarballPath = join(tarballDir, release.asset);
 
 async function sha256(path) {
   const hasher = new Bun.CryptoHasher('sha256');
@@ -85,7 +93,7 @@ async function sha256(path) {
   return hasher.digest('hex');
 }
 
-function zizmorVersion(path) {
+function binaryVersion(path) {
   try {
     const probe = Bun.spawnSync({
       cmd: [path, '--version'],
@@ -100,48 +108,40 @@ function zizmorVersion(path) {
 }
 
 async function download() {
-  mkdirSync(cacheRoot, { recursive: true });
+  mkdirSync(tarballDir, { recursive: true });
   const url = `${RELEASE_BASE}/${release.asset}`;
-  console.log(`↓  zizmor ${ZIZMOR_VERSION} (${release.asset})`);
-  const response = await fetch(url, { redirect: 'follow' });
-  if (!response.ok) {
-    throw new Error(`${url} answered HTTP ${response.status}`);
+  for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
+    const partial = `${tarballPath}.part`;
+    try {
+      console.log(
+        `↓  zizmor ${ZIZMOR_VERSION} (${release.asset}, attempt ${attempt}/${DOWNLOAD_ATTEMPTS})`
+      );
+      const response = await fetch(url, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      await Bun.write(partial, response);
+      renameSync(partial, tarballPath);
+      return;
+    } catch (error) {
+      rmSync(partial, { force: true });
+      if (attempt === DOWNLOAD_ATTEMPTS) throw error;
+      console.log(`… download failed (${error instanceof Error ? error.message : error}); retrying`);
+      await Bun.sleep(attempt * 1000);
+    }
   }
-  const partial = `${tarballPath}.part`;
-  await Bun.write(partial, response);
-  renameSync(partial, tarballPath);
 }
 
-function extract() {
-  const result = Bun.spawnSync({
-    cmd: ['tar', '-xzf', tarballPath, '-C', cacheRoot],
-    stdout: 'inherit',
-    stderr: 'inherit',
-  });
-  if (result.exitCode !== 0) {
-    throw new Error(`tar -xzf ${tarballPath} exited ${result.exitCode}`);
+async function ensureTarball() {
+  mkdirSync(tarballDir, { recursive: true });
+  if (existsSync(tarballPath) && (await sha256(tarballPath)) === release.sha256) {
+    return tarballPath;
   }
-  if (!existsSync(binaryPath)) {
-    throw new Error(`The ${release.asset} archive did not contain a zizmor binary.`);
-  }
-  chmodSync(binaryPath, 0o755);
-}
-
-async function ensureBinary() {
-  if (existsSync(binaryPath)) {
-    const version = zizmorVersion(binaryPath);
-    if (version === `zizmor ${ZIZMOR_VERSION}`) return binaryPath;
-    // A cached binary from a different pin (or a corrupt one) is replaced, not
-    // used: the version string is the stamp that says this cache is ours.
-    rmSync(binaryPath, { force: true });
-  }
-
-  mkdirSync(cacheRoot, { recursive: true });
-  if (existsSync(tarballPath)) {
-    const digest = await sha256(tarballPath);
-    if (digest !== release.sha256) rmSync(tarballPath, { force: true });
-  }
-  if (!existsSync(tarballPath)) await download();
+  // A cached archive that does not match the pin is deleted, not used. The
+  // next download is verified again before anything is extracted from it.
+  rmSync(tarballPath, { force: true });
+  await download();
 
   const digest = await sha256(tarballPath);
   if (digest !== release.sha256) {
@@ -151,37 +151,64 @@ async function ensureBinary() {
         `expected ${release.sha256}, got ${digest}. Refusing to run it.`
     );
   }
+  return tarballPath;
+}
 
-  extract();
-  const version = zizmorVersion(binaryPath);
+function extract(runRoot) {
+  const result = Bun.spawnSync({
+    cmd: ['tar', '-xzf', tarballPath, '-C', runRoot],
+    stdout: 'inherit',
+    stderr: 'inherit',
+  });
+  if (result.exitCode !== 0) {
+    throw new Error(`tar -xzf ${tarballPath} exited ${result.exitCode}`);
+  }
+  const binary = join(runRoot, 'zizmor');
+  if (!existsSync(binary)) {
+    throw new Error(`The ${release.asset} archive did not contain a zizmor binary.`);
+  }
+  chmodSync(binary, 0o755);
+
+  const version = binaryVersion(binary);
   if (version !== `zizmor ${ZIZMOR_VERSION}`) {
     throw new Error(`Expected zizmor ${ZIZMOR_VERSION}, but the binary reports ${version ?? 'nothing'}.`);
   }
-  return binaryPath;
+  return binary;
 }
 
+let runRoot;
 let binary;
 try {
-  binary = await ensureBinary();
+  await ensureTarball();
+  runRoot = mkdtempSync(join(tmpdir(), 'zizmor-run-'));
+  binary = extract(runRoot);
 } catch (error) {
+  if (runRoot) rmSync(runRoot, { recursive: true, force: true });
   console.error(`✖  Could not provision zizmor: ${error instanceof Error ? error.message : error}`);
   process.exit(1);
 }
 
-const result = Bun.spawnSync({
-  cmd: [
-    binary,
-    '--format=plain',
-    '--no-progress',
-    '--persona=regular',
-    '--collect=workflows',
-    '--strict-collection',
-    '.github/workflows',
-  ],
-  cwd: repoRoot,
-  stdout: 'inherit',
-  stderr: 'inherit',
-});
+let result;
+try {
+  result = Bun.spawnSync({
+    cmd: [
+      binary,
+      '--format=plain',
+      '--no-progress',
+      '--persona=regular',
+      '--collect=workflows',
+      '--strict-collection',
+      '.github/workflows',
+    ],
+    cwd: repoRoot,
+    stdout: 'inherit',
+    stderr: 'inherit',
+  });
+} finally {
+  // The binary is disposable. Leave nothing executable behind that a later run
+  // could be tricked into trusting.
+  rmSync(runRoot, { recursive: true, force: true });
+}
 
 if (result.exitCode === 14) {
   console.error(

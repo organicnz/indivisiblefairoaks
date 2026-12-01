@@ -162,9 +162,11 @@ gh run view <id> --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'
 - Workflow YAML: inspect the diff, then run the relevant job or
   `gh workflow view <file>`; there is no local GitHub Actions runner.
 - Workflow security: `bun run check:workflows` after editing any workflow. It
-  runs pinned zizmor offline in the lint job. A finding is fixed by moving the
-  value through `env:`; a deliberate construct gets an inline
-  `# zizmor: ignore[rule] — reason`. See `docs/workflow-security.md`.
+  runs pinned zizmor offline in the lint job. Template-injection findings are
+  fixed by moving the value through `env:`; other rules have their own fix
+  (scope a permission, redesign the trigger, pin the ref). Only a deliberate
+  construct gets a reasoned `# zizmor: ignore[rule]`. See
+  `docs/workflow-security.md`.
 - Runner health from a workstation: `bash scripts/check-runners.sh`.
 - Docs and numeric claims: `bun scripts/check-doc-claims.mjs`.
 - E2E config changes: build with `NEXT_E2E_BUILD=true bun run build` and run the

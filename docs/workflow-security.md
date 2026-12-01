@@ -33,9 +33,13 @@ It is deliberately not a marketplace action:
   match its digest, the step fails. A security gate that reports green because
   it could not obtain its analyser is a control that measures nothing.
 
-The binary is cached under the system temp directory for the life of the job, so
-the normal case downloads once. The version string is the cache stamp: a cached
-binary that does not report `zizmor 1.33.1` is discarded rather than trusted.
+The **archive** is cached under the system temp directory for the life of the
+job, so the normal case downloads once. It is re-hashed on every use, and it is
+extracted into a fresh temporary directory whose binary is deleted after the
+audit. A cached executable is never trusted: one that merely prints the right
+version string would otherwise let the gate report a clean audit it never ran.
+The download itself is bounded at 30 seconds and retried three times; a
+persistent failure still fails the step.
 
 ## What the first run found, and what happened to it
 
