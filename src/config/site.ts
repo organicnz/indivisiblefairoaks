@@ -94,9 +94,14 @@ export const ROBOTS = {
   noindexFollow: { index: false, follow: true },
 } as const;
 
-/** Root robots policy, including the staging noindex guard. */
-export function rootRobots() {
-  if (!IS_PRODUCTION_SITE) {
+/**
+ * Root robots policy, including the staging noindex guard.
+ *
+ * `isProduction` is injectable so both branches stay testable under any build
+ * environment; production callers omit it and use the build-time value.
+ */
+export function rootRobots(isProduction = IS_PRODUCTION_SITE) {
+  if (!isProduction) {
     return ROBOTS.noindex;
   }
   return ROBOTS.index;

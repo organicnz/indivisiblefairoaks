@@ -102,6 +102,10 @@ describe('site identity', () => {
     expect(siteFromBuildEnv.assetUrl('icon-512.png')).toBe(
       `${siteFromBuildEnv.SITE_URL}/icon-512.png`
     );
+    // The CI build is staging, so this instance can only reach the noindex
+    // branch through the default argument. Pin both sides explicitly.
+    expect(siteFromBuildEnv.rootRobots(true)).toEqual(siteFromBuildEnv.ROBOTS.index);
+    expect(siteFromBuildEnv.rootRobots(false)).toEqual(siteFromBuildEnv.ROBOTS.noindex);
   });
 });
 
