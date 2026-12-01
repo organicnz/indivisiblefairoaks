@@ -388,9 +388,10 @@ jobs:
 
       # Dependency vulnerabilities, via Bun's own advisory database.
       #
-      # `bun audit` is the Bun-native equivalent of `npm audit`, and this is
-      # the only place in CI that asks whether the dependency tree is
-      # vulnerable. It is a **ratchet**: a NEW advisory fails the job, and a
+      # `bun audit` is the Bun-native equivalent of `npm audit`. This is the
+      # commit-triggered half of the question; `dependency-audit.yml` re-runs
+      # the same script nightly, because a new advisory changes the answer
+      # without changing the tree. It is a **ratchet**: a NEW advisory fails, and a
       # baselined advisory that has stopped applying also fails, so a fix must
       # delete its own excuse. The accepted set and the reason for each entry
       # live in `scripts/vulnerabilities-baseline.json`.

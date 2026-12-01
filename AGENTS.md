@@ -1594,6 +1594,18 @@ default is to report UNKNOWN and continue, because a network outage is not a
 defect in this repository; `--strict` turns it into a failure. The output
 says UNKNOWN either way, so it is never mistaken for a pass.
 
+**It runs on a clock as well as on a commit.** CI runs the gate when a commit
+does, which answers "is this tree vulnerable today" — but an advisory
+published tomorrow against a package already in `bun.lock` changes that answer
+without changing a file, and then nothing runs. `.github/workflows/dependency-audit.yml`
+re-runs the same script against the same baseline daily at 05:23 UTC. It is
+the only invocation that passes `--strict`, for the reason above: a nightly
+job whose entire purpose is to consult the advisory database has produced no
+evidence if it cannot reach it, and a green that measured nothing is worse
+than a red. The job installs nothing — `bun audit` reads `package.json` and
+`bun.lock`, and the gate script imports only committed files — so auditing a
+compromised package cannot execute it.
+
 **The baseline went from 75 advisories to 1**, and the shape of the work is
 worth recording because it is not the shape you expect:
 
