@@ -86,7 +86,7 @@ jobs:
       # out what drifted" is the same tab this is meant to replace.
       - name: Report schema hygiene status
         if: always() && steps.hygiene.outputs.checked == 'true' && (steps.hygiene.outcome == 'failure' || steps.hygiene.outcome == 'success')
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           OUTCOME: ${{ steps.hygiene.outcome }}
         with:
