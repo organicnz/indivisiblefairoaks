@@ -33,11 +33,13 @@ permissions:
   contents: read
 
 concurrency:
-  # A dispatch with no SHA has no commit to key on, so the run id stands in;
-  # two blank dispatches must not share a group and silently queue behind each
-  # other. `cancel-in-progress: false` is unchanged — a cancelled deploy never
-  # reports whether the commit it was building was good.
-  group: deploy-vercel-${{ inputs.sha || github.run_id }}
+  # One group for every production deploy, whatever the target. Keying on the
+  # SHA let two different targets build `--prod --force` at once, and they would
+  # race the alias write and the health assertion as well — the second one
+  # winning by accident rather than by intent. `cancel-in-progress: false`
+  # queues the newer dispatch behind the running one, because a cancelled deploy
+  # never reports whether the commit it was building was good.
+  group: deploy-vercel-production
   cancel-in-progress: false
 
 env:
