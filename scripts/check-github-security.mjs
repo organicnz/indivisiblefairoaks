@@ -24,9 +24,11 @@
  *
  * **Unreadable is UNKNOWN, never clean.** The field is returned only to a token
  * that can read repository administration, so `GH_AUDIT_TOKEN` needs
- * **Administration: read** as well as `Actions: Secrets: read`. A 401/403/404,
- * a missing field or a transport failure exits 2; the caller decides whether
- * that fails the run, exactly as it does for the secret stores.
+ * **Administration: read** for this probe. The same token serves the store
+ * reconcilers, which is where its `Actions: Secrets: read` comes from; this
+ * probe reads only the repository object. A 401/403/404, a missing field or a
+ * transport failure exits 2; the caller decides whether that fails the run,
+ * exactly as it does for the secret stores.
  *
  * Exit codes:
  *   0  every asserted setting is enabled

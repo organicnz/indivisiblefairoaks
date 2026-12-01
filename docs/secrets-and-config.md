@@ -69,9 +69,12 @@ JSON
 
 **Unreadable is UNKNOWN, never clean.** The field is returned only to a token
 that can read repository administration, so `GH_AUDIT_TOKEN` needs
-**Administration: read** as well as `Actions: Secrets: read`. Without it the step
-warns and the summary says UNKNOWN; with `strict`, it fails. That is the same
-rule the stores follow, and for the same reason.
+**Administration: read** for this probe. The same token is also what the store
+reconcilers authenticate with, which is where its `Actions: Secrets: read`
+comes from — the security probe itself reads only the repository object.
+Without the administration scope the step warns and the summary says UNKNOWN;
+with `strict`, it fails. That is the same rule the stores follow, and for the
+same reason.
 
 ---
 
