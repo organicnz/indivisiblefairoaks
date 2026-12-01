@@ -177,6 +177,19 @@ for await (const file of new Bun.Glob('check-*.mjs').scan({ cwd: SCRIPT_DIR })) 
 }
 checkScripts.sort();
 
+/**
+ * Everything the change-scope pattern must treat as runtime: the check scripts
+ * plus the hook gates and the e2e mock server. The pattern is `scripts/`, so a
+ * narrowing to `scripts/check-` would pass a test that only looked at
+ * `check-*.mjs` while letting a hook change skip its own gate.
+ */
+const runtimeScripts: string[] = [...checkScripts];
+for await (const file of new Bun.Glob('*.mjs').scan({ cwd: `${SCRIPT_DIR}/hooks` })) {
+  runtimeScripts.push(`scripts/hooks/${file}`);
+}
+runtimeScripts.push('scripts/mock-notify-contact.mjs');
+runtimeScripts.sort();
+
 describe('CI gate wiring', () => {
   it('keeps every bun script referenced by a workflow present at HEAD', () => {
     const referenced = referencedScripts(commandLines(workflowRuns));
@@ -194,13 +207,13 @@ describe('CI gate wiring', () => {
     expect(unwired, 'check script is not invoked by a workflow or lefthook').toEqual([]);
   });
 
-  it('runs the heavy jobs when a check script changes', async () => {
+  it('runs the heavy jobs when a gate script changes', async () => {
     const ci = await Bun.file(`${WORKFLOW_DIR}/ci.yml`).text();
     const pattern = ci.match(/grep -qE '([^']+)'/)?.[1];
     expect(pattern, 'ci.yml has no change-scope pattern').toBeTruthy();
 
     const runtimePattern = new RegExp(pattern ?? '');
-    const skipped = checkScripts.filter((script) => !runtimePattern.test(script));
+    const skipped = runtimeScripts.filter((script) => !runtimePattern.test(script));
     expect(skipped, 'changing this script would skip the job that runs it').toEqual([]);
   });
 

@@ -152,22 +152,7 @@ async function sha256(path) {
   return hasher.digest('hex');
 }
 
-function binaryVersion(path) {
-  try {
-    const probe = Bun.spawnSync({
-      cmd: [path, '--version'],
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    if (probe.exitCode !== 0) return null;
-    return probe.stdout.toString().trim();
-  } catch {
-    return null;
-  }
-}
-
 async function download() {
-  mkdirSync(tarballDir, { recursive: true });
   const url = `${RELEASE_BASE}/${release.asset}`;
   for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
     const partial = `${tarballPath}.part`;
@@ -228,18 +213,32 @@ function extract(runRoot) {
   }
   chmodSync(binary, 0o755);
 
-  const version = binaryVersion(binary);
+  const probe = Bun.spawnSync({
+    cmd: [binary, '--version'],
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const version = probe.exitCode === 0 ? probe.stdout.toString().trim() : null;
   if (version !== `zizmor ${ZIZMOR_VERSION}`) {
     throw new Error(`Expected zizmor ${ZIZMOR_VERSION}, but the binary reports ${version ?? 'nothing'}.`);
   }
   return binary;
 }
 
-let runRoot;
-let binary;
 try {
   assertInlineOnly();
   await assertIgnoreReasons();
+} catch (error) {
+  // Policy failures are not provisioning failures. Keep the two visibly
+  // separate so a bare suppression or a stray config file never reads as a
+  // GitHub outage.
+  console.error(`✖  ${error instanceof Error ? error.message : error}`);
+  process.exit(1);
+}
+
+let runRoot;
+let binary;
+try {
   await ensureTarball();
   runRoot = mkdtempSync(join(tmpdir(), 'zizmor-run-'));
   binary = extract(runRoot);

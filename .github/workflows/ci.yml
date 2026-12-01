@@ -146,8 +146,10 @@ env:
 jobs:
   # ── 0. Change scope ──────────────────────────────────────────────────────
   # Docs-only pushes skip the heavy jobs. No third-party filter action: the
-  # pattern mirrors RUNTIME_PATTERN in scripts/hooks/e2e-gate.mjs (the local
-  # pre-push gate). Strictly on self-hosted runner pursuant to AGENTS.md.
+  # runtime half mirrors RUNTIME_PATTERN in scripts/hooks/e2e-gate.mjs (the
+  # local pre-push gate); this one also watches `.github/workflows/`, which the
+  # local gate deliberately leaves to the workflow guard. Strictly on
+  # self-hosted runner pursuant to AGENTS.md.
   # Fail-open: if the diff cannot be computed, runtime=true runs everything.
   changes:
     name: Change scope

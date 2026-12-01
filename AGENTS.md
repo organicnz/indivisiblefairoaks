@@ -1486,7 +1486,7 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   `deploy-vercel.yml` and `supabase.yml` are separate and never cancel.
 - **Workflow security is a gate, not a review habit.** `bun run check:workflows`
   runs zizmor 1.33.1 over `.github/workflows` in `Lint & Types`, from a pinned
-  release binary whose SHA-256 is recorded in the script. Template expansion in
+  release archive whose SHA-256 is recorded in the script. Template expansion in
   a `run:` block is the defect it exists to catch: pass values through `env:`
   and expand `$NAME`, never splice `${{ … }}` into shell source. Deliberate
   triggers and checkouts are suppressed inline with a reason, on the exact
