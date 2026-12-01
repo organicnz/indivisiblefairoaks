@@ -1186,11 +1186,12 @@ queue long.
 
 | Gate | Command |
 |---|---|
-| 39 pre-commit guards | lefthook, on `git commit` |
+| 40 pre-commit guards | lefthook, on `git commit` |
 | documentation claims | `bun scripts/check-doc-claims.mjs` — guards, baseline, spec counts |
 | suppression ratchet | pre-push, baseline 31 |
 | lint | `bun run lint:check` |
 | workflow security | `bun run check:workflows` — pinned zizmor, offline |
+| workflow hygiene | `bun scripts/check-workflow-hygiene.mjs` — job timeouts, token scope, cron overlap |
 | unit + coverage | `bun run test:coverage` — full suite, per-file thresholds |
 | types | `bun --bun tsrs --noEmit` |
 | production build | `NEXT_E2E_BUILD=true bun run build` |

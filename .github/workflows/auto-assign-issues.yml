@@ -11,6 +11,11 @@ jobs:
   auto-assign:
     name: Assign issue to @organicnz
     runs-on: ubuntu-latest
+    # The call retries three times, so a healthy run is seconds. Without this
+    # key GitHub's 360-minute default applies, and a connection that never
+    # answers holds a runner for six hours before reporting `cancelled` instead
+    # of a failure.
+    timeout-minutes: 5
     steps:
       - name: Add assignee
         env:

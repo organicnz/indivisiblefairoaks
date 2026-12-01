@@ -1513,6 +1513,18 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   and expand `$NAME`, never splice `${{ … }}` into shell source. Deliberate
   triggers and checkouts are suppressed inline with a reason, on the exact
   construct. See [`docs/workflow-security.md`](./docs/workflow-security.md).
+- **A workflow's shape is a gate too.** `bun scripts/check-workflow-hygiene.mjs`
+  runs in `Lint & Types` and refuses a job with no `timeout-minutes` (GitHub's
+  default is 360 minutes, so a wedged job holds a runner for six hours and the
+  run reports `cancelled` instead of a failure), a workflow with no top-level
+  `permissions:` (the grant would live in a settings page rather than the
+  diff), and a `schedule` or `workflow_dispatch` workflow with no
+  `concurrency:` group (neither trigger dedupes, so a second run starts beside
+  the first — for `apply-migrations-manual.yml` that is two appliers). `360` is
+  rejected because it *is* the default, and the rule is by trigger rather than
+  blanket: an `issues:` handler must run once per event. It found all three on
+  the tree it was written against. See
+  [`docs/workflow-security.md`](./docs/workflow-security.md).
 
 - **Historical fleet record (not the current delivery path).** Every job here
   sat `queued` for weeks because that container never registered.
@@ -1557,7 +1569,7 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
      `workers: 1` in CI) to prevent multiple concurrent Chromium instances from fighting
      against Next.js (`next start`) and the mock server for memory.
 - **The local lefthook gates are therefore the real gates**, and they do run on
-  every push: 39 pre-commit guards, then lint → unit → coverage → types → build →
+  every push: 40 pre-commit guards, then lint → unit → coverage → types → build →
   peer-deps → 136 Playwright specs (136 + no running tests). Migrations and Edge Functions are **not**
   deployed by hand: `supabase.yml` is the only delivery path and a push touching
   `supabase/**` is its trigger, so the fix and the deploy are one action. It pushed
@@ -1567,7 +1579,8 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   [`docs/ci-runners.md`](./docs/ci-runners.md#migrations-and-edge-functions-ship-through-supabaseyml).
 - **Every workflow declares an explicit `permissions:` block.** Two that hold
   credentials previously inherited the repository default, which may grant
-  write.
+  write. `scripts/check-workflow-hygiene.mjs` enforces it, so a new workflow
+  cannot arrive without one.
 - `SUPABASE_SECRET_KEY` bypasses RLS entirely. It is scoped to one scheduled
   workflow; a leak makes the row-level security model decorative.
 - Full inventory and rationale: [`docs/ci-secrets.md`](./docs/ci-secrets.md).
@@ -1730,7 +1743,7 @@ deployed green and broke silently.
 ## Delivery Gates (lefthook)
 
 - **pre-commit**: secrets, migration guards, RLS/SECURITY DEFINER, Biome, oxlint, typecheck, env contracts (local `.env`, the GitHub Actions inventory, and the secrets registry in `--offline` mode — no network, because a hook that needs a token is a hook that gets bypassed), lockfile pairing, data-points seed↔reader↔fallback consistency (`scripts/check-data-points.mjs` — a seed nobody reads, a read nobody seeds, and a wired fallback that disagrees with its seed all fail, with accepted findings annotated in `scripts/data-points-baseline.json`, and that ratchet only shrinks), documentation numeric claims (`scripts/check-doc-claims.mjs` re-derives guard counts, the suppression baseline, `lefthook.yml`'s length, spec totals and the two coverage floors from their sources of truth), the no-Node-runtime guard (`scripts/hooks/no-node-runtime.mjs` — a Node shebang, a second package manager or a `setup-node` step works on a laptop with Node installed and breaks on every runner this project has; and a local binary invoked as `bun <bin>` rather than `bun --bun <bin>`, which hands the program to Node.js wherever Node.js is installed and to Bun only where it is not — the same divergence, wearing a different hat. The rule reads the local bin set out of `node_modules/.bin`, so a dependency that arrives tomorrow is covered without the guard being edited. CI runs it over the **whole tree** with `--all`, not just the staged subset, so a violation that arrived by a merge is caught too), the test-environment guard (`scripts/hooks/vitest-environment.mjs` — **every** test file must declare its Vitest environment on its first line, because Vitest constructs an environment per file and jsdom's construction was 63% of the unit suite's time; the guard also requires the `node` environment on any test that reaches for `Bun.*`, directly or through an imported script, because Vitest's `jsdom` environment replaces the worker's global with the jsdom window's and the `Bun` global does not survive that swap on every platform), and `playwright test --list` when `e2e/**` changes (spec parse only — no browser launch).
-- **`lefthook.yml` is 709 lines of wiring; the logic is in `scripts/hooks/*.mjs`.** Every
+- **`lefthook.yml` is 726 lines of wiring; the logic is in `scripts/hooks/*.mjs`.** Every
   guard that was a `run: |` bash block is now a `bun scripts/hooks/<name>.mjs` call, and
   its rationale comment moved into that file's header — where it sits beside the code it
   explains rather than four hundred lines above it. `lefthook.yml` keeps what only it can

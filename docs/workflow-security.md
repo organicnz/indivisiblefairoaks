@@ -1,8 +1,10 @@
 # Workflow security
 
 > The `.github/workflows` directory is executable infrastructure: a workflow can
-> be made to run text a pull request controls. This page is the gate that
-> watches it, the findings it fixed, and the one way to silence it.
+> be made to run text a pull request controls, and it can also be shaped so
+> that a wedged job holds a runner for six hours or two runs collide. This page
+> is the two gates that watch it, the findings they fixed, and the one way to
+> silence the security one.
 
 ## The gate
 
@@ -114,6 +116,43 @@ question.
    ARM64 Linux, so it exercises the `linux-arm64` archive that a developer Mac
    cannot.
 
+## The second gate: workflow hygiene
+
+```bash
+bun scripts/check-workflow-hygiene.mjs
+```
+
+zizmor answers "can this workflow be made to do something it should not". This
+one answers the three properties GitHub leaves **implicit**, none of which is a
+security finding and none of which is visible in a green run:
+
+| Property | Default when absent | Consequence |
+|---|---|---|
+| `timeout-minutes` on each job | **360 minutes** | a wedged step holds a runner for six hours, and the run ends `cancelled` rather than failed |
+| top-level `permissions:` | the repository setting | the token grant is not in the diff, and it is read-only on a fork whatever the setting says |
+| `concurrency:` on a `schedule` or `workflow_dispatch` workflow | none | a second run starts beside the first; neither trigger dedupes or supersedes |
+
+It found all three on the tree it was written against:
+`auto-assign-issues.yml` had no job timeout, `apply-migrations-manual.yml`
+could be dispatched twice concurrently — two clients applying the same pending
+migrations, because the applier is not a lock — and
+`supabase-type-freshness.yml` could overlap its own daily cron, where the
+slower run can finish last and report yesterday's schema as today's.
+
+Three deliberate limits, each of which is a rule rather than an oversight:
+
+- **`360` is rejected.** It *is* the default, so declaring it bounds nothing
+  while looking like a bound. The value must be a literal whole number below
+  it; a `${{ … }}` expression is reported, because a bound the gate cannot
+  evaluate is not a bound it can check.
+- **Concurrency is required by trigger, not blanket.** An `issues:` handler
+  runs once per event, and a shared group would cancel one issue's assignment
+  so another could proceed — the opposite of the fix. `cancel-in-progress` is
+  left to the author: it is a decision about the work, not a formatting rule,
+  and a cancelled comparison reports nothing at all.
+- **`permissions: {}` passes.** The rule is that the grant is written where it
+  can be reviewed, not that it is non-empty.
+
 ## Related gates
 
 | Question | Gate |
@@ -122,3 +161,4 @@ question.
 | Is every `uses:` a full commit SHA? | same script, `scripts/hooks/action-pinning.mjs` |
 | Can the workflow be made to execute attacker-controlled text? | `bun run check:workflows` (this page) |
 | Does the workflow reference a secret/variable that does not exist? | `bun scripts/check-ci-env.mjs` |
+| Is every job bounded, is the token grant in the diff, can two unattended runs overlap? | `bun scripts/check-workflow-hygiene.mjs` |

@@ -311,6 +311,16 @@ jobs:
       - name: Required-check names
         run: bun scripts/check-required-checks.mjs
 
+      # The three properties GitHub defaults silently, none of which is visible
+      # in a green run: a job with no `timeout-minutes` may hold a runner for
+      # six hours, a workflow with no top-level `permissions:` takes its token
+      # scope from a settings page, and a `schedule` or `workflow_dispatch`
+      # workflow can run beside itself. Static and token-free, so it also runs
+      # on fork PRs. The gate found all three on the tree it was written
+      # against; docs/workflow-security.md states the rules.
+      - name: Workflow hygiene
+        run: bun scripts/check-workflow-hygiene.mjs
+
       # `bun <binary>`, not `bunx <binary>`. `bunx` can fall back to the
       # registry when a package is not installed locally, and a linter that
       # silently ran a different version than the lockfile pins is exactly the

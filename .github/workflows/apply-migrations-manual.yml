@@ -6,6 +6,20 @@ name: Apply migrations (manual fallback)
 on:
   workflow_dispatch:
 
+# One applier at a time, and this is the one workflow where the group is not
+# about tidiness. It is the fallback path for a delivery outage, so it is run
+# by hand, under pressure, and `workflow_dispatch` can be clicked twice.
+# `scripts/apply-migrations.mjs` is not a lock, so the workflow has to be: two
+# concurrent runs are two clients applying the same pending set.
+#
+# `cancel-in-progress: false` because cancelling a half-applied migration is
+# worse than waiting. GitHub keeps one pending run per group, so a duplicate
+# trigger is dropped instead of raced, and the dropped run is visible in the
+# run list rather than silently overlapping.
+concurrency:
+  group: apply-migrations-manual
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

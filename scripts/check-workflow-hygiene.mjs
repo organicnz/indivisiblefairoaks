@@ -1,0 +1,237 @@
+#!/usr/bin/env bun
+/**
+ * Workflow hygiene — the three things GitHub defaults silently.
+ *
+ * A workflow can parse, pass zizmor, declare every secret it uses and name
+ * every required check, and still contain a job that runs for six hours when
+ * it wedges, a token scope that exists only in a repository settings page, or
+ * a scheduled run that starts beside its own previous run. Those are
+ * properties of the workflow's *shape*, so no existing gate sees them:
+ *
+ *   - `scripts/hooks/workflow-yaml.mjs` proves it parses and every `uses:` is
+ *     pinned to a commit;
+ *   - `scripts/check-workflows-security.mjs` proves it cannot be made to
+ *     execute pull-request-controlled text;
+ *   - `scripts/check-ci-env.mjs` proves the secrets and variables it names
+ *     exist.
+ *
+ * What none of them answers is "is this job bounded, is its token grant in the
+ * diff, and can two of these runs collide". That is this file.
+ *
+ * ## 1. Every job declares a `timeout-minutes` below GitHub's default
+ *
+ * GitHub's default is **360 minutes**, so a job that never says otherwise is
+ * allowed to hold a runner for six hours. A hung test, a `fetch` with no
+ * timeout, a browser install waiting on a lock — each turns into six hours of
+ * a runner, and the run finally reports `cancelled`, which reads like a
+ * maintainer's decision rather than a failure. On a required check it is a
+ * pull request blocked for six hours.
+ *
+ * The bound has to be a **literal**. A `${{ … }}` expression cannot be
+ * evaluated here, and accepting one would move the only thing this gate
+ * measures out of the file it can read. `360` is rejected on purpose: it is
+ * the default, so declaring it changes nothing while looking like a bound.
+ *
+ * ## 2. Every workflow declares a top-level `permissions:`
+ *
+ * A job-level grant without a workflow-level one leaves every *other* job in
+ * the file inheriting the repository default, and a repository default is a
+ * settings page: not in a diff, not in review, and different on a fork (where
+ * `GITHUB_TOKEN` is read-only regardless). `permissions: {}` is a legitimate
+ * answer — the point is that the grant is written where it can be read.
+ *
+ * ## 3. `schedule` and `workflow_dispatch` declare a `concurrency:` group
+ *
+ * Neither trigger has a newer-run-wins rule or any run dedupe: a daily cron
+ * that overruns its interval starts a second copy beside the first, and a
+ * manually dispatched workflow can be started twice by two clicks. For
+ * `apply-migrations-manual.yml` that is two clients applying the same
+ * migrations at once — the applier is not a lock, so the workflow is.
+ *
+ * Deliberately **not** required for event-driven workflows. An `issues:`
+ * handler must run once per event; a shared group would cancel one issue's
+ * assignment so another could proceed, which is the opposite of the fix. The
+ * rule is by trigger for that reason, not blanket.
+ *
+ * ## Exit codes, matching the other gates
+ *
+ *   0  every workflow satisfies all three properties
+ *   1  findings — a job with no bound, an undeclared token scope, an
+ *      unserialized unattended trigger
+ *   2  UNKNOWN — the directory is empty, or a workflow cannot be read or
+ *      parsed. A gate that cannot see the file it audits says so rather than
+ *      reporting it clean.
+ *
+ * Usage: bun scripts/check-workflow-hygiene.mjs
+ */
+
+import path from 'node:path';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const WORKFLOW_DIR = '.github/workflows';
+
+/** GitHub's documented default when a job declares no `timeout-minutes`. */
+const DEFAULT_JOB_TIMEOUT_MINUTES = 360;
+
+/** Triggers that fire on a clock or a click, with no dedupe of their own. */
+const UNATTENDED_TRIGGERS = new Set(['schedule', 'workflow_dispatch']);
+
+/**
+ * The trigger names a workflow declares.
+ *
+ * `on:` is a string, a list **or** a mapping, and all three shapes appear in
+ * GitHub's own examples. Reading only the mapping form would make the
+ * concurrency rule skip an `on: [schedule, workflow_dispatch]` workflow
+ * silently — a gate that reports success while measuring nothing.
+ */
+export function triggersOf(doc) {
+  const on = doc?.on;
+  if (typeof on === 'string') return [on];
+  if (Array.isArray(on)) return on.map(String);
+  if (on && typeof on === 'object') return Object.keys(on);
+  return [];
+}
+
+/**
+ * A job's timeout finding, if it has one.
+ *
+ * A quoted number (`"10"`) is coerced rather than rejected: it is still a
+ * literal bound a reader can see, and failing it would teach people that this
+ * gate is pedantic about YAML quoting. Anything that is not a literal integer
+ * — an expression, a float, a duration string — is reported, because the gate
+ * cannot evaluate it.
+ */
+function timeoutFindings(file, id, declared) {
+  const minutes =
+    typeof declared === 'string' && /^\d+$/.test(declared) ? Number(declared) : declared;
+
+  if (declared === undefined) {
+    return [
+      `${file} job \`${id}\` declares no \`timeout-minutes\`, so GitHub's ` +
+        `${DEFAULT_JOB_TIMEOUT_MINUTES}-minute default applies: a wedged step holds a runner ` +
+        'for six hours and the run reports `cancelled` rather than a failure',
+    ];
+  }
+
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes >= DEFAULT_JOB_TIMEOUT_MINUTES) {
+    const why =
+      minutes === DEFAULT_JOB_TIMEOUT_MINUTES
+        ? `${DEFAULT_JOB_TIMEOUT_MINUTES} is GitHub's default, so the key bounds nothing`
+        : 'a job bound must be a literal whole number of minutes in 1..359';
+    return [`${file} job \`${id}\` sets \`timeout-minutes: ${JSON.stringify(declared)}\` — ${why}`];
+  }
+
+  return [];
+}
+
+/**
+ * Every finding across the parsed workflows.
+ *
+ * `workflows` is an array of `{ file, doc }`, where `doc` is the parsed YAML.
+ * The result is strings rather than objects because it is a report a person
+ * reads, and each line has to carry the file, the job and the fix.
+ */
+export function checkWorkflowHygiene(workflows) {
+  const problems = [];
+
+  for (const { file, doc } of workflows) {
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+      problems.push(`${file} is not a YAML mapping, so this gate cannot read its shape`);
+      continue;
+    }
+
+    if (!Object.hasOwn(doc, 'permissions')) {
+      problems.push(
+        `${file} declares no top-level \`permissions:\`, so every job's token scope is ` +
+          'whatever the repository setting says — a value that is not in the diff and is ' +
+          'read-only on a fork. Declare it, even as `permissions: {}`'
+      );
+    }
+
+    const jobs = doc.jobs;
+    if (!jobs || typeof jobs !== 'object' || Array.isArray(jobs)) {
+      problems.push(`${file} has no \`jobs:\` mapping, so this gate cannot read its shape`);
+    } else {
+      for (const [id, job] of Object.entries(jobs)) {
+        if (!job || typeof job !== 'object' || Array.isArray(job)) {
+          problems.push(`${file} job \`${id}\` is not a mapping, so this gate cannot read it`);
+          continue;
+        }
+        problems.push(...timeoutFindings(file, id, job['timeout-minutes']));
+      }
+    }
+
+    const unattended = triggersOf(doc).filter((trigger) => UNATTENDED_TRIGGERS.has(trigger));
+    if (unattended.length > 0 && !Object.hasOwn(doc, 'concurrency')) {
+      problems.push(
+        `${file} is triggered by ${unattended.join(' and ')} but declares no \`concurrency:\` ` +
+          'group, so a second run can start beside the first: neither trigger dedupes or ' +
+          'supersedes an older run on its own'
+      );
+    }
+  }
+
+  return problems;
+}
+
+async function loadWorkflows() {
+  const directory = path.join(ROOT, WORKFLOW_DIR);
+  const names = [];
+  for await (const name of new Bun.Glob('*.{yml,yaml}').scan({ cwd: directory })) names.push(name);
+  names.sort();
+
+  if (names.length === 0) {
+    console.error(`✖ UNKNOWN: no workflow files under ${WORKFLOW_DIR} — nothing was measured`);
+    return null;
+  }
+
+  const workflows = [];
+  for (const name of names) {
+    const file = `${WORKFLOW_DIR}/${name}`;
+    let text;
+    try {
+      text = await Bun.file(path.join(directory, name)).text();
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      console.error(`✖ UNKNOWN: cannot read ${file}: ${reason}`);
+      return null;
+    }
+    try {
+      workflows.push({ file, doc: Bun.YAML.parse(text) });
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      console.error(`✖ UNKNOWN: ${file} is not parseable YAML: ${reason}`);
+      return null;
+    }
+  }
+
+  return workflows;
+}
+
+async function main() {
+  const workflows = await loadWorkflows();
+  if (workflows === null) return 2;
+
+  const problems = checkWorkflowHygiene(workflows);
+  if (problems.length > 0) {
+    for (const problem of problems) console.error(`✖ ${problem}`);
+    console.error(
+      '\nAn unbounded job, a token scope that lives in a settings page and a scheduled run\n' +
+        'that can overlap itself are all invisible in a green run. Fix the workflow, not\n' +
+        'this gate: docs/workflow-security.md states the three rules and their reasons.'
+    );
+    return 1;
+  }
+
+  const jobs = workflows.reduce(
+    (total, { doc }) => total + Object.keys(doc.jobs ?? {}).length,
+    0
+  );
+  console.log(
+    `✔ Workflow hygiene: ${workflows.length} workflows / ${jobs} jobs bounded, ` +
+      'token scope declared, unattended triggers serialized.'
+  );
+  return 0;
+}
+
+if (import.meta.main) process.exit(await main());

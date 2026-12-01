@@ -328,6 +328,23 @@ pre-commit:
       priority: 38
       run: bun scripts/check-required-checks.mjs
 
+    # ── 39. Workflow hygiene: bounded jobs, declared token scope ─────────────
+    # Body: scripts/check-workflow-hygiene.mjs
+    # GitHub's defaults hide three properties, and every one of them is
+    # invisible in a green run: a job with no `timeout-minutes` may hold a
+    # runner for six hours, a workflow with no top-level `permissions:` takes
+    # its token scope from a settings page, and a `schedule` or
+    # `workflow_dispatch` workflow can run beside itself. The gate found all
+    # three on the tree it was written against.
+    #
+    # Deliberately no glob, same reasoning as the two gates above: the drift can
+    # arrive in a workflow this commit does not touch (a merge, a regeneration),
+    # and a glob over the changed files would report a clean tree while
+    # measuring a subset of it. Fifteen YAML files cost milliseconds.
+    workflow-hygiene:
+      priority: 39
+      run: bun scripts/check-workflow-hygiene.mjs
+
     # ── 31. Edge Function type-check ─────────────────────────────────────────
     # The command `supabase.yml` runs as its first deploy step, run locally so a
     # type error cannot reach `main` on a runner that may be weeks behind. A

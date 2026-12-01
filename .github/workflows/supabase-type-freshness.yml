@@ -21,6 +21,16 @@ on:
     - cron: '17 5 * * *'
   workflow_dispatch:
 
+# One comparison at a time. Neither trigger dedupes on its own: a slow run can
+# still be comparing when the next day's cron fires, and a manual dispatch can
+# start beside either. The comparison is read-only, so the failure is a stale
+# answer rather than damage — but the older run can finish last and report
+# yesterday's schema as today's. `cancel-in-progress: false` because a
+# cancelled comparison reports nothing at all.
+concurrency:
+  group: supabase-type-freshness
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
