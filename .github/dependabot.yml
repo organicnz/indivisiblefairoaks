@@ -32,15 +32,12 @@ updates:
     # One PR for the week's action bumps, not one per action. Each pin lands
     # as its own line in the same diff, which is what a reviewer wants: the
     # SHA changes are mechanical and reviewed together.
+    # One group. A second `major` group was tried and reverted: Dependabot
+    # handed the majors to it, found the catch-all group empty, and closed the
+    # only action PR without opening a replacement (job 1745374892,
+    # `dependency_group_empty`). A major riding along in the weekly diff is a
+    # smaller cost than an update path that stops proposing anything.
     groups:
-      # Majors first: Dependabot assigns a dependency to the first matching
-      # group, so a major lands in its own PR and gets its own read. A grouped
-      # patch bump is mechanical; a major is a changelog to open.
-      github-actions-major:
-        patterns:
-          - '*'
-        update-types:
-          - major
       github-actions:
         patterns:
           - '*'
