@@ -272,6 +272,32 @@ required checks green on a `main` run.
 
 **Not** `Next.js Build` — see §3.
 
+### Why `Migration History` needed `Supabase` to be able to pass
+
+`Migration History` is a `workflow_run` on a **successful** `Supabase` run, so
+every failure there leaves it unrun — absent, not failed. Two of those failures
+were not delivery defects and could not be fixed from the repository:
+
+- **Stale generated types.** The comparison is against the live schema, and a
+  runner cannot push the fix. The `types` job now writes the freshly generated
+  file to `$RUNNER_TEMP` and uploads it as `supabase-types-generated` when the
+  check fails, so remediation is `gh run download` and one commit — no
+  Management API token. There is no token-free alternative to adopt:
+  `supabase gen types --local` needs a local Supabase stack, and no job here
+  runs one (`Schema checks (PR)` is static-only), while generating from the
+  migration set would stop comparing against the live schema, which is the
+  thing the check exists to compare.
+- **ICE pipeline freshness.** `Install ICE scan schedule` now runs the health
+  check with `--install-only`: the Vault secrets and pg_cron rows it writes
+  must be present and active, but a crawl that has not succeeded is reported
+  with the owner action instead of failing the job. Freshness still fails hard
+  in `ice-scan-watchdog.yml` every 20 minutes, which also owns the alert rows
+  and the outage issue. The gate had to move rather than disappear: freshness
+  depends on production answering the scheduled HTTP call, so a blocked
+  deployment (Vercel 402 `DEPLOYMENT_DISABLED`) made the delivery workflow red
+  for an outage it cannot fix — and a required check that can never pass is not
+  a gate.
+
 `Dependency vulnerabilities` is listed by name because it left `lint` in
 `6563e114`. It consults a live advisory database, so it can red a run with no
 code change, and while it was a step inside `Lint & Types` that red also

@@ -45,7 +45,13 @@ export async function main({
 
   if (!accessToken) {
     if (requireToken) {
+      // Fail before any network call, naming the credential and both ways to
+      // supply it. A red run whose only message is "does not match" sends the
+      // owner looking for schema drift that does not exist.
       error('::error::SUPABASE_ACCESS_TOKEN is required to verify generated Supabase types.');
+      error('   It is a Supabase Management API token: https://supabase.com/dashboard/account/tokens');
+      error('   Add it as the SUPABASE_ACCESS_TOKEN Actions secret (or SUPABASE_READ_ONLY_ACCESS_TOKEN),');
+      error('   or export it and run `bun run types:generate` locally.');
       return 1;
     }
     log('ℹ️   SUPABASE_ACCESS_TOKEN is not set — skipping generated-type freshness check.');
@@ -61,8 +67,11 @@ export async function main({
   }
 
   error('✖  Generated-type freshness check failed.');
-  error('   If the file is stale, run `bun run types:generate` and commit the result.');
   error('   The generated file must not be edited by hand.');
+  error('   In CI the freshly generated file is uploaded as an artifact, so no token is needed:');
+  error('     gh run download <run-id> -n supabase-types-generated -D /tmp/supabase-types');
+  error('     cp /tmp/supabase-types/supabase-types.generated.ts src/types/supabase.ts');
+  error('   With a token, `bun run types:generate` writes the same file.');
   return code || 1;
 }
 

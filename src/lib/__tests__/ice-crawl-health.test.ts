@@ -5,6 +5,7 @@ import {
   evaluateIceCrawlHealth,
   type IceCrawlHealthRow,
   type IceCrawlTickSourceResult,
+  stalePipelineOwnerAction,
   summarizeIceCrawlTick,
 } from '@/lib/ice-crawl-health';
 import {
@@ -257,6 +258,54 @@ describe('buildStaleCrawlAlerts', () => {
   it('returns no alerts when both schedules are fresh or the view is unknown', () => {
     expect(buildStaleCrawlAlerts(evaluateIceCrawlHealth(healthRow(), NOW))).toEqual([]);
     expect(buildStaleCrawlAlerts(evaluateIceCrawlHealth(null, NOW))).toEqual([]);
+  });
+});
+
+describe('stalePipelineOwnerAction', () => {
+  it('blames the deployment when the scheduled call never reached the app', () => {
+    // The 2026-11-28 shape: pg_cron reports succeeded, nothing records a tick,
+    // and a 402 DEPLOYMENT_DISABLED is what the cron call actually hit.
+    const health = evaluateIceCrawlHealth(
+      healthRow({
+        last_source_crawl_at: '2026-11-26T06:30:00Z',
+        last_source_crawl_attempt_at: '2026-11-26T06:30:00Z',
+        last_source_crawl_status: 'degraded',
+      }),
+      NOW
+    );
+    const actions = stalePipelineOwnerAction(health).join('\n');
+
+    expect(actions).toMatch(/has not reached the app/);
+    expect(actions).toMatch(/DEPLOYMENT_DISABLED/);
+    expect(actions).toMatch(/docs\/ops\/vercel-deployment-blocked\.md/);
+    expect(actions).toMatch(/pg_cron reports the enqueue as succeeded/);
+  });
+
+  it('points at the crawler when the route is being reached and failing', () => {
+    const health = evaluateIceCrawlHealth(
+      healthRow({
+        last_source_crawl_at: '2026-11-26T09:00:00Z',
+        last_source_crawl_attempt_at: '2026-11-26T11:55:00Z',
+        last_source_crawl_status: 'degraded',
+      }),
+      NOW
+    );
+    const actions = stalePipelineOwnerAction(health).join('\n');
+
+    expect(actions).toMatch(/reaching the app/);
+    expect(actions).toMatch(/ice_crawl_ticks/);
+    expect(actions).not.toMatch(/DEPLOYMENT_DISABLED/);
+  });
+
+  it('names the discovery job and stays silent when healthy or unknown', () => {
+    const staleDiscovery = evaluateIceCrawlHealth(
+      healthRow({ last_discovery_at: '2026-11-26T08:00:00Z' }),
+      NOW
+    );
+    expect(stalePipelineOwnerAction(staleDiscovery).join('\n')).toMatch(/ice-scan-discover/);
+
+    expect(stalePipelineOwnerAction(evaluateIceCrawlHealth(healthRow(), NOW))).toEqual([]);
+    expect(stalePipelineOwnerAction(evaluateIceCrawlHealth(null, NOW))).toEqual([]);
   });
 });
 

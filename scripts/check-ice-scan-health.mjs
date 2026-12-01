@@ -17,11 +17,23 @@
  *   bun scripts/check-ice-scan-health.mjs
  *   bun scripts/check-ice-scan-health.mjs --trigger
  *   bun scripts/check-ice-scan-health.mjs --trigger --max-age-min 60
+ *   bun scripts/check-ice-scan-health.mjs --install-only
  *   bun scripts/check-ice-scan-health.mjs --no-alerts
  *
+ * `--install-only` answers the delivery question rather than the operational
+ * one: are the pg_cron jobs this pipeline installs present, active and not
+ * last-failing? Pipeline freshness is then *reported* with the owner action
+ * rather than failed. The `Supabase` workflow uses it because its job installs
+ * the schedule and must not be red for an operational outage it cannot fix —
+ * a stale crawl there would block `Migration History` for every migration
+ * while production is down, which is a delivery gate that can never report.
+ * Freshness stays a hard failure in `ice-scan-watchdog.yml`, which runs every
+ * 20 minutes, opens one durable issue and owns the alert rows.
+ *
  * Requires NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY (service role).
- * Exit 0 = healthy; exit 1 = stale, missing schedule, failed run, failed
- * trigger or failed alert write. No secret is ever printed.
+ * Exit 0 = healthy (or, with --install-only, installed); exit 1 = stale,
+ * missing schedule, failed run, failed trigger or failed alert write. No
+ * secret is ever printed.
  */
 import {
   buildStaleCrawlAlerts,
@@ -29,6 +41,7 @@ import {
   evaluateIceCrawlHealth,
   formatAgeMinutes,
   SOURCE_CRAWL_WINDOW_MINUTES,
+  stalePipelineOwnerAction,
 } from '../src/lib/ice-crawl-health.ts';
 
 const supabaseUrl = (Bun.env.NEXT_PUBLIC_SUPABASE_URL ?? Bun.env.SUPABASE_URL ?? '')
@@ -40,7 +53,16 @@ const args = process.argv.slice(2);
 const trigger = args.includes('--trigger');
 const jsonOutput = args.includes('--json');
 const requireRuns = args.includes('--require-runs');
-const skipAlerts = args.includes('--no-alerts');
+const installOnly = args.includes('--install-only');
+// The watchdog owns the alert rows; a delivery job that also writes them would
+// race it for no benefit.
+const skipAlerts = args.includes('--no-alerts') || installOnly;
+
+if (installOnly && trigger) {
+  console.error('--install-only verifies the installed schedule and cannot trigger a scan.');
+  console.error('Use --trigger on its own to wake the scanner.');
+  process.exit(1);
+}
 
 function numberFlag(name, fallback) {
   const index = args.indexOf(name);
@@ -136,6 +158,9 @@ function staleFailure(label, job) {
 
 const failures = [];
 const warnings = [];
+/** Freshness findings: hard failures for the watchdog, reported with an owner
+ *  action under --install-only. */
+const stale = [];
 
 let health = null;
 let cron = [];
@@ -205,10 +230,10 @@ if (!crawlHealth) {
   );
 } else if (crawlEvaluation) {
   if (crawlEvaluation.sourceCrawl.stale) {
-    failures.push(staleFailure('source crawl', crawlEvaluation.sourceCrawl));
+    stale.push(staleFailure('source crawl', crawlEvaluation.sourceCrawl));
     const attemptAge = ageMinutes(crawlEvaluation.sourceCrawl.lastAttemptAt);
     if (attemptAge === null || attemptAge > crawlAgeMin) {
-      failures.push(
+      stale.push(
         `source crawl has recorded no tick since ${
           crawlEvaluation.sourceCrawl.lastAttemptAt ?? 'ever'
         }${
@@ -218,7 +243,7 @@ if (!crawlHealth) {
     }
   }
   if (crawlEvaluation.discovery.stale) {
-    failures.push(staleFailure('discovery', crawlEvaluation.discovery));
+    stale.push(staleFailure('discovery', crawlEvaluation.discovery));
   }
 }
 
@@ -276,19 +301,19 @@ if (!edgeReadFailed) {
   lastDiscoveryAge = ageMinutes(health?.last_discovery_at);
   lastIntakeAge = ageMinutes(health?.last_intake_at);
 
-  if (requireRuns || trigger) {
+  if (!installOnly && (requireRuns || trigger)) {
     if (lastFinishedAge === null) {
-      failures.push('no successful scan run has ever been recorded');
+      stale.push('no successful scan run has ever been recorded');
     } else if (lastFinishedAge > maxAgeMin) {
-      failures.push(
+      stale.push(
         `last successful scan is ${formatAgeMinutes(lastFinishedAge)} old (limit ${maxAgeMin}m)`
       );
     }
   }
 
-  if ((health?.pending_discoveries ?? 0) > 0) {
+  if (!installOnly && (health?.pending_discoveries ?? 0) > 0) {
     if (lastIntakeAge === null || lastIntakeAge > intakeAgeMin) {
-      failures.push(
+      stale.push(
         `${health.pending_discoveries} pending discoveries and intake last finished ${formatAgeMinutes(
           lastIntakeAge
         )} ago`
@@ -308,6 +333,14 @@ if (!edgeReadFailed) {
       failures.push(`pg_cron job ${name} last run failed: ${job.last_message || 'no message'}`);
     }
   }
+}
+
+// Resolve freshness findings last, so every check above contributes.
+if (installOnly) {
+  warnings.push(...stale);
+  if (crawlEvaluation) warnings.push(...stalePipelineOwnerAction(crawlEvaluation));
+} else {
+  failures.push(...stale);
 }
 
 if (jsonOutput) {
@@ -391,6 +424,11 @@ if (jsonOutput) {
       }; intake processed=${triggerResult.intake?.processed ?? 0} reports=${
         triggerResult.intake?.reports ?? 0
       }`
+    );
+  }
+  if (installOnly) {
+    console.log(
+      '  install-only: schedule verified; pipeline freshness is gated by ice-scan-watchdog.yml'
     );
   }
   for (const warning of warnings) console.log(`  warn: ${warning}`);

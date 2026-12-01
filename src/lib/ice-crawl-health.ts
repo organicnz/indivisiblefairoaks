@@ -245,6 +245,61 @@ export function evaluateIceCrawlHealth(
   };
 }
 
+/**
+ * What an owner has to do when the schedule is installed but the pipeline is
+ * stale.
+ *
+ * The distinction that matters is between "the crawl ran and failed" and "the
+ * scheduled call never reached the app". pg_cron cannot tell them apart —
+ * `net.http_post` only enqueues, so the job reports success even when the
+ * gateway rejects the call — and a blocked or undeployed production release
+ * looks exactly like a broken crawler except that no tick records an attempt
+ * at all. Naming the wrong one sends an owner to the crawler for a deployment
+ * problem, which is what the 2026-11-28 outage did for three days.
+ *
+ * These are warnings on the delivery path (the schedule is installed; the
+ * pipeline is not the thing that job ships) and failures in the watchdog.
+ */
+export function stalePipelineOwnerAction(health: IceCrawlHealthEvaluation): string[] {
+  if (health.status === 'unknown') return [];
+  const actions: string[] = [];
+
+  if (health.sourceCrawl.stale) {
+    const age = formatAgeMinutes(health.sourceCrawl.ageMinutes);
+    const attemptAge = health.sourceCrawl.attemptAgeMinutes;
+    const neverReached = attemptAge === null || attemptAge > health.sourceCrawl.windowMinutes;
+
+    if (neverReached) {
+      actions.push(
+        `The scheduled source crawl has not reached the app for ${age} (limit ` +
+          `${health.sourceCrawl.windowMinutes}m) while pg_cron reports the enqueue as ` +
+          'succeeded. Check that production is actually serving: a blocked deployment ' +
+          '(Vercel 402 DEPLOYMENT_DISABLED) or an undeployed release rejects every ' +
+          'scheduled call and leaves no crawl tick. Owner action: restore the ' +
+          'deployment (docs/ops/vercel-deployment-blocked.md), then re-run the watchdog.'
+      );
+    } else {
+      actions.push(
+        `The source crawl is reaching the app but has not succeeded for ${age} (limit ` +
+          `${health.sourceCrawl.windowMinutes}m); its last tick was ` +
+          `${health.sourceCrawl.lastStatus ?? 'unknown'}. Owner action: read the ` +
+          'errors recorded in `ice_crawl_ticks`, then re-run the crawl or the watchdog.'
+      );
+    }
+  }
+
+  if (health.discovery.stale) {
+    actions.push(
+      `Discovery has not succeeded for ${formatAgeMinutes(
+        health.discovery.ageMinutes
+      )} (limit ${health.discovery.windowMinutes}m). Owner action: check the ` +
+        '`ice-scan-discover` pg_cron job status and the `ice-scan` edge function log.'
+    );
+  }
+
+  return actions;
+}
+
 /** One clear, fingerprint-stable alert per stale schedule. */
 export function buildStaleCrawlAlerts(
   health: IceCrawlHealthEvaluation
