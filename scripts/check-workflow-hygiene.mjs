@@ -18,6 +18,12 @@
  * What none of them answers is "is this job bounded, is its token grant in the
  * diff, and can two of these runs collide". That is this file.
  *
+ * One workflow-shape rule deliberately lives elsewhere. That every workflow
+ * which can apply migrations shares one `concurrency` group is a property of
+ * a *pair* of files, so it is pinned in `ci-gate-wiring.test.ts` next to the
+ * other cross-file wiring invariants rather than here; a per-file gate cannot
+ * see it without naming `apply-migrations` in a general rule.
+ *
  * ## 1. Every job declares a `timeout-minutes` below GitHub's default
  *
  * GitHub's default is **360 minutes**, so a job that never says otherwise is
@@ -138,7 +144,15 @@ function timeoutFindings(file, id, declared) {
  */
 function permissionsDeclared(value) {
   if (typeof value === 'string') return value === 'read-all' || value === 'write-all';
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+
+  // Every scope has to hold one of GitHub's three levels. The *keys* are not
+  // checked against a list: that list grows, and GitHub rejects an unknown
+  // scope when it parses the file. A `null` level is different — it is a scope
+  // that reads as a grant and is not one, which is the case this rule is for.
+  return Object.values(value).every(
+    (level) => level === 'read' || level === 'write' || level === 'none'
+  );
 }
 
 /**
@@ -180,6 +194,13 @@ export function checkWorkflowHygiene(workflows) {
           problems.push(`${file} job \`${id}\` is not a mapping, so this gate cannot read it`);
           continue;
         }
+        // A job that *calls* a reusable workflow cannot declare a timeout:
+        // GitHub's keyword list for that job shape is `uses`, `with`,
+        // `secrets`, `strategy`, `needs`, `if`, `concurrency`, `permissions`
+        // and `cache-mode`. Requiring one there would be a finding with no valid
+        // fix, which is how a gate teaches people to bypass it — the called
+        // workflow owns its own jobs and their bounds.
+        if (job.uses !== undefined) continue;
         problems.push(...timeoutFindings(file, id, job['timeout-minutes']));
       }
     }

@@ -15,7 +15,7 @@
     "GHSA-25mm-r35j-6hgm": {
       "package": "tar",
       "severity": "high",
-      "reason": "Dev-only: reached through @vercel/fun, @vercel/container and @mapbox/node-pre-gyp in the vercel CLI tree, and `bun audit --production` reports no advisories, so nothing ships it. The only fix is tar 8, which is a new API: @vercel/container calls extract({ sync: true }) and node-pre-gyp passes a completion callback, and version 8 removed both (separate extractSync, promise-only commands) while raising engines to node >=22. A global override would break the CLI's container path silently rather than loudly. Revisit when the CLI's own dependencies move to tar 8."
+      "reason": "Dev-only: reached through @vercel/fun, @vercel/container and @mapbox/node-pre-gyp in the vercel CLI tree, and `bun audit --production` reports no advisories, so nothing ships it. The only fix is tar 8, which is a new API, and the installed consumers use version-7 shapes: `extract({ sync: true })` (@vercel/container), a piped `extract()` whose `C` shorthand selects the directory and whose return value is a stream (@vercel/fun), and a piped `extract()` with an `onentry` callback (node-pre-gyp). Version 8 has a separate `extractSync`, `cwd` instead of `C`, and promise-only commands, and it raises engines to node >= 22. A global override would break those paths silently rather than loudly. Revisit when the CLI's own dependencies move to tar 8."
     },
     "GHSA-g9mf-h72j-4rw9": {
       "package": "undici",

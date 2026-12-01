@@ -23,6 +23,11 @@ on:
 # worse than waiting. GitHub keeps one pending run per group, so a duplicate
 # trigger replaces the queued one instead of racing it, and the dropped run is
 # visible in the run list rather than silently overlapping.
+#
+# A dispatch that arrives while `supabase.yml` is in flight therefore sits
+# **pending** until that run finishes or hits its job timeout. That is the
+# correct trade — no double-apply — but it reads as "broken" to someone
+# watching for it to start, so it is worth saying out loud here.
 concurrency:
   group: supabase-migrations
   cancel-in-progress: false

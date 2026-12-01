@@ -1633,11 +1633,13 @@ compromised package cannot execute it.
 GHSA-25mm-r35j-6hgm (`high`) is reachable only through the `vercel` CLI's own
 `@vercel/fun` / `@vercel/container` / `@mapbox/node-pre-gyp` tree, and
 `bun audit --production` still reports a clean shipped tree. The only fix is
-`tar` 8, which is a **new API**: `@vercel/container` calls
-`extract({ sync: true })` and `node-pre-gyp` passes a completion callback, and
-version 8 removed both (a separate `extractSync`, promise-only commands) while
-raising `engines.node` to 22. A global override would break the CLI's container
-path silently, so the advisory carries its reason in
+`tar` 8, which is a **new API**, and the installed consumers use version-7
+shapes: `extract({ sync: true })` in `@vercel/container`, a piped `extract()`
+whose `C` shorthand selects the directory and whose return value is a stream in
+`@vercel/fun`, and a piped `extract()` with an `onentry` callback in
+`node-pre-gyp`. Version 8 has a separate `extractSync`, `cwd` instead of `C`,
+and promise-only commands, and it raises `engines.node` to 22. A global
+override would break those paths silently, so the advisory carries its reason in
 `scripts/vulnerabilities-baseline.json` instead — and the gate fails if it ever
 stops applying. Revisit when the CLI's dependencies move to `tar` 8.
 

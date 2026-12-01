@@ -72,8 +72,17 @@ describe('checkWorkflowHygiene', () => {
   it('rejects 360, because it is the default the key is meant to replace', () => {
     const problems = find(workflow({ jobs: { lint: { 'timeout-minutes': 360 } } }));
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain("GitHub's default");
-    expect(problems[0]).toContain('bounds nothing');
+    expect(problems[0]).toContain('`lint`');
+    expect(problems[0]).toContain('360');
+  });
+
+  it('exempts a job that calls a reusable workflow, which cannot declare a timeout', () => {
+    // GitHub's keyword list for a `uses:` job has no `timeout-minutes`, so
+    // asking for one would be a finding with no valid fix. The called workflow
+    // owns its jobs and their bounds.
+    expect(
+      find(workflow({ jobs: { build: { uses: 'org/repo/.github/workflows/build.yml@main' } } }))
+    ).toEqual([]);
   });
 
   it('rejects a bound the gate cannot evaluate', () => {
@@ -101,7 +110,12 @@ describe('checkWorkflowHygiene', () => {
   it('rejects a bare permissions key, which grants nothing while reading as a declaration', () => {
     const problems = find(workflow({ permissions: null }));
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('not a grant GitHub accepts');
+    expect(problems[0]).toContain('permissions: null');
+  });
+
+  it('rejects a scope whose level is not read, write or none', () => {
+    expect(find(workflow({ permissions: { contents: null } }))).toHaveLength(1);
+    expect(find(workflow({ permissions: { contents: 'read', issues: 'write' } }))).toEqual([]);
   });
 
   it('accepts the two GitHub literal scopes and rejects anything else', () => {

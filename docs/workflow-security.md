@@ -157,6 +157,11 @@ Three deliberate limits, each of which is a rule rather than an oversight:
 - **The rule is checked at workflow level, not job level.** A job-level
   `concurrency:` group says nothing about the other jobs, while a reader
   skimming that job would think the workflow was serialized.
+- **A job that calls a reusable workflow is exempt from the timeout rule.**
+  GitHub does not allow `timeout-minutes` on a job whose body is `uses:`, so a
+  finding there would have no valid fix; the called workflow owns its own jobs
+  and their bounds. The same reasoning is why this gate never asks for a
+  property the platform makes impossible to declare.
 
 ## Related gates
 
