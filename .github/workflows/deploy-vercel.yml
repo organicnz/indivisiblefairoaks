@@ -19,6 +19,10 @@ name: Deploy Vercel production
 # `ops-vercel-production.yml` keeps its SHA required: that path is break-glass
 # for one specific commit, and an implicit default there would be a way to
 # deploy something nobody typed.
+#
+# `resolve_only` stops after the target is resolved. A default that can only be
+# observed by deploying production is a default nobody can test; with this, the
+# question "what does blank mean today" is a dispatch, not a claim.
 
 on:
   workflow_dispatch:
@@ -28,6 +32,10 @@ on:
         required: false
         default: ''
         type: string
+      resolve_only:
+        description: 'Resolve and report the target without deploying'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,20 +54,60 @@ env:
   BUN_VERSION: "canary"
 
 jobs:
-  deploy:
-    name: Deploy ${{ inputs.sha || 'main HEAD' }} without build cache
+  # Resolve first, deploy second. The split is what makes the blank default
+  # testable — `resolve_only` stops after this job, so the commit a blank input
+  # selects can be proven without a production mutation — and it makes the
+  # deploy job build the exact SHA this job reported rather than re-deriving it
+  # from a ref.
+  resolve:
+    name: Resolve the deploy target
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       # `ref` is explicit rather than inherited from the dispatch ref: a
       # dispatch can be started from any branch, and "deploy production" must
-      # mean `main`, not whichever branch the button was pressed on. The full
-      # SHA is resolved from this checkout below, so a short SHA in the input
-      # still asserts the commit that actually built.
+      # mean `main`, not whichever branch the button was pressed on.
       - name: Check out the requested commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.sha || 'main' }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve the full commit SHA
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Report the resolved target
+        env:
+          REQUESTED: ${{ inputs.sha }}
+          RESOLVED_SHA: ${{ steps.commit.outputs.sha }}
+          RESOLVE_ONLY: ${{ inputs.resolve_only }}
+        run: |
+          set -euo pipefail
+          mode="deploy"
+          if [ "$RESOLVE_ONLY" = "true" ]; then mode="resolve only — no deployment"; fi
+          {
+            echo "## Deploy target"
+            echo
+            echo "- requested: \`${REQUESTED:-current main HEAD}\`"
+            echo "- resolved: \`$RESOLVED_SHA\`"
+            echo "- mode: $mode"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy ${{ inputs.sha || 'main HEAD' }} without build cache
+    needs: resolve
+    if: ${{ !inputs.resolve_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the resolved commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -84,9 +132,21 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Resolve the full commit SHA
+      # The checkout above is the SHA the resolve job reported; this proves it
+      # rather than assuming it, and keeps every downstream step and artifact
+      # name reading the commit that actually built.
+      - name: Confirm the checkout is the resolved commit
         id: commit
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        env:
+          EXPECTED_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          if [ "$actual" != "$EXPECTED_SHA" ]; then
+            echo "::error::checked out $actual, but the resolve job selected $EXPECTED_SHA"
+            exit 1
+          fi
+          echo "sha=$actual" >> "$GITHUB_OUTPUT"
 
       # The CLI reads VERCEL_ORG_ID and VERCEL_PROJECT_ID from the environment,
       # but it also looks for link state. Writing the same two IDs to the
