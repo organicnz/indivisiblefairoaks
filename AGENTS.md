@@ -910,6 +910,20 @@ rather than reaching for the global directly.
 - `cacheLife` profiles are set to `"hours"` across all catalog and content fetches — do not change to `"minutes"` until the project moves to Vercel Pro (see Conservation Mode below).
 - **The `/products` sidebar categories query is cached, and that is the end of it.** An uncached inline fetch here used to log a prerender warning on every build; `0e65c6a` lifted it out of the page into `getCategories()` with `'use cache'`, `cacheLife('hours')` and `cacheTag('categories')`, and a clean build is now silent. A follow-up once asked for it to move inside a Suspense boundary, and that half is moot: `/products` sets `export const instant = false` — a deliberate Block opt-out, because per-category SEO titles require awaiting `searchParams` in `generateMetadata` — so there is no prerender pass to warn about, and the segment's boundary is `src/app/products/loading.tsx`, which already covers the whole page. Adding a second boundary would trade a warning that no longer exists for a flash of an empty sidebar. Re-verified 2026-09-30 with `rm -rf .next && NEXT_E2E_BUILD=true NEXT_SKIP_ENV_VALIDATION=1 bun run build`: `/products` prerenders as `◐`, build silent.
 
+**A `cacheTag` is a contract with a writer in another file.** `'use cache'` plus
+`cacheTag('faqs')` caches the read; `revalidateTag`/`updateTag` expires it. A
+`revalidatePath` is not a substitute — it refreshes that route, while any other
+page reading the same cached function keeps the old value. `/api/faqs` and
+`/api/partners` shipped with a write and no invalidation at all, so an admin
+edit stayed invisible for the `hours` profile's lifetime; the read and the
+write were each correct in isolation, which is why review did not see it.
+
+`scripts/check-cache-tag-wiring.mjs` (CI step "Cache tag wiring") fails when a
+produced tag has no invalidator, when an invalidator names no producer, and
+when an exemption in `TIME_ONLY_TAGS` outlives the tag it excused. A tag whose
+freshness is genuinely time-based needs an entry there **with a reason** — the
+list is a ratchet, not a mute button.
+
 ### Site identity — one source of truth
 **`src/config/site.ts` owns "where does this site live".** `metadataBase`, every
 canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD

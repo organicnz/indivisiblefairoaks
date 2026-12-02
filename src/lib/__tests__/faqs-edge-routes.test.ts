@@ -4,9 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const createPublicClient = vi.hoisted(() => vi.fn());
 const requireAdminApi = vi.hoisted(() => vi.fn());
+const revalidateTag = vi.hoisted(() => vi.fn());
+const revalidatePath = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/supabase-server', () => ({ createPublicClient }));
 vi.mock('@/lib/admin-api-auth', () => ({ requireAdminApi }));
+vi.mock('next/cache', () => ({ revalidateTag, revalidatePath }));
 
 const audits: Record<string, unknown>[] = [];
 
@@ -143,6 +146,10 @@ describe('FAQs Edge API Route (/api/faqs)', () => {
     const json = await res.json();
     expect(json.success).toBe(true);
     expect(json.faq.question).toBe('How do I join?');
+    // The read is cached under `faqs`; a save that only revalidated the path
+    // would stay invisible until the `hours` profile expired.
+    expect(revalidateTag).toHaveBeenCalledWith('faqs', { expire: 0 });
+    expect(revalidatePath).toHaveBeenCalledWith('/faqs');
     expect(audits[0]).toMatchObject({
       actor_user_id: 'admin-1',
       action: 'faq.save',
@@ -173,6 +180,8 @@ describe('FAQs Edge API Route (/api/faqs)', () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.success).toBe(true);
+    expect(revalidateTag).toHaveBeenCalledWith('faqs', { expire: 0 });
+    expect(revalidatePath).toHaveBeenCalledWith('/faqs');
     expect(audits[0]).toMatchObject({
       action: 'faq.delete',
       target_type: 'faq',

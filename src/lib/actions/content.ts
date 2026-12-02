@@ -267,6 +267,10 @@ function revalidateContent(slug?: string | null, previousSlug?: string | null): 
   // the next request.
   revalidateTag('content', { expire: 0 });
   revalidateTag('posts', { expire: 0 });
+  // The sitemap carries its own tag as well as `content`: it is a separate
+  // cached function, and a future sitemap input that is not content can expire
+  // it without invalidating every content read.
+  revalidateTag('sitemap', { expire: 0 });
   if (slug) revalidateTag(`content-${slug}`, { expire: 0 });
   // A slug change leaves the old tag orphaned, so invalidate it too.
   if (previousSlug && previousSlug !== slug)

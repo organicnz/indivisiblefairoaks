@@ -1,3 +1,4 @@
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { type NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAdminApi } from '@/lib/admin-api-auth';
@@ -144,6 +145,17 @@ export async function POST(req: NextRequest) {
       saved?.name ?? payload.name,
       data ?? upsertRow
     );
+
+    // `/partners` reads through `getPartners()`, cached under the `partners`
+    // tag. The tag expires the cached read; the path refreshes the route that
+    // embedded it.
+    try {
+      revalidateTag('partners', { expire: 0 });
+      revalidatePath('/partners');
+    } catch {
+      // Revalidation may throw outside the request lifecycle or in tests.
+    }
+
     return NextResponse.json({ success: true, partner: data }, { status: 200 });
   } catch (err) {
     return NextResponse.json(
@@ -199,6 +211,13 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
     await auditDelete('success', { deleted: true });
+
+    try {
+      revalidateTag('partners', { expire: 0 });
+      revalidatePath('/partners');
+    } catch {
+      // Revalidation may throw outside the request lifecycle or in tests.
+    }
 
     return NextResponse.json({ success: true, deleted: slug }, { status: 200 });
   } catch (err) {

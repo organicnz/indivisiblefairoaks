@@ -1,3 +1,4 @@
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { type NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAdminApi } from '@/lib/admin-api-auth';
@@ -146,6 +147,19 @@ export async function POST(req: NextRequest) {
       saved?.question ?? payload.question,
       data ?? upsertRow
     );
+
+    // `/faqs` reads through `getFaqs()`, which is cached for hours under the
+    // `faqs` tag. The tag expires that cached read; the path refreshes the
+    // route that rendered it, so the two are always called together.
+    // `{ expire: 0 }` is immediate expiry from a route handler; `updateTag` is
+    // server-action-only.
+    try {
+      revalidateTag('faqs', { expire: 0 });
+      revalidatePath('/faqs');
+    } catch {
+      // Revalidation may throw outside the request lifecycle or in tests.
+    }
+
     return NextResponse.json({ success: true, faq: data }, { status: 200 });
   } catch (err) {
     return NextResponse.json(
@@ -214,6 +228,13 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
     await auditDelete('success', { deleted: true });
+
+    try {
+      revalidateTag('faqs', { expire: 0 });
+      revalidatePath('/faqs');
+    } catch {
+      // Revalidation may throw outside the request lifecycle or in tests.
+    }
 
     return NextResponse.json({ success: true, deleted: slug || id }, { status: 200 });
   } catch (err) {

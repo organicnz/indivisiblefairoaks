@@ -400,6 +400,16 @@ jobs:
       - name: Test environments
         run: bun scripts/hooks/vitest-environment.mjs
 
+      # `cacheTag()` is a promise that some mutation will expire the entry, and
+      # the other half of that promise lives in a different file. A read cached
+      # for hours whose writer only calls `revalidatePath` keeps serving the old
+      # row, with nothing red and nothing in the type system to notice.
+      # `/api/faqs` and `/api/partners` shipped exactly that way. Static and
+      # token-free, so it also runs on fork PRs; time-based tags are declared
+      # with a reason in the script's TIME_ONLY_TAGS.
+      - name: Cache tag wiring
+        run: bun scripts/check-cache-tag-wiring.mjs
+
   # ── 1b. Dependency vulnerabilities ──────────────────────────────────────────
   # Its own job, not a step in `Lint & Types`. This gate depends on a live
   # advisory database, so it can go red with no code change at all — and while
@@ -622,8 +632,10 @@ jobs:
     # failed tree.
     needs: [changes, lint, test]
     if: needs.changes.outputs.runtime == 'true'
-    # The split build's recent pass is ~25 minutes. Forty minutes leaves room
-    # for a loaded host without letting a wedged prerender hold a runner for 45.
+    # A recent pass (run 46775438225, 2026-12-02) took 57 seconds — Turbopack
+    # with the persistent cache off, on a fresh hosted VM. Forty minutes is
+    # headroom for a loaded host, not an expectation: it bounds a wedged
+    # prerender without cutting a normal run.
     timeout-minutes: 40
     env:
       NEXT_E2E_BUILD: "true"

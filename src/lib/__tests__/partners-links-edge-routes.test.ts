@@ -135,6 +135,10 @@ describe('Partners & Coalition Links Edge API Routes', () => {
       const json = await res.json();
       expect(json.success).toBe(true);
       expect(json.partner.name).toBe('Indivisible National');
+      // The read is cached under `partners`; the tag is what makes an edit
+      // visible on the next request, not the path alone.
+      expect(revalidateTag).toHaveBeenCalledWith('partners', { expire: 0 });
+      expect(revalidatePath).toHaveBeenCalledWith('/partners');
       expect(audits[0]).toMatchObject({
         actor_user_id: 'admin-1',
         action: 'partner.save',
@@ -165,6 +169,8 @@ describe('Partners & Coalition Links Edge API Routes', () => {
       expect(res.status).toBe(200);
       const json = await res.json();
       expect(json.success).toBe(true);
+      expect(revalidateTag).toHaveBeenCalledWith('partners', { expire: 0 });
+      expect(revalidatePath).toHaveBeenCalledWith('/partners');
       expect(audits[0]).toMatchObject({
         action: 'partner.delete',
         target_type: 'partner',
