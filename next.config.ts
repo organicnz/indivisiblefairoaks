@@ -183,10 +183,11 @@ const nextConfig: NextConfig = {
   // documented escape hatch for exactly this case.
   transpilePackages: ['@sentry/nextjs'],
   partialPrefetching: true,
-  // The self-hosted Podman image runs Next's standalone server. The Vercel
-  // build keeps producing its normal output, and `next start` still reads
-  // `.next`; standalone is an additional artifact in that directory.
-  output: 'standalone',
+  // The self-hosted Podman image opts into Next's standalone output with
+  // NEXT_STANDALONE=1. Normal builds (Vercel, e2e, and `bun run start`) keep
+  // the supported `next start` path, which Next rejects when `output` is set
+  // globally to standalone.
+  output: process.env.NEXT_STANDALONE === '1' ? 'standalone' : undefined,
   // Fingerprinting aid, and one less header on every cached response.
   poweredByHeader: false,
   // The e2e bundle is a throwaway test fixture, never deployed — and it is

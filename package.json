@@ -7,6 +7,7 @@
     "dev": "bun --bun next dev --turbopack -p 3031",
     "build": "bun scripts/build.mjs",
     "start": "bun --bun next start -p 3031",
+    "start:standalone": "bun --bun .next/standalone/server.js",
     "lint": "bun --bun biome lint --write ./src ./scripts && bun --bun oxlint ./src ./scripts",
     "lint:check": "bun --bun biome lint ./src ./scripts && bun --bun oxlint ./src ./scripts",
     "design:audit": "bun scripts/design-audit.mjs",

@@ -26,7 +26,8 @@ RUN bun install --frozen-lockfile
 ARG GITHUB_SHA=unknown
 ENV GITHUB_SHA=$GITHUB_SHA \
     NODE_ENV=production \
-    NEXT_SKIP_ENV_VALIDATION=1
+    NEXT_SKIP_ENV_VALIDATION=1 \
+    NEXT_STANDALONE=1
 
 RUN --mount=type=secret,id=env,target=/app/.env.local \
     bun run build

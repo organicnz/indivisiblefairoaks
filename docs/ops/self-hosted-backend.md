@@ -226,7 +226,9 @@ starts them at boot.
 
 The image is multi-stage (`Containerfile`): Bun installs and builds Next in the
 builder, then only the standalone server, static assets and public directory
-are copied into the runtime image. The runtime `.env.local` is **not** in the
+are copied into the runtime image. The build sets `NEXT_STANDALONE=1`, so the
+normal Vercel/e2e build and `bun run start` keep Next's supported `next start`
+path while this image opts into standalone output. The runtime `.env.local` is **not** in the
 image; `.containerignore` excludes it, and the build receives it as a
 BuildKit secret for the single build step.
 
@@ -244,7 +246,19 @@ podman build \
 podman image inspect localhost/indivisible-web:"$SHA" --format '{{.Digest}}'
 ```
 
-The build needs the full `.env.local` because Next prerenders pages that read
+To reproduce the standalone runtime outside Podman, build with the same flag,
+stage the assets Next does not copy, and run the generated server:
+
+```bash
+NEXT_STANDALONE=1 bun run build
+rm -rf .next/standalone/public .next/standalone/.next/static
+cp -R public .next/standalone/public
+cp -R .next/static .next/standalone/.next/static
+PORT=3031 HOSTNAME=127.0.0.1 bun run start:standalone
+```
+
+A normal `bun run build && bun run start` is still the supported non-container
+path. The build needs the full `.env.local` because Next prerenders pages that read
 Supabase. The secret is mounted at `/app/.env.local` for the build RUN only; it
 is not in the image. `.containerignore` excludes `.env*` except the
 non-secret `.env.example`, so a future `.env.production` cannot be copied

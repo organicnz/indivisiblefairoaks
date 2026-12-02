@@ -59,6 +59,7 @@ interface Filter {
     | 'in'
     | 'notIn'
     | 'notIs'
+    | 'imatch'
     | 'notImatch'
     | 'contains';
   column: string;
@@ -217,6 +218,9 @@ function matches(row: Record<string, unknown>, filters: readonly Filter[]): bool
     // null-precondition bug pass.
     if (kind === 'like') return likeMatches(actual, String(value));
     if (kind === 'ilike') return likeMatches(actual, String(value), true);
+    if (kind === 'imatch') {
+      return typeof actual === 'string' && new RegExp(String(value), 'i').test(actual);
+    }
     if (kind === 'notImatch') {
       return typeof actual === 'string' && !new RegExp(String(value), 'i').test(actual);
     }
@@ -413,6 +417,15 @@ export class MockQueryBuilder {
    */
   ilike(column: string, pattern: string) {
     this.filters.push({ kind: 'ilike', column, value: pattern });
+    return this;
+  }
+
+  filter(column: string, operator: string, value: unknown) {
+    if (operator === 'imatch' && typeof value === 'string') {
+      this.filters.push({ kind: 'imatch', column, value });
+      return this;
+    }
+    this.unmodelledFilter = true;
     return this;
   }
 

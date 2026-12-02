@@ -1,5 +1,10 @@
 import { cacheLife, cacheTag } from 'next/cache';
-import { excludeFederalSourceUrls, getIceCrawlStore } from '@/lib/ice-crawl-store';
+import {
+  excludeFederalSourceUrls,
+  getFederalProvenanceExclusions,
+  getIceCrawlStore,
+  isFederalProvenanceRow,
+} from '@/lib/ice-crawl-store';
 import { type SourceReportPlace, sourceReportPlaceKey } from '@/lib/ice-source-report-location';
 import { normalizeIceSourceReportCity } from '@/lib/ice-source-report-search';
 import { US_STATE_CODES } from '@/lib/rapid-city-match';
@@ -21,12 +26,13 @@ export async function getSourceReportPlaces(): Promise<SourceReportPlace[]> {
   if (!store) return [];
 
   const places = new Map<string, SourceReportPlace>();
+  const exclusions = await getFederalProvenanceExclusions(store);
   const publishedBefore = new Date().toISOString();
 
   for (let from = 0; ; from += PAGE_SIZE) {
     const query = store
       .from('ice_source_reports')
-      .select('city, state_code')
+      .select('city, state_code, page_id, source_id')
       // `getIceCrawlStore()` uses the service-role key, so the anon RLS
       // predicate that hides drafts, future-dated rows and rights-unconfirmed
       // reports is bypassed here too. Repeat all three public gates.
@@ -42,6 +48,7 @@ export async function getSourceReportPlaces(): Promise<SourceReportPlace[]> {
 
     const page = data ?? [];
     for (const row of page) {
+      if (isFederalProvenanceRow(row, exclusions)) continue;
       const city = normalizeIceSourceReportCity(row.city);
       const stateCode = row.state_code?.trim().toUpperCase() ?? '';
       if (!city || !US_STATE_CODES.has(stateCode)) continue;

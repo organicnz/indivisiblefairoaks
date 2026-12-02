@@ -31,9 +31,12 @@ The public store also applies an anchored, case-insensitive `source_url`
 exclusion regex to the archive, counts, city summaries, refinement reads, and
 Near-me place list. It matches only when the URL's host is a federal domain, so
 an independent story whose path or query merely contains `ice.gov` survives.
+The same policy regex resolves federal `ice_crawl_pages` (`url` or `final_url`)
+and `ice_crawl_sources` (`url`) ids; public report reads filter rows linked to
+those ids before counting, listing, summarizing, refining, or building places.
 This is defense in depth for an app-first deploy; it does not replace the
-migration, which also covers reports whose federal URL is only on the fetched
-page or source relation and clears stale drafts/cache state.
+migration, which also clears stale drafts/cache state and makes the database
+constraints authoritative.
 
 The persisted queue is `ice_crawl_frontier`; the run history is
 `ice_crawl_ticks`. Nationwide discovery is separate: it queues candidates for
