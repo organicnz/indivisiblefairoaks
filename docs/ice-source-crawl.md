@@ -101,15 +101,22 @@ site-scoped Bing search covers the publisher; its report URLs still rank as
 curated. Borderless Magazine returns 403 to a default HTTP client but 200 to
 the crawler user agent, so keep the fetch headers aligned with `fetchRawPage`.
 Fronteras Desk, NIJC, RAICES, Spotlight PA, and palabra were not added because
-their candidate feed URLs returned 404. The CapRadio Feedburner URL is the
-verified feed; its direct site feed returned 404 and is intentionally not
-registered twice. The explicit Edge feed list adds California and national
-outlets; it must not duplicate a publisher that is already in the shared list.
+their candidate feed URLs did not return usable RSS (404 or 403). The CapRadio
+Feedburner URL is the verified feed; its direct site feed returned 404 and is
+intentionally not registered twice. The explicit Edge feed list adds California
+and national outlets; it must not duplicate a publisher that is already in the
+shared list.
 
-Direct-feed discovery shares the scan's deadline. A feed that would start with
-less than eight seconds left is skipped with a warning, so the expanded list
-cannot spend the whole run in one wave of timeouts. The guard is the same one
-GDELT already uses, and both call `providerWindowOpen` from
+Every discovery provider is deadline-aware. A direct feed, its site search, and
+Bing only start when a 12-second request plus a two-second resolution margin
+still fits before the shared deadline; Mastodon uses the same rule with its
+10-second timeout. GDELT keeps its original eight-second floor because its two
+queries run sequentially with a 5.5-second gap, so the second query is already
+past the middle of the window. The site-scoped fallback is separately gated, so
+a feed that starts with 14 seconds left cannot run a 12-second fetch and then a
+second 12-second fallback past the deadline. Feeds are ordered by least-recent
+success, so a feed skipped at the tail moves to the front of the next run
+instead of starving. All four providers call `providerWindowOpen` from
 [`supabase/functions/_shared/ice-scan-logic.ts`](../supabase/functions/_shared/ice-scan-logic.ts).
 
 ### Location-aware web-report preview

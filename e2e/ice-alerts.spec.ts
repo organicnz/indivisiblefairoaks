@@ -779,6 +779,21 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     await expect(resources.getByRole('link', { name: 'NorCal Resist' })).toBeVisible();
   });
 
+  test('ranks the web-report preview by the visitor’s coarse location', async ({ page }) => {
+    await mockRapidFeed(page);
+    await page.setExtraHTTPHeaders({
+      'cf-ipcountry': 'US',
+      'cf-region-code': 'CA',
+      'cf-ipcity': 'Sacramento',
+    });
+    await page.goto('/ice-alerts');
+
+    await expect(
+      page.getByText('Showing CA reports first based on your approximate location.')
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Browse CA reports' })).toBeVisible();
+  });
+
   test('labels older reports instead of presenting them as active', async ({ page }) => {
     const fixture = rapidFeedFixture();
     const old = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();

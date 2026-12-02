@@ -93,11 +93,20 @@ async function resolveHost(host: string) {
   const cached = dnsCache.get(host);
   if (cached && cached.expiresAt > Date.now()) return cached.addresses;
 
+  // Reach the Edge runtime's resolver through `globalThis` rather than the bare
+  // `Deno` name. The Next test suite imports this module to exercise the scan's
+  // budget guard, and that program does not include Deno's ambient types.
+  const denoResolveDns = (
+    globalThis as unknown as {
+      Deno?: { resolveDns?: (name: string, type: 'A' | 'AAAA') => Promise<string[]> };
+    }
+  ).Deno?.resolveDns;
+
   let addresses: string[] = [];
-  if (typeof Deno.resolveDns === 'function') {
+  if (typeof denoResolveDns === 'function') {
     const results = await Promise.allSettled([
-      Deno.resolveDns(host, 'A'),
-      Deno.resolveDns(host, 'AAAA'),
+      denoResolveDns(host, 'A'),
+      denoResolveDns(host, 'AAAA'),
     ]);
     addresses = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
   }
