@@ -3,18 +3,25 @@
 import type { LayerGroup, Map as LeafletMap, PopupOptions } from 'leaflet';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  APPROXIMATE_ZOOM,
   CITY_FOCUS_ZOOM,
   MAX_ZOOM,
   MIN_ZOOM,
   NATIONWIDE_BOUNDS,
   NATIONWIDE_CENTER,
   NATIONWIDE_ZOOM,
+  PRECISE_ZOOM,
   TILE_ATTRIBUTION,
   TILE_URL,
 } from './constants';
 import { formatNumber } from './data';
 import { leafletText } from './leaflet-text';
 import { formatRelativeTime, KIND_LABELS, rapidPopupSummary } from './rapid-alert-utils';
+import {
+  type RapidMapCoveragePreference,
+  readRapidMapCoveragePreference,
+  writeRapidMapCoveragePreference,
+} from './rapid-map-coverage';
 import type { PublicCase, RapidMapPoint, RapidWatchRadius } from './rapid-types';
 import type {
   CityPoint,
@@ -36,6 +43,8 @@ type UseRapidMapOptions = {
   watchRadius: RapidWatchRadius | null;
   userLocation: UserLocation | null;
   initialView: MapViewport | null;
+  /** Shared or explicit URL state wins over the default Near me view. */
+  allowAutoFocus?: boolean;
   showHistorical: boolean;
   onSelectAlert: (id: string) => void;
   onMapInteraction?: () => void;
@@ -226,6 +235,7 @@ export function useRapidMap({
   watchRadius,
   userLocation,
   initialView,
+  allowAutoFocus = true,
   showHistorical,
   onSelectAlert,
   onMapInteraction,
@@ -254,6 +264,9 @@ export function useRapidMap({
   const onMapInteractionRef = useRef(onMapInteraction);
   const selectedAlertIdRef = useRef(selectedAlertId);
   const initialViewRef = useRef(initialView);
+  const autoFocusAllowedRef = useRef(allowAutoFocus);
+  const coveragePreferenceRef = useRef<RapidMapCoveragePreference | null>(null);
+  const [coveragePreferenceReady, setCoveragePreferenceReady] = useState(false);
   const markerSignature = useMemo(() => JSON.stringify(points), [points]);
   const publicCasesSignature = useMemo(() => JSON.stringify(publicCases), [publicCases]);
 
@@ -280,6 +293,11 @@ export function useRapidMap({
   useEffect(() => {
     userLocationRef.current = userLocation;
   }, [userLocation]);
+
+  useEffect(() => {
+    coveragePreferenceRef.current = readRapidMapCoveragePreference();
+    setCoveragePreferenceReady(true);
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -356,9 +374,17 @@ export function useRapidMap({
       let interactionReady = false;
       const handleInteraction = () => {
         if (!interactionReady) return;
+        // A pan, zoom, or marker select is an explicit view choice; do not
+        // pull the map back to the visitor after location resolves.
+        autoFocusAllowedRef.current = false;
         onMapInteractionRef.current?.();
       };
       map.on('dragstart zoomstart', handleInteraction);
+      // Keyboard panning emits move events without drag/zoom starts. Once the
+      // map is interactive, any such move means the reader has taken over.
+      map.on('movestart', () => {
+        if (interactionReady) autoFocusAllowedRef.current = false;
+      });
 
       mapRef.current = map;
       setIsReady(true);
@@ -686,33 +712,100 @@ export function useRapidMap({
   }, [isReady, userLocation]);
 
   const zoomMap = (direction: 'in' | 'out') => {
+    autoFocusAllowedRef.current = false;
     mapRef.current?.closePopup();
     if (direction === 'in') mapRef.current?.zoomIn();
     else mapRef.current?.zoomOut();
   };
 
   const flyToPoint = (point: Pick<RapidMapPoint, 'lat' | 'lng'>) => {
+    autoFocusAllowedRef.current = false;
     const map = mapRef.current;
     if (!map) return;
     map.flyTo([point.lat, point.lng], Math.max(map.getZoom(), CITY_FOCUS_ZOOM), { duration: 0.5 });
   };
 
   const flyToOverview = () => {
+    autoFocusAllowedRef.current = false;
     mapRef.current?.fitBounds(NATIONWIDE_BOUNDS, { padding: [24, 24], duration: 0.4 });
   };
 
   const flyToUser = (location: UserLocation) => {
-    mapRef.current?.flyTo([location.lat, location.lng], location.precision === 'precise' ? 11 : 7, {
-      duration: 0.6,
-    });
+    autoFocusAllowedRef.current = false;
+    mapRef.current?.flyTo(
+      [location.lat, location.lng],
+      location.precision === 'precise' ? PRECISE_ZOOM : APPROXIMATE_ZOOM,
+      { duration: 0.6 }
+    );
+  };
+
+  /**
+   * Default coverage is the visitor's approximate area. It applies only when
+   * no shared URL state exists, the visitor has not chosen the U.S. overview,
+   * and no explicit map interaction has already taken over the view.
+   */
+  useEffect(() => {
+    if (!coveragePreferenceReady || !autoFocusAllowedRef.current) return;
+    if (!isReady || !userLocation) return;
+    if (coveragePreferenceRef.current === 'overview') return;
+
+    const map = mapRef.current;
+    if (!map) return;
+
+    autoFocusAllowedRef.current = false;
+    setMapView('local');
+    map.flyTo(
+      [userLocation.lat, userLocation.lng],
+      userLocation.precision === 'precise' ? PRECISE_ZOOM : APPROXIMATE_ZOOM,
+      { duration: 0.6 }
+    );
+  }, [coveragePreferenceReady, isReady, userLocation]);
+
+  const rememberCoverage = (value: RapidMapCoveragePreference) => {
+    coveragePreferenceRef.current = value;
+    writeRapidMapCoveragePreference(value);
+  };
+
+  const preferNearMe = () => {
+    autoFocusAllowedRef.current = true;
+    rememberCoverage('near-me');
+  };
+
+  const selectNearMe = (location: UserLocation) => {
+    rememberCoverage('near-me');
+    setMapView('local');
+    if (!mapRef.current) {
+      // Leaflet is still loading. Leave the default eligible so the readiness
+      // effect applies the location instead of losing the click.
+      autoFocusAllowedRef.current = true;
+      return;
+    }
+    flyToUser(location);
+  };
+
+  const selectOverview = () => {
+    rememberCoverage('overview');
+    // Reflect the click immediately instead of waiting for the 400 ms fly to
+    // finish, and replace the local viewport in the same batch so the URL sync
+    // never sees a nationwide map paired with the visitor's local coordinates.
+    setMapView('nationwide');
+    setViewport({ center: NATIONWIDE_CENTER, zoom: NATIONWIDE_ZOOM });
+    flyToOverview();
   };
 
   const flyToWatchRadius = (radius: RapidWatchRadius) => {
+    autoFocusAllowedRef.current = false;
     const map = mapRef.current;
     if (!map) return;
     const zoom = radius.miles <= 25 ? 11 : radius.miles <= 50 ? 10 : radius.miles <= 100 ? 9 : 8;
     map.flyTo([radius.lat, radius.lng], zoom, { duration: 0.6 });
   };
+
+  const defaultNearMePending =
+    coveragePreferenceReady &&
+    autoFocusAllowedRef.current &&
+    coveragePreferenceRef.current !== 'overview' &&
+    !userLocation;
 
   return {
     mapContainerRef,
@@ -722,11 +815,16 @@ export function useRapidMap({
     viewport,
     isReady,
     mapError,
+    defaultNearMePending,
     zoomMap,
     flyToPoint,
-    flyToOverview,
-    flyToUser,
     flyToWatchRadius,
+    preferNearMe,
+    selectNearMe,
+    selectOverview,
+    cancelAutoFocus: () => {
+      autoFocusAllowedRef.current = false;
+    },
   };
 }
 

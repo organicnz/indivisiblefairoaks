@@ -100,6 +100,22 @@ describe('serializeRapidUrlState', () => {
     expect(params.get('z')).toBe('6.25');
   });
 
+  it('omits coordinates for the default U.S. overview', () => {
+    const params = serializeRapidUrlState(
+      new URLSearchParams('lat=38.5&lng=-121.4&z=9&alert=old'),
+      {
+        viewport: { center: [37.9, -96], zoom: 4 },
+        mapView: 'nationwide',
+        selectedAlertId: 'stopice-123',
+      }
+    );
+
+    expect(params.has('lat')).toBe(false);
+    expect(params.has('lng')).toBe(false);
+    expect(params.has('z')).toBe(false);
+    expect(params.get('alert')).toBe('stopice-123');
+  });
+
   it('never writes a user-derived local view', () => {
     const base = new URLSearchParams('lat=38.5&lng=-121.4&z=9&alert=stopice-123&keep=1');
     const params = serializeRapidUrlState(base, {

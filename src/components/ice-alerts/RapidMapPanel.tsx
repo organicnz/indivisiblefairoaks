@@ -41,6 +41,7 @@ import { rapidMapHelpText } from './use-rapid-map';
 type RapidMapPanelProps = {
   mapContainerRef: RefObject<HTMLDivElement | null>;
   mapView: MapView;
+  defaultNearMePending: boolean;
   isReady: boolean;
   mapError: boolean;
   points: RapidMapPoint[];
@@ -82,6 +83,7 @@ const VIEW_HEADINGS: Record<MapView, string> = {
 export function RapidMapPanel({
   mapContainerRef,
   mapView,
+  defaultNearMePending,
   isReady,
   mapError,
   points,
@@ -114,6 +116,12 @@ export function RapidMapPanel({
   onToggleHistorical,
 }: RapidMapPanelProps) {
   const isLocating = userLocationStatus === 'checking' || userLocationStatus === 'locating';
+  const nearMePending =
+    defaultNearMePending &&
+    !userLocation &&
+    (userLocationStatus === 'checking' || userLocationStatus === 'locating');
+  const overviewSelected = mapView === 'nationwide' && !nearMePending;
+  const nearMeSelected = nearMePending || (mapView === 'local' && Boolean(userLocation));
   const cityCount = points.length;
   const selectedActive = selectedAlert ? isAlertActive(selectedAlert, now) : false;
   const feedLoading = requestStatus === 'loading' && !community;
@@ -198,10 +206,10 @@ export function RapidMapPanel({
             >
               <button
                 type="button"
-                aria-pressed={mapView === 'nationwide'}
+                aria-pressed={overviewSelected}
                 onClick={onReset}
                 className={`inline-flex min-h-8 items-center gap-1.5 border-r border-border px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.1em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-                  mapView === 'nationwide'
+                  overviewSelected
                     ? 'bg-primary text-white'
                     : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground'
                 }`}
@@ -211,16 +219,14 @@ export function RapidMapPanel({
               </button>
               <button
                 type="button"
-                aria-pressed={mapView === 'local' && Boolean(userLocation)}
+                aria-pressed={nearMeSelected}
                 onClick={onLocate}
-                disabled={!userLocation || isLocating}
+                disabled={isLocating}
                 title={
-                  userLocation
-                    ? `Center on ${userLocation.label}`
-                    : 'An approximate area is not available yet'
+                  userLocation ? `Center on ${userLocation.label}` : 'Use your device location'
                 }
                 className={`inline-flex min-h-8 items-center gap-1.5 px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.1em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50 ${
-                  mapView === 'local' && userLocation
+                  nearMeSelected
                     ? 'bg-primary text-white'
                     : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground'
                 }`}

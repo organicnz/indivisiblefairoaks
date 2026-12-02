@@ -58,8 +58,8 @@ export function IceHistoricalHeader({
             {formatDateLabel(iceMeta.periodStart)} through {formatDateLabel(iceMeta.periodEnd)}. No
             newer ICE release was available when this page was checked on{' '}
             {formatDateLabel(iceMeta.releaseCheckedAt)}. This is a historical dataset, not a live
-            alert service. The map starts nationwide and can center on your approximate or precise
-            area; it does not store your location.
+            alert service. The map starts on your approximate area when one is available and can
+            center on your precise area; it does not store your location.
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">

@@ -1,4 +1,5 @@
 import { isUsPoint } from '@/lib/geo/us-boundary';
+import { MAX_ZOOM, MIN_ZOOM, NATIONWIDE_ZOOM } from './constants';
 import {
   DEFAULT_RAPID_FILTERS,
   type RapidFilters,
@@ -6,7 +7,6 @@ import {
   type RapidStatusFilter,
   type RapidTimeFilter,
 } from './rapid-alert-utils';
-import { MAX_ZOOM, MIN_ZOOM, NATIONWIDE_ZOOM } from './constants';
 import type { RapidUrlState } from './rapid-types';
 import type { MapViewport } from './types';
 
@@ -16,24 +16,9 @@ const QUERY_MAX_LENGTH = 80;
 
 type SearchParamsLike = URLSearchParams | Record<string, string | string[] | undefined>;
 
-export const RAPID_URL_KEYS = [
-  'lat',
-  'lng',
-  'z',
-  'alert',
-  'fq',
-  'fk',
-  'fs',
-  'fst',
-  'ft',
-] as const;
+export const RAPID_URL_KEYS = ['lat', 'lng', 'z', 'alert', 'fq', 'fk', 'fs', 'fst', 'ft'] as const;
 
-const KIND_FILTERS: readonly RapidKindFilter[] = [
-  'all',
-  'enforcement',
-  'detention',
-  'checkpoint',
-];
+const KIND_FILTERS: readonly RapidKindFilter[] = ['all', 'enforcement', 'detention', 'checkpoint'];
 const STATUS_FILTERS: readonly RapidStatusFilter[] = ['all', 'source-confirmed', 'sighting'];
 const TIME_FILTERS: readonly RapidTimeFilter[] = ['live', '24h', 'all'];
 
@@ -85,19 +70,13 @@ export function parseRapidUrlState(params: SearchParamsLike): RapidUrlState {
     initialView = {
       center: [lat, lng],
       zoom:
-        parsedZoom === null
-          ? NATIONWIDE_ZOOM
-          : Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, parsedZoom)),
+        parsedZoom === null ? NATIONWIDE_ZOOM : Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, parsedZoom)),
     };
   }
 
   return {
     initialView,
-    initialMapView: initialView
-      ? initialView.zoom <= 5
-        ? 'nationwide'
-        : 'free'
-      : 'nationwide',
+    initialMapView: initialView ? (initialView.zoom <= 5 ? 'nationwide' : 'free') : 'nationwide',
     initialAlertId,
     initialFilters,
     hasUrlState: Boolean(initialView || initialAlertId),
@@ -147,6 +126,11 @@ export function serializeRapidUrlState(
   if (state.selectedAlertId && ALERT_ID_PATTERN.test(state.selectedAlertId)) {
     params.set('alert', state.selectedAlertId);
   }
+
+  // Nationwide is the default view and needs no coordinates. Skipping them also
+  // means an animated transition to the overview can never briefly serialize
+  // the local viewport it is leaving.
+  if (state.mapView === 'nationwide') return params;
 
   if (state.viewport) {
     params.set('lat', formatCoordinate(state.viewport.center[0]));

@@ -128,12 +128,15 @@ export function IceRapidResponse({
     setMapView,
     viewport,
     isReady,
+    defaultNearMePending,
     mapError,
     zoomMap,
     flyToPoint,
-    flyToOverview,
-    flyToUser,
     flyToWatchRadius,
+    cancelAutoFocus,
+    preferNearMe,
+    selectNearMe,
+    selectOverview,
   } = useRapidMap({
     meta,
     historicalSnapshot,
@@ -144,6 +147,7 @@ export function IceRapidResponse({
     watchRadius,
     userLocation,
     initialView: initialState.initialView,
+    allowAutoFocus: !initialState.hasUrlState,
     showHistorical,
     onSelectAlert: handleMapSelect,
     onMapInteraction: markUrlSync,
@@ -250,6 +254,7 @@ export function IceRapidResponse({
 
   const handleMapSearch = (event: FormEvent<HTMLFormElement>) => {
     markUrlSync();
+    cancelAutoFocus();
     pendingFlyAlertRef.current = null;
     setSelectedId(null);
     setWatchRadius(null);
@@ -260,20 +265,21 @@ export function IceRapidResponse({
     markUrlSync();
     setWatchRadius(null);
     clearLocationSearch();
-    flyToOverview();
+    selectOverview();
   };
 
   const handleLocate = () => {
     if (!userLocation) {
       setWatchRadius(null);
       clearLocationSearch();
+      preferNearMe();
       requestPrecise();
       return;
     }
     markUrlSync();
     setWatchRadius(null);
     clearLocationSearch();
-    flyToUser(userLocation);
+    selectNearMe(userLocation);
   };
 
   const handleClearAnchor = () => {
@@ -372,6 +378,7 @@ export function IceRapidResponse({
           <RapidMapPanel
             mapContainerRef={mapContainerRef}
             mapView={mapView}
+            defaultNearMePending={defaultNearMePending}
             isReady={isReady}
             mapError={mapError}
             points={points}
