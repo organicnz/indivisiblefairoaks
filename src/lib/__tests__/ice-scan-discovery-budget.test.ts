@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { discoverNewsFeeds } from '../../../supabase/functions/_shared/ice-scan-discovery';
+import {
+  discoverNewsFeeds,
+  NEWS_FEEDS,
+  orderFeedsByStaleness,
+} from '../../../supabase/functions/_shared/ice-scan-discovery';
 
 describe('ice scan feed budget', () => {
   afterEach(() => {
@@ -29,5 +33,31 @@ describe('ice scan feed budget', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(result.candidates).toEqual([]);
     expect(result.warnings.length).toBeGreaterThan(0);
+  });
+
+  it('orders feeds by least-recent success so a skipped tail is not starved', () => {
+    const newest = NEWS_FEEDS[0];
+    const oldest = NEWS_FEEDS[1];
+    const health = Object.fromEntries(
+      NEWS_FEEDS.map((feed) => [
+        `rss:${feed.id}`,
+        {
+          failures: 0,
+          next_attempt_at: null,
+          last_error: null,
+          last_success_at:
+            feed.id === oldest.id
+              ? '2025-01-01T00:00:00.000Z'
+              : feed.id === newest.id
+                ? '2026-12-01T00:00:00.000Z'
+                : '2026-06-01T00:00:00.000Z',
+        },
+      ])
+    );
+
+    const ordered = orderFeedsByStaleness(health);
+
+    expect(ordered[0]?.id).toBe(oldest.id);
+    expect(ordered.at(-1)?.id).toBe(newest.id);
   });
 });

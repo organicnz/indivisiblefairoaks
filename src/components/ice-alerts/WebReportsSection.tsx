@@ -160,7 +160,7 @@ export function WebReportCard({ report }: { report: IceSourceReport }) {
       : null;
 
   return (
-    <article className="border border-border bg-surface-card p-5">
+    <article data-place={place} className="border border-border bg-surface-card p-5">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="inline-flex items-center gap-1 border border-accent/35 bg-accent/5 px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-accent">
           <Sparkles className="size-2.5" aria-hidden="true" />

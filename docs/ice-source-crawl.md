@@ -117,7 +117,9 @@ a feed that starts with 14 seconds left cannot run a 12-second fetch and then a
 second 12-second fallback past the deadline. Each provider passes that deadline
 into `fetchRawPage`, which applies it to DNS resolution, every redirect hop, and
 the body read; the per-hop `timeoutMs` can no longer compound into four times
-the budget. Feeds are ordered by least-recent success, so a feed skipped at the
+the budget. The intake page fetch and its robots lookup receive the same
+deadline; a robots request that fails at the deadline is not cached, so a later
+run still reads the publisher's rules. Feeds are ordered by least-recent success, so a feed skipped at the
 tail moves to the front of the next run instead of starving. All four providers
 call `providerWindowOpen` from
 [`supabase/functions/_shared/ice-scan-logic.ts`](../supabase/functions/_shared/ice-scan-logic.ts).

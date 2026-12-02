@@ -91,7 +91,7 @@ type NewsFeed = {
   domains?: readonly string[];
 };
 
-const NEWS_FEEDS: NewsFeed[] = [
+export const NEWS_FEEDS: NewsFeed[] = [
   ...ICE_COMMUNITY_PUBLISHERS,
   { id: 'npr', label: 'NPR', url: 'https://feeds.npr.org/1001/rss.xml' },
   { id: 'fox-news', label: 'Fox News', url: 'https://moxie.foxnews.com/google-publisher/us.xml' },
@@ -394,7 +394,7 @@ async function siteSearchFallback(
  * deadline closed has no new success timestamp, so it moves to the front of
  * the next run instead of being starved at the tail forever.
  */
-function orderFeedsByStaleness(providerHealth: ProviderHealthMap): NewsFeed[] {
+export function orderFeedsByStaleness(providerHealth: ProviderHealthMap): NewsFeed[] {
   return [...NEWS_FEEDS].sort((left, right) => {
     const leftAt = providerHealth[`rss:${left.id}`]?.last_success_at ?? '';
     const rightAt = providerHealth[`rss:${right.id}`]?.last_success_at ?? '';

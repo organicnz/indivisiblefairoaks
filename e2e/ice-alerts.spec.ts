@@ -792,7 +792,7 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
       page.getByText('Showing CA reports first based on your approximate location.')
     ).toBeVisible();
     await expect(page.getByRole('link', { name: 'Browse CA reports' })).toBeVisible();
-    await expect(page.locator('#web-reports article').first()).toContainText('Sacramento');
+    await expect(page.locator('#web-reports article').first()).toHaveAttribute('data-place', /CA$/);
   });
 
   test('labels older reports instead of presenting them as active', async ({ page }) => {

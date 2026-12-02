@@ -311,23 +311,35 @@ export function parseRobots(content: string): RobotsRules {
   return { disallow, sitemaps };
 }
 
-export async function readRobots(target: URL, timeoutMs = 4_000): Promise<RobotsRules> {
+export async function readRobots(
+  target: URL,
+  timeoutMs = 4_000,
+  deadline?: number,
+): Promise<RobotsRules> {
   const origin = target.origin;
   const cached = robotsCache.get(origin);
   if (cached && cached.expiresAt > Date.now()) return cached.rules;
 
   let rules: RobotsRules = { disallow: [], sitemaps: [] };
+  let cacheable = true;
   try {
     const response = await fetchRawPage(`${origin}/robots.txt`, {
       maxBytes: 120_000,
       timeoutMs,
+      deadline,
     });
     rules = parseRobots(response.text);
   } catch {
     // A missing or unreachable robots.txt is treated as no restrictions; the
-    // SSRF and byte guards still apply to the page itself.
+    // SSRF and byte guards still apply to the page itself. A deadline failure
+    // is not cached: it says nothing about the publisher's rules and would
+    // otherwise let the next run skip robots.txt for ten minutes.
+    cacheable =
+      deadline === undefined || Date.now() < deadline - MIN_FETCH_WINDOW_MS;
   }
-  robotsCache.set(origin, { rules, expiresAt: Date.now() + 10 * 60 * 1_000 });
+  if (cacheable) {
+    robotsCache.set(origin, { rules, expiresAt: Date.now() + 10 * 60 * 1_000 });
+  }
   return rules;
 }
 
@@ -337,13 +349,19 @@ export function robotsAllows(rules: RobotsRules, target: URL) {
 
 /** Fetch an article page under the crawler's SSRF and robots rules. */
 export async function fetchCrawlDocument(rawUrl: string, options: FetchOptions = {}) {
-  const target = await assertPublicUrl(rawUrl);
-  const robots = await readRobots(target, Math.min(options.timeoutMs ?? 8_000, 4_000));
+  const deadline = options.deadline;
+  const target = await assertPublicUrl(rawUrl, deadline);
+  const robots = await readRobots(
+    target,
+    Math.min(options.timeoutMs ?? 8_000, 4_000),
+    deadline,
+  );
   if (!robotsAllows(robots, target)) {
     throw new Error(`Blocked by robots.txt: ${target.toString()}`);
   }
   return fetchRawPage(target.toString(), {
     timeoutMs: options.timeoutMs ?? 8_000,
+    deadline,
     maxBytes: options.maxBytes ?? 5_000_000,
     maxRedirects: options.maxRedirects ?? 2,
   });
