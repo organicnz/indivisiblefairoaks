@@ -44,6 +44,27 @@ admin confirmation and does not publish an unapproved source. The app and Edge
 discovery feeds share a list of community publishers, and the scheduled Edge
 scan prioritizes their relevant candidates before the per-run cap.
 
+For a database that still contains federal publisher rows from before the
+migration, the one-off cleanup is deliberately explicit:
+
+```bash
+bun run ice:cleanup:federal                 # read-only plan
+bun run ice:cleanup:federal -- --apply --confirm <project-ref>
+```
+
+The command hard-deletes federal publisher sources, their pages, reports,
+frontier rows, image-index rows, and federal-URL discoveries after writing a
+compressed, mode-0600 backup under `scratch/`. The backup is the full database
+cascade plus the rapid-cache and copy rows; evidence bytes stay in the private
+bucket and are not deleted. It also clears the retired rapid-feed lane, scrubs
+the three active "Community + official" labels, and deletes the four retired
+official-section labels. It preserves the exact `Nationwide web discovery`
+sentinel and independent draft candidates, so the discovery queue and
+community coverage are not collateral damage. Run it once against the affected
+environment, then deploy the migration so the constraints own future writes.
+The serving app must be on the official-lane-free commit before or immediately
+after the cleanup; an older app can repopulate the 18-item rapid cache.
+
 ### Curated community publishers
 
 The app crawler and the scheduled Edge discovery job share

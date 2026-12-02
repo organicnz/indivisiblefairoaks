@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { env } from '@/lib/env';
+import { DISCOVERY_SOURCE_LABEL, DISCOVERY_SOURCE_URL } from '@/lib/ice-crawl-constants';
 import {
   canonicalizeDiscoveryUrl,
   dedupeDiscoveryCandidates,
@@ -387,8 +388,7 @@ type IceCrawlDatabase = {
 
 export type IceCrawlStore = SupabaseClient<IceCrawlDatabase>;
 
-export const DISCOVERY_SOURCE_URL = 'https://www.ice.gov/';
-export const DISCOVERY_SOURCE_LABEL = 'Nationwide web discovery';
+export { DISCOVERY_SOURCE_LABEL, DISCOVERY_SOURCE_URL } from '@/lib/ice-crawl-constants';
 
 export function getIceCrawlStore(): IceCrawlStore | null {
   const url = env.NEXT_PUBLIC_SUPABASE_URL;
