@@ -2,10 +2,7 @@ import type { Metadata } from 'next';
 import { PartnersCta } from '@/components/partners/PartnersCta';
 import { PartnersGrid } from '@/components/partners/PartnersGrid';
 import { PartnersMasthead } from '@/components/partners/PartnersMasthead';
-import {
-  PARTNER_FALLBACK,
-  type Partner,
-} from '@/components/partners/partners-fallback';
+import { PARTNER_FALLBACK, type Partner } from '@/components/partners/partners-fallback';
 import { pageMetadata } from '@/lib/metadata';
 import { getDataPoints, getPartners } from '@/lib/queries/civic';
 
@@ -36,7 +33,7 @@ export default async function PartnersPage() {
     <div className="civic-page min-h-screen bg-background pb-20 text-foreground pt-(--header-clearance)">
       <PartnersMasthead dataPoints={dataPoints} />
 
-      <div className="max-w-5xl mx-auto space-y-12 px-4 sm:px-6 lg:px-8 py-16">
+      <div className="site-shell space-y-12 py-16">
         <PartnersGrid partners={partners} dataPoints={dataPoints} />
         <PartnersCta dataPoints={dataPoints} />
       </div>

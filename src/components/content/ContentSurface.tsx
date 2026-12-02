@@ -22,23 +22,26 @@ export function ContentSurface({
   html,
   contentId,
   className = '',
+  visualEditRoot = true,
 }: {
   /** The CMS body to render. Sanitized here; callers may pass it raw. */
   html: string;
   /** The `content` row this surface edits, for the dedicated composer route. */
   contentId?: number;
   className?: string;
+  /** The admin preview renders the same body without becoming an edit target. */
+  visualEditRoot?: boolean;
 }) {
   return (
     <div
-      className={`cw prose prose-slate prose-lg max-w-none
+      className={`cw site-copy prose prose-slate prose-lg max-w-none
         prose-headings:font-display prose-headings:font-semibold prose-headings:normal-case prose-headings:tracking-[-0.03em] prose-headings:text-foreground
         prose-p:text-muted-foreground prose-p:leading-relaxed
         prose-a:text-primary dark:prose-a:text-primary-on-dark prose-a:font-bold prose-a:no-underline hover:prose-a:underline
         prose-strong:text-foreground prose-strong:font-semibold
         prose-blockquote:border-l-primary prose-blockquote:font-display prose-blockquote:not-italic
         prose-hr:border-border prose-img:rounded-[var(--radius-sm)] prose-img:shadow-none ${className}`.trim()}
-      data-visual-edit-root=""
+      {...(visualEditRoot ? { 'data-visual-edit-root': '' } : {})}
       {...(contentId ? { [VISUAL_EDIT_CONTENT_ID_ATTR]: String(contentId) } : {})}
       // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitizeWPContent runs inline on the same expression
       dangerouslySetInnerHTML={{ __html: sanitizeWPContent(html) }}

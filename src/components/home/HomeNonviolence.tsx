@@ -17,7 +17,7 @@ export function HomeNonviolence({ dataPoints }: { dataPoints: Record<string, str
         &ldquo;
       </span>
 
-      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="relative site-shell">
         <div className="relative border border-white/15 p-5 sm:p-8 lg:p-10">
           <span
             aria-hidden="true"

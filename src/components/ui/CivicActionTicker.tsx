@@ -57,7 +57,7 @@ export function CivicActionTicker({
       className="relative border-y border-white/10 bg-secondary text-ink-on-dark"
     >
       <h2 className="sr-only">Community pulse</h2>
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="site-shell">
         <div className="flex flex-col md:flex-row md:items-stretch">
           <div className="flex shrink-0 items-start gap-3 border-b border-white/10 py-3 md:w-52 md:border-b-0 md:border-r md:py-4 md:pr-6">
             <span className="flex size-8 shrink-0 items-center justify-center border border-accent-gold-on-dark/35 bg-white/5">

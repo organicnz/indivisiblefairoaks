@@ -20,7 +20,7 @@ export default async function DonatePage() {
     <div className="civic-page w-full min-h-screen bg-background pb-20 text-foreground pt-(--header-clearance)">
       <DonateMasthead dataPoints={dataPoints} />
 
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-16">
+      <div className="site-shell site-shell--reading py-16 space-y-16">
         {/* 10x Pro Interactive ActBlue Donation Calculator */}
         <ActBlueDonationCalculator initialData={dataPoints} />
         <DonateImpactSection dataPoints={dataPoints} />

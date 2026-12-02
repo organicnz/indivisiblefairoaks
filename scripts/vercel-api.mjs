@@ -69,6 +69,48 @@ export async function probeEnv(projectId, teamId, token) {
   return out;
 }
 
+/** The project object: name, owning account, framework, root, links. */
+export async function getProject(projectId, teamId, token) {
+  const params = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
+  const res = await fetch(
+    `${API_BASE}/v9/projects/${encodeURIComponent(projectId)}${params}`,
+    { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }
+  );
+  if (!res.ok) throw new VercelApiError(`vercel project API ${res.status}`, { status: res.status });
+  return await res.json();
+}
+
+/**
+ * Raw environment entries, with `key`, `type`, `target` and (for plain values)
+ * `value`. Secret-typed values are redacted by the API, so this cannot leak a
+ * credential even in principle.
+ *
+ * `probeEnv` above answers "which names exist"; this answers "which names exist
+ * *for this target*, and how are they typed", which is what a cutover needs.
+ */
+export async function getProjectEnv(projectId, teamId, token) {
+  const params = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
+  const res = await fetch(
+    `${API_BASE}/v9/projects/${encodeURIComponent(projectId)}/env${params}`,
+    { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }
+  );
+  if (!res.ok) throw new VercelApiError(`vercel env API ${res.status}`, { status: res.status });
+  const body = await res.json();
+  return body.envs ?? [];
+}
+
+/** Domains attached to the project, with their verification state. */
+export async function listProjectDomains(projectId, teamId, token) {
+  const params = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
+  const res = await fetch(
+    `${API_BASE}/v9/projects/${encodeURIComponent(projectId)}/domains${params}`,
+    { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }
+  );
+  if (!res.ok) throw new VercelApiError(`vercel domains API ${res.status}`, { status: res.status });
+  const body = await res.json();
+  return body.domains ?? [];
+}
+
 /**
  * The log line an event carries, or `''` when it carries none.
  *

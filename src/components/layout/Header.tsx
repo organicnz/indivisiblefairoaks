@@ -80,7 +80,7 @@ function HeaderInner() {
           isScrolled ? 'shadow-header' : ''
         }`}
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="site-shell">
           {/* Tier one: identity and actions. */}
           <div className="flex h-16 items-center justify-between gap-4 md:h-[4.25rem]">
             <Link href="/" className={`group flex items-center gap-3 rounded-sm ${FOCUS_RING}`}>

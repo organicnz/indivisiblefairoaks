@@ -5,6 +5,13 @@ but never reaches the application, because Vercel has disabled the deployment
 at the account/team level. It is **not** a code failure and must not be handled
 by skipping, muting or weakening a check.
 
+> **Current status (2026-12-02):** `test.indivisiblefairoaks.org` now serves the
+> application from the owner's backend instance through a dedicated Cloudflare
+> Tunnel. The 402 below describes the Vercel deployment and no longer applies to
+> that host. The apex and `www` still 302 to Google Sites. The Vercel team block
+> itself is unresolved. See
+> [`self-hosted-backend.md`](./self-hosted-backend.md).
+
 ## What the failure looks like
 
 Observed live on 2026-11-29 against the `organicnz2222` Vercel team's test
@@ -55,9 +62,10 @@ The same job with a wrong/stale SHA exits **1** and says
 exits **1**. Only the marker is treated as an owner-action block, so an
 application-level payment error cannot be excused as an account issue.
 
-## Blast radius
+## Blast radius (at the time of the incident)
 
-The apex is not this deployment:
+The apex is not this deployment. Historical output from 2026-11-29, before the
+2026-12-02 tunnel cutover:
 
 ```text
 https://indivisiblefairoaks.org/     302 → https://sites.google.com/indivisiblefairoaks.org/indivisiblefairoaks (200)
@@ -65,13 +73,16 @@ https://www.indivisiblefairoaks.org/ 302 → same Google Sites page (200)
 https://test.indivisiblefairoaks.org/ 402 DEPLOYMENT_DISABLED
 ```
 
-The affected surface is the Vercel-hosted test/staging deployment and the CI
-delivery check that verifies it. The public apex remained reachable through
-Google Sites at the time of the incident.
+At the time, the affected surface was the Vercel-hosted test deployment and the
+CI delivery check that verifies it. Since the 2026-12-02 cutover, `test` is
+served by the backend tunnel and is no longer behind that 402; the apex
+remained reachable through Google Sites throughout. The Vercel team block
+itself is still unresolved.
 
-## Source-crawl symptom
+## Source-crawl symptom (historical)
 
-The approved-source crawl is also hosted on this deployment. pg_cron's
+At the time of the incident, the approved-source crawl ran on this deployment.
+pg_cron's
 `ice-source-crawl` job reports **succeeded** because `net.http_post` only
 enqueues the request; the blocked host returns 402 before the Next route runs.
 The visible ledger is therefore:
@@ -88,8 +99,11 @@ The visible ledger is therefore:
 That is the correct diagnosis, not a crawler defect: a deployment that never
 reaches the route cannot write a tick. Do not weaken the freshness window or
 insert a synthetic tick to clear it. The hardening retries transient source
-fetches and writes a failed tick when the route does run and fails, but only
-the owner action below restores the Vercel-hosted schedule.
+fetches and writes a failed tick when the route does run and fails, but that
+owner action applies only to the Vercel path. The 2026-12-02 tunnel cutover
+restored the crawl from the backend: `/api/health` now reports `crawl: ok`, a
+fresh source, and no alerts. This section is kept for the blocked-Vercel
+diagnosis.
 
 ## Cause
 
@@ -111,7 +125,21 @@ owner can resolve it.
 - <https://vercel.com/docs/errors/deployment_disabled>
 - <http://vercel.link/fair-use>
 
-## Owner action
+## Moving to a different Vercel account
+
+A project move is a configuration cutover, not a code change — see
+[`vercel-account-migration.md`](./vercel-account-migration.md). It does **not**
+lift this block: creating a new account to keep deploying around a fair-use
+enforcement is likely to be treated as circumvention and can be blocked as
+well. Treat migration as an option only when the target is a genuinely
+separate team you already own, and clear it with Vercel support when the block
+is the reason.
+
+## Owner action (Vercel path only)
+
+This applies only if `test` is moved back to Vercel. The live test host is now
+served by the backend tunnel; see
+[`self-hosted-backend.md`](./self-hosted-backend.md).
 
 Only an owner of Vercel team `organicnz2222` can resolve this. The authenticated
 deploy credential is already a team owner, so this is not a permission problem.
@@ -128,8 +156,9 @@ and any real regression behind it.
 
 ## Confirm recovery
 
-Run these from the repository root after Vercel lifts the block and `main`
-has been redeployed:
+These checks now prove the tunnel, not Vercel; read the `Vercel Deployment` job
+to decide whether the team block lifted. They become Vercel checks again only
+after a cutback. Run them from the repository root after that cutback:
 
 ```bash
 curl -sSI https://test.indivisiblefairoaks.org/ | grep -iE '^HTTP/|^x-vercel-error:'
@@ -143,6 +172,10 @@ bun scripts/smoke-archive-2026.mjs \
 
 Then confirm the next `Vercel Deployment` job in the `CI` workflow is green
 and its summary names a matching live commit.
+
+After the 2026-12-02 tunnel cutover, the `curl` above proves the **public host**,
+not that Vercel recovered: the host no longer resolves to Vercel. Read the
+`Vercel Deployment` job itself to decide whether the team block has lifted.
 
 If the host serves **200 with the wrong SHA**, the account block has cleared
 but the deploy is stale or broken: that is a code/deployment failure (exit 1),

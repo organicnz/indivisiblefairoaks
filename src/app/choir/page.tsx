@@ -4,11 +4,7 @@ import { ChoirAboutSection } from '@/components/choir/ChoirAboutSection';
 import { ChoirArchiveSection } from '@/components/choir/ChoirArchiveSection';
 import { ChoirJoinCta } from '@/components/choir/ChoirJoinCta';
 import { ChoirVideoSection } from '@/components/choir/ChoirVideoSection';
-import {
-  MASTHEAD_INTRO,
-  MASTHEAD_TITLE,
-  PageMasthead,
-} from '@/components/layout/PageMasthead';
+import { MASTHEAD_INTRO, MASTHEAD_TITLE, PageMasthead } from '@/components/layout/PageMasthead';
 import { ChoirSongbookExplorer } from '@/components/ui/ChoirSongbookExplorer';
 import { DataPoint } from '@/components/ui/DataPoint';
 import { pageMetadata } from '@/lib/metadata';
@@ -59,7 +55,7 @@ export default async function ChoirPage() {
         }
       />
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-16">
+      <div className="site-shell py-16 space-y-16">
         <ChoirAboutSection dataPoints={dataPoints} />
         <ChoirVideoSection dataPoints={dataPoints} />
         <ChoirArchiveSection legacyDocuments={legacyDocuments} />

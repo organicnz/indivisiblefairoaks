@@ -18,7 +18,7 @@ export function HomeHero({
         aria-hidden="true"
         className="paper-grid pointer-events-none absolute inset-0 opacity-50 [mask-image:linear-gradient(to_bottom,black,transparent_92%)]"
       />
-      <div className="relative mx-auto max-w-7xl px-4 pb-14 pt-10 sm:px-6 md:pb-20 md:pt-14 lg:px-8">
+      <div className="relative site-shell pb-14 pt-10 md:pb-20 md:pt-14">
         <div className="grid grid-cols-1 items-end gap-12 lg:grid-cols-12 lg:gap-8">
           {/* Left — copy & CTAs. Wrapped in a copy region so the chapter can
               rewrite the headline, mission paragraph and metrics from the visual

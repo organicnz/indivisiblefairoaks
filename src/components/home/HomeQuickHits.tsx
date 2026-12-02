@@ -3,18 +3,18 @@ import {
   ArrowUpRight,
   CalendarDays,
   Coffee,
+  type LucideIcon,
   Mail,
   UsersRound,
   Zap,
-  type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { DataPoint } from '@/components/ui/DataPoint';
 import {
   GATHERING_RSVP_HREF,
   QUICK_HITS,
-  WORKGROUP_SIGNUP_HREF,
   type QuickHitId,
+  WORKGROUP_SIGNUP_HREF,
 } from '@/config/quick-hits';
 
 const QUICK_HIT_ICONS: Record<QuickHitId, LucideIcon> = {
@@ -31,16 +31,12 @@ export function HomeQuickHits({ dataPoints }: { dataPoints: Record<string, strin
       aria-labelledby="quick-hits-title"
       className="scroll-mt-24 border-b border-border bg-surface-muted text-foreground"
     >
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 md:py-10 lg:px-8">
+      <div className="site-shell py-8 md:py-10">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)] lg:items-end lg:gap-10">
           <div className="min-w-0">
             <div className="civic-kicker">
               <Zap size={13} aria-hidden="true" />
-              <DataPoint
-                as="span"
-                name="home.quick_hits.eyebrow"
-                initialData={dataPoints}
-              >
+              <DataPoint as="span" name="home.quick_hits.eyebrow" initialData={dataPoints}>
                 Quick hits
               </DataPoint>
             </div>

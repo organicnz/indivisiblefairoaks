@@ -1,4 +1,4 @@
-import { ArrowRight, FileText, Shield, Vote, type LucideIcon } from 'lucide-react';
+import { ArrowRight, FileText, type LucideIcon, Shield, Vote } from 'lucide-react';
 import Link from 'next/link';
 import { CopyRegion } from '@/components/cms/CopyRegion';
 import { DataPoint } from '@/components/ui/DataPoint';
@@ -53,7 +53,7 @@ const VOTER_CARDS: VoterCard[] = [
 export function HomeVoterHub({ dataPoints }: { dataPoints: Record<string, string> }) {
   return (
     <section className="civic-section bg-background text-foreground">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="site-shell">
         <div className="civic-section-head">
           <div className="min-w-0">
             <DataPoint

@@ -37,7 +37,7 @@ export function LegalPageShell({
         meta={<span className="civic-stamp">Last updated {updated}</span>}
       />
 
-      <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
+      <div className="site-shell site-shell--reading py-14 lg:py-20">
         <CopyRegion id={copyRegionId}>
           <div className="civic-prose">{children}</div>
         </CopyRegion>

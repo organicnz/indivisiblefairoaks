@@ -41,7 +41,7 @@ export default async function LinksPage() {
     <div className="civic-page w-full min-h-screen bg-background pb-20 text-foreground pt-(--header-clearance)">
       <LinksMasthead dataPoints={dataPoints} />
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-8">
+      <div className="site-shell py-16 space-y-8">
         <InteractiveLinksDirectory initialLinks={items} initialData={dataPoints} />
         <LinksArchiveCta />
       </div>

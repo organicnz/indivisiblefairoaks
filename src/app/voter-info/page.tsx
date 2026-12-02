@@ -71,7 +71,7 @@ export default async function VoterInfoPage() {
 
       <VoterSectionNav />
 
-      <div className="mx-auto max-w-5xl space-y-16 px-4 py-16 sm:px-6 lg:px-8">
+      <div className="site-shell space-y-16 py-16">
         <VoterActionCards dataPoints={dataPoints} />
 
         <div id="representatives" className="scroll-mt-28">

@@ -49,7 +49,7 @@ export function HomeGalleryPreview({
 
   return (
     <section className="civic-section bg-surface-muted text-foreground">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="site-shell">
         {/* Section Header */}
         <div className="civic-section-head">
           <div className="min-w-0">

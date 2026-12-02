@@ -262,7 +262,7 @@ export function MeetingMaterials() {
               <h3 className="font-display text-2xl font-semibold tracking-[-0.02em]">
                 {selectedReview.title}
               </h3>
-              <p className="text-sm text-muted-foreground dark:text-ink-on-dark mt-2 leading-relaxed">
+              <p className="site-measure text-sm text-muted-foreground dark:text-ink-on-dark mt-2 leading-relaxed">
                 {selectedReview.summary}
               </p>
             </div>
@@ -327,7 +327,7 @@ export function MeetingMaterials() {
         <div className="space-y-5">
           <div className="flex items-start gap-3 border border-primary/20 bg-primary/5 p-4 text-xs text-foreground dark:text-ink-on-dark">
             <Printer className="text-accent-gold shrink-0 mt-0.5" size={18} />
-            <p className="leading-relaxed">
+            <p className="site-measure leading-relaxed">
               These materials are formatted for standard 8.5&quot; × 11&quot; letter printing. Use
               them for monthly meetings, community canvassing tables, or door-to-door neighbor
               conversations. Need physical copies pre-printed? Ask Christiana or chapter leadership
@@ -359,7 +359,7 @@ export function MeetingMaterials() {
                   <h3 className="font-display text-xl font-semibold tracking-[-0.02em]">
                     {handout.title}
                   </h3>
-                  <p className="text-xs sm:text-sm text-muted-foreground dark:text-ink-on-dark leading-relaxed">
+                  <p className="site-measure text-xs sm:text-sm text-muted-foreground dark:text-ink-on-dark leading-relaxed">
                     {handout.description}
                   </p>
                 </div>
