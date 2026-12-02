@@ -114,9 +114,12 @@ still fits before the shared deadline; Mastodon uses the same rule with its
 queries run sequentially with a 5.5-second gap, so the second query is already
 past the middle of the window. The site-scoped fallback is separately gated, so
 a feed that starts with 14 seconds left cannot run a 12-second fetch and then a
-second 12-second fallback past the deadline. Feeds are ordered by least-recent
-success, so a feed skipped at the tail moves to the front of the next run
-instead of starving. All four providers call `providerWindowOpen` from
+second 12-second fallback past the deadline. Each provider passes that deadline
+into `fetchRawPage`, which applies it to DNS resolution, every redirect hop, and
+the body read; the per-hop `timeoutMs` can no longer compound into four times
+the budget. Feeds are ordered by least-recent success, so a feed skipped at the
+tail moves to the front of the next run instead of starving. All four providers
+call `providerWindowOpen` from
 [`supabase/functions/_shared/ice-scan-logic.ts`](../supabase/functions/_shared/ice-scan-logic.ts).
 
 ### Location-aware web-report preview

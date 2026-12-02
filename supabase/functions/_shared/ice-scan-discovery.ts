@@ -188,10 +188,11 @@ const emptyResult = (): ProviderResult => ({
 
 async function fetchText(
   url: string,
-  options: { timeoutMs: number; maxBytes?: number; accept?: string },
+  options: { timeoutMs: number; deadline?: number; maxBytes?: number; accept?: string },
 ) {
   const response = await fetchRawPage(url, {
     timeoutMs: options.timeoutMs,
+    deadline: options.deadline,
     maxBytes: options.maxBytes ?? 6_000_000,
     accept:
       options.accept ?? 'application/rss+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.5',
@@ -240,6 +241,7 @@ async function discoverGdelt(
     try {
       const body = await fetchText(buildGdeltDiscoveryUrl(entry.query), {
         timeoutMs: GDELT_TIMEOUT_MS,
+        deadline,
         accept: 'application/json',
       });
       if (/please limit requests|too many requests/i.test(body.slice(0, 300))) {
@@ -301,6 +303,7 @@ async function discoverBing(
     try {
       const body = await fetchText(buildBingNewsUrl(entry.query, entry.language), {
         timeoutMs: BING_TIMEOUT_MS,
+        deadline,
         accept: 'application/rss+xml, application/xml, text/xml',
       });
       return {
@@ -343,6 +346,7 @@ async function siteSearchFallback(
   providerHealth: ProviderHealthMap,
   now: number,
   timeoutMs: number,
+  deadline?: number,
 ): Promise<{ ok: true; candidates: DiscoveryCandidate[] } | { ok: false; error: string }> {
   if (!feed.domains?.length) return { ok: false, error: 'no site-scoped fallback configured' };
 
@@ -363,6 +367,7 @@ async function siteSearchFallback(
     const query = buildSiteScopedSearchQuery(feed.domains[0]);
     const body = await fetchText(buildBingNewsUrl(query), {
       timeoutMs,
+      deadline,
       accept: 'application/rss+xml, application/xml, text/xml',
     });
     const candidates = parseSiteScopedBingPayload(
@@ -422,6 +427,7 @@ export async function discoverNewsFeeds(
         try {
           const body = await fetchText(feed.url, {
             timeoutMs: FEED_TIMEOUT_MS,
+            deadline,
             maxBytes: 8_000_000,
             accept: 'application/rss+xml, application/xml, text/xml',
           });
@@ -457,8 +463,9 @@ export async function discoverNewsFeeds(
       const fallback = await siteSearchFallback(
         feed,
         providerHealth,
-        now,
+        Date.now(),
         SITE_SEARCH_TIMEOUT_MS,
+        deadline,
       );
       if (fallback.ok) {
         return {
@@ -513,6 +520,7 @@ async function discoverMastodon(deadline?: number): Promise<ProviderResult> {
     try {
       const body = await fetchText(url, {
         timeoutMs: SOCIAL_TIMEOUT_MS,
+        deadline,
         maxBytes: 2_000_000,
         accept: 'application/json',
       });

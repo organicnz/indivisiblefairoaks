@@ -41,10 +41,38 @@ export type FetchedDocument = {
 
 export type FetchOptions = {
   timeoutMs?: number;
+  /**
+   * Absolute epoch milliseconds the whole fetch must finish by, including DNS,
+   * every redirect hop, and the body read. `timeoutMs` alone is per hop.
+   */
+  deadline?: number;
   maxBytes?: number;
   maxRedirects?: number;
   accept?: string;
 };
+
+const MIN_FETCH_WINDOW_MS = 50;
+
+function remainingMs(deadline: number | undefined, now = Date.now()) {
+  return deadline === undefined ? Number.POSITIVE_INFINITY : deadline - now;
+}
+
+/**
+ * The largest timeout that still fits before an absolute deadline. A request
+ * is never started with less than the floor: a five-millisecond fetch cannot
+ * finish, and starting one would turn a budget decision into a transport error.
+ */
+function timeoutWithinDeadline(
+  deadline: number | undefined,
+  timeoutMs: number,
+  now = Date.now(),
+) {
+  const remaining = remainingMs(deadline, now);
+  if (remaining < MIN_FETCH_WINDOW_MS) {
+    throw new Error('The source did not finish before its fetch deadline.');
+  }
+  return Math.min(timeoutMs, remaining);
+}
 
 export type RobotsRules = {
   disallow: string[];
@@ -57,7 +85,7 @@ export type RobotsRules = {
  * refuses; both resolvers return the same JSON answer shape. A failed DoH
  * lookup is a refused request, not a fallback to an unchecked hostname.
  */
-async function resolveViaDoh(host: string) {
+async function resolveViaDoh(host: string, deadline?: number) {
   const resolvers = [
     'https://cloudflare-dns.com/dns-query',
     'https://dns.google/resolve',
@@ -68,7 +96,7 @@ async function resolveViaDoh(host: string) {
         `${endpoint}?name=${encodeURIComponent(host)}&type=${type}`,
         {
           headers: { accept: 'application/dns-json' },
-          signal: AbortSignal.timeout(4_000),
+          signal: AbortSignal.timeout(timeoutWithinDeadline(deadline, 4_000)),
         },
       );
       if (!response.ok) return [];
@@ -89,7 +117,7 @@ async function resolveViaDoh(host: string) {
   return [];
 }
 
-async function resolveHost(host: string) {
+async function resolveHost(host: string, deadline?: number) {
   const cached = dnsCache.get(host);
   if (cached && cached.expiresAt > Date.now()) return cached.addresses;
 
@@ -104,13 +132,23 @@ async function resolveHost(host: string) {
 
   let addresses: string[] = [];
   if (typeof denoResolveDns === 'function') {
-    const results = await Promise.allSettled([
-      denoResolveDns(host, 'A'),
-      denoResolveDns(host, 'AAAA'),
+    const dnsTimeoutMs = timeoutWithinDeadline(deadline, 4_000);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), dnsTimeoutMs);
+    });
+    const results = await Promise.race([
+      Promise.allSettled([denoResolveDns(host, 'A'), denoResolveDns(host, 'AAAA')]),
+      timedOut,
     ]);
-    addresses = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
+    if (timer) clearTimeout(timer);
+    if (results) {
+      addresses = results.flatMap((result) =>
+        result.status === 'fulfilled' ? result.value : [],
+      );
+    }
   }
-  if (addresses.length === 0) addresses = await resolveViaDoh(host);
+  if (addresses.length === 0) addresses = await resolveViaDoh(host, deadline);
   if (addresses.length === 0) {
     throw new Error('The source did not resolve to a public address.');
   }
@@ -123,7 +161,7 @@ async function resolveHost(host: string) {
 }
 
 /** Assert that a URL is safe to fetch; returns the parsed URL on success. */
-export async function assertPublicUrl(raw: string) {
+export async function assertPublicUrl(raw: string, deadline?: number) {
   let url: URL;
   try {
     url = new URL(raw);
@@ -160,7 +198,7 @@ export async function assertPublicUrl(raw: string) {
     return url;
   }
 
-  const addresses = await resolveHost(host);
+  const addresses = await resolveHost(host, deadline);
   if (addresses.some((address) => isPrivateAddress(address))) {
     throw new Error('The source resolves to a private network address.');
   }
@@ -186,12 +224,15 @@ export async function fetchRawPage(rawUrl: string, options: FetchOptions = {}): 
   const maxBytes = options.maxBytes ?? 8_000_000;
   const timeoutMs = options.timeoutMs ?? 12_000;
   const maxRedirects = options.maxRedirects ?? 3;
-  let current = await assertPublicUrl(rawUrl);
+  const deadline = options.deadline;
+  let current = await assertPublicUrl(rawUrl, deadline);
 
   for (let redirect = 0; redirect <= maxRedirects; redirect += 1) {
     const response = await fetch(current, {
       redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
+      // The signal stays attached to the body read, so DNS, headers and the
+      // body all share one absolute deadline rather than one budget per hop.
+      signal: AbortSignal.timeout(timeoutWithinDeadline(deadline, timeoutMs)),
       headers: {
         accept: options.accept ?? DEFAULT_ACCEPT,
         'user-agent': USER_AGENT,
@@ -203,7 +244,7 @@ export async function fetchRawPage(rawUrl: string, options: FetchOptions = {}): 
       if (!location) {
         throw new Error(`Source redirected without a location (HTTP ${response.status}).`);
       }
-      current = await assertPublicUrl(new URL(location, current).toString());
+      current = await assertPublicUrl(new URL(location, current).toString(), deadline);
       continue;
     }
 
