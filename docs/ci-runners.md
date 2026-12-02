@@ -44,11 +44,12 @@ and still cancel their predecessors. Deployments are separate workflows and are
 never affected.
 
 **The gate is branch-explicit.** `ci.yml` runs on pushes and pull requests for
-`main` and `ice-alerts-community-first`. The feature branch forces the full
-scope on every push and PR, including docs-only changes: a branch gate that
-silently skips the heavy jobs based on the changed-file list is a gate that can
-report green while measuring a subset. On `main`, the docs-only skip remains
-for changes that cannot affect runtime behavior. `Vercel Deployment` is still
+`main` and `ice-alerts-community-first`. The feature branch and every PR
+targeting `main` force the full scope, including docs-only changes: a branch or
+PR gate that silently skips the heavy jobs based on the changed-file list is a
+gate that can report green while measuring a subset. On `main` pushes, the
+docs-only skip remains for changes that cannot affect runtime behavior; every
+required check is produced before a PR can merge. `Vercel Deployment` is still
 main-only; a feature-branch push is not a production deploy.
 
 ## Historical: the self-hosted fleet

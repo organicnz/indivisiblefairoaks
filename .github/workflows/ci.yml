@@ -197,11 +197,12 @@ jobs:
           # value can become syntax. The gate in `scripts/check-workflows-security.mjs`
           # keeps a future attacker-controlled `${{ … }}` out of a `run:` block.
           BASE_REF: ${{ github.base_ref }}
-          # A docs-only change may skip the heavy jobs on `main`, but the active
-          # feature branch gets the complete gate on every push and PR. A
-          # branch whose gate is conditional on which files changed is a gate
-          # that reports green while measuring a subset.
-          FORCE_FULL_GATE: ${{ github.ref == 'refs/heads/ice-alerts-community-first' || github.base_ref == 'ice-alerts-community-first' }}
+          # A docs-only change may skip the heavy jobs on `main` pushes, but the
+          # active feature branch and every PR targeting `main` get the complete
+          # gate. A branch or PR whose gate is conditional on which files
+          # changed is a gate that reports green while measuring a subset; a
+          # required check that never reports blocks a merge instead.
+          FORCE_FULL_GATE: ${{ github.ref == 'refs/heads/ice-alerts-community-first' || github.base_ref == 'ice-alerts-community-first' || github.base_ref == 'main' }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch --no-tags origin "$BASE_REF" 2>/dev/null || true

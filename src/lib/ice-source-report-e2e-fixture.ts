@@ -81,12 +81,11 @@ const E2E_SOURCE_REPORTS: IceSourceReport[] = [
 ];
 
 export function e2eWebReports(place: { stateCode: string; city: string } | null) {
-  const cityReports =
-    place?.city !== undefined
-      ? E2E_SOURCE_REPORTS.filter(
-          (report) => report.state_code === place.stateCode && report.city === place.city
-        )
-      : [];
+  const cityReports = place?.city
+    ? E2E_SOURCE_REPORTS.filter(
+        (report) => report.state_code === place.stateCode && report.city === place.city
+      )
+    : [];
   const stateReports = place
     ? E2E_SOURCE_REPORTS.filter((report) => report.state_code === place.stateCode)
     : [];

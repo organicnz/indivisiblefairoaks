@@ -265,7 +265,9 @@ merges.
 The trigger is no longer fleet health. The self-hosted fleet has zero
 registered runners and every delivery job is GitHub-hosted (see
 `docs/ci-runners.md`), so the condition that can actually be met is the
-required checks green on a `main` run.
+required checks green on a `main` run. Every PR targeting `main` now forces
+the full gate, so a docs-only PR still produces every required check instead
+of skipping one and blocking its own merge.
 
 ### When those checks are green on `main`, enable with exactly:
 
