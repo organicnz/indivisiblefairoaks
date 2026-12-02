@@ -35,7 +35,7 @@ permissions:
   contents: read
 
 env:
-  BUN_VERSION: "canary"
+  BUN_VERSION: "1.4.5"
   # Public project identifier, not a credential. Kept in the variables store so
   # it has one source of truth with the other Supabase workflows.
   SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}

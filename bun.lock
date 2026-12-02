@@ -47,7 +47,7 @@
         "@types/sanitize-html": "^2.16.2",
         "@types/web-push": "^3.6.4",
         "@vitest/coverage-v8": "5.1.2",
-        "bun-types": "1.4.4-canary.20261110T141029",
+        "bun-types": "1.4.5",
         "fast-check": "^4.11.0",
         "jsdom": "^31.0.1",
         "lefthook": "^2.2.4",
@@ -932,7 +932,7 @@
 
     "buffer-equal-constant-time": ["buffer-equal-constant-time@1.0.1", "", {}, "sha512-zRpUiDwd/xk6ADqPMATG8vc9VPrkck7T07OIx0gnjmJAnHnTVXNQG3vfvWNuiZIkwu9KrKdA1iJKfsfTVxE6NA=="],
 
-    "bun-types": ["bun-types@1.4.4-canary.20261110T141029", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-G610MpYLR/l956qfcTG41p5prTivlgOgN5LaKnSdzDfVbq7biZdB51Tk2SqU+//mF4w/rHqEdF6yEwmI+uNeKA=="],
+    "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
 
     "bytes": ["bytes@3.1.0", "", {}, "sha512-zauLjrfCG+xvoyaqLoV8bLVXXNGC4JqlxFCutSDWA6fJrTo2ZuvLYTqZ7aHBLZSMOopbzwv8f+wZcVzfVTI2Dg=="],
 

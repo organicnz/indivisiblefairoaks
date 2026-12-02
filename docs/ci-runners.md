@@ -1203,7 +1203,7 @@ queue long.
 | workflow hygiene | `bun scripts/check-workflow-hygiene.mjs` — job timeouts, token scope, cron overlap |
 | unit + coverage | `bun run test:coverage` — full suite, per-file thresholds |
 | types | `bun --bun tsrs --noEmit` |
-| production build | `NEXT_E2E_BUILD=true bun run build` |
+| e2e build (pre-push) | `NEXT_E2E_BUILD=true bun run build` — the production build is `bun run build` without the flag |
 | peer deps | `bun scripts/check-peer-deps.mjs --all` |
 | e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 144 specs (144 + no running tests) |
 

@@ -63,11 +63,11 @@ env:
   # Public Supabase identity. Kept in the variables store so all Supabase
   # configuration lives in one place and can be changed without a code review.
   SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-  # The Bun canary channel — same as ci.yml, and for the same reason: the
-  # version pin it replaces (`1.4.4`) was never a GitHub release, and a
-  # canary's version number is not monotonic against the stable releases, so
-  # the channel is the only honest unit to pin.
-  BUN_VERSION: "canary"
+  # The released Bun this repository installs and builds with. Keep every
+  # workflow on this exact version; `scripts/check-bun-version.mjs` enforces
+  # it. The mutable canary channel was replaced after a canary asset 404
+  # failed CI shards before they ran a test.
+  BUN_VERSION: "1.4.5"
 
 jobs:
   # ── 1. Deploy all edge functions ─────────────────────────────────────────

@@ -145,28 +145,18 @@ env:
   NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
   NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
-  # The Bun **canary** channel, not a pinned version.
+  # The released Bun the lockfile was resolved with. A canary channel was
+  # mutable: during one release upload, setup-bun's canary download returned
+  # 404 and two e2e shards failed before running a test. setup-bun resolves a
+  # strict version to the immutable `bun-v1.4.5` tag. Keep this equal to
+  # `.mise.toml`, `package.json` engines, the Containerfile and every other
+  # workflow; `scripts/check-bun-version.mjs` fails on drift.
   #
-  # Two reasons, and they point the same way.
-  #
-  # First, the pin was wrong: `bun-v1.4.4` has never existed as a GitHub
-  # release, and `oven-sh/setup-bun` resolves a strict-semver version to
-  # `bun-v<version>` directly. `BUN_VERSION: "1.4.4"` was therefore a 404 on
-  # every job — a CI step that could not have installed Bun at all.
-  #
-  # Second, a canary version number is not monotonic against the stable
-  # releases: Bun cuts canaries from the release branch, so a canary can carry
-  # a *lower* number than the stable release that superseded it. Pinning a
-  # canary version would be false precision. The channel is the unit that
-  # means "the latest canary", and `setup-bun` resolves `canary` from the
-  # `refs/tags/canary` tag.
-  #
-  # Production still runs a **stable** Bun: `vercel.json` sets
-  # `"bunVersion": "1.4.x"`, and Vercel's Bun runtime accepts only `"1.4.x"`
-  # and `"1.x"`. A canary cannot be deployed there. The toolchain runs canary;
-  # production runs stable; the dependency graph is pinned either way by
-  # `bun.lock`.
-  BUN_VERSION: "canary"
+  # Vercel production still runs the Bun 1.4 line: `vercel.json` sets
+  # `"bunVersion": "1.4.x"`, the only values Vercel accepts (`1.4.x`/`1.x`).
+  # CI and the self-hosted image use the exact release; `bun.lock` pins the
+  # dependency graph in both places.
+  BUN_VERSION: "1.4.5"
 
 jobs:
   # ── 0. Change scope ──────────────────────────────────────────────────────
@@ -434,6 +424,12 @@ jobs:
       - name: CI environment contract
         run: bun scripts/check-ci-env.mjs
 
+      # A mutable canary channel let a release-upload 404 fail shards before
+      # they ran a test. Every Bun consumer is pinned to one released version;
+      # this static guard fails on drift or a reintroduced `canary`.
+      - name: Bun version pin
+        run: bun scripts/check-bun-version.mjs
+
   # ── 1b. Dependency vulnerabilities ──────────────────────────────────────────
   # Its own job, not a step in `Lint & Types`. This gate depends on a live
   # advisory database, so it can go red with no code change at all — and while
@@ -563,6 +559,12 @@ jobs:
 
       - name: Build
         run: bun run build
+
+      # The production component imports one reader. The E2E fixture must not
+      # be reachable from that graph, not merely unused at runtime: a stray
+      # chunk or source map is a test-only artifact shipped to production.
+      - name: Assert no E2E fixture in the production bundle
+        run: bun scripts/check-e2e-fixture-bundle.mjs production
 
   # ── 4. Token-free schema checks (PR tree) ──────────────────────────────────
   # The hosted checks and the trusted merged-migration reconciliation live in
@@ -736,6 +738,12 @@ jobs:
           # uploads maps under the release its production twin uses.
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: bun run build
+
+      # The other half of the boundary: if the Turbopack alias stops applying,
+      # the browser suite would silently test the live reader and cannot keep
+      # the deterministic location-ranking assertion.
+      - name: Assert the E2E fixture is in the E2E bundle
+        run: bun scripts/check-e2e-fixture-bundle.mjs e2e
 
       - name: Package the e2e build
         run: |

@@ -15,7 +15,7 @@
 # rootless Podman. The Quadlet unit is deploy/indivisible-web.container.
 
 # syntax=docker/dockerfile:1
-FROM docker.io/oven/bun:1.4.4 AS build
+FROM docker.io/oven/bun:1.4.5 AS build
 
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -32,7 +32,12 @@ ENV GITHUB_SHA=$GITHUB_SHA \
 RUN --mount=type=secret,id=env,target=/app/.env.local \
     bun run build
 
-FROM docker.io/oven/bun:1.4.4 AS runtime
+# The image ships `.next/standalone`, a different artifact shape from the
+# normal Next build. Prove the E2E fixture stayed out of this one too before a
+# broken test-only module can become the live image.
+RUN bun scripts/check-e2e-fixture-bundle.mjs production
+
+FROM docker.io/oven/bun:1.4.5 AS runtime
 
 ARG GITHUB_SHA=unknown
 LABEL org.opencontainers.image.title="Indivisible Fair Oaks-Carmichael"

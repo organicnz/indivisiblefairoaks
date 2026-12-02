@@ -332,6 +332,17 @@ const nextConfig: NextConfig = {
     ],
   },
   turbopack: {
+    // The e2e bundle swaps the source-report reader at module resolution,
+    // before Turbopack can follow the production reader into the graph. The
+    // production component has one static import and no build-time branch, so
+    // the fixture (and its source map) cannot be emitted by a shipping build.
+    ...(isE2EBuild
+      ? {
+          resolveAlias: {
+            '@/lib/ice-source-report-reader': '@/lib/ice-source-report-e2e-fixture',
+          },
+        }
+      : {}),
     rules: {
       '*.wgsl': {
         loaders: ['@vgpu/wgsl/loader-webpack'],

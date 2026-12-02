@@ -47,7 +47,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
 
 env:
-  BUN_VERSION: "canary"
+  BUN_VERSION: "1.4.5"
 
 jobs:
   # ── PR time: tokenless ────────────────────────────────────────────────────

@@ -45,7 +45,7 @@ permissions:
 env:
   # The same channel `ci.yml` installs. Stated once here rather than repeated in
   # the step, so a channel change is one edit per workflow, not one per use.
-  BUN_VERSION: "canary"
+  BUN_VERSION: "1.4.5"
 
 concurrency:
   group: dependency-audit

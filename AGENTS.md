@@ -24,11 +24,12 @@ checker, not for Playwright, not for the scripts.
 | Project scripts | Bun | `bun scripts/<name>.mjs` |
 | Edge Functions | Deno | `deno check` / `supabase functions deploy` |
 
-`package.json` declares `"engines": { "bun": ">=1.4.4" }` and **no `node`
-engine** — the absence is the declaration. The toolchain itself runs the
-Bun **canary** (`.mise.toml`); production runs a stable Bun, because Vercel's
-Bun runtime accepts only `1.4.x` and `1.x`. See "The toolchain runs on the Bun
-canary; production runs on stable".
+`package.json` declares `"engines": { "bun": "1.4.5" }` and **no `node`
+engine** — the absence is the declaration. The toolchain, CI and the
+self-hosted image all run the released Bun `1.4.5` (`.mise.toml`,
+`BUN_VERSION`, `Containerfile`); Vercel production runs the `1.4.x` line,
+because its Bun runtime accepts only `1.4.x` and `1.x`. See "The toolchain and
+CI run one pinned Bun; production runs the 1.4 line".
 
 **Three things make this work, and each is load-bearing:**
 
@@ -716,13 +717,13 @@ package manager's copy removed.
 
 **It was still declined, and the reason is the same one that pins `tsrs`.**
 `oxlint` is pinned by `bun.lock`; `bun lint`'s rule set is whatever the
-running Bun bundles, and this repository's toolchain runs the **canary**
-channel. A gate whose output can change without an install is a worse gate
-than one whose version is a caret range in a lockfile — and the repo has
-already reasoned this out for the type checker: *"it gates the type check,
-and it moves fast — nine minor versions in nine days — so a caret range would
-let a release change a gate's output under a routine `bun install`."* A
-canary-floated linter is the same hazard with a shorter fuse. The pinned
+running Bun bundles, so its output changes only when the whole runtime pin
+moves. A gate whose output can change without an install is a worse gate than
+one whose version is a caret range in a lockfile — and the repo has already
+reasoned this out for the type checker: *"it gates the type check, and it
+moves fast — nine minor versions in nine days — so a caret range would let a
+release change a gate's output under a routine `bun install`."* A
+runtime-floated linter is the same hazard with a longer fuse. The pinned
 `oxlint` stays.
 
 **`bun fmt` is Prettier-compatible, and Biome's output is not.** With the
@@ -821,52 +822,45 @@ auto-confirm, which Bun has no equivalent for and never needs, so it is
 dropped; and `--bun` is added, so a package cannot silently fall back to a
 Node runtime that does not exist.
 
-### The toolchain runs on the Bun canary; production runs on stable
+### The toolchain and CI run one pinned Bun; production runs the 1.4 line
 
-**The developer toolchain and CI run the latest Bun canary.** The project
-pins it in `.mise.toml`:
+**The developer toolchain, CI and the self-hosted image all run the released
+Bun `1.4.5`.** The developer pin is in `.mise.toml`:
 
 ```toml
 [tools]
-"npm:bun" = "canary"
+"npm:bun" = "1.4.5"
 ```
 
-Three things about that line are load-bearing.
+The CI pin is `BUN_VERSION: "1.4.5"`; the image uses `oven/bun:1.4.5`; and
+`bun-types` is `1.4.5`. `scripts/check-bun-version.mjs` fails if any of those
+drift apart or if a workflow reintroduces the mutable `canary` channel.
 
-**The `npm:` backend is deliberate.** Bun's GitHub releases do not publish a
-`canary` tag with a matching archive — mise's `core:bun` backend fails with a
-404 on `bun-vcanary`. The npm package *does* publish a `canary` dist-tag with
-a real platform binary for every supported target, so the npm backend is the
-one that resolves.
+**The `npm:` backend is deliberate.** It publishes a real platform binary for
+every supported target, so mise does not depend on the shape of Bun's GitHub
+release assets. The exact version resolves through `oven-sh/setup-bun` to the
+immutable `bun-v1.4.5` tag.
 
-**It is pinned to the channel, not to a version.** Bun cuts canaries from the
-release branch, so a canary's version number is **not** monotonic against the
-stable releases: a canary can carry a lower number than the stable release
-that superseded it (`1.4.3-canary.20261019.1` ships a `1.4.4-canary`
-binary). Pinning a canary *version* would be false precision. The channel is
-the unit that means "the latest canary".
+**This used to track the canary channel, and that was a gate defect.** During
+one release upload, the `canary` archive returned 404 and two E2E shards
+failed at `setup-bun` before running a test; a retry was the only way to a
+green run. A canary also changes without a commit. A released version is
+immutable, so a rerun tests the same runtime and a failure names the commit.
 
-**The old CI pin was broken, not merely conservative.** CI asked
-`oven-sh/setup-bun` for `BUN_VERSION: "1.4.4"`, and `bun-v1.4.4` has never
-existed as a GitHub release — `setup-bun` resolves a strict-semver version to
-`bun-v<version>` directly, so that step was a 404 on every job. The
-`canary` channel is resolved from the `refs/tags/canary` tag, which does
-exist.
-
-**Production still runs a stable Bun.** `vercel.json` sets
+**Production runs the 1.4 line, not the channel.** `vercel.json` sets
 `"bunVersion": "1.4.x"`, and Vercel's Bun runtime accepts only `"1.4.x"` and
-`"1.x"` — a canary cannot be deployed there. So:
+`"1.x"`. So:
 
 | Where | Bun | Why |
 |---|---|---|
-| Developer machine | canary | `.mise.toml`; the toolchain should track the frontier |
-| CI | canary | `BUN_VERSION: "canary"`; the same reason, and the same fleet |
-| Vercel production | `1.4.x` (stable) | the only values Vercel's Bun runtime accepts |
+| Developer machine | `1.4.5` | `.mise.toml`; the same runtime the lockfile was resolved with |
+| CI | `1.4.5` | `BUN_VERSION`; exact release, not a channel |
+| Self-hosted Podman image | `1.4.5` | `Containerfile` build and runtime stages |
+| Vercel production | `1.4.x` | the only values Vercel's Bun runtime accepts |
 
-The divergence is deliberate and bounded: the runtime that *executes* the
-application is pinned and stable, and the runtime that *installs and builds*
-it tracks the canary. `bun.lock` pins the dependency graph either way, so a
-canary Bun can change how the tree is installed but not what is in it.
+The only remaining divergence is Vercel's patch selection inside `1.4.x`. The
+artifact is installed and built on the exact release here, and `bun.lock`
+pins the dependency graph in both places.
 
 ### The project is typed against Bun, not against Node
 
@@ -1301,7 +1295,7 @@ The team shares one Fluid Active CPU pool (4 hrs / rolling 30 days). **Do not re
 | Checkout rate limit | 10/min/IP | Stripe fraud + CPU protection |
 | Contact rate limit | 3/10min/IP | Anon-key flood protection |
 | Pre-push e2e | Playwright when push touches runtime surfaces | Delivery gate without punishing docs-only pushes |
-| Function runtime | `bunVersion: "1.4.x"` in `vercel.json` | The serverless functions — route handlers, ISR renders — run on Bun. `"1.4.x"` is the Rust rewrite — `"1.x"` resolves to 1.3.14, the version with the reported Next 16.3 build failure. **This does not cover the middleware**, which runs on the Edge runtime — see [Three runtimes, none of them Node](#three-runtimes-none-of-them-node). It is also the only value Vercel accepts for a canary-free deployment: the toolchain runs the Bun canary, production cannot |
+| Function runtime | `bunVersion: "1.4.x"` in `vercel.json` | The serverless functions — route handlers, ISR renders — run on Bun. `"1.4.x"` is the Rust rewrite — `"1.x"` resolves to 1.3.14, the version with the reported Next 16.3 build failure. **This does not cover the middleware**, which runs on the Edge runtime — see [Three runtimes, none of them Node](#three-runtimes-none-of-them-node). It is the only form Vercel accepts for the Bun 1.4 line; CI and the self-hosted image pin `1.4.5` exactly |
 | Build command | `bun run --bun next build` | Vercel requires the Bun runtime for the build when the functions run on Bun and the app uses ISR. This app does — every route carries `revalidate: 900` |
 
 When the project moves to Vercel Pro, revisit `cacheLife: "minutes"` for price and stock freshness.

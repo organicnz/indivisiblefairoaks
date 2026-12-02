@@ -7,7 +7,7 @@ credentials, so gallery/photo content was the checked-in fallback.
 
 ## Method
 
-- **Runtime:** Bun 1.4.4, Next.js 16.4.6, Playwright 1.65, `web-vitals` 6.2.3.
+- **Runtime:** Bun 1.4.4 at measurement time (the current toolchain pin is 1.4.5), Next.js 16.4.6, Playwright 1.65, `web-vitals` 6.2.3.
 - **Before bundle:** `18m75V8EX55v04PByyg02`.
 - **After bundle:** `8B-QLPUQEknmm-oQXHKV7`.
 - **Mobile:** 390 × 844, DPR 2, 4× CPU throttle, Slow 4G

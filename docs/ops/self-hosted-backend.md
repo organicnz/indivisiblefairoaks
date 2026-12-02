@@ -14,7 +14,8 @@ project as before, so this is real data, not a staging copy.
 ## Status (2026-12-02)
 
 - Public `https://test.indivisiblefairoaks.org/` — HTTP 200, Cloudflare edge.
-- `/api/health` — `ok`, database up, commit `d9669fb2`, crawl `ok`, no alerts.
+- `/api/health` — `ok`, database up, the deployed commit reported there, crawl `ok`,
+  no alerts.
 - `indivisible-web` container — healthy, 127.0.0.1:3001 → 3000.
 - `indivisible-cloudflared` container — active, four registered tunnel
   connections, ingress `http://indivisible-web:3000` (config version 2).
@@ -30,9 +31,9 @@ project as before, so this is real data, not a staging copy.
 | Host | Oracle Cloud ARM, Ubuntu 26.10, 4 vCPU, 23 GiB RAM |
 | Container runtime | Rootless Podman 5.8.6; Docker absent |
 | Checkout / build context | `/home/organic/dev/indivisiblefairoaks` |
-| Runtime | Bun 1.4.4 inside `localhost/indivisible-web:953f86b1` |
-| Build | Next.js 16.4.6 standalone, commit `953f86b1`, built `2026-12-02T02:48:37Z` |
-| Image | `localhost/indivisible-web:953f86b1` / `sha256:2afb808e…`, 369 MB |
+| Runtime | Bun 1.4.5 in images built from this commit (the previous live image used 1.4.4) |
+| Build | Next.js 16.4.6 standalone; `/api/health` reports the commit and build time |
+| Image | `localhost/indivisible-web:<deployed SHA>` / digest and size from `podman image inspect` |
 | Network | `indivisible.network` / `indivisible-network.service` |
 | Web container | `indivisible-web` / `indivisible-web.service` |
 | Tunnel container | `indivisible-cloudflared` / `indivisible-cloudflared.service` |
@@ -47,7 +48,7 @@ project as before, so this is real data, not a staging copy.
 `deploy/indivisible-cloudflared.container` are the canonical Quadlet files.
 The live web digest is pinned in the host's
 `~/.config/containers/systemd/indivisible-web.container.d/50-image.conf`,
-written after each build; the unit's fixed `:953f86b1` tag is the fallback.
+written after each build; the unit's fixed historical tag is the fallback.
 They live on the backend at `~/.config/containers/systemd/`; systemd's
 Quadlet generator creates the services, and its `default.target.wants` links
 make them start at boot. `Linger=yes` is set for `organic`. `systemctl is-enabled` reports
@@ -126,7 +127,7 @@ curl -sSI https://test.indivisiblefairoaks.org/ \
 # HTTP/2 200, server: cloudflare, no x-vercel-error
 
 curl -sS https://test.indivisiblefairoaks.org/api/health
-# status ok, database up, deployment.commit 953f86b1, crawl ok, alerts []
+# status ok, database up, deployment.commit <deployed SHA>, crawl ok, alerts []
 
 ssh backend 'podman ps --format "{{.Names}}\t{{.Status}}" | grep indivisible'
 ssh backend 'podman logs --tail 30 indivisible-cloudflared'
@@ -205,7 +206,7 @@ scp deploy/indivisible.network deploy/indivisible-web.container \
   deploy/indivisible-cloudflared.container \
   backend:~/.config/containers/systemd/
 
-ssh backend 'podman image exists localhost/indivisible-web:953f86b1 \
+ssh backend 'podman image exists localhost/indivisible-web:"$(git rev-parse HEAD)" \
   || { echo "build the image first (see Build the image)"; exit 1; }'
 
 ssh backend 'mkdir -p ~/.config/indivisible
@@ -235,7 +236,7 @@ BuildKit secret for the single build step.
 From the backend checkout:
 
 ```bash
-SHA=953f86b136e2a81cedd0c75c442d67a8bb6e8e6f
+SHA=$(git rev-parse HEAD)
 cd /home/organic/dev/indivisiblefairoaks
 podman build \
   --secret id=env,src=.env.local \
@@ -436,7 +437,7 @@ and admin actions are real, not sandboxed.
 
 `/api/health` reports the database, the deployed commit and the crawl state.
 Observed on 2026-12-02 at 18:37 local, after the Podman cutover: `status: ok`,
-`database: up`, commit `d9669fb2`, **crawl: ok**, a fresh source, and no alerts.
+`database: up`, the deployed commit, **crawl: ok**, a fresh source, and no alerts.
 The container healthcheck is green. Re-check rather than trusting the snapshot:
 
 ```bash
