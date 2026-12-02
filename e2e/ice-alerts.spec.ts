@@ -578,6 +578,27 @@ test.describe('ICE arrest city map', () => {
     await expect.poll(() => new URL(page.url()).searchParams.has('lat')).toBe(false);
     await expect.poll(() => new URL(page.url()).searchParams.has('pin')).toBe(false);
   });
+
+  test('reads coarse Cloudflare location headers on the geo route', async ({ request }) => {
+    const response = await request.get('/api/geo', {
+      headers: {
+        'cf-ipcountry': 'US',
+        'cf-region-code': 'CA',
+        'cf-ipcity': 'Sacramento',
+        'cf-iplatitude': '38.5816',
+        'cf-iplongitude': '-121.4944',
+      },
+    });
+
+    expect(response.status()).toBe(200);
+    await expect(response).toBeOK();
+    expect(await response.json()).toMatchObject({
+      available: true,
+      source: 'cloudflare-ip',
+      label: 'Sacramento, CA',
+      precision: 'approximate',
+    });
+  });
 });
 
 test.describe('ICE Alert national rapid-response dashboard', () => {
@@ -602,10 +623,10 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     await expect(livePins.first()).toBeVisible({ timeout: 15_000 });
     await expect(livePins).toHaveCount(2);
     await expect(page.locator('.ice-rapid-marker__count').first()).toHaveText('2');
-    await expect(page.locator('#ice-community-panel article')).toHaveCount(3);
+    await expect(page.locator('#ice-alert-feed article')).toHaveCount(3);
 
     const santaAna = page
-      .locator('#ice-community-panel')
+      .locator('#ice-alert-feed')
       .getByRole('button', { name: /Santa Ana, CA/ })
       .first();
     await santaAna.click();
@@ -718,7 +739,9 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     );
   });
 
-  test('keeps official releases separate from community pins', async ({ page }) => {
+  test('shows community reports when an older feed still carries federal releases', async ({
+    page,
+  }) => {
     await mockRapidFeed(page);
     await page.goto('/ice-alerts');
 
@@ -727,15 +750,33 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
         .locator('section[aria-labelledby="ice-live-rail-title"]')
         .getByText('3 active', { exact: true })
     ).toBeVisible();
-    await page.getByRole('tab', { name: /Official/ }).click();
-
-    const officialPanel = page.locator('#ice-official-panel');
-    await expect(officialPanel.getByText('Official ICE release')).toBeVisible();
-    await expect(officialPanel.getByText('ICE publishes an official release')).toBeVisible();
-    await expect(
-      officialPanel.getByRole('link', { name: /Read the official release/ })
-    ).toHaveAttribute('href', 'https://www.ice.gov/news/releases/example');
+    await expect(page.getByRole('tab', { name: /Official/ })).toHaveCount(0);
+    await expect(page.getByText('ICE publishes an official release')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'ICE newsroom', exact: true })).toHaveCount(0);
     await expect(page.locator('.ice-rapid-marker')).toHaveCount(2);
+  });
+
+  test('prioritizes community resources for the visitor’s approximate location', async ({
+    page,
+  }) => {
+    await mockRapidFeed(page);
+    await page.route('**/api/geo', (route) =>
+      route.fulfill({
+        json: {
+          available: true,
+          lat: 41.88,
+          lng: -87.63,
+          label: 'Chicago, IL',
+          precision: 'approximate',
+          source: 'cloudflare-ip',
+        },
+      })
+    );
+    await page.goto('/ice-alerts');
+
+    const resources = page.locator('#alert-channels ul');
+    await expect(resources.getByRole('link').first()).toHaveText('Immigration Advocates Network');
+    await expect(resources.getByRole('link', { name: 'NorCal Resist' })).toBeVisible();
   });
 
   test('labels older reports instead of presenting them as active', async ({ page }) => {
@@ -762,7 +803,7 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     await expect(page.getByText('No active community reports in the last 4 hours.')).toBeVisible();
     await expect(page.locator('.ice-rapid-marker.is-live')).toHaveCount(0);
     await expect(page.locator('.ice-rapid-marker').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('#ice-community-panel').getByText('Earlier').first()).toBeVisible();
+    await expect(page.locator('#ice-alert-feed').getByText('Earlier').first()).toBeVisible();
   });
 
   test('keeps the map usable and offers the historical view when the feed fails', async ({

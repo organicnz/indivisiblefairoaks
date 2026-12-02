@@ -44,6 +44,15 @@ describe('ice scan discovery normalization', () => {
     expect(canonicalizeDiscoveryUrl('https://example.com/report.pdf')).toBeNull();
   });
 
+  it('excludes federal publisher domains and keeps independent domain lookalikes', () => {
+    for (const host of ['ice.gov', 'news.dhs.gov.', 'www.justice.gov', 'cbp.gov']) {
+      expect(canonicalizeDiscoveryUrl(`https://${host}/report`)).toBeNull();
+    }
+    expect(canonicalizeDiscoveryUrl('https://ice.gov.example/report')).toBe(
+      'https://ice.gov.example/report'
+    );
+  });
+
   it('collapses syndicated copies with the same headline and day', () => {
     const first = discoveryStoryKey(
       'ICE arrests 12 in California - CBS News',

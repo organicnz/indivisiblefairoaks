@@ -5,7 +5,7 @@ import type { HeatmapMeta } from './types';
 
 export function IceReadingGuide({ meta }: { meta: HeatmapMeta }) {
   return (
-    <section className="mx-auto max-w-7xl px-4 pb-14 sm:px-6 lg:px-8 lg:pb-20">
+    <section className="site-shell pb-14 lg:pb-20">
       <div className="grid gap-6 border-t border-foreground/20 pt-8 lg:grid-cols-[0.75fr_1.25fr] lg:gap-10">
         <div>
           <p className="civic-section-index">
@@ -96,8 +96,8 @@ export function IceReadingGuide({ meta }: { meta: HeatmapMeta }) {
               De-duplicated
             </DataPoint>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              The snapshot removes {formatNumber(meta.duplicateRowsRemoved)} duplicate rows
-              flagged in the processed release before counting.
+              The snapshot removes {formatNumber(meta.duplicateRowsRemoved)} duplicate rows flagged
+              in the processed release before counting.
             </p>
           </div>
         </div>
@@ -116,8 +116,8 @@ export function IceReadingGuide({ meta }: { meta: HeatmapMeta }) {
               name="ice.reading.facts.source.body"
               className="mt-1 text-xs leading-relaxed text-muted-foreground"
             >
-              The dataset is CC0 and the page links to the Deportation Data Project&apos;s
-              processed release and citation.
+              The dataset is CC0 and the page links to the Deportation Data Project&apos;s processed
+              release and citation.
             </DataPoint>
           </div>
         </div>

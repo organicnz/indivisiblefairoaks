@@ -24,7 +24,11 @@ import {
   getPublishedSourceReportCitySummary,
   getPublishedSourceReportCount,
   getPublishedSourceReports,
+  getSourceReportForRefinement,
   type IceCrawlStore,
+  type IceSourceReportInput,
+  insertIceSourceReports,
+  publishSourceReport,
 } from '@/lib/ice-crawl-store';
 import { getSourceReportPlaces } from '@/lib/queries/ice-source-report-places';
 import { createMockAdminClient } from './supabase-mock';
@@ -82,6 +86,21 @@ const rows = [
     dedupe_key: 'held-draft',
     publication_status: 'draft',
   }),
+  report({
+    id: 'federal-source-row',
+    city: 'Washington',
+    state_code: 'DC',
+    dedupe_key: 'federal-source',
+    source_url: 'https://www.ice.gov/news/releases/example',
+  }),
+  report({
+    id: 'federal-draft',
+    city: 'Washington',
+    state_code: 'DC',
+    dedupe_key: 'federal-draft',
+    source_url: 'https://ice.gov/news/releases/example',
+    publication_status: 'draft',
+  }),
 ];
 
 function makeStore() {
@@ -108,6 +127,64 @@ describe('public source-report reads honour published_at and rights_status', () 
   it('excludes a rights-confirmed draft from the archive', async () => {
     const reports = await getPublishedSourceReports(makeStore(), 50);
     expect(reports.map((row) => row.id)).not.toContain('rights-confirmed-draft');
+  });
+
+  it('excludes a federal source URL from public reads before the migration', async () => {
+    const reports = await getPublishedSourceReports(makeStore(), 50);
+    expect(reports.map((row) => row.id)).not.toContain('federal-source-row');
+    expect(await getPublishedSourceReportCount(makeStore())).toBe(2);
+    expect((await getSourceReportPlaces()).map((place) => place.city)).not.toContain('Washington');
+    expect(await getSourceReportForRefinement(makeStore(), 'federal-source-row')).toBeNull();
+    expect((await getPublishedSourceReportCitySummary(makeStore(), 'Washington', 'DC')).total).toBe(
+      0
+    );
+    expect(await publishSourceReport(makeStore(), 'federal-draft')).toBe(false);
+  });
+
+  it('retains independent URLs that mention a federal host in the path or query', async () => {
+    const store = createMockAdminClient({
+      ice_source_reports: {
+        rows: [
+          report({
+            id: 'path-mention',
+            dedupe_key: 'path-mention',
+            source_url: 'https://example.com/story/foo.ice.gov/bar',
+          }),
+          report({
+            id: 'query-mention',
+            dedupe_key: 'query-mention',
+            source_url: 'https://example.com/?next=https://www.ice.gov/x',
+          }),
+        ],
+      },
+    }) as unknown as IceCrawlStore;
+
+    const reports = await getPublishedSourceReports(store, 50);
+    expect(reports.map((row) => row.id)).toEqual(['path-mention', 'query-mention']);
+    expect(await getPublishedSourceReportCount(store)).toBe(2);
+  });
+
+  it('refuses a federal report write before the migration trigger exists', async () => {
+    const row = {
+      source_id: 'source-1',
+      page_id: null,
+      source_name: 'ICE',
+      source_url: 'https://www.ice.gov/news/releases/example',
+      source_title: null,
+      source_published_at: null,
+      source_retrieved_at: PAST,
+      title: 'ICE enforcement report',
+      text_content: 'A federal release.',
+      city: null,
+      state_code: null,
+      kind: 'enforcement',
+      extraction_method: 'feed',
+      dedupe_key: 'federal-write',
+    } satisfies IceSourceReportInput;
+
+    await expect(insertIceSourceReports(makeStore(), [row])).rejects.toThrow(
+      'Federal newsroom sources are excluded.'
+    );
   });
 
   it('excludes a future-dated, unconfirmed, or draft report from exact counts', async () => {

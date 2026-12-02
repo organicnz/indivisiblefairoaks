@@ -72,8 +72,7 @@ const PALETTE_ITEMS: PaletteItem[] = [
   {
     id: 'ice-alerts',
     title: 'ICE Rapid-Response & Historical Map',
-    description:
-      'Live community and official ICE alerts, with a historical city-level FOIA baseline',
+    description: 'Live community ICE alerts, with a historical city-level FOIA baseline',
     category: 'Civic Resources',
     href: '/ice-alerts',
     icon: MapPin,

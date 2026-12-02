@@ -23,7 +23,6 @@ import type { HeatmapMeta } from './types';
 type RapidResponseGuideProps = {
   historicalMeta: HeatmapMeta;
   community: RapidFeedSource | null;
-  official: RapidFeedSource | null;
   now: number;
 };
 
@@ -120,17 +119,12 @@ const LIMITS = [
   },
 ] as const;
 
-export function RapidResponseGuide({
-  historicalMeta,
-  community,
-  official,
-  now,
-}: RapidResponseGuideProps) {
+export function RapidResponseGuide({ historicalMeta, community, now }: RapidResponseGuideProps) {
   return (
     <section
       id="rapid-response-guide"
       aria-labelledby="ice-guide-title"
-      className="mx-auto max-w-7xl scroll-mt-28 px-4 pb-14 sm:px-6 lg:px-8 lg:pb-20"
+      className="site-shell scroll-mt-28 pb-14 lg:pb-20"
     >
       <div className="grid gap-8 border-t border-foreground/20 pt-8 lg:grid-cols-[0.8fr_1.2fr] lg:gap-12">
         <div>
@@ -428,41 +422,6 @@ export function RapidResponseGuide({
                   </span>
                 ) : null}
               </div>
-            </div>
-
-            <div className="border-t border-border pt-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-display text-base font-semibold tracking-[-0.02em]">
-                  Official: {official?.sourceName ?? 'ICE Newsroom'}
-                </h3>
-                <span className="civic-stamp">
-                  {official?.status === 'unavailable'
-                    ? 'Unavailable'
-                    : official?.latestAt
-                      ? `Latest ${formatRelativeTime(official.latestAt, now)}`
-                      : 'No release'}
-                </span>
-              </div>
-              <DataPoint
-                as="p"
-                name="ice.rapid.sources.official.body"
-                className="mt-1 text-[11px] leading-relaxed text-muted-foreground"
-              >
-                Official newsroom RSS. These are agency releases, not live enforcement locations. We
-                summarize the topic and link out instead of reproducing names or case details, and
-                we do not map releases as incidents.
-              </DataPoint>
-              <a
-                href={official?.sourceUrl ?? 'https://www.ice.gov/newsroom'}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-2 inline-flex items-center gap-1 font-mono text-[8px] font-bold uppercase tracking-[0.09em] text-foreground underline underline-offset-2"
-              >
-                <DataPoint as="span" name="ice.rapid.sources.official.link">
-                  ICE newsroom
-                </DataPoint>
-                <ExternalLink className="size-2.5" aria-hidden="true" />
-              </a>
             </div>
 
             <div className="border-t border-border pt-3">

@@ -66,6 +66,10 @@ import {
   shouldRefineSourceText,
 } from '@/lib/ice-source-refine';
 import { US_STATE_CODES } from '@/lib/rapid-city-match';
+import {
+  FEDERAL_SOURCE_BLOCK_MESSAGE,
+  isFederalNewsroomUrl,
+} from '../../supabase/functions/_shared/ice-source-policy';
 
 const USER_AGENT =
   'IndivisibleFairOaks-ReportCrawler/1.0 (+https://indivisiblefairoaks.org; source-attributed report archive)';
@@ -247,6 +251,7 @@ export function isPrivateAddress(value: string) {
 
 async function assertPublicUrl(raw: string) {
   const url = new URL(raw);
+  if (isFederalNewsroomUrl(url)) throw new SourceFetchFailure(FEDERAL_SOURCE_BLOCK_MESSAGE);
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error('Only public http(s) URLs are supported.');
   }
@@ -1106,6 +1111,7 @@ export async function crawlIceSource(
   cities: readonly CityPoint[] = [],
   options: CrawlIceSourceOptions = {}
 ): Promise<IceCrawlSummary> {
+  if (isFederalNewsroomUrl(source.url)) throw new Error(FEDERAL_SOURCE_BLOCK_MESSAGE);
   const store = getIceCrawlStore();
   if (!store) throw new Error('Crawler storage is not configured.');
 
@@ -1436,6 +1442,11 @@ export async function crawlIceSource(
       }
     }
 
+    if (isFederalNewsroomUrl(page.finalUrl)) continue;
+    reports = reports.filter(
+      (report) => !isFederalNewsroomUrl(safeSourceUrl(report.sourceUrl, page.finalUrl))
+    );
+
     let pageId: string;
     try {
       const storedPage = await upsertIceCrawlPage(store, source.id, {
@@ -1658,7 +1669,9 @@ export async function crawlAllIceSources(options: { limit?: number; timeBudgetMs
   const startedAt = Date.now();
   const store = getIceCrawlStore();
   if (!store) throw new Error('Crawler storage is not configured.');
-  const allSources = (await listIceCrawlSources(store)).filter((source) => source.enabled);
+  const allSources = (await listIceCrawlSources(store)).filter(
+    (source) => source.enabled && !isFederalNewsroomUrl(source.url)
+  );
   const sources = selectCrawlRotation(allSources, options.limit);
   const cities = await loadCrawlCities(store);
   const totalBudget = options.timeBudgetMs && options.timeBudgetMs > 0 ? options.timeBudgetMs : 0;

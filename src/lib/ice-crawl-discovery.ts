@@ -1,5 +1,10 @@
 import { inflateRawSync } from 'node:zlib';
 import { decodeHtmlEntities, normalizeText } from '@/lib/ice-crawl-extract';
+import {
+  compareCommunityPublishers,
+  ICE_COMMUNITY_PUBLISHERS,
+} from '../../supabase/functions/_shared/ice-community-publishers';
+import { isFederalNewsroomUrl } from '../../supabase/functions/_shared/ice-source-policy';
 
 /** Broad U.S. news query used by the nationwide discovery pass. */
 export const NATIONWIDE_DISCOVERY_QUERY =
@@ -37,15 +42,24 @@ const BING_NEWS_QUERIES: Array<{ query: string; language?: string }> = [
 
 /** Public RSS feeds from national and California outlets. */
 const NEWS_FEEDS: Array<{ id: string; label: string; url: string }> = [
+  ...ICE_COMMUNITY_PUBLISHERS,
   { id: 'npr', label: 'NPR', url: 'https://feeds.npr.org/1001/rss.xml' },
   { id: 'fox-news', label: 'Fox News', url: 'https://moxie.foxnews.com/google-publisher/us.xml' },
   { id: 'nbc-news', label: 'NBC News', url: 'https://feeds.nbcnews.com/nbcnews/public/news' },
   { id: 'abc-news', label: 'ABC News', url: 'https://abcnews.go.com/abcnews/topstories' },
   { id: 'cbs-news', label: 'CBS News', url: 'https://www.cbsnews.com/latest/rss/main' },
   { id: 'guardian-us', label: 'The Guardian US', url: 'https://www.theguardian.com/us-news/rss' },
-  { id: 'latimes', label: 'Los Angeles Times', url: 'https://www.latimes.com/california/rss2.0.xml' },
+  {
+    id: 'latimes',
+    label: 'Los Angeles Times',
+    url: 'https://www.latimes.com/california/rss2.0.xml',
+  },
   { id: 'calmatters', label: 'CalMatters', url: 'https://calmatters.org/feed/' },
-  { id: 'pbs-newshour', label: 'PBS NewsHour', url: 'https://www.pbs.org/newshour/feeds/rss/politics' },
+  {
+    id: 'pbs-newshour',
+    label: 'PBS NewsHour',
+    url: 'https://www.pbs.org/newshour/feeds/rss/politics',
+  },
 ];
 
 /** Public Mastodon tag timelines. No login or app credential is required. */
@@ -121,8 +135,7 @@ const TRACKING_PARAMS = new Set([
   'ocid',
 ]);
 
-const SKIP_EXTENSIONS =
-  /\.(?:pdf|zip|rar|7z|mp4|mov|avi|png|jpe?g|gif|webp|svg|mp3|wav)(?:$|\/)/i;
+const SKIP_EXTENSIONS = /\.(?:pdf|zip|rar|7z|mp4|mov|avi|png|jpe?g|gif|webp|svg|mp3|wav)(?:$|\/)/i;
 
 export type IceCrawlDiscoveryCandidate = {
   url: string;
@@ -153,11 +166,7 @@ type DiscoveryDependencies = {
 };
 
 export type GdeltDiscoveryProvider = 'gdelt-api' | 'gdelt-gkg';
-export type IceCrawlDiscoveryProvider =
-  | GdeltDiscoveryProvider
-  | 'bing-news'
-  | 'rss'
-  | 'mastodon';
+export type IceCrawlDiscoveryProvider = GdeltDiscoveryProvider | 'bing-news' | 'rss' | 'mastodon';
 
 export type NationwideDiscoveryResult = {
   candidates: IceCrawlDiscoveryCandidate[];
@@ -180,9 +189,7 @@ export function buildGdeltDiscoveryUrl(query = NATIONWIDE_DISCOVERY_QUERY) {
 
 function isBlockedHost(hostname: string) {
   const host = hostname.toLowerCase().replace(/\.$/, '');
-  return BLOCKED_HOSTS.some(
-    (blocked) => host === blocked || host.endsWith(`.${blocked}`)
-  );
+  return BLOCKED_HOSTS.some((blocked) => host === blocked || host.endsWith(`.${blocked}`));
 }
 
 function isTrackingParam(key: string) {
@@ -206,7 +213,7 @@ export function canonicalizeDiscoveryUrl(raw: string): string | null {
     const url = new URL(raw);
     if (url.protocol !== 'https:' || url.username || url.password) return null;
     if (url.port && url.port !== '443') return null;
-    if (isBlockedHost(url.hostname)) return null;
+    if (isFederalNewsroomUrl(url) || isBlockedHost(url.hostname)) return null;
     if (SKIP_EXTENSIONS.test(url.pathname)) return null;
     url.hash = '';
     url.hostname = url.hostname.toLowerCase().replace(/\.$/, '');
@@ -293,12 +300,7 @@ export function unzipGdeltGkg(buffer: Uint8Array): string {
         throw new Error('GDELT GKG archive is larger than the parser limit.');
       }
       const data = zip.subarray(dataStart, dataEnd);
-      const output =
-        method === 0
-          ? data
-          : method === 8
-            ? inflateRawSync(data)
-            : null;
+      const output = method === 0 ? data : method === 8 ? inflateRawSync(data) : null;
       if (!output) throw new Error('GDELT GKG archive uses an unsupported compression method.');
       if (output.length > MAX_GKG_UNCOMPRESSED_BYTES) {
         throw new Error('GDELT GKG archive is larger than the parser limit.');
@@ -344,8 +346,7 @@ export function parseGdeltGkgPayload(raw: string): IceCrawlDiscoveryCandidate[] 
       /\b(?:raid|raids|arrest|arrests|detain|detained|deport|deportation|detention|checkpoint|enforcement|operation|agents|sweep|worksite)\b/.test(
         titleLower
       );
-    const titleMentionsImmigration =
-      /\b(?:immigration|deportation|detention)\b/.test(titleLower);
+    const titleMentionsImmigration = /\b(?:immigration|deportation|detention)\b/.test(titleLower);
     const namesMentionIce =
       /\bice\b/.test(names) || names.includes('immigration and customs enforcement');
 
@@ -368,8 +369,7 @@ export function parseGdeltGkgPayload(raw: string): IceCrawlDiscoveryCandidate[] 
 
     const publisher = normalizeText(columns[3] ?? '').slice(0, 120);
     const publishedAt =
-      gkgIso(GKG_PRECISE_TIME.exec(extras)?.[1] ?? '') ??
-      gkgIso(columns[1] ?? '');
+      gkgIso(GKG_PRECISE_TIME.exec(extras)?.[1] ?? '') ?? gkgIso(columns[1] ?? '');
 
     seenUrls.add(url);
     if (dedupeTitle) seenTitles.add(dedupeTitle);
@@ -439,8 +439,7 @@ function cleanHeadline(value: string) {
 export function mentionsIceEnforcement(value: string) {
   const text = stripDiscoveryMarkup(value).toLowerCase();
   if (!text) return false;
-  const ice =
-    /\bice\b/.test(text) || text.includes('immigration and customs enforcement');
+  const ice = /\bice\b/.test(text) || text.includes('immigration and customs enforcement');
   const enforcement =
     /\b(?:raid|raids|arrest|arrests|arrested|detain|detained|detention|deport|deported|deportation|checkpoint|checkpoints|enforcement|operation|operations|sweep|sweeps|worksite|worksites|agents?)\b/.test(
       text
@@ -480,9 +479,7 @@ function xmlText(value: string) {
 
 function xmlTagValue(xml: string, tag: string) {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = xml.match(
-    new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, 'i')
-  );
+  const match = xml.match(new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, 'i'));
   return match ? xmlText(match[1]) : '';
 }
 
@@ -573,10 +570,7 @@ function bingTarget(link: string) {
  * `url` query parameter. Resolve that before canonicalizing so an approved
  * source points at the publisher, not at Bing.
  */
-export function parseBingNewsPayload(
-  xml: string,
-  query: string
-): IceCrawlDiscoveryCandidate[] {
+export function parseBingNewsPayload(xml: string, query: string): IceCrawlDiscoveryCandidate[] {
   const candidates: IceCrawlDiscoveryCandidate[] = [];
   for (const item of parseRssItems(xml)) {
     const target = bingTarget(item.link);
@@ -621,10 +615,7 @@ export function parseNewsFeedPayload(
 }
 
 /** Parse public Mastodon statuses returned by a tag timeline. */
-export function parseMastodonPayload(
-  payload: unknown,
-  tag: string
-): IceCrawlDiscoveryCandidate[] {
+export function parseMastodonPayload(payload: unknown, tag: string): IceCrawlDiscoveryCandidate[] {
   if (!Array.isArray(payload)) return [];
   const candidates: IceCrawlDiscoveryCandidate[] = [];
   for (const raw of payload) {
@@ -633,9 +624,9 @@ export function parseMastodonPayload(
       reblog?: unknown;
       sensitive?: unknown;
     };
-    const status = (wrapper.reblog && typeof wrapper.reblog === 'object'
-      ? wrapper.reblog
-      : raw) as {
+    const status = (
+      wrapper.reblog && typeof wrapper.reblog === 'object' ? wrapper.reblog : raw
+    ) as {
       url?: unknown;
       uri?: unknown;
       content?: unknown;
@@ -800,8 +791,7 @@ export async function discoverGdeltNationwideIceCandidates(
   const fetchImpl = dependencies.fetchImpl ?? fetch;
   const sleep =
     dependencies.sleep ??
-    ((milliseconds: number) =>
-      new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+    ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
   const url = buildGdeltDiscoveryUrl(query);
   let lastError = 'Nationwide discovery failed.';
 
@@ -949,27 +939,19 @@ async function discoverFromMastodon(fetchImpl: typeof fetch): Promise<DiscoveryB
     requests.map(async ({ instance, tag }): Promise<DiscoveryBatch> => {
       const url = `https://${instance}/api/v1/timelines/tag/${encodeURIComponent(tag)}?limit=40`;
       try {
-        const response = await fetchWithTimeout(
-          fetchImpl,
-          url,
-          SOCIAL_FETCH_TIMEOUT_MS,
-          {
-            Accept: 'application/json',
-            'User-Agent': DISCOVERY_USER_AGENT,
-          }
-        );
+        const response = await fetchWithTimeout(fetchImpl, url, SOCIAL_FETCH_TIMEOUT_MS, {
+          Accept: 'application/json',
+          'User-Agent': DISCOVERY_USER_AGENT,
+        });
         if (!response.ok) throw new Error(`Mastodon returned HTTP ${response.status}.`);
         const candidates = parseMastodonPayload(await response.json(), tag).filter(
-          (candidate) =>
-            !candidate.published_at || Date.parse(candidate.published_at) >= cutoff
+          (candidate) => !candidate.published_at || Date.parse(candidate.published_at) >= cutoff
         );
         return { candidates, errors: [], providers: ['mastodon'] };
       } catch (error) {
         return {
           candidates: [],
-          errors: [
-            `Mastodon ${instance} #${tag} failed: ${errorMessage(error, 'request failed')}`,
-          ],
+          errors: [`Mastodon ${instance} #${tag} failed: ${errorMessage(error, 'request failed')}`],
           providers: [],
         };
       }
@@ -1015,7 +997,9 @@ export async function discoverNationwideIceCandidates(
       ...gdelt.candidates,
       ...news.candidates,
       ...social.candidates,
-    ]).slice(0, NATIONWIDE_DISCOVERY_MAX_RECORDS),
+    ])
+      .sort((a, b) => compareCommunityPublishers(a.url, b.url))
+      .slice(0, NATIONWIDE_DISCOVERY_MAX_RECORDS),
     errors: [...gdelt.errors, ...news.errors, ...social.errors],
     query: gdelt.query,
     provider: providers.length === 1 ? providers[0] : 'multi-source',

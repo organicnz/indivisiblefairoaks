@@ -1,7 +1,9 @@
 import { ArrowUpRight, ShieldQuestion, Sparkles } from 'lucide-react';
+import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import { CopyRegion } from '@/components/cms/CopyRegion';
 import { WebReportRefinedSummary } from '@/components/ice-alerts/web-reports/WebReportRefinedSummary';
+import { visitorReportPlace } from '@/lib/geo/visitor-place';
 import {
   getIceCrawlStore,
   getPublishedSourceReportCount,
@@ -9,23 +11,31 @@ import {
 } from '@/lib/ice-crawl-store';
 import { type IceSourceReport, iceSourceKindLabel } from '@/lib/ice-crawl-types';
 import { isSafeSourceDigest } from '@/lib/ice-source-refine';
+import { rankWebReports } from '@/lib/ice-source-report-ranking';
 import {
+  iceSourceReportArchiveHref,
   iceSourceReportDisplayTitle,
   iceSourceReportPlaceLabel,
   iceSourceReportTitleGeneralized,
 } from '@/lib/ice-source-report-search';
 
-async function readWebReports() {
+async function readWebReports(place: ReturnType<typeof visitorReportPlace>) {
   const store = getIceCrawlStore();
-  if (!store) return { reports: [], total: 0, unavailable: true };
+  if (!store) return { reports: [], total: 0, unavailable: true, localCount: 0 };
   try {
-    const [reports, total] = await Promise.all([
+    const [nationwide, total, stateReports, cityReports] = await Promise.all([
       getPublishedSourceReports(store),
       getPublishedSourceReportCount(store),
+      place ? getPublishedSourceReports(store, 12, 0, { ...place, city: '' }) : [],
+      place?.city ? getPublishedSourceReports(store, 12, 0, place) : [],
     ]);
-    return { reports, total, unavailable: false };
+    return {
+      ...rankWebReports({ cityReports, stateReports, nationwide }),
+      total,
+      unavailable: false,
+    };
   } catch {
-    return { reports: [], total: 0, unavailable: true };
+    return { reports: [], total: 0, unavailable: true, localCount: 0 };
   }
 }
 
@@ -36,13 +46,14 @@ function sourceDate(value: string | null) {
 
 export async function WebReportsSection() {
   await connection();
-  const { reports, total, unavailable } = await readWebReports();
+  const place = visitorReportPlace(await headers());
+  const { reports, total, unavailable, localCount } = await readWebReports(place);
 
   return (
     <section
       id="web-reports"
       aria-labelledby="ice-web-reports-title"
-      className="mx-auto max-w-7xl scroll-mt-28 px-4 pb-14 sm:px-6 lg:px-8 lg:pb-20"
+      className="site-shell scroll-mt-28 pb-14 lg:pb-20"
     >
       <div className="border-t border-foreground/20 pt-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -74,6 +85,14 @@ export async function WebReportsSection() {
               <ShieldQuestion className="size-3" aria-hidden="true" />
               Not independently verified
             </span>
+            {place && localCount > 0 && (
+              <a
+                href={iceSourceReportArchiveHref({ ...place, city: '' })}
+                className="inline-flex min-h-9 items-center gap-1.5 border border-border bg-surface-card px-3 py-2 text-sm font-semibold underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                Browse {place.stateCode} reports
+              </a>
+            )}
             {total > 0 && (
               <a
                 href="/ice-alerts/web-reports"
@@ -103,11 +122,20 @@ export async function WebReportsSection() {
               : 'No web-source reports have been published yet. An admin can add an approved public source and run the crawler from the admin panel.'}
           </p>
         ) : (
-          <div className="mt-6 grid gap-4 lg:grid-cols-2">
-            {reports.map((report) => (
-              <WebReportCard key={report.id} report={report} />
-            ))}
-          </div>
+          <>
+            {place && (
+              <p className="mt-5 text-sm text-muted-foreground">
+                {localCount > 0
+                  ? `Showing ${place.stateCode} reports first based on your approximate location.`
+                  : `No published reports for ${place.stateCode} yet. Showing nationwide reports.`}
+              </p>
+            )}
+            <div className="mt-6 grid gap-4 lg:grid-cols-2">
+              {reports.map((report) => (
+                <WebReportCard key={report.id} report={report} />
+              ))}
+            </div>
+          </>
         )}
       </div>
     </section>

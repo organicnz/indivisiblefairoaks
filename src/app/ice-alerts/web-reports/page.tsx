@@ -48,7 +48,7 @@ export default async function WebReportsPage({ searchParams }: { searchParams: S
 
   return (
     <div className="civic-page min-h-screen bg-background pb-20 pt-(--header-clearance) text-foreground">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="site-shell">
         <WebReportsMasthead total={total} filtered={filtered} />
 
         <SourceReportLocationPicker filters={filters} total={total} />

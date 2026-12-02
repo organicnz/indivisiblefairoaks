@@ -1,5 +1,7 @@
 // @vitest-environment node
+
 import { describe, expect, it } from 'vitest';
+import { visitorReportPlace } from '@/lib/geo/visitor-place';
 import {
   cleanIceSourceReportCityName,
   iceSourceReportArchiveHref,
@@ -100,9 +102,12 @@ describe('source report search filters', () => {
       )
     ).toEqual({ query: 'santa ana', kind: 'detention', stateCode: 'CA', city: '' });
 
-    expect(
-      parseIceSourceReportFilters({ kind: 'not-a-kind', state: 'ZZ' })
-    ).toEqual({ query: '', kind: 'all', stateCode: '', city: '' });
+    expect(parseIceSourceReportFilters({ kind: 'not-a-kind', state: 'ZZ' })).toEqual({
+      query: '',
+      kind: 'all',
+      stateCode: '',
+      city: '',
+    });
   });
 
   it('round-trips filters into archive and export links', () => {
@@ -119,5 +124,32 @@ describe('source report search filters', () => {
     expect(iceSourceReportExportHref('xml', filters)).toBe(
       '/api/ice-source-reports/export?q=oakland&kind=enforcement&state=CA&city=Oakland&format=xml'
     );
+  });
+});
+
+describe('visitorReportPlace', () => {
+  it('uses coarse CDN city and state and falls back when location is missing or outside coverage', () => {
+    expect(
+      visitorReportPlace(
+        new Headers({
+          'x-vercel-ip-country': 'US',
+          'x-vercel-ip-country-region': 'CA',
+          'x-vercel-ip-city': 'Fair%20Oaks',
+        })
+      )
+    ).toMatchObject({ stateCode: 'CA', city: 'Fair Oaks' });
+    expect(
+      visitorReportPlace(
+        new Headers({
+          'cf-ipcountry': 'US',
+          'cf-region-code': 'NY',
+          'cf-ipcity': 'New York',
+        })
+      )
+    ).toMatchObject({ stateCode: 'NY', city: 'New York' });
+    expect(
+      visitorReportPlace(new Headers({ 'cf-ipcountry': 'CA', 'cf-region-code': 'BC' }))
+    ).toBeNull();
+    expect(visitorReportPlace(new Headers())).toBeNull();
   });
 });

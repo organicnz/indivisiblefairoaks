@@ -28,6 +28,11 @@ import {
   type IceSourceReportFilters,
   normalizeIceSourceReportQuery,
 } from '@/lib/ice-source-report-search';
+import {
+  FEDERAL_NEWSROOM_URL_REGEX,
+  FEDERAL_SOURCE_BLOCK_MESSAGE,
+  isFederalNewsroomUrl,
+} from '../../supabase/functions/_shared/ice-source-policy';
 
 export type IceCrawlPageRow = {
   id: string;
@@ -689,7 +694,7 @@ export async function promoteDiscoveryReport(
   id: string,
   textContent: string
 ) {
-  const { data, error } = await store
+  const query = store
     .from('ice_source_reports')
     .update({
       text_content: textContent.slice(0, 500_000),
@@ -700,8 +705,8 @@ export async function promoteDiscoveryReport(
     })
     .eq('id', id)
     .eq('provenance', 'discovery')
-    .eq('rights_status', 'unconfirmed')
-    .select('id');
+    .eq('rights_status', 'unconfirmed');
+  const { data, error } = await excludeFederalSourceUrls(query).select('id');
   if (error) throw new Error(`discovery report promotion failed: ${error.message}`);
   return (data?.length ?? 0) > 0;
 }
@@ -712,7 +717,7 @@ export async function promoteDiscoveryReport(
  * published by a stale UI or by an unauthenticated caller that guesses an id.
  */
 export async function publishSourceReport(store: IceCrawlStore, id: string) {
-  const { data, error } = await store
+  const query = store
     .from('ice_source_reports')
     .update({
       publication_status: 'published',
@@ -720,8 +725,8 @@ export async function publishSourceReport(store: IceCrawlStore, id: string) {
     })
     .eq('id', id)
     .eq('rights_status', 'confirmed')
-    .eq('publication_status', 'draft')
-    .select('id');
+    .eq('publication_status', 'draft');
+  const { data, error } = await excludeFederalSourceUrls(query).select('id');
   if (error) throw new Error(`source report publication failed: ${error.message}`);
   return (data?.length ?? 0) > 0;
 }
@@ -754,7 +759,9 @@ export async function insertIceCrawlDiscoveries(
   const candidates = rows.flatMap((row) => {
     const url = canonicalizeDiscoveryUrl(row.url);
     const title = row.title.trim().slice(0, 300);
-    if (!url || !title) return [];
+    // The migration rejects these rows and the providers filter them, but the
+    // store must not seed a federal candidate while the app is deployed first.
+    if (!url || !title || isFederalNewsroomUrl(url)) return [];
 
     const parsedPublishedAt = row.published_at ? Date.parse(row.published_at) : NaN;
     const publishedAt = Number.isNaN(parsedPublishedAt)
@@ -842,6 +849,7 @@ export async function insertIceCrawlSource(
     rights_confirmed_at: string;
   }
 ) {
+  if (isFederalNewsroomUrl(row.url)) throw new Error(FEDERAL_SOURCE_BLOCK_MESSAGE);
   const url = canonicalizeDiscoveryUrl(row.url);
   if (!url) {
     throw new Error('crawl source URL is not a canonical public https URL.');
@@ -875,6 +883,16 @@ export async function updateIceCrawlSource(
     last_report_count?: number;
   }
 ) {
+  // The migration constraint is the final gate, but an admin toggle must fail
+  // with the policy message before the write reaches a project that has not
+  // applied the migration yet. Updating crawl counters skips this read.
+  if (row.enabled === true) {
+    const source = await getIceCrawlSource(store, id);
+    if (source && isFederalNewsroomUrl(source.url)) {
+      throw new Error(FEDERAL_SOURCE_BLOCK_MESSAGE);
+    }
+  }
+
   const { data, error } = await store
     .from('ice_crawl_sources')
     .update(row)
@@ -912,6 +930,11 @@ export async function updateIceCrawlPageReportCount(
 }
 
 export async function insertIceSourceReports(store: IceCrawlStore, rows: IceSourceReportInput[]) {
+  // Fail closed before the migration trigger exists. Crawlers already filter
+  // federal pages, but a stale caller or a retried batch must not write one.
+  if (rows.some((row) => isFederalNewsroomUrl(row.source_url))) {
+    throw new Error(FEDERAL_SOURCE_BLOCK_MESSAGE);
+  }
   const unique = new Map<string, IceSourceReportInput>();
   for (const row of rows) {
     if (row.dedupe_key && !unique.has(row.dedupe_key)) unique.set(row.dedupe_key, row);
@@ -1024,6 +1047,17 @@ function sourceReportSearchTerm(filters?: IceSourceReportFilters) {
   return query;
 }
 
+/**
+ * Keep federal newsroom source URLs out of public reads even if this app is
+ * deployed before the database migration. The migration still handles rows
+ * whose federal URL is only on the fetched page or source relation.
+ */
+export function excludeFederalSourceUrls<
+  Query extends { not: (column: string, operator: string, value: string) => Query },
+>(query: Query): Query {
+  return query.not('source_url', 'imatch', FEDERAL_NEWSROOM_URL_REGEX);
+}
+
 export async function listIceCityPoints(store: IceCrawlStore) {
   const { data: release, error: releaseError } = await store
     .from('ice_heatmap_releases')
@@ -1106,6 +1140,7 @@ export async function getPublishedSourceReportCount(
     .lte('published_at', new Date().toISOString())
     .eq('rights_status', 'confirmed')
     .eq('publication_status', 'published');
+  query = excludeFederalSourceUrls(query);
 
   if (filters?.kind && filters.kind !== 'all') {
     query = query.eq('kind', filters.kind);
@@ -1146,16 +1181,18 @@ export async function getPublishedSourceReportCitySummary(
   };
   const [total, recentResult] = await Promise.all([
     getPublishedSourceReportCount(store, filters),
-    store
-      .from('ice_source_reports')
-      .select(
-        'id, title, source_name, source_url, source_published_at, source_retrieved_at, kind, extraction_method, published_at, city, state_code'
-      )
-      .lte('published_at', new Date().toISOString())
-      .eq('rights_status', 'confirmed')
-      .eq('publication_status', 'published')
-      .eq('state_code', stateCode)
-      .ilike('city', city)
+    excludeFederalSourceUrls(
+      store
+        .from('ice_source_reports')
+        .select(
+          'id, title, source_name, source_url, source_published_at, source_retrieved_at, kind, extraction_method, published_at, city, state_code'
+        )
+        .lte('published_at', new Date().toISOString())
+        .eq('rights_status', 'confirmed')
+        .eq('publication_status', 'published')
+        .eq('state_code', stateCode)
+        .ilike('city', city)
+    )
       .order('published_at', { ascending: false })
       .limit(Math.min(Math.max(1, limit), 20)),
   ]);
@@ -1174,14 +1211,14 @@ export async function getSourceReportForRefinement(
   store: IceCrawlStore,
   id: string
 ): Promise<IceSourceReportRefinementRow | null> {
-  const { data, error } = await store
+  const query = store
     .from('ice_source_reports')
     .select('id, source_url, source_title, title, text_content, refined_text, refined_at')
     .eq('id', id)
     .lte('published_at', new Date().toISOString())
     .eq('rights_status', 'confirmed')
-    .eq('publication_status', 'published')
-    .maybeSingle();
+    .eq('publication_status', 'published');
+  const { data, error } = await excludeFederalSourceUrls(query).maybeSingle();
   if (error) throw new Error(`source report refinement read failed: ${error.message}`);
   return (data as IceSourceReportRefinementRow | null) ?? null;
 }
@@ -1244,6 +1281,7 @@ export async function getPublishedSourceReports(
     .eq('rights_status', 'confirmed')
     .eq('publication_status', 'published')
     .order('published_at', { ascending: false });
+  query = excludeFederalSourceUrls(query);
 
   if (filters?.kind && filters.kind !== 'all') {
     query = query.eq('kind', filters.kind);

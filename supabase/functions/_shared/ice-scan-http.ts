@@ -18,6 +18,7 @@
  */
 
 import { isIpLiteral, isPrivateAddress } from './ice-scan-logic.ts';
+import { FEDERAL_SOURCE_BLOCK_MESSAGE, isFederalNewsroomUrl } from './ice-source-policy.ts';
 
 const USER_AGENT =
   'IndivisibleFairOaks-ReportCrawler/1.0 (+https://indivisiblefairoaks.org; nationwide source discovery)';
@@ -120,6 +121,7 @@ export async function assertPublicUrl(raw: string) {
   } catch {
     throw new Error('Only public http(s) URLs are supported.');
   }
+  if (isFederalNewsroomUrl(url)) throw new Error(FEDERAL_SOURCE_BLOCK_MESSAGE);
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error('Only public http(s) URLs are supported.');
   }
@@ -303,6 +305,7 @@ export async function fetchCrawlDocument(rawUrl: string, options: FetchOptions =
  * provider outages stay retryable.
  */
 export function isPermanentFailure(message: string) {
+  if (message === FEDERAL_SOURCE_BLOCK_MESSAGE) return true;
   if (
     /robots\.txt|Only public|embedded credentials|standard public web ports|private network|larger than the crawler limit|redirected too many times/i.test(
       message,

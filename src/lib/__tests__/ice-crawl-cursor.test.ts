@@ -2,6 +2,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { installFetchMock } from '@/lib/__tests__/fetch-mock';
 
+vi.mock('../../../supabase/functions/_shared/ice-source-policy', async (importOriginal) => {
+  const policy =
+    await importOriginal<typeof import('../../../supabase/functions/_shared/ice-source-policy')>();
+  return { ...policy, isFederalNewsroomUrl: vi.fn(policy.isFederalNewsroomUrl) };
+});
+
 vi.mock('node:dns/promises', () => ({
   lookup: vi.fn(async () => [{ address: '203.0.113.10', family: 4 }]),
 }));
@@ -25,8 +31,13 @@ vi.mock('@/lib/ice-crawl-store', () => ({
 
 import { crawlIceSource, fetchCrawlDocument } from '@/lib/ice-crawl';
 import { justiceReleasePageNumber, justiceReleasePageUrls } from '@/lib/ice-crawl-justice';
-import { listIceCrawlFrontier, saveIceCrawlFrontier } from '@/lib/ice-crawl-store';
+import {
+  listIceCrawlFrontier,
+  saveIceCrawlFrontier,
+  upsertIceCrawlPage,
+} from '@/lib/ice-crawl-store';
 import type { IceCrawlSource } from '@/lib/ice-crawl-types';
+import { isFederalNewsroomUrl } from '../../../supabase/functions/_shared/ice-source-policy';
 
 const API_URL =
   'https://www.justice.gov/api/v1/press_releases.json?sort_by=created&sort_order=DESC';
@@ -104,6 +115,16 @@ function savedPages() {
 }
 
 describe('DOJ crawl cursor', () => {
+  // Exercise the retained paging logic independently of source admission.
+  beforeEach(() => {
+    const policy = vi.mocked(isFederalNewsroomUrl);
+    const original = policy.getMockImplementation();
+    policy.mockReturnValue(false);
+    return () => {
+      if (original) policy.mockImplementation(original);
+    };
+  });
+
   it('leaves one page-12 cursor after the newest window drains', async () => {
     const summary = await crawlIceSource(source, [], { deadline: Date.now() + 30_000 });
 
@@ -146,6 +167,29 @@ describe('source fetch retry', () => {
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
     );
   }
+
+  it('blocks a federal source before fetching or storing it', async () => {
+    await expect(crawlIceSource(source)).rejects.toThrow('Federal newsroom sources are excluded.');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(upsertIceCrawlPage).not.toHaveBeenCalled();
+  });
+
+  it('blocks a federal redirect before fetching the target', async () => {
+    const fetched: string[] = [];
+    installFetchMock(
+      vi.fn(async (input: string | URL | Request) => {
+        const url = requestUrl(input);
+        fetched.push(url.hostname);
+        if (url.pathname === '/robots.txt') return new Response('User-agent: *');
+        return Response.redirect('https://news.dhs.gov./release');
+      })
+    );
+
+    await expect(fetchCrawlDocument('https://redirect.example/story')).rejects.toThrow(
+      'Federal newsroom sources are excluded.'
+    );
+    expect(fetched).toEqual(['redirect.example', 'redirect.example']);
+  });
 
   it('retries a transient 503 and then succeeds', async () => {
     let targetAttempts = 0;

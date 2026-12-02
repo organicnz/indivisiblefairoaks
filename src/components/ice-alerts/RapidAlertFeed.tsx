@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Clock3,
   ExternalLink,
-  Landmark,
   LoaderCircle,
   MapPin,
   Radio,
@@ -13,30 +12,16 @@ import {
   SearchX,
   ShieldCheck,
 } from 'lucide-react';
-import { type KeyboardEvent, useRef, useState } from 'react';
 import { DataPoint } from '@/components/ui/DataPoint';
-import {
-  formatRelativeTime,
-  formatShortDate,
-  isAlertActive,
-  KIND_LABELS,
-  STATUS_LABELS,
-} from './rapid-alert-utils';
+import { formatRelativeTime, isAlertActive, KIND_LABELS, STATUS_LABELS } from './rapid-alert-utils';
 import { communityMemo } from './rapid-community-memo';
-import type {
-  OfficialRelease,
-  RapidAlert,
-  RapidFeedRequestState,
-  RapidFeedSource,
-} from './rapid-types';
+import type { RapidAlert, RapidFeedRequestState, RapidFeedSource } from './rapid-types';
 
 type RapidAlertFeedProps = {
   alerts: RapidAlert[];
   allAlerts: RapidAlert[];
   newIds: ReadonlySet<string>;
-  officialReleases: OfficialRelease[];
   community: RapidFeedSource | null;
-  official: RapidFeedSource | null;
   selectedId: string | null;
   now: number;
   status: RapidFeedRequestState;
@@ -50,9 +35,6 @@ type RapidAlertFeedProps = {
   showHistoricalLink?: boolean;
 };
 
-type FeedTab = 'community' | 'official';
-
-const FEED_TABS: readonly FeedTab[] = ['community', 'official'];
 const EMPTY_ACTION_CLASS =
   'inline-flex min-h-9 items-center justify-center gap-1.5 border border-border px-3 py-2 font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60';
 
@@ -168,39 +150,6 @@ function CommunityCard({
   );
 }
 
-function OfficialCard({ release }: { release: OfficialRelease }) {
-  return (
-    <article className="border-b border-border p-4 last:border-b-0">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1 border border-primary/35 bg-primary/10 px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-primary dark:text-primary-on-dark">
-          <Landmark className="size-2.5" aria-hidden="true" />
-          <DataPoint as="span" name="ice.feed.official.badge">
-            Official ICE release
-          </DataPoint>
-        </span>
-        <span className="ml-auto font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
-          {formatShortDate(release.publishedAt)}
-        </span>
-      </div>
-      <h3 className="mt-2 font-display text-lg font-semibold leading-tight tracking-[-0.02em]">
-        {release.title}
-      </h3>
-      <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{release.summary}</p>
-      <a
-        href={release.sourceUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="mt-3 inline-flex min-h-8 items-center gap-1.5 border border-border px-2.5 py-1 font-mono text-[8px] font-bold uppercase tracking-[0.09em] text-foreground transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-      >
-        <DataPoint as="span" name="ice.feed.official.link">
-          Read the official release
-        </DataPoint>
-        <ExternalLink className="size-3" aria-hidden="true" />
-      </a>
-    </article>
-  );
-}
-
 function LoadingCards() {
   return (
     <div aria-label="Loading alert feed" role="status" className="divide-y divide-border">
@@ -220,9 +169,7 @@ export function RapidAlertFeed({
   alerts,
   allAlerts,
   newIds,
-  officialReleases,
   community,
-  official,
   selectedId,
   now,
   status,
@@ -234,36 +181,8 @@ export function RapidAlertFeed({
   hasFilters,
   showHistoricalLink = true,
 }: RapidAlertFeedProps) {
-  const [tab, setTab] = useState<FeedTab>('community');
-  const tabRefs = useRef<Record<FeedTab, HTMLButtonElement | null>>({
-    community: null,
-    official: null,
-  });
-  const source = tab === 'community' ? community : official;
-  const shownCount = tab === 'community' ? alerts.length : officialReleases.length;
   const communityUnavailable =
     community?.status === 'unavailable' || (!community && status !== 'loading');
-
-  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const { key } = event;
-    if (key !== 'ArrowRight' && key !== 'ArrowLeft' && key !== 'Home' && key !== 'End') {
-      return;
-    }
-
-    event.preventDefault();
-    const currentIndex = FEED_TABS.indexOf(tab);
-    const nextIndex =
-      key === 'Home'
-        ? 0
-        : key === 'End'
-          ? FEED_TABS.length - 1
-          : (currentIndex + (key === 'ArrowRight' ? 1 : -1) + FEED_TABS.length) % FEED_TABS.length;
-    const nextTab = FEED_TABS[nextIndex];
-    if (!nextTab) return;
-
-    setTab(nextTab);
-    tabRefs.current[nextTab]?.focus();
-  };
 
   return (
     <section
@@ -276,7 +195,7 @@ export function RapidAlertFeed({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="civic-section-index">
-              <DataPoint name="ice.feed.eyebrow">Community + official feed</DataPoint>
+              <DataPoint name="ice.feed.eyebrow">Community feed</DataPoint>
             </p>
             <DataPoint
               as="h2"
@@ -288,7 +207,7 @@ export function RapidAlertFeed({
             </DataPoint>
           </div>
           <div className="flex items-center gap-2">
-            <span className="civic-stamp">{shownCount} shown</span>
+            <span className="civic-stamp">{alerts.length} shown</span>
             <button
               type="button"
               onClick={onRefresh}
@@ -303,79 +222,23 @@ export function RapidAlertFeed({
           </div>
         </div>
 
-        <div
-          className="mt-3 flex border border-border"
-          role="tablist"
-          aria-label="Alert feed source"
-          aria-orientation="horizontal"
-        >
-          <button
-            ref={(node) => {
-              tabRefs.current.community = node;
-            }}
-            type="button"
-            role="tab"
-            id="ice-community-tab"
-            aria-selected={tab === 'community'}
-            aria-controls="ice-community-panel"
-            tabIndex={tab === 'community' ? 0 : -1}
-            onClick={() => setTab('community')}
-            onKeyDown={handleTabKeyDown}
-            className={`inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 px-2 py-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.09em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-              tab === 'community'
-                ? 'bg-foreground text-background'
-                : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground'
-            }`}
-          >
-            <Radio className="size-3" aria-hidden="true" />
-            Community
-            <span className={tab === 'community' ? 'text-background/70' : 'text-muted-foreground'}>
-              {allAlerts.length}
-            </span>
-          </button>
-          <button
-            ref={(node) => {
-              tabRefs.current.official = node;
-            }}
-            type="button"
-            role="tab"
-            id="ice-official-tab"
-            aria-selected={tab === 'official'}
-            aria-controls="ice-official-panel"
-            tabIndex={tab === 'official' ? 0 : -1}
-            onClick={() => setTab('official')}
-            onKeyDown={handleTabKeyDown}
-            className={`inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 border-l border-border px-2 py-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.09em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-              tab === 'official'
-                ? 'bg-foreground text-background'
-                : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground'
-            }`}
-          >
-            <Landmark className="size-3" aria-hidden="true" />
-            Official
-            <span className={tab === 'official' ? 'text-background/70' : 'text-muted-foreground'}>
-              {officialReleases.length}
-            </span>
-          </button>
-        </div>
-
-        {source ? (
+        {community ? (
           <p
             className={`mt-2.5 text-[10px] leading-relaxed ${
-              source.status === 'stale' ? 'text-foreground' : 'text-muted-foreground'
+              community.status === 'stale' ? 'text-foreground' : 'text-muted-foreground'
             }`}
           >
             <span
               className={`mr-1.5 inline-block size-1.5 rounded-full ${
-                source.status === 'ok'
+                community.status === 'ok'
                   ? 'bg-primary'
-                  : source.status === 'stale'
+                  : community.status === 'stale'
                     ? 'bg-accent-gold'
                     : 'bg-accent'
               }`}
               aria-hidden="true"
             />
-            {source.note}
+            {community.note}
           </p>
         ) : null}
 
@@ -393,13 +256,7 @@ export function RapidAlertFeed({
         ) : null}
       </div>
 
-      <div
-        id="ice-community-panel"
-        role="tabpanel"
-        aria-labelledby="ice-community-tab"
-        hidden={tab !== 'community'}
-        className="max-h-[36rem] overflow-y-auto overscroll-contain lg:max-h-[46rem]"
-      >
+      <div className="max-h-[36rem] overflow-y-auto overscroll-contain lg:max-h-[46rem]">
         {status === 'loading' && !allAlerts.length ? (
           <LoadingCards />
         ) : allAlerts.length === 0 ? (
@@ -480,51 +337,6 @@ export function RapidAlertFeed({
         )}
       </div>
 
-      <div
-        id="ice-official-panel"
-        role="tabpanel"
-        aria-labelledby="ice-official-tab"
-        hidden={tab !== 'official'}
-        className="max-h-[36rem] overflow-y-auto overscroll-contain lg:max-h-[46rem]"
-      >
-        {status === 'loading' && !officialReleases.length ? (
-          <LoadingCards />
-        ) : officialReleases.length === 0 ? (
-          <div className="p-6 text-center">
-            <Landmark className="mx-auto size-5 text-muted-foreground" aria-hidden="true" />
-            <DataPoint
-              as="p"
-              name="ice.feed.empty.official.title"
-              className="mt-3 font-display text-xl font-semibold tracking-[-0.02em]"
-            >
-              Official releases are unavailable.
-            </DataPoint>
-            <DataPoint
-              as="p"
-              name="ice.feed.empty.official.body"
-              className="mx-auto mt-1.5 max-w-xs text-xs leading-relaxed text-muted-foreground"
-            >
-              The ICE newsroom feed did not return any releases. No replacement content is being
-              invented.
-            </DataPoint>
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={isRefreshing}
-              className={`${EMPTY_ACTION_CLASS} mt-4`}
-            >
-              <RefreshCw
-                className={`size-3 ${isRefreshing ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              {isRefreshing ? 'Checking feed' : 'Check again'}
-            </button>
-          </div>
-        ) : (
-          officialReleases.map((release) => <OfficialCard key={release.id} release={release} />)
-        )}
-      </div>
-
       <div className="flex items-start gap-2 border-t border-border bg-surface-muted px-4 py-2.5 text-[10px] leading-relaxed text-muted-foreground">
         <LoaderCircle
           className={`mt-0.5 size-3 shrink-0 ${isRefreshing ? 'animate-spin' : 'opacity-0'}`}
@@ -533,9 +345,7 @@ export function RapidAlertFeed({
         <DataPoint as="span" name="ice.feed.footer">
           This page checks for a new public export every 2 minutes; the community source compiles
           its export nightly. Source links open the original network, which may show more detail,
-          including any community comments or updates. Official releases are summarized by topic so
-          names and case details are not reproduced; open the release for the agency&apos;s full
-          text. They are not live enforcement locations. Source-confirmed means the reporting
+          including any community comments or updates. Source-confirmed means the reporting
           network&apos;s label, not independent verification by this page.
         </DataPoint>
       </div>

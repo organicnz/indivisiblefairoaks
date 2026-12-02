@@ -23,10 +23,20 @@ describe('RapidAlertChannels', () => {
     container.remove();
   });
 
-  it('links to the national text and Signal channels without claiming to operate them', async () => {
+  it('leads with local community resources and preserves the national alert links', async () => {
     await act(async () => {
       root.render(<RapidAlertChannels />);
     });
+
+    expect(
+      Array.from(container.querySelectorAll('ul a'), (link) => link.getAttribute('href'))
+    ).toEqual([
+      'https://www.norcalresist.org/migra-watch.html',
+      'https://www.sacfuelnetwork.org/',
+      'https://www.immigrationadvocates.org/legaldirectory/',
+      'https://indivisible.org/get-involved/find-a-group/',
+      'https://www.nokings.org/',
+    ]);
 
     const textLink = container.querySelector<HTMLAnchorElement>(
       'a[href="sms:8773222299?body=JOIN"]'

@@ -72,11 +72,8 @@ function isFeedBase(value: unknown): value is RapidFeedBase {
   return (
     typeof candidate.generatedAt === 'string' &&
     Array.isArray(candidate.alerts) &&
-    Array.isArray(candidate.officialReleases) &&
     typeof candidate.community === 'object' &&
-    candidate.community !== null &&
-    typeof candidate.official === 'object' &&
-    candidate.official !== null
+    candidate.community !== null
   );
 }
 
@@ -86,9 +83,7 @@ function isFeedBase(value: unknown): value is RapidFeedBase {
  * service credentials, or a transient Supabase error all degrade to `null`:
  * the live fetch path still owns the request.
  */
-export async function readPersistedRapidFeed(
-  maxAgeMs: number
-): Promise<PersistedRapidFeed | null> {
+export async function readPersistedRapidFeed(maxAgeMs: number): Promise<PersistedRapidFeed | null> {
   const store = cacheStore();
   if (!store) return null;
 
@@ -132,15 +127,18 @@ export async function persistRapidFeed(feed: RapidFeedBase): Promise<void> {
   if (!store) return;
 
   try {
-    const { error } = await store.from('ice_rapid_feed_cache').upsert(
-      {
-        id: CACHE_ID,
-        payload: feed,
-        generated_at: feed.generatedAt,
-        fetched_at: new Date().toISOString(),
-      },
-      { onConflict: 'id' }
-    ).abortSignal(AbortSignal.timeout(2_500));
+    const { error } = await store
+      .from('ice_rapid_feed_cache')
+      .upsert(
+        {
+          id: CACHE_ID,
+          payload: feed,
+          generated_at: feed.generatedAt,
+          fetched_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      )
+      .abortSignal(AbortSignal.timeout(2_500));
     if (error) throw new Error(error.message);
   } catch (error) {
     if (!loggedWriteFailure) {

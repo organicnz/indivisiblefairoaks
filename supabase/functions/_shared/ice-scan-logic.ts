@@ -10,6 +10,7 @@
  * enforcement, detention or checkpoint account. Candidates and reports remain
  * in Supabase; this module never stores publisher text in a second place.
  */
+import { isFederalNewsroomUrl } from './ice-source-policy.ts';
 
 export const DISCOVERY_LABEL = 'nationwide-ice';
 export const DISCOVERY_MAX_RECORDS = 500;
@@ -492,6 +493,7 @@ export function canonicalizeDiscoveryUrl(raw: string): string | null {
     const url = new URL(raw);
     if (url.protocol !== 'https:' || url.username || url.password) return null;
     if (url.port && url.port !== '443') return null;
+    if (isFederalNewsroomUrl(url)) return null;
     const host = url.hostname.toLowerCase().replace(/\.$/, '');
     if (BLOCKED_HOSTS.some((blocked) => host === blocked || host.endsWith(`.${blocked}`))) {
       return null;

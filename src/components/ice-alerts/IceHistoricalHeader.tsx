@@ -18,7 +18,7 @@ export function IceHistoricalHeader({
   const iceMeta = meta;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-8 pt-6 sm:px-6 sm:pb-10 sm:pt-8 lg:px-8">
+    <div className="site-shell pb-8 pt-6 sm:pb-10 sm:pt-8">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="flex items-center gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center border border-accent/40 bg-accent/10">

@@ -59,6 +59,7 @@ interface Filter {
     | 'in'
     | 'notIn'
     | 'notIs'
+    | 'notImatch'
     | 'contains';
   column: string;
   value: unknown;
@@ -216,6 +217,9 @@ function matches(row: Record<string, unknown>, filters: readonly Filter[]): bool
     // null-precondition bug pass.
     if (kind === 'like') return likeMatches(actual, String(value));
     if (kind === 'ilike') return likeMatches(actual, String(value), true);
+    if (kind === 'notImatch') {
+      return typeof actual === 'string' && !new RegExp(String(value), 'i').test(actual);
+    }
     if (kind === 'in') {
       // A null *inside* the list is the trap, not a null list: `in.(null,'CA-03')`
       // still matches the non-null entries, but the null entry compares as
@@ -452,6 +456,14 @@ export class MockQueryBuilder {
         .map((entry) => entry.trim().replace(/^["']|["']$/g, ''))
         .filter((entry) => entry.length > 0);
       this.filters.push({ kind: 'notIn', column, value: list });
+      return this;
+    }
+    if (operator === 'imatch') {
+      if (typeof value !== 'string') {
+        this.unmodelledFilter = true;
+        return this;
+      }
+      this.filters.push({ kind: 'notImatch', column, value });
       return this;
     }
     if (operator !== 'is') {

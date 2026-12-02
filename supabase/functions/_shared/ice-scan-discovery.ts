@@ -16,6 +16,11 @@
  */
 
 import {
+  compareCommunityPublishers,
+  ICE_COMMUNITY_PUBLISHERS,
+  isCommunityPublisherUrl,
+} from './ice-community-publishers.ts';
+import {
   BING_NEWS_ENDPOINT,
   DISCOVERY_MAX_RECORDS,
   NATIONWIDE_DISCOVERY_QUERY,
@@ -71,6 +76,7 @@ type NewsFeed = {
 };
 
 const NEWS_FEEDS: NewsFeed[] = [
+  ...ICE_COMMUNITY_PUBLISHERS,
   { id: 'npr', label: 'NPR', url: 'https://feeds.npr.org/1001/rss.xml' },
   { id: 'fox-news', label: 'Fox News', url: 'https://moxie.foxnews.com/google-publisher/us.xml' },
   { id: 'nbc-news', label: 'NBC News', url: 'https://feeds.nbcnews.com/nbcnews/public/news' },
@@ -120,12 +126,6 @@ const NEWS_FEEDS: NewsFeed[] = [
     label: 'The Press Democrat',
     url: 'https://www.pressdemocrat.com/feed/',
     domains: ['pressdemocrat.com'],
-  },
-  {
-    id: 'capradio',
-    label: 'CapRadio',
-    url: 'https://www.capradio.org/feed/',
-    domains: ['capradio.org'],
   },
 ];
 
@@ -484,12 +484,14 @@ export async function discoverNationwideCandidates(
 
   const now = Date.now();
   const merged = dedupeCandidates([
+    ...feeds.candidates.filter(({ url }) => isCommunityPublisherUrl(url)),
     ...gdelt.candidates,
     ...bing.candidates,
-    ...feeds.candidates,
+    ...feeds.candidates.filter(({ url }) => !isCommunityPublisherUrl(url)),
     ...social.candidates,
   ])
     .filter((candidate) => withinDiscoveryWindow(candidate, now))
+    .sort((a, b) => compareCommunityPublishers(a.url, b.url))
     .slice(0, DISCOVERY_MAX_RECORDS);
 
   return {

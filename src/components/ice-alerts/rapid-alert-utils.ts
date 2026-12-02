@@ -4,8 +4,8 @@ export const ACTIVE_ALERT_WINDOW_MS = 4 * 60 * 60 * 1000;
 export const RECENT_ALERT_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const FUTURE_ALERT_TOLERANCE_MS = 5 * 60 * 1000;
 
-export type RapidKindFilter = 'all' | Exclude<RapidAlertKind, 'official'>;
-export type RapidStatusFilter = 'all' | Exclude<RapidAlertStatus, 'official'>;
+export type RapidKindFilter = 'all' | RapidAlertKind;
+export type RapidStatusFilter = 'all' | RapidAlertStatus;
 export type RapidTimeFilter = 'live' | '24h' | 'all';
 
 export type RapidFilters = {
@@ -163,13 +163,11 @@ export const KIND_LABELS: Record<RapidAlertKind, string> = {
   enforcement: 'Enforcement',
   detention: 'Detention',
   checkpoint: 'Checkpoint',
-  official: 'Official',
 };
 
 export const STATUS_LABELS: Record<RapidAlertStatus, string> = {
   'source-confirmed': 'Source-confirmed',
   sighting: 'Sighting',
-  official: 'Official release',
 };
 
 /**

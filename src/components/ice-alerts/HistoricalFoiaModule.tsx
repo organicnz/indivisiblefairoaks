@@ -181,7 +181,7 @@ export function HistoricalFoiaModule({
 
 function HistoricalMapSkeleton() {
   return (
-    <div role="status" aria-live="polite" className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <div role="status" aria-live="polite" className="site-shell py-8">
       <div className="h-[clamp(19.5rem,43vh,31rem)] w-full animate-pulse border border-border bg-surface-muted" />
       <span className="sr-only">Loading historical ICE map…</span>
     </div>

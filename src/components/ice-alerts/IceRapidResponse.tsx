@@ -4,6 +4,7 @@ import { AlertTriangle } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { computeRapidSurges } from '@/lib/ice-rapid-surges';
+import { distanceMilesBetween } from '@/lib/ice-source-report-location';
 import { type HistoricalCityCounts, historicalCityKey } from './historical-city-key';
 import { RapidAlertChannels } from './RapidAlertChannels';
 import { RapidAlertFeed } from './RapidAlertFeed';
@@ -64,7 +65,6 @@ export function IceRapidResponse({
   const selectAlertRef = useRef<(id: string, options?: { scroll?: boolean }) => void>(() => {});
 
   const alerts = feed?.alerts ?? [];
-  const officialReleases = feed?.officialReleases ?? [];
   const publicCases = feed?.publicCases ?? [];
   const newIds = useNewRapidAlerts(alerts, status === 'ready' && !cache.fromCache);
 
@@ -311,7 +311,7 @@ export function IceRapidResponse({
 
   return (
     <>
-      <section className="mx-auto max-w-7xl px-4 pb-6 pt-2 sm:px-6 sm:pb-8 lg:px-8">
+      <section className="site-shell pb-6 pt-2 sm:pb-8">
         {cache.fromCache ? (
           <RapidCacheBanner
             cachedAt={cache.cachedAt}
@@ -449,9 +449,7 @@ export function IceRapidResponse({
               alerts={filteredAlerts}
               allAlerts={alerts}
               newIds={newIds}
-              officialReleases={officialReleases}
               community={feed?.community ?? null}
-              official={feed?.official ?? null}
               selectedId={selectedId}
               now={now}
               status={status}
@@ -469,14 +467,14 @@ export function IceRapidResponse({
 
       {children}
 
-      <RapidAlertChannels />
-
-      <RapidResponseGuide
-        historicalMeta={meta}
-        community={feed?.community ?? null}
-        official={feed?.official ?? null}
-        now={now}
+      <RapidAlertChannels
+        showSacramentoFirst={
+          !userLocation ||
+          distanceMilesBetween(userLocation.lat, userLocation.lng, 38.58, -121.49) <= 50
+        }
       />
+
+      <RapidResponseGuide historicalMeta={meta} community={feed?.community ?? null} now={now} />
     </>
   );
 }
