@@ -3,6 +3,7 @@ import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import { CopyRegion } from '@/components/cms/CopyRegion';
 import { WebReportRefinedSummary } from '@/components/ice-alerts/web-reports/WebReportRefinedSummary';
+import { env } from '@/lib/env';
 import { visitorReportPlace } from '@/lib/geo/visitor-place';
 import {
   getIceCrawlStore,
@@ -20,6 +21,15 @@ import {
 } from '@/lib/ice-source-report-search';
 
 async function readWebReports(place: ReturnType<typeof visitorReportPlace>) {
+  // CI's e2e bundle has no service-role secret by design. Keep the browser
+  // suite hermetic instead of letting a local `.env.local` mask the build.
+  // Dynamic import keeps the fixture out of the production route's module
+  // graph; the e2e bundle is the only caller.
+  if (env.NEXT_E2E_BUILD === 'true') {
+    const { e2eWebReports } = await import('@/lib/ice-source-report-e2e-fixture');
+    return e2eWebReports(place);
+  }
+
   const store = getIceCrawlStore();
   if (!store) return { reports: [], total: 0, unavailable: true, localCount: 0 };
   try {

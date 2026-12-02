@@ -18,12 +18,13 @@ name: Dependency audit
 # therefore executes no code from the dependency tree, so a compromised package
 # cannot run anything by being audited.
 #
-# `--strict` is the one difference from the CI invocation. There, an unreachable
-# advisory database is UNKNOWN and does not fail, because a network outage must
-# not turn a commit red. Here, a job whose entire purpose is to consult that
-# database has produced no evidence if it cannot reach it, and a green that
-# measured nothing is the fake control this repository keeps deleting. Exit 2
-# (UNKNOWN) stays distinguishable from exit 1 (a finding) in the run history.
+# `--strict` is passed here and in the commit-triggered CI job: a job whose
+# entire purpose is to consult the advisory database has produced no evidence if
+# it cannot reach it, and a green that measured nothing is the fake control this
+# repository keeps deleting. Local non-CI callers keep the permissive default,
+# because a network-dependent pre-commit hook is a hook that gets bypassed.
+# Exit 2 (UNKNOWN) stays distinguishable from exit 1 (a finding) in the run
+# history.
 
 on:
   schedule:

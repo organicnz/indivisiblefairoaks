@@ -341,14 +341,16 @@ jobs:
       # all. `--bun` forces Bun's runtime and makes the two identical. See
       # AGENTS.md, "The runtime is Bun".
 
-      # Keep this scope identical to `bun run lint:check`. `scripts/` contains
-      # the gates themselves; linting only `src/` let a broken or stylistic
-      # script change pass the gate it was supposed to be checked by.
+      # Call the package sub-scripts, not a second copy of the command. The
+      # scope is the same one `bun run lint:check` uses, and it is declared
+      # once in package.json. `scripts/` contains the gates themselves;
+      # linting only `src/` let a broken or stylistic script change pass the
+      # gate it was supposed to be checked by.
       - name: Biome lint
-        run: bun --bun biome lint ./src ./scripts
+        run: bun run lint:biome
 
       - name: Oxlint
-        run: bun --bun oxlint ./src ./scripts
+        run: bun run lint:oxlint
 
       # There is no type-check cache here any more, and there is nothing to
       # restore one from.
@@ -422,6 +424,15 @@ jobs:
       - name: Cache tag wiring
         run: bun scripts/check-cache-tag-wiring.mjs
 
+      # The local full gate ran both of these, but CI did not. A gate that only
+      # exists on a laptop stops being true on the runner. They are static and
+      # token-free, so they also run on fork PRs.
+      - name: Documentation claims
+        run: bun scripts/check-doc-claims.mjs
+
+      - name: CI environment contract
+        run: bun scripts/check-ci-env.mjs
+
   # ── 1b. Dependency vulnerabilities ──────────────────────────────────────────
   # Its own job, not a step in `Lint & Types`. This gate depends on a live
   # advisory database, so it can go red with no code change at all — and while
@@ -444,10 +455,12 @@ jobs:
   # (verified — `--production` reports `{}` in a directory containing only
   # those two files), so this job executes nothing from the dependency tree.
   #
-  # `--strict` is NOT used: an advisory database that cannot be reached is
-  # reported as UNKNOWN, not as clean and not as a failure, because a network
-  # outage is not a defect in this repository. The output says UNKNOWN either
-  # way.
+  # `--strict` is used: a green job that could not read the advisory database
+  # would be measuring nothing, which is the fake control this repository
+  # keeps deleting. UNKNOWN is distinguishable from a finding in the run
+  # history (exit 2 vs exit 1). Local non-CI callers keep the permissive
+  # default because a network-dependent pre-commit hook is a hook that gets
+  # bypassed.
   security:
     name: Dependency vulnerabilities
     runs-on: ubuntu-latest
@@ -465,7 +478,7 @@ jobs:
           no-cache: true
 
       - name: Dependency vulnerabilities
-        run: bun scripts/check-vulnerabilities.mjs
+        run: bun scripts/check-vulnerabilities.mjs --strict
 
   # ── 2. Unit Tests + Coverage ─────────────────────────────────────────────────
   test:

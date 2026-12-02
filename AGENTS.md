@@ -1643,19 +1643,21 @@ This is the same shape as `scripts/data-points-baseline.json` and
 `scripts/secrets-baseline.json`, for the same reason.
 
 **An advisory database that cannot be read is UNKNOWN, never clean.** The
-default is to report UNKNOWN and continue, because a network outage is not a
-defect in this repository; `--strict` turns it into a failure. The output
-says UNKNOWN either way, so it is never mistaken for a pass.
+local default is to report UNKNOWN and continue, because a network outage is
+not a defect in this repository; `--strict` turns it into a failure. Both CI
+invocations pass `--strict`, because a green job that measured nothing is not
+evidence. The output says UNKNOWN either way, so it is never mistaken for a
+pass.
 
 **It runs on a clock as well as on a commit.** CI runs the gate when a commit
 does, which answers "is this tree vulnerable today" — but an advisory
 published tomorrow against a package already in `bun.lock` changes that answer
 without changing a file, and then nothing runs. `.github/workflows/dependency-audit.yml`
-re-runs the same script against the same baseline daily at 05:23 UTC. It is
-the only CI invocation that *defaults* to `--strict`, for the reason above: a nightly
-job whose entire purpose is to consult the advisory database has produced no
-evidence if it cannot reach it, and a green that measured nothing is worse
-than a red. The job installs nothing — `bun audit` reads `package.json` and
+re-runs the same script against the same baseline daily at 05:23 UTC. Both
+CI invocations pass `--strict`, for the reason above: a job whose entire
+purpose is to consult the advisory database has produced no evidence if it
+cannot reach it, and a green that measured nothing is worse than a red. The job
+installs nothing — `bun audit` reads `package.json` and
 `bun.lock`, and the gate script imports only committed files — so auditing a
 compromised package cannot execute it.
 

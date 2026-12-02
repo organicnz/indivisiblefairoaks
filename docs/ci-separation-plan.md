@@ -161,15 +161,20 @@ A green result means "history is coherent", not "this migration is safe".
 
 ---
 
-## 3. `build` is a fixture, not a gate
+## 3. Two builds: the shipping gate and E2E's fixture
 
-`ci.yml`'s `build-e2e` header now says in capitals: **do not add this to branch
-protection.** Vercel builds the same tree on far more compute and a compile
-failure there already blocks the deploy. The `build-e2e-build` /
-`build-e2e-test` pair exists so `e2e` has an artifact, and it is the most
-memory-hungry path in the pipeline — the one the container's 1024 MiB ceiling
-kills first. On the critical path of every PR it would be the least reliable
-job there.
+`ci.yml` now has **`Production build`** (`build`), which compiles the normal
+production artifact on every push and PR to the enforced branches. It is a
+required check, because a green gate has to prove the artifact a deploy serves
+compiles before merge. It uses the normal build flags; Vercel's own build is
+still the deployment path and is observed separately.
+
+`ci.yml`'s `build-e2e` header still says in capitals: **do not add this to
+branch protection.** The `build-e2e-build` / `build-e2e-test` pair exists so
+`e2e` has an artifact, and it is the most memory-hungry path in the pipeline —
+the one the container's 1024 MiB ceiling kills first. On the critical path of
+every PR it would be the least reliable job there. It is not the same build as
+`Production build`: it sets `NEXT_E2E_BUILD` and its local fixtures.
 
 **It is not redundant with Vercel's build.** E2E compiles with the e2e flags that
 make sending impossible (`isE2EMode()` requires `NEXT_E2E_BUILD` **and**
@@ -267,10 +272,11 @@ required checks green on a `main` run.
 - `Lint & Types` (`ci.yml` → `lint`)
 - `Dependency vulnerabilities` (`ci.yml` → `security`)
 - `Tests & Coverage` (`ci.yml` → `test`)
+- `Production build` (`ci.yml` → `build`)
 - `Schema checks (PR)` (`ci.yml` → `schema-pr-checks`)
 - `Migration History` (`schema-check-trusted.yml` → `schema`)
 
-**Not** `Next.js Build` — see §3.
+**Not** `Build + E2E` — see §3.
 
 `Dependency vulnerabilities` is listed by name because it left `lint` in
 `6563e114`. It consults a live advisory database, so it can red a run with no
