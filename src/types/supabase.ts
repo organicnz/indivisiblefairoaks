@@ -1398,6 +1398,7 @@ export type Database = {
       ice_scan_release: { Args: { p_job: string }; Returns: undefined }
       insert_ice_crawl_discoveries: { Args: { p_rows: Json }; Returns: number }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_federal_ice_newsroom_url: { Args: { url: string }; Returns: boolean }
       log_audit: {
         Args: {
           p_action: string
