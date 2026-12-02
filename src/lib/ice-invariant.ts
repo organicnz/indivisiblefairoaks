@@ -57,12 +57,6 @@ export type IceInvariantReport = {
   source_name: string | null;
 };
 
-export type IceInvariantDiscovery = {
-  id: string;
-  url: string;
-  publisher: string | null;
-};
-
 export type IceInvariantCacheRow = {
   id: string;
   payload: unknown;
@@ -74,7 +68,6 @@ export type IceInvariantInput = {
   sources: readonly IceInvariantSource[];
   pages: readonly IceInvariantPage[];
   reports: readonly IceInvariantReport[];
-  discoveries: readonly IceInvariantDiscovery[];
 };
 
 export type IceInvariantSummary = {

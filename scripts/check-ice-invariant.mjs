@@ -88,7 +88,7 @@ async function runLive(siteUrl) {
   const store = createClient(supabaseUrl, secretKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const [cacheRows, sources, pages, reports, discoveries] = await Promise.all([
+  const [cacheRows, sources, pages, reports] = await Promise.all([
     fetchAll(store, 'ice_rapid_feed_cache', 'id,payload'),
     fetchAll(store, 'ice_crawl_sources', 'id,url,label,enabled'),
     fetchAll(store, 'ice_crawl_pages', 'id,source_id,url,final_url'),
@@ -97,7 +97,6 @@ async function runLive(siteUrl) {
       'ice_source_reports',
       'id,source_id,page_id,source_url,publication_status,provenance,source_name'
     ),
-    fetchAll(store, 'ice_crawl_discoveries', 'id,url,publisher'),
   ]);
 
   report(
@@ -107,7 +106,6 @@ async function runLive(siteUrl) {
       sources,
       pages,
       reports,
-      discoveries,
     }),
     endpoint
   );

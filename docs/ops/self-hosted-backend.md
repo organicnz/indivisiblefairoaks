@@ -14,7 +14,7 @@ project as before, so this is real data, not a staging copy.
 ## Status (2026-12-02)
 
 - Public `https://test.indivisiblefairoaks.org/` — HTTP 200, Cloudflare edge.
-- `/api/health` — `ok`, database up, commit `953f86b1`, crawl `ok`, no alerts.
+- `/api/health` — `ok`, database up, commit `d9669fb2`, crawl `ok`, no alerts.
 - `indivisible-web` container — healthy, 127.0.0.1:3001 → 3000.
 - `indivisible-cloudflared` container — active, four registered tunnel
   connections, ingress `http://indivisible-web:3000` (config version 2).
@@ -62,7 +62,7 @@ The web container:
   `/tmp`, `.next/cache` and the route cache, all capabilities dropped
   (`CapEff`, `CapPrm` and `CapBnd` are all zero) and `PidsLimit=100`;
 - reads the runtime env from `.env.local` via systemd's `EnvironmentFile=`;
-- has a `bun -e` healthcheck against `/api/health`; it is currently healthy.
+- has a lane-aware `bun -e` healthcheck against `/api/health` and the official-free `/api/ice-rapid`; it is currently healthy.
 
 The tunnel container:
 
@@ -421,7 +421,7 @@ and admin actions are real, not sandboxed.
 
 `/api/health` reports the database, the deployed commit and the crawl state.
 Observed on 2026-12-02 at 18:37 local, after the Podman cutover: `status: ok`,
-`database: up`, commit `953f86b1`, **crawl: ok**, a fresh source, and no alerts.
+`database: up`, commit `d9669fb2`, **crawl: ok**, a fresh source, and no alerts.
 The container healthcheck is green. Re-check rather than trusting the snapshot:
 
 ```bash

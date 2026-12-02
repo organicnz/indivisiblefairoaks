@@ -78,7 +78,6 @@ function fixture(): IceInvariantInput {
       },
     ],
     reports: [...published, ...drafts],
-    discoveries: [],
   };
 }
 
