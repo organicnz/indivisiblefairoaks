@@ -1,6 +1,6 @@
 {
   "$comment": "Accepted dependency advisories. Each entry records that a human reviewed the advisory and chose a disposition. The gate fails when an advisory is NOT listed here, and also when a listed advisory no longer applies — so a fix must delete its own excuse. Regenerate with: bun scripts/check-vulnerabilities.mjs --update-baseline",
-  "updated": "2026-12-01",
+  "updated": "2026-12-02",
   "accepted": {
     "GHSA-x8mw-p69m-v3mx": {
       "package": "@fastify/busboy",
@@ -15,7 +15,97 @@
     "GHSA-25mm-r35j-6hgm": {
       "package": "tar",
       "severity": "high",
-      "reason": "Dev-only: reached through @vercel/fun, @vercel/container and @mapbox/node-pre-gyp in the vercel CLI tree, and `bun audit --production` reports no advisories, so nothing ships it. The only fix is tar 8, which is a new API, and the installed consumers use version-7 shapes: `extract({ sync: true })` (@vercel/container), a piped `extract()` whose `C` shorthand selects the directory and whose return value is a stream (@vercel/fun), and a piped `extract()` with an `onentry` callback (node-pre-gyp). Version 8 has a separate `extractSync`, `cwd` instead of `C`, and promise-only commands, and it raises engines to node >= 22. A global override would break those paths silently rather than loudly. Revisit when the CLI's own dependencies move to tar 8."
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-wpwg-r92p-fjjh": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-rgjp-p5j7-w36x": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-qv2w-fc3h-pm27": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-p96f-8xj2-g85p": {
+      "package": "tar",
+      "severity": "moderate",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-mpg7-vg3p-wc3m": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-mhqm-9wj8-w7r4": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-jmj2-9c5q-vw73": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-hqgx-p3r3-2cfg": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-gvrf-jx37-rjv5": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-6wwr-g865-f46r": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-4pf9-5fpx-xmr6": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-3wwj-8j6r-q339": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-98v3-7xjr-fg83": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-ffhw-4r4q-5cwv": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-7c32-79xj-j3jp": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-72fp-85cc-g945": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-xm6h-2993-3ch9": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
+    },
+    "GHSA-9hmx-4f52-v64x": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Dev-only: tar 7.5.24 is reached only through the vercel CLI devDependency (@vercel/container, @vercel/fun, and @mapbox/node-pre-gyp via @vercel/nft). `bun audit --production` is clean, so no copy ships. The advisory ranges require tar 8, which drops the stream-shaped extract() API these callers use (@vercel/fun pipes into it; @vercel/container passes sync: true) and requires Node >=22; the upstream Vercel CLI still pins 7.5.x. The gate fails if this package disappears from the dev tree (then this entry must be deleted) or if any advisory reaches production. Revisit when the Vercel CLI moves to tar 8."
     },
     "GHSA-g9mf-h72j-4rw9": {
       "package": "undici",

@@ -1659,22 +1659,25 @@ than a red. The job installs nothing — `bun audit` reads `package.json` and
 `bun.lock`, and the gate script imports only committed files — so auditing a
 compromised package cannot execute it.
 
-**A `tar` advisory arrived after that work and is accepted rather than fixed.**
-GHSA-25mm-r35j-6hgm (`high`) is reachable only through the `vercel` CLI's own
-`@vercel/fun` / `@vercel/container` / `@mapbox/node-pre-gyp` tree, and
-`bun audit --production` still reports a clean shipped tree. The only fix is
-`tar` 8, which is a **new API**, and the installed consumers use version-7
-shapes: `extract({ sync: true })` in `@vercel/container`, a piped `extract()`
-whose `C` shorthand selects the directory and whose return value is a stream in
-`@vercel/fun`, and a piped `extract()` with an `onentry` callback in
-`node-pre-gyp`. Version 8 has a separate `extractSync`, `cwd` instead of `C`,
-and promise-only commands, and it raises `engines.node` to 22. A global
-override would break those paths silently, so the advisory carries its reason in
-`scripts/vulnerabilities-baseline.json` instead — and the gate fails if it ever
-stops applying. Revisit when the CLI's dependencies move to `tar` 8.
+**A batch of `tar` advisories is accepted rather than fixed.** The first,
+GHSA-25mm-r35j-6hgm (`high`), was followed on 2026-12-02 by 19 more. The
+7.5.24 patch pin fixes GHSA-ph3c-p786-j4rp; the other 18 require `tar` 8. All
+are reachable only through the `vercel` CLI's own `@vercel/fun` /
+`@vercel/container` / `@mapbox/node-pre-gyp` tree, and `bun audit --production`
+still reports a clean shipped tree. `tar` 8 is a **new API**, and the installed
+consumers use version-7 shapes: `extract({ sync: true })` in
+`@vercel/container`, a piped `extract()` whose `C` shorthand selects the
+directory and whose return value is a stream in `@vercel/fun`, and a piped
+`extract()` with an `onentry` callback in `node-pre-gyp`. Version 8 has a
+separate `extractSync`, `cwd` instead of `C`, and promise-only commands, and it
+raises `engines.node` to 22. A global override would break those paths silently,
+so each advisory carries its reason in `scripts/vulnerabilities-baseline.json`
+instead — and the gate fails if it ever stops applying or reaches production.
+Revisit when the CLI's dependencies move to `tar` 8.
 
-**The baseline went from 75 advisories to 19**, and the shape of the work is
-worth recording because it is not the shape you expect:
+**The baseline was reduced from 75 advisories to 19, then grew to 38 when the
+`tar` batch arrived**, and the shape of the original work is worth recording
+because it is not the shape you expect:
 
 - **`next` 16.3.2 → 16.3.8** carried three *critical* advisories. `bun audit
   fix` bumped the pin; the repo pins `next` exactly, so that is a deliberate
