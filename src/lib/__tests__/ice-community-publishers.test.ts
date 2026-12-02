@@ -5,17 +5,21 @@ import {
   ICE_COMMUNITY_PUBLISHERS,
   isCommunityPublisherUrl,
 } from '../../../supabase/functions/_shared/ice-community-publishers';
+import { isFederalNewsroomUrl } from '../../../supabase/functions/_shared/ice-source-policy';
 
 describe('curated ICE community publishers', () => {
-  it('keeps ids and domains unique and every feed on HTTPS', () => {
+  it('keeps ids, domains and feed URLs unique, on HTTPS, and non-federal', () => {
     const ids = ICE_COMMUNITY_PUBLISHERS.map(({ id }) => id);
     const domains = ICE_COMMUNITY_PUBLISHERS.flatMap(({ domains }) => domains);
+    const urls = ICE_COMMUNITY_PUBLISHERS.map(({ url }) => url);
 
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(domains).size).toBe(domains.length);
+    expect(new Set(urls).size).toBe(urls.length);
     for (const publisher of ICE_COMMUNITY_PUBLISHERS) {
       expect(new URL(publisher.url).protocol).toBe('https:');
       expect(publisher.domains.length).toBeGreaterThan(0);
+      expect(isFederalNewsroomUrl(publisher.url)).toBe(false);
     }
   });
 
@@ -31,6 +35,23 @@ describe('curated ICE community publishers', () => {
         'Enlace Latino NC',
         'El Paso Matters',
         'The Border Chronicle',
+      ])
+    );
+  });
+
+  it('adds statewide and immigrant newsrooms for the regions without a curated outlet', () => {
+    const labels = ICE_COMMUNITY_PUBLISHERS.map(({ label }) => label);
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        'The Texas Tribune',
+        'Arizona Mirror',
+        'Nevada Current',
+        'Colorado Newsline',
+        'Minnesota Reformer',
+        'Georgia Recorder',
+        'Florida Phoenix',
+        'New Jersey Monitor',
+        'Feet in 2 Worlds',
       ])
     );
   });

@@ -37,6 +37,7 @@ import {
   providerCoolingDown,
   providerHealthAfterFailure,
   providerHealthAfterSuccess,
+  providerWindowOpen,
   regionalQueryForTick,
   shortError,
   withinDiscoveryWindow,
@@ -215,7 +216,7 @@ async function discoverGdelt(
       warnings.push(coolingMessage(entry.key, state));
       continue;
     }
-    if (deadline !== undefined && deadline - Date.now() < 8_000) {
+    if (!providerWindowOpen(deadline)) {
       warnings.push(`${entry.key}: skipped because the discovery deadline is close`);
       break;
     }
@@ -358,8 +359,20 @@ async function siteSearchFallback(
   }
 }
 
-async function discoverFeeds(providerHealth: ProviderHealthMap): Promise<ProviderResult> {
+async function discoverFeeds(
+  providerHealth: ProviderHealthMap,
+  deadline?: number,
+): Promise<ProviderResult> {
   const results = await mapWithConcurrency(NEWS_FEEDS, 5, async (feed): Promise<ProviderResult> => {
+    if (!providerWindowOpen(deadline)) {
+      return {
+        candidates: [],
+        errors: [],
+        providers: [],
+        warnings: [`${feed.label}: skipped because the discovery deadline is close`],
+        fallbacks: [],
+      };
+    }
     const now = Date.now();
     const directKey = `rss:${feed.id}`;
     const directState = providerHealth[directKey];
@@ -478,7 +491,7 @@ export async function discoverNationwideCandidates(
   const [gdelt, bing, feeds, social] = await Promise.all([
     discoverGdelt(options.deadline, providerHealth),
     discoverBing(providerHealth),
-    discoverFeeds(providerHealth),
+    discoverFeeds(providerHealth, options.deadline),
     discoverMastodon(),
   ]);
 

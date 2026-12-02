@@ -83,15 +83,34 @@ and publication checks. Regional coverage is the point:
 | Enlace Latino NC | North Carolina, Spanish-language | `https://enlacelatinonc.org/feed/` |
 | El Paso Matters | El Paso and the Texas border | `https://elpasomatters.org/feed/` |
 | The Border Chronicle | Border and Arizona coverage | `https://theborderchronicle.com/feed/` |
+| The Texas Tribune | Texas statewide | `https://www.texastribune.org/feeds/main/` |
+| Arizona Mirror | Arizona | `https://azmirror.com/feed/` |
+| Nevada Current | Nevada | `https://nevadacurrent.com/feed/` |
+| Colorado Newsline | Colorado | `https://coloradonewsline.com/feed/` |
+| Minnesota Reformer | Minnesota | `https://minnesotareformer.com/feed/` |
+| Georgia Recorder | Georgia | `https://georgiarecorder.com/feed/` |
+| Florida Phoenix | Florida | `https://floridaphoenix.com/feed/` |
+| New Jersey Monitor | New Jersey | `https://newjerseymonitor.com/feed/` |
+| Feet in 2 Worlds | National immigrant-led reporting | `https://fi2w.org/feed/` |
 
-All eight feeds returned valid RSS in the source check with the crawler's
-configured user agent. Borderless Magazine returns 403 to a default HTTP client
-but 200 to that crawler user agent, so keep the fetch headers aligned with
-`fetchRawPage`. Fronteras Desk, NIJC, and RAICES were not added because their
-candidate feed URLs returned 404. The CapRadio Feedburner URL is the verified
-feed; its direct site feed returned 404 and is intentionally not registered
-twice. The explicit Edge feed list adds California and national outlets; it must
-not duplicate a publisher that is already in the shared list.
+Sixteen of the seventeen feeds returned valid RSS in the 2026-12-02 source
+check with the crawler's configured user agent. Immigrant Defense Project
+returns a Cloudflare `cf-mitigated: challenge` to that agent (a browser-style
+agent receives the feed), so its direct fetch cools down and the existing
+site-scoped Bing search covers the publisher; its report URLs still rank as
+curated. Borderless Magazine returns 403 to a default HTTP client but 200 to
+the crawler user agent, so keep the fetch headers aligned with `fetchRawPage`.
+Fronteras Desk, NIJC, RAICES, Spotlight PA, and palabra were not added because
+their candidate feed URLs returned 404. The CapRadio Feedburner URL is the
+verified feed; its direct site feed returned 404 and is intentionally not
+registered twice. The explicit Edge feed list adds California and national
+outlets; it must not duplicate a publisher that is already in the shared list.
+
+Direct-feed discovery shares the scan's deadline. A feed that would start with
+less than eight seconds left is skipped with a warning, so the expanded list
+cannot spend the whole run in one wave of timeouts. The guard is the same one
+GDELT already uses, and both call `providerWindowOpen` from
+[`supabase/functions/_shared/ice-scan-logic.ts`](../supabase/functions/_shared/ice-scan-logic.ts).
 
 ### Location-aware web-report preview
 
@@ -124,6 +143,11 @@ curl -fsS https://test.indivisiblefairoaks.org/api/geo | jq .
 # expect source: "cloudflare-ip" and a coarse lat/lng when the transform is on
 # source absent, or only country available: the page falls back to nationwide
 ```
+
+On 2026-12-02 the test host returned `{"available":false,"reason":"unavailable"}`,
+so the transform was not supplying the headers and both the map and the report
+preview used their nationwide fallback. This is a zone setting, not a repository
+change; enable **Add visitor location headers** and re-run the check above.
 
 If only `cf-ipcountry` is present, the report preview cannot resolve a city or
 state and intentionally falls back to nationwide coverage. Enabling the

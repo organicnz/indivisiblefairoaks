@@ -87,6 +87,23 @@ export function providerCoolingDown(
   return !Number.isNaN(next) && next > now;
 }
 
+/** The least remaining provider time worth starting one more network request. */
+export const PROVIDER_MIN_WINDOW_MS = 8_000;
+
+/**
+ * GDELT and the direct feeds share one discovery deadline. A provider that
+ * starts with less than this window left cannot finish inside the scan budget,
+ * so it is skipped and reported instead of pushing the run past its ceiling.
+ * One helper keeps the two providers from disagreeing about the boundary.
+ */
+export function providerWindowOpen(
+  deadline: number | undefined,
+  now = Date.now(),
+  minimumMs = PROVIDER_MIN_WINDOW_MS,
+) {
+  return deadline === undefined || deadline - now >= minimumMs;
+}
+
 export function providerHealthAfterFailure(
   state: ProviderHealthState | undefined,
   message: string,

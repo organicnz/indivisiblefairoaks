@@ -24,6 +24,7 @@ import {
   providerCoolingDown,
   providerHealthAfterFailure,
   providerHealthAfterSuccess,
+  providerWindowOpen,
   readableText,
   withinDiscoveryWindow,
 } from '../../../supabase/functions/_shared/ice-scan-logic';
@@ -217,6 +218,14 @@ describe('ice scan provider parsing', () => {
       publisher: 'The Mercury News',
       discovery_query: 'site-search:mercury-news',
     });
+  });
+
+  it('skips a provider that cannot finish inside the discovery budget', () => {
+    const now = Date.parse('2026-12-02T12:00:00.000Z');
+    expect(providerWindowOpen(undefined, now)).toBe(true);
+    expect(providerWindowOpen(now + 20_000, now)).toBe(true);
+    expect(providerWindowOpen(now + 8_000, now)).toBe(true);
+    expect(providerWindowOpen(now + 7_999, now)).toBe(false);
   });
 
   it('backs off blocked publishers longer than transient failures', () => {
