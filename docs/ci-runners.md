@@ -43,6 +43,14 @@ commit instead of cancelling it; pull-request runs keep the branch-scoped group
 and still cancel their predecessors. Deployments are separate workflows and are
 never affected.
 
+**The gate is branch-explicit.** `ci.yml` runs on pushes and pull requests for
+`main` and `ice-alerts-community-first`. The feature branch forces the full
+scope on every push and PR, including docs-only changes: a branch gate that
+silently skips the heavy jobs based on the changed-file list is a gate that can
+report green while measuring a subset. On `main`, the docs-only skip remains
+for changes that cannot affect runtime behavior. `Vercel Deployment` is still
+main-only; a feature-branch push is not a production deploy.
+
 ## Historical: the self-hosted fleet
 
 The sections below describe the fleet as it was before the switch. They are not
