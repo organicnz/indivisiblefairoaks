@@ -1,0 +1,32 @@
+{
+  "extendsBaseline": true,
+  "deletedBaselineIds": [
+    "00020b37-e353-4afb-9309-d2dcdbb2e0c4",
+    "00b77643-b71f-4bd9-943c-419855d4d590",
+    "26acf7dd-3b74-48db-81f5-0745e204fef6"
+  ],
+  "publicPayload": {
+    "generatedAt": "2026-12-02T10:00:00.000Z",
+    "community": { "status": "ok" },
+    "alerts": [],
+    "publicCases": []
+  },
+  "cacheRows": [
+    {
+      "id": "current",
+      "payload": {
+        "officialReleases": [],
+        "official": { "status": "unavailable", "itemCount": 0 }
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "sentinel",
+      "url": "https://www.ice.gov/",
+      "label": "Nationwide web discovery",
+      "enabled": false
+    }
+  ],
+  "pages": []
+}

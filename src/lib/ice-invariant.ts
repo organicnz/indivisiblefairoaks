@@ -1,5 +1,9 @@
 import { DISCOVERY_SOURCE_LABEL, DISCOVERY_SOURCE_URL } from '@/lib/ice-crawl-constants';
 import { planFederalIceCleanup } from '@/lib/ice-federal-cleanup';
+import { PRESERVED_INDEPENDENT_OUTLETS } from '@/lib/ice-invariant-outlets';
+import baselineJson from './ice-invariant-baseline.json';
+
+export { PRESERVED_INDEPENDENT_OUTLETS } from '@/lib/ice-invariant-outlets';
 
 /**
  * Federal-lane invariant for the live rapid feed and its crawl store.
@@ -13,25 +17,34 @@ import { planFederalIceCleanup } from '@/lib/ice-federal-cleanup';
  * all. The persisted cache is allowed to carry the migration's empty cleared
  * lane (`officialReleases: []` and `official.itemCount: 0`) because that is the
  * migration's representation of "no items"; it fails as soon as either carries
- * an item.
+ * an item. The preservation checks use checked-in report identities, not
+ * counts, so replacing a baseline row cannot pass.
  */
 
 const PUBLIC_OFFICIAL_KEYS = new Set(['official', 'officialReleases']);
+const MAX_MISSING_IDS = 8;
 
-/** The independent publisher rows the cleanup must not remove. */
-export const PRESERVED_INDEPENDENT_OUTLETS = ['Fox News', 'Newsweek'] as const;
+/** Identity keys a retired official release has; a title alone is not an item. */
+const OFFICIAL_ITEM_IDENTITY_KEYS = ['id', 'sourceUrl', 'publishedAt'] as const;
 
-/** The live preservation baseline recorded before the cleanup was deployed. */
-export const PRESERVED_PUBLISHED_REPORT_FLOOR = 4_373;
-
-/** The baseline independent discovery drafts from the cleanup request. */
-export const PRESERVED_DISCOVERY_DRAFT_FLOOR = 205;
-
-/** The known independent-outlet report floors from the pre-gate snapshot. */
-export const PRESERVED_OUTLET_REPORT_FLOORS: Readonly<Record<string, number>> = {
-  'Fox News': 8,
-  Newsweek: 7,
+export type IceInvariantBaseline = {
+  publishedCommunityReportIds: readonly string[];
+  discoveryDraftIds: readonly string[];
+  outletReportIds: Readonly<Record<string, readonly string[]>>;
+  _counts?: {
+    publishedCommunityReports: number;
+    independentDiscoveryDrafts: number;
+    outletReports: Readonly<Record<string, number>>;
+  };
 };
+
+/**
+ * Checked-in preservation identities, captured from the hosted test project by
+ * `scripts/capture-ice-invariant-baseline.mjs`. This is deliberately an
+ * identity contract rather than a count: deleting a baseline row and adding a
+ * different row with the same count must fail.
+ */
+export const ICE_INVARIANT_BASELINE = baselineJson as IceInvariantBaseline;
 
 export type IceInvariantSource = {
   id: string;
@@ -81,6 +94,11 @@ export type IceInvariantSummary = {
   discoveryDrafts: number;
   sentinel: { present: boolean; enabled: boolean | null; label: string | null };
   preservedOutlets: Record<string, boolean>;
+  baselineMissing: {
+    publishedCommunityReports: number;
+    discoveryDrafts: number;
+    outlets: Record<string, number>;
+  };
 };
 
 export type IceInvariantResult = {
@@ -94,7 +112,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Find every official-lane key in the public payload, including nested data. */
-export function findOfficialLanePaths(value: unknown, path = '$'): string[] {
+function findOfficialLanePaths(value: unknown, path = '$'): string[] {
   if (Array.isArray(value)) {
     return value.flatMap((entry, index) => findOfficialLanePaths(entry, `${path}[${index}]`));
   }
@@ -112,25 +130,45 @@ export function findOfficialLanePaths(value: unknown, path = '$'): string[] {
   return paths;
 }
 
+/** A release-shaped object from the retired official lane. */
+function isOfficialItem(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return OFFICIAL_ITEM_IDENTITY_KEYS.some(
+    (key) => typeof value[key] === 'string' && value[key].trim().length > 0
+  );
+}
+
 /**
- * Recursively inspect the cache's official object. Every non-empty array or
- * positive itemCount is an official item, regardless of which nested key holds
- * it. Empty arrays and zero counts are the migration's cleared representation
- * of the lane and are valid here.
+ * Find release-shaped leaves at any depth under the cache's official object.
+ * Traversing both arrays and objects means a compact error array such as
+ * `official.errors: ["fetch failed"]` or `[{ title: "fetch failed" }]` is not
+ * a release, while `official.groups: [[{ id: "release" }]]` still is.
  */
-function countOfficialValue(
+function findOfficialItemPaths(value: unknown, path: string, allowSelf = true): string[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((entry, index) => findOfficialItemPaths(entry, `${path}[${index}]`));
+  }
+  if (!isRecord(value)) return [];
+  if (allowSelf && isOfficialItem(value)) return [path];
+
+  return Object.entries(value).flatMap(([key, entry]) =>
+    key === 'itemCount' ? [] : findOfficialItemPaths(entry, `${path}.${key}`)
+  );
+}
+
+/** Validate every itemCount leaf, including nested objects and arrays. */
+function checkOfficialItemCounts(
   value: unknown,
   path: string,
   rowId: string,
   failures: string[]
 ): number {
   if (Array.isArray(value)) {
-    if (value.length > 0) {
-      failures.push(
-        `ice_rapid_feed_cache[${rowId}]: ${path} contains ${value.length} official item(s)`
-      );
-    }
-    return value.length;
+    return value.reduce(
+      (count, entry, index) =>
+        count + checkOfficialItemCounts(entry, `${path}[${index}]`, rowId, failures),
+      0
+    );
   }
   if (!isRecord(value)) return 0;
 
@@ -146,7 +184,7 @@ function countOfficialValue(
       }
       continue;
     }
-    count += countOfficialValue(entry, nextPath, rowId, failures);
+    count += checkOfficialItemCounts(entry, nextPath, rowId, failures);
   }
   return count;
 }
@@ -182,18 +220,30 @@ function cacheOfficialItemCount(payload: unknown, rowId: string, failures: strin
     if (!isRecord(official)) {
       failures.push(`ice_rapid_feed_cache[${rowId}]: official is not an object`);
     } else {
-      count += countOfficialValue(official, 'official', rowId, failures);
+      // The root object is source metadata (`sourceUrl`, `sourceName`, ...), not
+      // a release item. Start at its children so a cleared source object with a
+      // populated URL is not mistaken for an official lane.
+      const itemPaths = findOfficialItemPaths(official, 'official', false);
+      if (itemPaths.length > 0) {
+        const shownPaths = itemPaths.slice(0, 4).join(', ');
+        const more = itemPaths.length > 4 ? `, … (${itemPaths.length - 4} more)` : '';
+        failures.push(
+          `ice_rapid_feed_cache[${rowId}]: official contains ${itemPaths.length} official item(s) at ${shownPaths}${more}`
+        );
+      }
+      count += itemPaths.length;
+      count += checkOfficialItemCounts(official, 'official', rowId, failures);
     }
   }
 
   return count;
 }
 
-function outletReportCount(input: IceInvariantInput, outlet: string): number {
-  const needle = outlet.toLowerCase();
-  return input.reports.filter(
-    (report) => report.source_name?.toLowerCase().includes(needle) === true
-  ).length;
+function missingIdsLabel(ids: readonly string[]): string {
+  const shown = ids.slice(0, MAX_MISSING_IDS).join(', ');
+  return ids.length > MAX_MISSING_IDS
+    ? `${shown}, … (${ids.length - MAX_MISSING_IDS} more)`
+    : shown;
 }
 
 /** Evaluate the federal-lane and preservation invariants without I/O. */
@@ -239,21 +289,38 @@ export function evaluateIceInvariant(input: IceInvariantInput): IceInvariantResu
     failures.push(`ice_source_reports: ${plan.reports.length} federal report(s) remain`);
   }
 
+  const reportsById = new Map(input.reports.map((report) => [report.id, report]));
   const publishedReports = input.reports.filter(
     (report) => report.publication_status === 'published'
   ).length;
-  if (publishedReports < PRESERVED_PUBLISHED_REPORT_FLOOR) {
-    failures.push(
-      `preservation: ${publishedReports} published community report(s) remain, expected at least ${PRESERVED_PUBLISHED_REPORT_FLOOR}`
-    );
-  }
-
   const discoveryDrafts = input.reports.filter(
     (report) => report.publication_status === 'draft' && report.provenance === 'discovery'
   ).length;
-  if (discoveryDrafts < PRESERVED_DISCOVERY_DRAFT_FLOOR) {
+
+  const publishedBaselineIds = ICE_INVARIANT_BASELINE.publishedCommunityReportIds;
+  if (publishedBaselineIds.length === 0) {
+    failures.push('baseline: no published community report identities are recorded');
+  }
+  const missingPublishedIds = publishedBaselineIds.filter(
+    (id) => reportsById.get(id)?.publication_status !== 'published'
+  );
+  if (missingPublishedIds.length > 0) {
     failures.push(
-      `preservation: ${discoveryDrafts} independent discovery draft(s) remain, expected at least ${PRESERVED_DISCOVERY_DRAFT_FLOOR}`
+      `preservation: ${missingPublishedIds.length} baseline published community report(s) missing; missing ids: ${missingIdsLabel(missingPublishedIds)}`
+    );
+  }
+
+  const discoveryBaselineIds = ICE_INVARIANT_BASELINE.discoveryDraftIds;
+  if (discoveryBaselineIds.length === 0) {
+    failures.push('baseline: no independent discovery draft identities are recorded');
+  }
+  const missingDiscoveryIds = discoveryBaselineIds.filter((id) => {
+    const report = reportsById.get(id);
+    return report?.publication_status !== 'draft' || report?.provenance !== 'discovery';
+  });
+  if (missingDiscoveryIds.length > 0) {
+    failures.push(
+      `preservation: ${missingDiscoveryIds.length} baseline independent discovery draft(s) missing; missing ids: ${missingIdsLabel(missingDiscoveryIds)}`
     );
   }
 
@@ -274,13 +341,21 @@ export function evaluateIceInvariant(input: IceInvariantInput): IceInvariantResu
   }
 
   const preservedOutlets: Record<string, boolean> = {};
+  const missingOutletIds: Record<string, number> = {};
   for (const outlet of PRESERVED_INDEPENDENT_OUTLETS) {
-    const floor = PRESERVED_OUTLET_REPORT_FLOORS[outlet] ?? 1;
-    const count = outletReportCount(input, outlet);
-    preservedOutlets[outlet] = count >= floor;
-    if (count < floor) {
+    const baselineIds = ICE_INVARIANT_BASELINE.outletReportIds[outlet] ?? [];
+    if (baselineIds.length === 0) {
+      failures.push(`baseline: independent outlet ${outlet} has no recorded report identities`);
+    }
+    const missing = baselineIds.filter((id) => {
+      const report = reportsById.get(id);
+      return report?.source_name?.toLowerCase().includes(outlet.toLowerCase()) !== true;
+    });
+    preservedOutlets[outlet] = missing.length === 0;
+    missingOutletIds[outlet] = missing.length;
+    if (missing.length > 0) {
       failures.push(
-        `preservation: independent outlet ${outlet} has ${count} report(s), expected at least ${floor}`
+        `preservation: independent outlet ${outlet} is missing ${missing.length} baseline report(s); missing ids: ${missingIdsLabel(missing)}`
       );
     }
   }
@@ -303,6 +378,11 @@ export function evaluateIceInvariant(input: IceInvariantInput): IceInvariantResu
         label: sentinel?.label ?? null,
       },
       preservedOutlets,
+      baselineMissing: {
+        publishedCommunityReports: missingPublishedIds.length,
+        discoveryDrafts: missingDiscoveryIds.length,
+        outlets: missingOutletIds,
+      },
     },
   };
 }

@@ -10,6 +10,12 @@
  *   - published community reports, the independent discovery-draft baseline,
  *     the disabled discovery sentinel, Fox News, and Newsweek are preserved.
  *
+ * Preservation is identity-based against src/lib/ice-invariant-baseline.json.
+ * A fixture may set `"extendsBaseline": true` and list baseline report ids to
+ * delete in `deletedBaselineIds`; the runner materializes the checked-in
+ * identities and then applies the deletion. This keeps negative fixtures
+ * compact without weakening the same evaluator.
+ *
  * The evaluator lives in src/lib/ice-invariant.ts so the same assertions are
  * exercised by the unit suite. The planner it calls owns the federal URL
  * policy; this runner does not duplicate the domain list.
@@ -17,15 +23,18 @@
  * Live:
  *   bun run ice:invariant -- --site-url=https://test.indivisiblefairoaks.org
  *
- * Negative fixture (does not touch the live database):
+ * Negative fixtures (they never touch the live database):
  *   bun scripts/check-ice-invariant.mjs --fixture scripts/fixtures/ice-invariant-official.json
+ *   bun scripts/check-ice-invariant.mjs --fixture scripts/fixtures/ice-invariant-missing-baseline.json
+ *   bun scripts/check-ice-invariant.mjs --fixture scripts/fixtures/ice-invariant-errors-only.json
  */
 import { createClient } from '@supabase/supabase-js';
 import path from 'node:path';
+import { materializeIceInvariantFixture } from '../src/lib/ice-invariant-fixture.ts';
 import { evaluateIceInvariant } from '../src/lib/ice-invariant.ts';
 import { loadEnvLocal } from './load-env-local.mjs';
+import { fetchAll } from './supabase-fetch-all.mjs';
 
-const PAGE_SIZE = 1_000;
 const argv = process.argv.slice(2);
 const fixturePath = flagValue('--fixture');
 const siteUrlArg = flagValue('--site-url');
@@ -46,7 +55,8 @@ async function runFixture(file) {
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error('fixture must be a JSON object');
   }
-  report(evaluateIceInvariant(parsed), `fixture ${file}`);
+  const input = parsed.extendsBaseline ? materializeIceInvariantFixture(parsed) : parsed;
+  report(evaluateIceInvariant(input), `fixture ${file}`);
 }
 
 async function runLive(siteUrl) {
@@ -109,21 +119,6 @@ async function runLive(siteUrl) {
     }),
     endpoint
   );
-}
-
-async function fetchAll(store, table, columns) {
-  const rows = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const { data, error } = await store
-      .from(table)
-      .select(columns)
-      .order('id', { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
-    if (error) throw new Error(`${table}: ${error.message}`);
-    rows.push(...(data ?? []));
-    if (!data || data.length < PAGE_SIZE) break;
-  }
-  return rows;
 }
 
 function report(result, target) {

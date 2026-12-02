@@ -1,16 +1,23 @@
 {
+  "extendsBaseline": true,
+  "deletedBaselineIds": [],
   "publicPayload": {
     "generatedAt": "2026-12-02T10:00:00.000Z",
     "community": { "status": "ok" },
     "alerts": [],
+    "publicCases": [],
     "officialReleases": [{ "id": "official-public-1" }]
   },
   "cacheRows": [
     {
       "id": "current",
       "payload": {
-        "officialReleases": [{ "id": "official-cache-1" }],
-        "official": { "status": "ok", "itemCount": 1 }
+        "officialReleases": [],
+        "official": {
+          "status": "ok",
+          "itemCount": 0,
+          "items": [{ "id": "official-nested-1" }]
+        }
       }
     }
   ],
@@ -22,7 +29,5 @@
       "enabled": false
     }
   ],
-  "pages": [],
-  "reports": [],
-  "discoveries": []
+  "pages": []
 }

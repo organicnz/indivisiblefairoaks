@@ -383,17 +383,32 @@ the public payload for `official`/`officialReleases` keys on every interval,
 so a host-only rollback goes unhealthy even if no Supabase workflow runs. The
 gate checks the public
 `/api/ice-rapid` response for any official lane, the persisted
-`ice_rapid_feed_cache` payload for official items, zero enabled federal
-sources/reports/pages, and the preservation baseline: published community
-reports, at least 205 independent discovery drafts, the disabled
-`Nationwide web discovery` sentinel, and independent outlets including Fox
-News and Newsweek. It fails with a named assertion instead of silently serving
-a retired lane. The checked-in negative fixture exercises the same failure
-path without writing to the live database:
+`ice_rapid_feed_cache` payload for official release-shaped items, zero enabled
+federal sources/reports/pages, and the preservation identities: every report
+ID in `src/lib/ice-invariant-baseline.json` must still exist in the expected
+published/discovery state, and every Fox News and Newsweek baseline report must
+still carry its outlet. The disabled `Nationwide web discovery` sentinel is
+checked separately. Missing IDs are named in the failure (capped for
+readability), so replacing baseline rows with the same count cannot pass.
+
+The baseline is deliberate data. To accept an intentional identity change,
+regenerate it, review every diff, and commit the result:
+
+```bash
+bun scripts/capture-ice-invariant-baseline.mjs          # dry run: counts only
+bun scripts/capture-ice-invariant-baseline.mjs --write  # replace the baseline
+```
+
+The three compact negative fixtures extend the checked-in baseline without
+writing to the live database:
 
 ```bash
 bun scripts/check-ice-invariant.mjs --fixture scripts/fixtures/ice-invariant-official.json
-# exit 1: public /api/ice-rapid: official lane present …
+# exit 1: public lane + nested official.items
+bun scripts/check-ice-invariant.mjs --fixture scripts/fixtures/ice-invariant-missing-baseline.json
+# exit 1: names the deleted published/Fox News baseline IDs
+bun scripts/check-ice-invariant.mjs --fixture scripts/fixtures/ice-invariant-errors-only.json
+# exit 0: official.errors is not an official release item
 ```
 
 ## Environment
