@@ -85,7 +85,6 @@ export default defineConfig({
       //   src/components/**      — UI components need browser rendering (E2E)
       //   src/lib/store/**       — Zustand stores are pure state, no logic
       //   src/lib/supabase*.ts   — SSR client init needs Next.js cookies/headers
-      //   src/lib/settings-server.ts — requires live Supabase + unstable_cache
       //
       // `src/lib/mfa.ts` and `src/lib/mfa-guard.ts` were in neither the include
       // list nor any threshold, despite each already having a dedicated suite.
