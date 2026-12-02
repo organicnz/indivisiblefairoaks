@@ -1,6 +1,6 @@
 import { connection, NextResponse } from 'next/server';
 import { isUsPoint } from '@/lib/geo/us-boundary';
-import { cleanVisitorHeader, visitorCdnHeader, visitorCdnSource } from '@/lib/geo/visitor-place';
+import { cleanVisitorHeader, visitorCdnHeader, visitorCdnProvider } from '@/lib/geo/visitor-place';
 
 type ApproximateGeoResponse =
   | {
@@ -43,10 +43,26 @@ const NO_STORE_HEADERS = {
 export async function GET(request: Request) {
   await connection();
 
+  const provider = visitorCdnProvider();
   const country =
-    visitorCdnHeader(request.headers, 'x-vercel-ip-country', 'cf-ipcountry')?.toUpperCase() ?? '';
-  const rawLat = visitorCdnHeader(request.headers, 'x-vercel-ip-latitude', 'cf-iplatitude');
-  const rawLng = visitorCdnHeader(request.headers, 'x-vercel-ip-longitude', 'cf-iplongitude');
+    visitorCdnHeader(
+      request.headers,
+      'x-vercel-ip-country',
+      'cf-ipcountry',
+      provider
+    )?.toUpperCase() ?? '';
+  const rawLat = visitorCdnHeader(
+    request.headers,
+    'x-vercel-ip-latitude',
+    'cf-iplatitude',
+    provider
+  );
+  const rawLng = visitorCdnHeader(
+    request.headers,
+    'x-vercel-ip-longitude',
+    'cf-iplongitude',
+    provider
+  );
 
   if (country && country !== 'US' && country !== 'PR') {
     return respond({ available: false, reason: 'outside-us' });
@@ -66,10 +82,10 @@ export async function GET(request: Request) {
   }
 
   const city = cleanVisitorHeader(
-    visitorCdnHeader(request.headers, 'x-vercel-ip-city', 'cf-ipcity')
+    visitorCdnHeader(request.headers, 'x-vercel-ip-city', 'cf-ipcity', provider)
   );
   const region = cleanVisitorHeader(
-    visitorCdnHeader(request.headers, 'x-vercel-ip-country-region', 'cf-region-code')
+    visitorCdnHeader(request.headers, 'x-vercel-ip-country-region', 'cf-region-code', provider)
   );
   const label = city && region ? `${city}, ${region}` : city || region || 'your area';
 
@@ -79,7 +95,7 @@ export async function GET(request: Request) {
     lng: Number(lng.toFixed(4)),
     label,
     precision: 'approximate',
-    source: visitorCdnSource(request.headers),
+    source: provider,
   });
 }
 

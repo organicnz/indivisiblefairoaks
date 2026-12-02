@@ -145,6 +145,13 @@ The source of the coarse location is explicit:
   enabled. The transform also adds `cf-iplatitude` and `cf-iplongitude` for the
   map's approximate-centering route.
 
+The provider is selected from the deployment runtime (`VERCEL=1` on Vercel,
+otherwise Cloudflare), not from a request header. A client can send
+`x-vercel-ip-*` to any origin; treating that as the discriminator would let a
+Cloudflare request forge a Vercel location. The endpoint is presentational: it
+centers a map and ranks a preview, and must never be used as an authorization
+or identity signal.
+
 The transform is a zone setting, not repository code. See Cloudflare's
 [managed transform reference](https://developers.cloudflare.com/rules/transform/managed-transforms/reference/)
 for the field names, and verify it after an app deployment instead of assuming
@@ -158,8 +165,59 @@ curl -fsS https://test.indivisiblefairoaks.org/api/geo | jq .
 
 On 2026-12-02 the test host returned `{"available":false,"reason":"unavailable"}`,
 so the transform was not supplying the headers and both the map and the report
-preview used their nationwide fallback. This is a zone setting, not a repository
-change; enable **Add visitor location headers** and re-run the check above.
+preview used their nationwide fallback.
+
+### Enabling the visitor-location headers
+
+This is a **zone-level Cloudflare Managed Transform**, not repository or tunnel
+configuration. The app deploy cannot turn it on: the repository has no
+Cloudflare zone API token, GitHub Actions has no `CLOUDFLARE_*` secret, and the
+backend stores only `TUNNEL_TOKEN` for `cloudflared`. Enabling it is a Cloudflare
+account action.
+
+Dashboard: open the `indivisiblefairoaks.org` zone, then **Rules → Settings →
+Managed Transforms**, and enable **Add visitor location headers**. The toggle is
+zone-wide and applies to inbound requests for the apex and every subdomain.
+
+API: use a scoped token with **Managed headers Write** and **Account Rulesets
+Read**, and confirm the transform is present before changing it:
+
+```bash
+ZONE_ID='<indivisiblefairoaks.org zone id>'
+curl -fsS "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/managed_headers" \
+  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+  | jq '.result.managed_request_headers[] | select(.id == "add_visitor_location_headers")'
+
+curl -fsS -X PATCH "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/managed_headers" \
+  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"managed_request_headers":[{"id":"add_visitor_location_headers","enabled":true}]}' \
+  | jq '.result.managed_request_headers[] | select(.id == "add_visitor_location_headers")'
+```
+
+Once enabled, the next request without browser caching should return
+`available: true`, `precision: "approximate"`, `source: "cloudflare-ip"`, a
+rounded latitude/longitude, and a city/region label. Visitors in the U.S. then
+land on **Near me** with the map centered on their approximate area and no
+coordinates serialized into the URL; the existing outside-U.S. and
+header-missing fallbacks remain unchanged. Re-run the `curl` above after
+changing the toggle instead of assuming the headers arrived.
+
+If the `GET` above already shows `enabled: true` but `/api/geo` is still
+unavailable, check `has_conflict` in that same response and the exact hostname
+before blaming the tunnel. A conflicting Managed Transform, a hostname-scoped
+Transform Rule, or a Worker that removes or replaces `cf-*` is an edge delivery
+failure. If none applies, inspect the tunnel configuration version and
+cloudflared logs; the tunnel forwards request headers and does not synthesize
+visitor location. Diagnose that path with a temporary header-presence check
+(never log header values) rather than adding a product fallback.
+
+The transform emits more than the five fields this app reads: it also adds
+`cf-ipcontinent`, `cf-region`, `cf-metro-code`, `cf-postal-code`, and
+`cf-timezone` to requests at the origin. The app reads only city, country,
+region code, latitude, and longitude; the additional headers are never read or
+stored by this application, but a zone-wide privacy review should account for
+them.
 
 If only `cf-ipcountry` is present, the report preview cannot resolve a city or
 state and intentionally falls back to nationwide coverage. Enabling the

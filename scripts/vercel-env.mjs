@@ -48,6 +48,15 @@ export const VARS = {
       'The build clock, inlined by next.config.ts. Do not set in Vercel — it ' +
       'describes when the artifact was built, not when a request arrived.',
   },
+  VERCEL: {
+    required: false,
+    example: '1',
+    note:
+      'Set automatically by the Vercel platform; never configure it by hand. ' +
+      'The geo route uses it to choose x-vercel-ip-* headers only on Vercel. ' +
+      'Absent on the self-hosted Cloudflare backend, which selects cf-* ' +
+      'headers instead and ignores client-supplied Vercel location headers.',
+  },
   NEXT_PUBLIC_SITE_URL: {
     required: true,
     example: 'https://test.indivisiblefairoaks.org',

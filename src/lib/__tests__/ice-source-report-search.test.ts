@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { describe, expect, it } from 'vitest';
-import { visitorReportPlace } from '@/lib/geo/visitor-place';
+import { visitorCdnProvider, visitorReportPlace } from '@/lib/geo/visitor-place';
 import {
   cleanIceSourceReportCityName,
   iceSourceReportArchiveHref,
@@ -135,7 +135,8 @@ describe('visitorReportPlace', () => {
           'x-vercel-ip-country': 'US',
           'x-vercel-ip-country-region': 'CA',
           'x-vercel-ip-city': 'Fair%20Oaks',
-        })
+        }),
+        'vercel-ip'
       )
     ).toMatchObject({ stateCode: 'CA', city: 'Fair Oaks' });
     expect(
@@ -144,12 +145,31 @@ describe('visitorReportPlace', () => {
           'cf-ipcountry': 'US',
           'cf-region-code': 'NY',
           'cf-ipcity': 'New York',
-        })
+        }),
+        'cloudflare-ip'
       )
     ).toMatchObject({ stateCode: 'NY', city: 'New York' });
     expect(
-      visitorReportPlace(new Headers({ 'cf-ipcountry': 'CA', 'cf-region-code': 'BC' }))
+      visitorReportPlace(
+        new Headers({ 'cf-ipcountry': 'CA', 'cf-region-code': 'BC' }),
+        'cloudflare-ip'
+      )
     ).toBeNull();
-    expect(visitorReportPlace(new Headers())).toBeNull();
+    expect(visitorReportPlace(new Headers(), 'cloudflare-ip')).toBeNull();
+  });
+
+  it('selects the location provider from the runtime, not a spoofable request header', () => {
+    expect(visitorCdnProvider({})).toBe('cloudflare-ip');
+    expect(visitorCdnProvider({ VERCEL: '1' })).toBe('vercel-ip');
+    expect(
+      visitorReportPlace(
+        new Headers({
+          'x-vercel-ip-country': 'US',
+          'x-vercel-ip-country-region': 'CA',
+          'x-vercel-ip-city': 'Sacramento',
+        }),
+        'cloudflare-ip'
+      )
+    ).toBeNull();
   });
 });

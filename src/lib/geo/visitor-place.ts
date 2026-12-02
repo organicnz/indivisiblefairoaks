@@ -18,38 +18,53 @@ export function cleanVisitorHeader(value: string | null): string {
     .slice(0, 80);
 }
 
+export type VisitorCdn = 'vercel-ip' | 'cloudflare-ip';
+
 /**
- * Select the same CDN for every coarse location header. Vercel's country
- * header is the discriminator; Cloudflare's managed transform supplies the
- * `cf-*` family together. Keeping the choice in one function stops the page
- * and `/api/geo` from mixing providers on a host that carries both.
+ * Select the CDN from the deployment runtime, never from a request header.
+ * Clients can send `x-vercel-ip-*` to any origin, so treating that header as
+ * the provider discriminator would let a Cloudflare-hosted request forge a
+ * Vercel location. Vercel sets `VERCEL=1`; this app's self-hosted Cloudflare
+ * path does not.
  */
+export function visitorCdnProvider(
+  env: Record<string, string | undefined> = process.env
+): VisitorCdn {
+  return env.VERCEL === '1' ? 'vercel-ip' : 'cloudflare-ip';
+}
+
+/** Select the same CDN for every coarse location header on this request. */
 export function visitorCdnHeader(
   headers: Pick<Headers, 'get'>,
   vercelHeader: string,
-  cloudflareHeader: string
+  cloudflareHeader: string,
+  provider: VisitorCdn = visitorCdnProvider()
 ): string | null {
-  const useVercel = headers.get('x-vercel-ip-country') !== null;
-  return headers.get(useVercel ? vercelHeader : cloudflareHeader);
-}
-
-/** The CDN whose headers supplied this request's coarse location. */
-export function visitorCdnSource(headers: Pick<Headers, 'get'>): 'vercel-ip' | 'cloudflare-ip' {
-  return headers.get('x-vercel-ip-country') !== null ? 'vercel-ip' : 'cloudflare-ip';
+  return headers.get(provider === 'vercel-ip' ? vercelHeader : cloudflareHeader);
 }
 
 /** Coarse edge location for public content personalization only. */
-export function visitorReportPlace(headers: Pick<Headers, 'get'>) {
-  const country = visitorCdnHeader(headers, 'x-vercel-ip-country', 'cf-ipcountry')?.toUpperCase();
+export function visitorReportPlace(
+  headers: Pick<Headers, 'get'>,
+  provider: VisitorCdn = visitorCdnProvider()
+) {
+  const country = visitorCdnHeader(
+    headers,
+    'x-vercel-ip-country',
+    'cf-ipcountry',
+    provider
+  )?.toUpperCase();
   if (country !== 'US' && country !== 'PR') return null;
 
   const state =
     country === 'PR'
       ? 'PR'
       : cleanVisitorHeader(
-          visitorCdnHeader(headers, 'x-vercel-ip-country-region', 'cf-region-code')
+          visitorCdnHeader(headers, 'x-vercel-ip-country-region', 'cf-region-code', provider)
         );
-  const city = cleanVisitorHeader(visitorCdnHeader(headers, 'x-vercel-ip-city', 'cf-ipcity'));
+  const city = cleanVisitorHeader(
+    visitorCdnHeader(headers, 'x-vercel-ip-city', 'cf-ipcity', provider)
+  );
 
   const filters = parseIceSourceReportFilters({ state, city });
   return filters.stateCode ? filters : null;

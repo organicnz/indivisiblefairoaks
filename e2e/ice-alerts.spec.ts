@@ -583,7 +583,9 @@ test.describe('ICE arrest city map', () => {
     await expect.poll(() => new URL(page.url()).searchParams.has('pin')).toBe(false);
   });
 
-  test('reads coarse Cloudflare location headers on the geo route', async ({ request }) => {
+  test('reads Cloudflare location headers and ignores forged Vercel headers on the geo route', async ({
+    request,
+  }) => {
     const response = await request.get('/api/geo', {
       headers: {
         'cf-ipcountry': 'US',
@@ -602,6 +604,19 @@ test.describe('ICE arrest city map', () => {
       label: 'Sacramento, CA',
       precision: 'approximate',
     });
+
+    const spoofed = await request.get('/api/geo', {
+      headers: {
+        'x-vercel-ip-country': 'US',
+        'x-vercel-ip-country-region': 'CA',
+        'x-vercel-ip-city': 'Sacramento',
+        'x-vercel-ip-latitude': '38.5816',
+        'x-vercel-ip-longitude': '-121.4944',
+      },
+    });
+
+    expect(spoofed.status()).toBe(200);
+    expect(await spoofed.json()).toEqual({ available: false, reason: 'unavailable' });
   });
 });
 
