@@ -1,0 +1,28 @@
+{
+  "publicPayload": {
+    "generatedAt": "2026-12-02T10:00:00.000Z",
+    "community": { "status": "ok" },
+    "alerts": [],
+    "officialReleases": [{ "id": "official-public-1" }]
+  },
+  "cacheRows": [
+    {
+      "id": "current",
+      "payload": {
+        "officialReleases": [{ "id": "official-cache-1" }],
+        "official": { "status": "ok", "itemCount": 1 }
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "sentinel",
+      "url": "https://www.ice.gov/",
+      "label": "Nationwide web discovery",
+      "enabled": false
+    }
+  ],
+  "pages": [],
+  "reports": [],
+  "discoveries": []
+}

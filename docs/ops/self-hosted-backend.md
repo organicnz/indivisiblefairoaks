@@ -349,6 +349,11 @@ grep -q '"status":"ok"' "$HEALTH_TMP" && grep -q "\"commit\":\"$SHA\"" "$HEALTH_
   || { echo 'post-deploy health check failed'; exit 1; }
 
 ssh backend "cd /home/organic/dev/indivisiblefairoaks && PATH=/home/organic/.bun/bin:\$PATH bun scripts/smoke-archive-2026.mjs --site-url=https://test.indivisiblefairoaks.org --expect-sha=$SHA"
+
+# The same invariant gate the Supabase workflow runs. It is a hard gate, not a
+# cleanup step: if a rollback or old image is serving the retired official lane,
+# this exits non-zero and names the failing surface.
+bun scripts/check-ice-invariant.mjs --site-url=https://test.indivisiblefairoaks.org
 ```
 
 The image build replaces no host files; the old container keeps serving until
@@ -363,6 +368,30 @@ backend key (`NEXT_PUBLIC_SUPABASE_URL`,
 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`,
 `CRON_SECRET`). Optional integrations (Resend, Sentry, PostHog, VAPID) may be
 absent.
+
+### Federal-lane invariant
+
+The deploy is not complete until this passes against the public host:
+
+```bash
+bun scripts/check-ice-invariant.mjs --site-url=https://test.indivisiblefairoaks.org
+```
+
+It is the same gate the Supabase workflow runs after every migration/Edge
+rollout (`Verify federal-lane invariant`). It checks the public
+`/api/ice-rapid` response for any official lane, the persisted
+`ice_rapid_feed_cache` payload for official items, zero enabled federal
+sources/reports/pages, and the preservation baseline: published community
+reports, at least 205 independent discovery drafts, the disabled
+`Nationwide web discovery` sentinel, and independent outlets including Fox
+News and Newsweek. It fails with a named assertion instead of silently serving
+a retired lane. The checked-in negative fixture exercises the same failure
+path without writing to the live database:
+
+```bash
+bun scripts/check-ice-invariant.mjs --fixture scripts/fixtures/ice-invariant-official.json
+# exit 1: public /api/ice-rapid: official lane present …
+```
 
 ## Environment
 
@@ -489,6 +518,7 @@ The apex and `www` were never changed and need no rollback.
       `indivisible-web:3000` ingress
 - [ ] apex and `www` still 302 to Google Sites
 - [ ] archive smoke passes with the deployed SHA
+- [ ] `bun scripts/check-ice-invariant.mjs --site-url=https://test.indivisiblefairoaks.org` passes
 - [ ] `command -v docker` is empty; `docker` and `containerd` are inactive
 - [ ] `ls -l` shows `/run/docker.sock` and `/var/run/docker.sock` pointing
       at `/run/podman/podman.sock`; `/run/podman` is `700 root:root`

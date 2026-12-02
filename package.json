@@ -30,6 +30,7 @@
     "content:export": "bun scripts/export-content-rows.mjs",
     "ice:verify": "bun scripts/verify-ice-heatmap.mjs",
     "ice:cleanup:federal": "bun scripts/cleanup-federal-ice-records.mjs",
+    "ice:invariant": "bun scripts/check-ice-invariant.mjs",
     "content:archive:preview": "bun scripts/preview-content-archive.mjs",
     "legacy:audit": "bun scripts/legacy-audit.mjs",
     "legacy:import": "bun scripts/legacy-import.mjs",
