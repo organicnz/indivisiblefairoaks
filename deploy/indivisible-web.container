@@ -42,7 +42,11 @@ Tmpfs=/app/.next/server/route-cache:rw,size=128m,mode=1777,nosuid,nodev,noexec
 NoNewPrivileges=true
 DropCapability=ALL
 PidsLimit=100
-HealthCmd=bun -e 'const r = await fetch("http://127.0.0.1:3000/api/health"); if (!r.ok) process.exit(1)'
+# The healthcheck stays lane-aware so a host-only rollback to an image that
+# serves the retired official lane is visibly unhealthy within one interval,
+# even when no Supabase delivery workflow was triggered. The full DB/cache
+# invariant gate remains `bun scripts/check-ice-invariant.mjs`.
+HealthCmd=bun -e 'const health = await fetch("http://127.0.0.1:3000/api/health"); if (!health.ok) process.exit(1); const feed = await fetch("http://127.0.0.1:3000/api/ice-rapid"); if (!feed.ok) process.exit(1); const payload = await feed.json(); if (Object.hasOwn(payload, "official") || Object.hasOwn(payload, "officialReleases")) process.exit(1)'
 HealthInterval=60s
 HealthTimeout=10s
 HealthRetries=3

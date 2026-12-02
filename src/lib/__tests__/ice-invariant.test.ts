@@ -7,7 +7,9 @@ import {
   type IceInvariantInput,
   PRESERVED_DISCOVERY_DRAFT_FLOOR,
   PRESERVED_INDEPENDENT_OUTLETS,
+  PRESERVED_PUBLISHED_REPORT_FLOOR,
 } from '@/lib/ice-invariant';
+import { run } from '../../../scripts/bun-exec.mjs';
 
 const COMMUNITY_SOURCE = '11111111-1111-4111-8111-111111111111';
 const SENTINEL_SOURCE = '22222222-2222-4222-8222-222222222222';
@@ -16,6 +18,15 @@ const COMMUNITY_PAGE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const FEDERAL_PAGE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 function fixture(): IceInvariantInput {
+  const published = Array.from({ length: PRESERVED_PUBLISHED_REPORT_FLOOR }, (_, index) => ({
+    id: `published-${index}`,
+    source_id: COMMUNITY_SOURCE,
+    page_id: COMMUNITY_PAGE,
+    source_url: 'https://stopice.net/?data=1',
+    publication_status: 'published',
+    provenance: 'community',
+    source_name: 'Stop ICE Alerts Network',
+  }));
   const drafts = Array.from({ length: PRESERVED_DISCOVERY_DRAFT_FLOOR }, (_, index) => ({
     id: `draft-${index}`,
     source_id: SENTINEL_SOURCE,
@@ -23,7 +34,7 @@ function fixture(): IceInvariantInput {
     source_url: `https://independent.example/story-${index}`,
     publication_status: 'draft',
     provenance: 'discovery',
-    source_name: index % 2 === 0 ? 'Fox News' : 'Newsweek',
+    source_name: index < 8 ? 'Fox News' : index < 15 ? 'Newsweek' : 'Independent',
   }));
 
   return {
@@ -66,18 +77,7 @@ function fixture(): IceInvariantInput {
         final_url: 'https://stopice.net/?data=1',
       },
     ],
-    reports: [
-      {
-        id: 'community-1',
-        source_id: COMMUNITY_SOURCE,
-        page_id: COMMUNITY_PAGE,
-        source_url: 'https://stopice.net/?data=1',
-        publication_status: 'published',
-        provenance: 'community',
-        source_name: 'Stop ICE Alerts Network',
-      },
-      ...drafts,
-    ],
+    reports: [...published, ...drafts],
     discoveries: [],
   };
 }
@@ -90,7 +90,7 @@ describe('federal-lane invariant', () => {
     expect(result.failures).toEqual([]);
     expect(result.summary.cacheOfficialItems).toBe(0);
     expect(result.summary.enabledFederalSources).toBe(0);
-    expect(result.summary.publishedReports).toBe(1);
+    expect(result.summary.publishedReports).toBe(PRESERVED_PUBLISHED_REPORT_FLOOR);
     expect(result.summary.discoveryDrafts).toBe(PRESERVED_DISCOVERY_DRAFT_FLOOR);
     expect(result.summary.sentinel).toEqual({
       present: true,
@@ -138,6 +138,26 @@ describe('federal-lane invariant', () => {
       expect.arrayContaining([
         'ice_rapid_feed_cache[current]: officialReleases contains 1 official item(s)',
         'ice_rapid_feed_cache[current]: official.itemCount is 18, expected 0',
+      ])
+    );
+  });
+
+  it('fails nested official items even when the top-level count is zero', () => {
+    const input = fixture();
+    const result = evaluateIceInvariant({
+      ...input,
+      cacheRows: [
+        {
+          id: 'current',
+          payload: { official: { status: 'ok', itemCount: 0, items: [{ id: 'nested' }] } },
+        },
+      ],
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.failures).toEqual(
+      expect.arrayContaining([
+        'ice_rapid_feed_cache[current]: official.items contains 1 official item(s)',
       ])
     );
   });
@@ -194,7 +214,7 @@ describe('federal-lane invariant', () => {
       ...input,
       sources: input.sources.filter((source) => source.id !== SENTINEL_SOURCE),
       reports: input.reports
-        .filter((report) => report.id === 'community-1')
+        .filter((report) => report.id === 'published-0')
         .concat(
           Array.from({ length: PRESERVED_DISCOVERY_DRAFT_FLOOR - 1 }, (_, index) => ({
             id: `draft-${index}`,
@@ -215,8 +235,8 @@ describe('federal-lane invariant', () => {
           `${PRESERVED_DISCOVERY_DRAFT_FLOOR - 1} independent discovery draft`
         ),
         expect.stringContaining(`${DISCOVERY_SOURCE_LABEL} sentinel`),
-        'preservation: independent outlet Fox News is missing',
-        'preservation: independent outlet Newsweek is missing',
+        'preservation: independent outlet Fox News has 0 report(s), expected at least 8',
+        'preservation: independent outlet Newsweek has 0 report(s), expected at least 7',
       ])
     );
   });
@@ -236,5 +256,31 @@ describe('federal-lane invariant', () => {
         expect.stringContaining('ice_rapid_feed_cache[current]: officialReleases contains'),
       ])
     );
+  });
+
+  it('makes the CLI fail closed for the negative fixture', () => {
+    const result = run(
+      [
+        process.execPath,
+        'scripts/check-ice-invariant.mjs',
+        '--fixture',
+        'scripts/fixtures/ice-invariant-official.json',
+      ],
+      { cwd: process.cwd() }
+    );
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('public /api/ice-rapid: official lane present');
+  });
+
+  it('keeps the host healthcheck aware of the public official lane', () => {
+    const unit = readFileSync(
+      new URL('../../../deploy/indivisible-web.container', import.meta.url),
+      'utf8'
+    );
+
+    expect(unit).toContain('/api/ice-rapid');
+    expect(unit).toContain('Object.hasOwn(payload, "official")');
+    expect(unit).toContain('Object.hasOwn(payload, "officialReleases")');
   });
 });

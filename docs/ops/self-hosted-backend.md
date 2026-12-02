@@ -378,7 +378,10 @@ bun scripts/check-ice-invariant.mjs --site-url=https://test.indivisiblefairoaks.
 ```
 
 It is the same gate the Supabase workflow runs after every migration/Edge
-rollout (`Verify federal-lane invariant`). It checks the public
+rollout (`Verify federal-lane invariant`). The Quadlet healthcheck also checks
+the public payload for `official`/`officialReleases` keys on every interval,
+so a host-only rollback goes unhealthy even if no Supabase workflow runs. The
+gate checks the public
 `/api/ice-rapid` response for any official lane, the persisted
 `ice_rapid_feed_cache` payload for official items, zero enabled federal
 sources/reports/pages, and the preservation baseline: published community

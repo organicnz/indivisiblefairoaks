@@ -17,13 +17,21 @@ import { planFederalIceCleanup } from '@/lib/ice-federal-cleanup';
  */
 
 const PUBLIC_OFFICIAL_KEYS = new Set(['official', 'officialReleases']);
-const CACHE_OFFICIAL_ARRAY_KEYS = ['officialReleases', 'items', 'releases'] as const;
 
 /** The independent publisher rows the cleanup must not remove. */
 export const PRESERVED_INDEPENDENT_OUTLETS = ['Fox News', 'Newsweek'] as const;
 
+/** The live preservation baseline recorded before the cleanup was deployed. */
+export const PRESERVED_PUBLISHED_REPORT_FLOOR = 4_373;
+
 /** The baseline independent discovery drafts from the cleanup request. */
 export const PRESERVED_DISCOVERY_DRAFT_FLOOR = 205;
+
+/** The known independent-outlet report floors from the pre-gate snapshot. */
+export const PRESERVED_OUTLET_REPORT_FLOORS: Readonly<Record<string, number>> = {
+  'Fox News': 8,
+  Newsweek: 7,
+};
 
 export type IceInvariantSource = {
   id: string;
@@ -112,8 +120,50 @@ export function findOfficialLanePaths(value: unknown, path = '$'): string[] {
 }
 
 /**
- * Count items in the persisted cache's cleared official lane. An empty lane is
- * valid; a missing lane is valid too. Anything non-empty is a regression.
+ * Recursively inspect the cache's official object. Every non-empty array or
+ * positive itemCount is an official item, regardless of which nested key holds
+ * it. Empty arrays and zero counts are the migration's cleared representation
+ * of the lane and are valid here.
+ */
+function countOfficialValue(
+  value: unknown,
+  path: string,
+  rowId: string,
+  failures: string[]
+): number {
+  if (Array.isArray(value)) {
+    if (value.length > 0) {
+      failures.push(
+        `ice_rapid_feed_cache[${rowId}]: ${path} contains ${value.length} official item(s)`
+      );
+    }
+    return value.length;
+  }
+  if (!isRecord(value)) return 0;
+
+  let count = 0;
+  for (const [key, entry] of Object.entries(value)) {
+    const nextPath = `${path}.${key}`;
+    if (key === 'itemCount') {
+      if (typeof entry === 'number' && entry > 0) {
+        count += entry;
+        failures.push(`ice_rapid_feed_cache[${rowId}]: ${nextPath} is ${entry}, expected 0`);
+      } else if (entry !== undefined && typeof entry !== 'number') {
+        failures.push(`ice_rapid_feed_cache[${rowId}]: ${nextPath} is not a number`);
+      }
+      continue;
+    }
+    count += countOfficialValue(entry, nextPath, rowId, failures);
+  }
+  return count;
+}
+
+/**
+ * Count items in the persisted cache's cleared official lane. The top-level
+ * `officialReleases` lane is the only top-level official array in the current
+ * contract; `items` and `releases` are deliberately not treated as official
+ * there because they are not part of that contract and a future community
+ * payload may use them.
  */
 function cacheOfficialItemCount(payload: unknown, rowId: string, failures: string[]): number {
   if (!isRecord(payload)) {
@@ -122,17 +172,14 @@ function cacheOfficialItemCount(payload: unknown, rowId: string, failures: strin
   }
 
   let count = 0;
-  for (const key of CACHE_OFFICIAL_ARRAY_KEYS) {
-    const value = payload[key];
-    if (value === undefined) continue;
-    if (!Array.isArray(value)) {
-      failures.push(`ice_rapid_feed_cache[${rowId}]: ${key} is not an array`);
-      continue;
-    }
-    if (value.length > 0) {
-      count += value.length;
+  const releases = payload.officialReleases;
+  if (releases !== undefined) {
+    if (!Array.isArray(releases)) {
+      failures.push(`ice_rapid_feed_cache[${rowId}]: officialReleases is not an array`);
+    } else if (releases.length > 0) {
+      count += releases.length;
       failures.push(
-        `ice_rapid_feed_cache[${rowId}]: ${key} contains ${value.length} official item(s)`
+        `ice_rapid_feed_cache[${rowId}]: officialReleases contains ${releases.length} official item(s)`
       );
     }
   }
@@ -142,29 +189,18 @@ function cacheOfficialItemCount(payload: unknown, rowId: string, failures: strin
     if (!isRecord(official)) {
       failures.push(`ice_rapid_feed_cache[${rowId}]: official is not an object`);
     } else {
-      const itemCount = official.itemCount;
-      if (typeof itemCount === 'number' && itemCount > 0) {
-        count += itemCount;
-        failures.push(
-          `ice_rapid_feed_cache[${rowId}]: official.itemCount is ${itemCount}, expected 0`
-        );
-      } else if (itemCount !== undefined && typeof itemCount !== 'number') {
-        failures.push(`ice_rapid_feed_cache[${rowId}]: official.itemCount is not a number`);
-      }
+      count += countOfficialValue(official, 'official', rowId, failures);
     }
   }
 
   return count;
 }
 
-function outletPresent(input: IceInvariantInput, outlet: string): boolean {
+function outletReportCount(input: IceInvariantInput, outlet: string): number {
   const needle = outlet.toLowerCase();
-  return (
-    input.reports.some((report) => report.source_name?.toLowerCase().includes(needle) === true) ||
-    input.discoveries.some(
-      (discovery) => discovery.publisher?.toLowerCase().includes(needle) === true
-    )
-  );
+  return input.reports.filter(
+    (report) => report.source_name?.toLowerCase().includes(needle) === true
+  ).length;
 }
 
 /** Evaluate the federal-lane and preservation invariants without I/O. */
@@ -213,8 +249,10 @@ export function evaluateIceInvariant(input: IceInvariantInput): IceInvariantResu
   const publishedReports = input.reports.filter(
     (report) => report.publication_status === 'published'
   ).length;
-  if (publishedReports === 0) {
-    failures.push('preservation: no published community reports remain');
+  if (publishedReports < PRESERVED_PUBLISHED_REPORT_FLOOR) {
+    failures.push(
+      `preservation: ${publishedReports} published community report(s) remain, expected at least ${PRESERVED_PUBLISHED_REPORT_FLOOR}`
+    );
   }
 
   const discoveryDrafts = input.reports.filter(
@@ -244,10 +282,13 @@ export function evaluateIceInvariant(input: IceInvariantInput): IceInvariantResu
 
   const preservedOutlets: Record<string, boolean> = {};
   for (const outlet of PRESERVED_INDEPENDENT_OUTLETS) {
-    const present = outletPresent(input, outlet);
-    preservedOutlets[outlet] = present;
-    if (!present) {
-      failures.push(`preservation: independent outlet ${outlet} is missing`);
+    const floor = PRESERVED_OUTLET_REPORT_FLOORS[outlet] ?? 1;
+    const count = outletReportCount(input, outlet);
+    preservedOutlets[outlet] = count >= floor;
+    if (count < floor) {
+      failures.push(
+        `preservation: independent outlet ${outlet} has ${count} report(s), expected at least ${floor}`
+      );
     }
   }
 
