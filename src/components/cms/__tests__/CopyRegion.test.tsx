@@ -20,7 +20,7 @@ describe('CopyRegion', () => {
         '<div class="metrics">' +
         '<div data-data-point="home.impact.neighbors" class="stat-box"><br></div>' +
         '<div data-data-point="home.impact.neighbors_label" class="label-box">&nbsp;</div>' +
-        '<div data-data-point="home.impact.postcards" class="stat-box">4,200+</div>' +
+        '<div data-data-point="home.impact.funding" class="stat-box">100%</div>' +
         '</div>',
       updatedAt: '2026-10-01T00:00:00Z',
     });
@@ -28,7 +28,7 @@ describe('CopyRegion', () => {
     vi.mocked(getDataPoints).mockResolvedValue({
       'home.impact.neighbors': '500+',
       'home.impact.neighbors_label': 'Active Neighbors',
-      'home.impact.postcards': '4,200+',
+      'home.impact.funding': '100%',
     });
 
     const element = await CopyRegion({
@@ -52,7 +52,7 @@ describe('CopyRegion', () => {
       '<div data-data-point="home.impact.neighbors_label" class="label-box">Active Neighbors</div>'
     );
     expect(renderedHtml).toContain(
-      '<div data-data-point="home.impact.postcards" class="stat-box">4,200+</div>'
+      '<div data-data-point="home.impact.funding" class="stat-box">100%</div>'
     );
   });
 
