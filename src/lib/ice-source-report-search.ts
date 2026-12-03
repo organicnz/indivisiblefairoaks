@@ -54,8 +54,6 @@ export function normalizeIceSourceReportQuery(value: unknown): string {
     .trim();
 }
 
-export { sourceReportPlaceLabel as iceSourceReportPlaceLabel };
-
 function iceSourceReportFallbackTitle(report: {
   kind: IceSourceReportKind;
   city: string | null;

@@ -47,6 +47,7 @@ export type GoldenCase = {
   cityTitle: string;
   body: GoldenBody | null;
   sourceName: string;
+  sourceUrl?: string;
 };
 
 export const GOLDEN_CASES: GoldenCase[] = [
@@ -407,7 +408,8 @@ export const GOLDEN_CASES: GoldenCase[] = [
       source_name: 'News desk 916‑555‑1212 tipline@example.org',
       text_content: 'ICE agents were seen at 123 Main St, Vista, CA.',
       extraction_method: 'feed',
-      source_url: 'https://www.stopice.net/?alert=golden-source',
+      source_url:
+        'https://www.stopice.net/?alert=golden-source&note=clean&note=tipline@example.org',
     },
     location: {
       precision: 'exact',
@@ -424,6 +426,7 @@ export const GOLDEN_CASES: GoldenCase[] = [
       text: 'ICE agents were seen at 123 Main St, Vista, CA.',
     },
     sourceName: 'News desk [phone number withheld] [email withheld]',
+    sourceUrl: 'https://www.stopice.net/?alert=golden-source',
   },
   {
     id: 'golden-unstated',

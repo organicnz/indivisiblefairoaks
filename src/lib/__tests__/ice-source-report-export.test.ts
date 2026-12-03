@@ -61,7 +61,7 @@ describe('source report XML export', () => {
         {
           ...REPORT,
           source_name: 'News desk 916–555–1212 tipline@example.org',
-          source_url: 'https://example.org/story?email=tipline@example.org',
+          source_url: 'https://example.org/story?note=clean&note=tipline@example.org',
           source_title: 'Report 916‑555‑1212',
           title: 'Call 916—555—1212',
           text_content: 'Call 916-555-1212 or email tipline@example.org.',

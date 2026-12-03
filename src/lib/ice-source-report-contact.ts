@@ -1,17 +1,14 @@
-// Copy/paste routinely turns hyphens into typographic dashes and spaces into
-// non-breaking space. The sanitizer must see the shapes a publisher actually
-// supplies, not only ASCII.
+// Typographic dashes and non-breaking separators appear in copied publisher copy.
 const SEPARATOR_CLASS = '[\\s.\\-\\u2010\\u2011\\u2012\\u2013\\u2014\\u2015]';
 const PHONE_NUMBER = new RegExp(
-  `(?:\\+?1${SEPARATOR_CLASS}?)?(?:\\(\\d{3}\\)|\\d{3})${SEPARATOR_CLASS}?\\d{3}${SEPARATOR_CLASS}?\\d{4}\\b`,
+  `(?<!\\d)(?:\\+?1${SEPARATOR_CLASS}?)?(?:\\(\\d{3}\\)|\\d{3})${SEPARATOR_CLASS}?\\d{3}${SEPARATOR_CLASS}?\\d{4}\\b`,
   'g'
 );
 const EMAIL_ADDRESS = /[^\s@]+@[^\s@]+\.[a-z0-9-]+/gi;
 
 function replaceContacts(value: string, phone: string, email: string) {
   // Email first: a numeric local part (916-555-1212@example.org) otherwise
-  // loses its phone-shaped prefix before the email matcher sees the whole
-  // address, leaving a malformed placeholder behind.
+  // loses its phone-shaped prefix before the email matcher sees the address.
   return value.replace(EMAIL_ADDRESS, email).replace(PHONE_NUMBER, phone);
 }
 

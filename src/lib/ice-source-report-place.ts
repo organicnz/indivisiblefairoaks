@@ -1,6 +1,6 @@
 import { redactSourceReportContacts } from './ice-source-report-contact';
 
-function cleanPlacePart(value: string) {
+export function cleanSourceReportPlacePart(value: string) {
   return redactSourceReportContacts(value.normalize('NFKC').replace(/\s+/g, ' ').trim())
     .replace(/^[\s\-–—'.,]+|[\s\-–—'.,]+$/gu, '')
     .trim();
@@ -11,8 +11,8 @@ export function sourceReportPlace(
   city: string | null | undefined,
   stateCode: string | null | undefined
 ): string | null {
-  const cleanCity = city ? cleanPlacePart(city) : '';
-  const cleanState = stateCode ? cleanPlacePart(stateCode).toUpperCase() : '';
+  const cleanCity = city ? cleanSourceReportPlacePart(city) : '';
+  const cleanState = stateCode ? cleanSourceReportPlacePart(stateCode).toUpperCase() : '';
   return cleanCity && cleanState ? `${cleanCity}, ${cleanState}` : cleanCity || cleanState || null;
 }
 

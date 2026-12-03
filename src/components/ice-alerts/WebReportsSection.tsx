@@ -7,12 +7,12 @@ import { type IceSourceReport, iceSourceKindLabel } from '@/lib/ice-crawl-types'
 import { redactSourceReportContacts } from '@/lib/ice-source-report-contact';
 import { sourceReportBody } from '@/lib/ice-source-report-display';
 import { sourceReportIncidentLocation } from '@/lib/ice-source-report-location-display';
+import { sourceReportPlaceLabel } from '@/lib/ice-source-report-place';
 import { contactSafeSourceUrl } from '@/lib/ice-source-report-publication';
 import { readWebReports } from '@/lib/ice-source-report-reader';
 import {
   iceSourceReportArchiveHref,
   iceSourceReportDisplayTitle,
-  iceSourceReportPlaceLabel,
 } from '@/lib/ice-source-report-search';
 
 function sourceDate(value: string | null) {
@@ -121,7 +121,7 @@ export async function WebReportsSection() {
 }
 
 export function WebReportCard({ report }: { report: IceSourceReport }) {
-  const place = iceSourceReportPlaceLabel(report.city, report.state_code);
+  const place = sourceReportPlaceLabel(report.city, report.state_code);
   const displayTitle = iceSourceReportDisplayTitle(report);
   const rawSourceTitle = report.source_title?.normalize('NFKC').replace(/\s+/g, ' ').trim() ?? '';
   const safeSourceTitle = rawSourceTitle

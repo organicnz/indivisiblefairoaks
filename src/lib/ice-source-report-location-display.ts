@@ -2,13 +2,9 @@ import {
   redactSourceReportContacts,
   removeSourceReportContacts,
 } from './ice-source-report-contact';
-import { sourceReportPlace } from './ice-source-report-place';
+import { cleanSourceReportPlacePart, sourceReportPlace } from './ice-source-report-place';
 
-/**
- * One extraction pass owns the location. House, intersection, street, then
- * city/state wins. The AI digest is never a location source.
- */
-
+// One extraction pass: house, intersection, street, then city/state. Never the AI digest.
 const STREET_SUFFIX =
   '(?:\\b(?:Street|St\\.?|Avenue|Ave\\.?|Road|Rd\\.?|Boulevard|Blvd\\.?|Lane|Ln\\.?|Drive|Dr\\.?|Court|Ct\\.?|Way|Place|Pl\\.?|Terrace|Ter\\.?|Trail|Trl\\.?|Circle|Cir\\.?|Parkway|Pkwy\\.?|Square|Sq\\.?|Highway|Hwy\\.?))';
 
@@ -90,12 +86,7 @@ function validHouse(value: string) {
 
 type Located = { text: string; precision: 'exact' | 'street' };
 
-/**
- * One ordered candidate stream: the structured rules first (they can prove a
- * house/intersection), then the single suffix fallback that also recovers a
- * lowercase street. The first valid candidate wins, so callers never have to
- * choose between two extraction engines.
- */
+// Structured rules first, then the suffix fallback; the first valid candidate wins.
 function* locationCandidates(candidates: string[]): Generator<Located> {
   for (const text of candidates) {
     for (const rule of RULES) {
@@ -134,10 +125,6 @@ function* locationCandidates(candidates: string[]): Generator<Located> {
   }
 }
 
-function findLocation(candidates: string[]): Located | null {
-  return locationCandidates(candidates).next().value ?? null;
-}
-
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -147,9 +134,10 @@ function stripArea(
   city: string | null | undefined,
   state: string | null | undefined
 ) {
-  const cleanCity = city ? redactSourceReportContacts(city).trim() : '';
+  const cleanCity = city ? cleanSourceReportPlacePart(city) : '';
   if (!cleanCity) return value;
-  const statePart = state?.trim() ? `(?:[,\\s]+${escapeRegExp(state.trim())})?` : '';
+  const cleanState = state ? cleanSourceReportPlacePart(state) : '';
+  const statePart = cleanState ? `(?:[,\\s]+${escapeRegExp(cleanState)})?` : '';
   return value
     .replace(new RegExp(`[,\\s]+${escapeRegExp(cleanCity)}${statePart}\\s*$`, 'i'), '')
     .trim();
@@ -170,7 +158,7 @@ export function sourceReportIncidentLocation(input: {
     .map((value) => (value ? removeSourceReportContacts(value) : value))
     .filter((value): value is string => Boolean(value));
 
-  const found = findLocation(candidates);
+  const found = locationCandidates(candidates).next().value ?? null;
   const approximate = sourceReportPlace(input.city, input.state_code);
   const exact = found ? stripArea(found.text, input.city, input.state_code) : null;
 

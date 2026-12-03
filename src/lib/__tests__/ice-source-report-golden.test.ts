@@ -6,10 +6,11 @@ import type { IceSourceExtractionMethod, IceSourceReportKind } from '@/lib/ice-c
 import { redactSourceReportContacts } from '@/lib/ice-source-report-contact';
 import { sourceReportBody } from '@/lib/ice-source-report-display';
 import { sourceReportIncidentLocation } from '@/lib/ice-source-report-location-display';
+import { sourceReportPlaceLabel } from '@/lib/ice-source-report-place';
+import { contactSafeSourceUrl } from '@/lib/ice-source-report-publication';
 import {
   iceSourceReportCityLevelTitle,
   iceSourceReportDisplayTitle,
-  iceSourceReportPlaceLabel,
 } from '@/lib/ice-source-report-search';
 
 function reportInput(golden: GoldenCase) {
@@ -28,14 +29,14 @@ describe('source report golden corpus', () => {
     const input = reportInput(golden);
     const body = sourceReportBody(input);
     const sourceName = redactSourceReportContacts(golden.input.source_name);
+    const sourceUrl = contactSafeSourceUrl(golden.input.source_url);
 
     expect(sourceReportIncidentLocation(input)).toEqual(golden.location);
-    expect(iceSourceReportPlaceLabel(golden.input.city, golden.input.state_code)).toBe(
-      golden.place
-    );
+    expect(sourceReportPlaceLabel(golden.input.city, golden.input.state_code)).toBe(golden.place);
     expect(iceSourceReportDisplayTitle(input)).toBe(golden.displayTitle);
     expect(iceSourceReportCityLevelTitle(input)).toBe(golden.cityTitle);
     expect(sourceName).toBe(golden.sourceName);
+    expect(sourceUrl).toBe(golden.sourceUrl ?? golden.input.source_url);
     expect(body).toEqual(golden.body);
 
     const projections = [
@@ -45,6 +46,7 @@ describe('source report golden corpus', () => {
       golden.displayTitle,
       golden.cityTitle,
       sourceName,
+      sourceUrl,
       body?.text,
       body?.note,
     ].filter((value): value is string => Boolean(value));

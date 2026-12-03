@@ -31,6 +31,15 @@ describe('source report publication boundary', () => {
     expect(contactSafeSourceUrl('https://example.org/story?id=42&email=tipline@example.org')).toBe(
       'https://example.org/story?id=42'
     );
+    expect(contactSafeSourceUrl('https://example.org/?alert=1796275818018')).toBe(
+      'https://example.org/?alert=1796275818018'
+    );
+  });
+
+  it('drops a repeated query key when any value carries a contact', () => {
+    expect(
+      contactSafeSourceUrl('https://example.org/x?note=clean&note=tipline@example.org&id=7')
+    ).toBe('https://example.org/x?id=7');
   });
 
   it('refuses a contact-bearing path or a non-http source URL', () => {

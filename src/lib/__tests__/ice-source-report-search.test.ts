@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { contactArb, containsRawContact } from '@/lib/__tests__/fixtures/ice-source-report-contact';
 import { visitorCdnProvider, visitorReportPlace } from '@/lib/geo/visitor-place';
-import { sourceReportPlace } from '@/lib/ice-source-report-place';
+import { sourceReportPlace, sourceReportPlaceLabel } from '@/lib/ice-source-report-place';
 import {
   DEFAULT_ICE_SOURCE_REPORT_FILTERS,
   hasIceSourceReportFilters,
@@ -13,7 +13,6 @@ import {
   iceSourceReportDisplayTitle,
   iceSourceReportExportHref,
   iceSourceReportFilterParams,
-  iceSourceReportPlaceLabel,
   normalizeIceSourceReportCity,
   normalizeIceSourceReportQuery,
   parseIceSourceReportFilters,
@@ -37,9 +36,9 @@ describe('source report search filters', () => {
   it('cleans punctuation that leaks into a displayed city label', () => {
     expect(sourceReportPlace('New York-', 'NY')).toBe('New York, NY');
     expect(sourceReportPlace("Dallas'", null)).toBe('Dallas');
-    expect(iceSourceReportPlaceLabel('New York-', 'NY')).toBe('New York, NY');
-    expect(iceSourceReportPlaceLabel(null, 'CA')).toBe('CA');
-    expect(iceSourceReportPlaceLabel(null, null)).toBe('Location not stated');
+    expect(sourceReportPlaceLabel('New York-', 'NY')).toBe('New York, NY');
+    expect(sourceReportPlaceLabel(null, 'CA')).toBe('CA');
+    expect(sourceReportPlaceLabel(null, null)).toBe('Location not stated');
   });
 
   it('keeps an address-shaped headline when it is a real source title', () => {
@@ -127,7 +126,7 @@ describe('source report search filters', () => {
 
   it('redacts contacts from a publisher-supplied place label and its fallback title', () => {
     const city = 'Call 916–555–1212 or tipline@example.org';
-    const label = iceSourceReportPlaceLabel(city, 'CA');
+    const label = sourceReportPlaceLabel(city, 'CA');
 
     expect(label).toContain('[phone number withheld]');
     expect(label).toContain('[email withheld]');
@@ -266,7 +265,7 @@ describe('source report title privacy invariants', () => {
   it('never emits a contact from a publisher-supplied city label', () => {
     fc.assert(
       fc.property(contactArb(), fc.string({ maxLength: 20 }), (details, prose) => {
-        const label = iceSourceReportPlaceLabel(`${prose} ${details}`, 'CA');
+        const label = sourceReportPlaceLabel(`${prose} ${details}`, 'CA');
 
         expect(label).not.toContain(details);
         expect(containsRawContact(label)).toBe(false);

@@ -25,7 +25,7 @@ beforeEach(() => {
         {
           id: 'route-contact-row',
           source_name: 'News desk 916–555–1212 tipline@example.org',
-          source_url: 'https://example.com/ice?id=7&email=tipline@example.org',
+          source_url: 'https://example.com/ice?id=7&note=clean&note=tipline@example.org',
           source_title: 'Report 916‑555‑1212',
           source_published_at: null,
           source_retrieved_at: PAST,

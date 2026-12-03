@@ -23,7 +23,9 @@ function row(index: number) {
     id: `export-${String(index).padStart(4, '0')}`,
     source_name: index === 0 ? 'Example News 916–555–1212' : 'Example News',
     source_url:
-      index === 0 ? 'https://example.com/ice?email=tipline@example.org' : 'https://example.com/ice',
+      index === 0
+        ? 'https://example.com/ice?note=clean&note=tipline@example.org'
+        : 'https://example.com/ice',
     source_title: null,
     source_published_at: null,
     source_retrieved_at: PAST,

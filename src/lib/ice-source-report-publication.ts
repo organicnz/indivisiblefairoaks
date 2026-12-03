@@ -2,10 +2,8 @@ import type { IceSourceReport } from './ice-crawl-types';
 import { redactSourceReportContacts, sourceReportHasContacts } from './ice-source-report-contact';
 
 /**
- * A published report row may carry contact details in fields the card never
- * exposes directly. Publication serialization is a separate boundary: it
- * sanitizes every free-text field, and it refuses a URL that still carries a
- * contact rather than shipping a broken or unsafe link.
+ * Publication is its own boundary: sanitize every free-text field and refuse a
+ * source URL that still carries a contact rather than ship a broken link.
  */
 export function contactSafeSourceUrl(value: string): string {
   try {
@@ -14,10 +12,8 @@ export function contactSafeSourceUrl(value: string): string {
     if (url.username || url.password || sourceReportHasContacts(url.origin)) return '';
 
     for (const key of new Set(url.searchParams.keys())) {
-      if (
-        sourceReportHasContacts(key) ||
-        sourceReportHasContacts(url.searchParams.get(key) ?? '')
-      ) {
+      const values = url.searchParams.getAll(key);
+      if (sourceReportHasContacts(key) || values.some(sourceReportHasContacts)) {
         url.searchParams.delete(key);
       }
     }
