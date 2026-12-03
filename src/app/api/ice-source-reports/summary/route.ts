@@ -1,10 +1,7 @@
 import { connection, NextResponse } from 'next/server';
+import { getIceCrawlStore, getPublishedSourceReportCitySummary } from '@/lib/ice-crawl-store';
 import {
-  getIceCrawlStore,
-  getPublishedSourceReportCitySummary,
-} from '@/lib/ice-crawl-store';
-import {
-  iceSourceReportDisplayTitle,
+  iceSourceReportCityLevelTitle,
   normalizeIceSourceReportCity,
 } from '@/lib/ice-source-report-search';
 import { US_STATE_CODES } from '@/lib/rapid-city-match';
@@ -15,9 +12,7 @@ function json(body: unknown, status = 200, cache = true) {
   return NextResponse.json(body, {
     status,
     headers: {
-      'Cache-Control': cache
-        ? 'public, s-maxage=120, stale-while-revalidate=600'
-        : 'no-store',
+      'Cache-Control': cache ? 'public, s-maxage=120, stale-while-revalidate=600' : 'no-store',
       'X-Content-Type-Options': 'nosniff',
     },
   });
@@ -60,12 +55,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const { total, recent } = await getPublishedSourceReportCitySummary(
-      store,
-      city,
-      stateCode,
-      6
-    );
+    const { total, recent } = await getPublishedSourceReportCitySummary(store, city, stateCode, 6);
 
     return json({
       ok: true,
@@ -76,7 +66,7 @@ export async function GET(request: Request) {
       total,
       recent: recent.map((report) => ({
         id: report.id,
-        displayTitle: iceSourceReportDisplayTitle(report),
+        displayTitle: iceSourceReportCityLevelTitle(report),
         sourceName: report.source_name,
         sourceUrl: report.source_url,
         publishedAt: report.source_published_at ?? report.published_at,

@@ -1,14 +1,18 @@
 // @vitest-environment node
 
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { visitorCdnProvider, visitorReportPlace } from '@/lib/geo/visitor-place';
 import {
   cleanIceSourceReportCityName,
+  DEFAULT_ICE_SOURCE_REPORT_FILTERS,
+  hasIceSourceReportFilters,
   iceSourceReportArchiveHref,
+  iceSourceReportCityLevelTitle,
   iceSourceReportDisplayTitle,
   iceSourceReportExportHref,
+  iceSourceReportFilterParams,
   iceSourceReportPlaceLabel,
-  iceSourceReportTitleGeneralized,
   normalizeIceSourceReportCity,
   normalizeIceSourceReportQuery,
   parseIceSourceReportFilters,
@@ -36,7 +40,7 @@ describe('source report search filters', () => {
     expect(iceSourceReportPlaceLabel(null, null)).toBe('Location not stated');
   });
 
-  it('does not publish address-shaped source titles', () => {
+  it('keeps an address-shaped headline when it is a real source title', () => {
     expect(
       iceSourceReportDisplayTitle({
         title: 'Source report: 4087 Palm Beach Blvd Fort Myers FL 33916',
@@ -53,10 +57,10 @@ describe('source report search filters', () => {
         city: 'Los Angeles',
         state_code: 'CA',
       })
-    ).toBe('Source report · Detention in Los Angeles, CA');
+    ).toBe('230 S Alvarado St Los Angeles Ca 90057 At least one person detained');
   });
 
-  it('generalizes the title forms that bypassed the body matcher', () => {
+  it('keeps street-shaped titles for the location line to explain', () => {
     for (const title of [
       '123 Oak Terrace',
       '123 Main, Vista',
@@ -75,27 +79,48 @@ describe('source report search filters', () => {
           city: 'Vista',
           state_code: 'CA',
         })
-      ).toBe('Source report · Enforcement in Vista, CA');
+      ).toBe(title);
     }
   });
 
-  it('marks only address-shaped or generic titles as generalized', () => {
+  it('redacts contact details from a displayed source headline', () => {
     expect(
-      iceSourceReportTitleGeneralized({
-        title: '4087 Palm Beach Blvd Fort Myers FL 33916',
-        kind: 'enforcement',
-        city: 'Fort Myers',
-        state_code: 'FL',
-      })
-    ).toBe(true);
-    expect(
-      iceSourceReportTitleGeneralized({
-        title: 'ICE announces new field office guidance',
+      iceSourceReportDisplayTitle({
+        title: 'Call 916-555-1212 or email tipline@example.org for information',
         kind: 'other',
-        city: null,
-        state_code: null,
+        city: 'Vista',
+        state_code: 'CA',
       })
-    ).toBe(false);
+    ).toBe('Call [phone number withheld] or email [email withheld] for information');
+  });
+
+  it('keeps city-watch titles city-level and removes contacts', () => {
+    expect(
+      iceSourceReportCityLevelTitle({
+        title: '230 S Alvarado St Los Angeles Ca 90057 At least one person detained',
+        kind: 'enforcement',
+        city: 'Los Angeles',
+        state_code: 'CA',
+      })
+    ).toBe('Source report · Enforcement in Los Angeles, CA');
+
+    expect(
+      iceSourceReportCityLevelTitle({
+        title: '2500 block of Alvarado',
+        kind: 'enforcement',
+        city: 'Los Angeles',
+        state_code: 'CA',
+      })
+    ).toBe('Source report · Enforcement in Los Angeles, CA');
+
+    expect(
+      iceSourceReportCityLevelTitle({
+        title: 'Call 916-555-1212 for information',
+        kind: 'other',
+        city: 'Vista',
+        state_code: 'CA',
+      })
+    ).toBe('Call [phone number withheld] for information');
   });
 
   it('keeps a real source headline and supplies a safe fallback without a place', () => {
@@ -133,6 +158,45 @@ describe('source report search filters', () => {
     });
   });
 
+  it('reads repeated params and empty arrays without inventing a filter', () => {
+    expect(
+      parseIceSourceReportFilters({
+        q: ['Oakland', 'ignored'],
+        kind: ['detention', 'ignored'],
+        state: ['ca', 'ignored'],
+        city: ['Oakland', 'ignored'],
+      })
+    ).toEqual({
+      query: 'Oakland',
+      kind: 'detention',
+      stateCode: 'CA',
+      city: 'Oakland',
+    });
+
+    expect(parseIceSourceReportFilters({ q: [], kind: [], state: [], city: [] })).toEqual(
+      DEFAULT_ICE_SOURCE_REPORT_FILTERS
+    );
+  });
+
+  it('detects every active filter and omits empty query parameters', () => {
+    const empty = DEFAULT_ICE_SOURCE_REPORT_FILTERS;
+    expect(hasIceSourceReportFilters(empty)).toBe(false);
+    for (const filters of [
+      { ...empty, query: 'oakland' },
+      { ...empty, kind: 'detention' as const },
+      { ...empty, stateCode: 'CA' },
+      { ...empty, city: 'Oakland' },
+    ]) {
+      expect(hasIceSourceReportFilters(filters)).toBe(true);
+    }
+
+    expect(iceSourceReportFilterParams(empty).toString()).toBe('');
+    expect(iceSourceReportArchiveHref(empty)).toBe('/ice-alerts/web-reports');
+    expect(iceSourceReportExportHref('json', empty)).toBe(
+      '/api/ice-source-reports/export?format=json'
+    );
+  });
+
   it('round-trips filters into archive and export links', () => {
     const filters = parseIceSourceReportFilters({
       q: 'oakland',
@@ -146,6 +210,31 @@ describe('source report search filters', () => {
     );
     expect(iceSourceReportExportHref('xml', filters)).toBe(
       '/api/ice-source-reports/export?q=oakland&kind=enforcement&state=CA&city=Oakland&format=xml'
+    );
+  });
+});
+
+describe('source report title privacy invariants', () => {
+  it('never emits a phone or email in either title projection', () => {
+    const contact = fc.oneof(
+      fc.emailAddress(),
+      fc.stringMatching(/^[2-9]\d{2}[-. ]?[2-9]\d{2}[-. ]\d{4}$/),
+      fc.stringMatching(/^\+1 \(\d{3}\) \d{3}-\d{4}$/)
+    );
+
+    fc.assert(
+      fc.property(contact, fc.string({ maxLength: 30 }), (details, prose) => {
+        const title = `${prose} ${details} for information`;
+        const report = { title, kind: 'other' as const, city: 'Vista', state_code: 'CA' };
+        const shown = [iceSourceReportDisplayTitle(report), iceSourceReportCityLevelTitle(report)];
+
+        for (const value of shown) {
+          expect(value).not.toContain(details);
+          expect(value).not.toMatch(/[^\s@]+@[^\s@]+\.[a-z]{2,}/i);
+          expect(value).not.toMatch(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/);
+        }
+      }),
+      { numRuns: 100, seed: 20261203 }
     );
   });
 });

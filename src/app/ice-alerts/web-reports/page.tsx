@@ -20,7 +20,7 @@ import { pageMetadata } from '@/lib/metadata';
 export const metadata: Metadata = pageMetadata({
   title: 'Source-Attributed Web Reports | ICE Alert',
   description:
-    'Browse source-attributed reports from approved public web sources nationwide or near your location, with an inline summary, the original URL, source label, and publication time.',
+    'Browse source-attributed reports from approved public web sources nationwide or near your location, with the published incident location (exact street or city/state approximation), an inline summary, the original URL, source label, and publication time.',
   path: '/ice-alerts/web-reports',
   robots: { index: false, follow: false },
 });

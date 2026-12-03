@@ -1,5 +1,8 @@
 import { type IceSourceReportKind, iceSourceKindLabel } from './ice-crawl-types';
-import { containsStreetLevelLocation } from './ice-source-report-address';
+import {
+  redactSourceReportContacts,
+  sourceReportIncidentLocation,
+} from './ice-source-report-location-display';
 import { US_STATE_CODES } from './rapid-city-match';
 
 export type IceSourceReportKindFilter = 'all' | IceSourceReportKind;
@@ -66,15 +69,22 @@ export function iceSourceReportPlaceLabel(city: string | null, stateCode: string
   return cleanCity || stateCode || 'Location not stated';
 }
 
-// A title with any five-digit ZIP is generalized even when it is not a
-// California ZIP; the body policy handles the address itself.
-const ZIP_CODE_PATTERN = /\b\d{5}(?:-\d{4})?\b/;
+function iceSourceReportFallbackTitle(report: {
+  kind: IceSourceReportKind;
+  city: string | null;
+  state_code: string | null;
+}) {
+  const place =
+    report.city || report.state_code
+      ? iceSourceReportPlaceLabel(report.city, report.state_code)
+      : '';
+  return `Source report · ${iceSourceKindLabel(report.kind)}${place ? ` in ${place}` : ''}`;
+}
 
 /**
- * Source exporters often use a raw location string as the title. That string
- * can contain a street address or ZIP code even though this site publishes
- * city-level locations only. Keep a real headline when it is one, and replace
- * address-shaped or generic titles with a safe city-level label.
+ * Keep the publisher's headline, including an address-shaped one: the card's
+ * location line is the place to read the incident address. Only an empty or
+ * generic "Source report" label is replaced with the city-level fallback.
  */
 export function iceSourceReportDisplayTitle(report: {
   title: string;
@@ -83,34 +93,44 @@ export function iceSourceReportDisplayTitle(report: {
   state_code: string | null;
 }) {
   const title = report.title.normalize('NFKC').replace(/\s+/g, ' ').trim();
-  const place =
-    report.city || report.state_code
-      ? iceSourceReportPlaceLabel(report.city, report.state_code)
-      : '';
-  const fallback = `Source report · ${iceSourceKindLabel(report.kind)}${
-    place ? ` in ${place}` : ''
-  }`;
+  const fallback = iceSourceReportFallbackTitle(report);
 
-  if (!title) return fallback;
-  if (
-    /^source report\b/i.test(title) ||
-    containsStreetLevelLocation(title) ||
-    ZIP_CODE_PATTERN.test(title)
-  ) {
-    return fallback;
-  }
+  if (!title || /^source report\b/i.test(title)) return fallback;
 
-  return title.slice(0, 240);
+  return redactSourceReportContacts(title).slice(0, 240);
 }
 
-export function iceSourceReportTitleGeneralized(report: {
+/**
+ * City-watch metadata must stay city-level. A headline that contains an exact
+ * address or a street gets the same generic city fallback as a raw "Source
+ * report" label, while a contact-only headline is still redacted.
+ */
+export function iceSourceReportCityLevelTitle(report: {
   title: string;
   kind: IceSourceReportKind;
   city: string | null;
   state_code: string | null;
 }) {
   const title = report.title.normalize('NFKC').replace(/\s+/g, ' ').trim();
-  return title.length > 0 && iceSourceReportDisplayTitle(report) !== title;
+  const fallback = iceSourceReportFallbackTitle(report);
+
+  if (!title || /^source report\b/i.test(title)) return fallback;
+
+  const location = sourceReportIncidentLocation({
+    title,
+    city: report.city,
+    state_code: report.state_code,
+  });
+  const blockAddress = /\b\d{1,5}\s+(?:block|hundred block)\s+of\b|\b\d{5}(?:-\d{4})?\b/i;
+  if (
+    blockAddress.test(title) ||
+    location.precision === 'exact' ||
+    location.precision === 'street'
+  ) {
+    return fallback;
+  }
+
+  return redactSourceReportContacts(title).slice(0, 240);
 }
 
 export function normalizeIceSourceReportCity(value: unknown): string {

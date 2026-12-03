@@ -41,9 +41,11 @@ constraints authoritative.
 Source-report bodies are materialized at admission. Full articles and
 unreviewed feeds require a validated AI digest stored on the row; approved
 short-alert feeds keep the publisher's own summary (or a labeled excerpt).
-Public display applies the shared privacy projection — house numbers, street
-names and cross streets, ZIP codes, phone numbers and emails — and there is no
-on-demand refine route or read-time model call.
+Public display keeps the incident location the source published — the exact
+street address or intersection when present, otherwise the street name or
+city/state approximation — and redacts phone numbers and email addresses.
+Headlines are not generalized by address, and there is no on-demand refine
+route or read-time model call.
 
 The persisted queue is `ice_crawl_frontier`; the run history is
 `ice_crawl_ticks`. Nationwide discovery is separate: it queues candidates for

@@ -1,5 +1,5 @@
 import type { IceSourceReport } from '@/lib/ice-crawl-types';
-import { withholdStreetLevelDetails } from '@/lib/ice-source-report-address';
+import { redactSourceReportContacts } from '@/lib/ice-source-report-location-display';
 import {
   canRenderSourceSummary,
   MAX_INLINE_SOURCE_SUMMARY_CHARS,
@@ -25,7 +25,7 @@ export type SourceReportBodyInput = Pick<
 >;
 
 const PRIVACY =
-  'Street addresses, ZIP codes, and contact details are withheld; business names may remain as published.';
+  'The incident location is shown as published by the source; phone numbers and email addresses are withheld. Business names may remain as published.';
 const DIGEST_NOTE = `AI-generated digest grounded in the linked source. ${PRIVACY} It paraphrases the source and is not independently verified. Open the original for exact wording.`;
 const DISCOVERY_NOTE = `AI-generated summary from the discovery pipeline, grounded in the linked source at ingestion. ${PRIVACY} It is not independently verified. Open the original for exact wording.`;
 
@@ -47,7 +47,7 @@ function sourceExcerpt(value: string) {
 }
 
 function digestBody(value: string, note: string): SourceReportBody | null {
-  const text = withholdStreetLevelDetails(value);
+  const text = redactSourceReportContacts(value);
   if (meaningfulLength(text) < 8) return null;
   return { kind: 'digest', label: 'AI digest', note, text };
 }
@@ -72,8 +72,8 @@ function sourceNote(sourceName: string, excerpt: boolean) {
 /**
  * Decide what the reading panel shows. There is exactly one rule: a validated
  * AI digest when the backend has stored one, otherwise the approved short-alert
- * publisher's own text. Full-page extracts are never rendered, and an unknown
- * feed shows nothing until admission has stored a digest for it.
+ * publisher's own text. Phone numbers and emails are removed, while the
+ * published incident location is kept.
  *
  * Discovery rows are the exception to the copy check: their summary was
  * generated with `mode: 'refine'` and `rejectInvalidDigest` against the
@@ -101,7 +101,7 @@ export function sourceReportBody(report: SourceReportBodyInput): SourceReportBod
   const raw = normalizeSummaryText(report.text_content);
   if (!raw) return null;
 
-  const safe = withholdStreetLevelDetails(raw);
+  const safe = redactSourceReportContacts(raw);
   const excerpt = raw.length > MAX_INLINE_SOURCE_SUMMARY_CHARS;
   const text = excerpt ? sourceExcerpt(safe) : safe;
   if (meaningfulLength(text) < 8) return null;

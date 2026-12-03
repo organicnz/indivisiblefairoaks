@@ -1,21 +1,21 @@
-import { ArrowUpRight, FileText, ShieldQuestion, Sparkles } from 'lucide-react';
+import { ArrowUpRight, FileText, MapPin, ShieldQuestion, Sparkles } from 'lucide-react';
 import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import { CopyRegion } from '@/components/cms/CopyRegion';
 import { visitorReportPlace } from '@/lib/geo/visitor-place';
 import { type IceSourceReport, iceSourceKindLabel } from '@/lib/ice-crawl-types';
 import { sourceReportBody } from '@/lib/ice-source-report-display';
+import { sourceReportIncidentLocation } from '@/lib/ice-source-report-location-display';
 import { readWebReports } from '@/lib/ice-source-report-reader';
 import {
   iceSourceReportArchiveHref,
   iceSourceReportDisplayTitle,
   iceSourceReportPlaceLabel,
-  iceSourceReportTitleGeneralized,
 } from '@/lib/ice-source-report-search';
 
 function sourceDate(value: string | null) {
   if (!value) return 'date not stated';
-  return value.slice(0, 16).replace('T', ' ') + ' UTC';
+  return `${value.slice(0, 16).replace('T', ' ')} UTC`;
 }
 
 export async function WebReportsSection() {
@@ -42,13 +42,14 @@ export async function WebReportsSection() {
                   Source-attributed reports. Summaries and excerpts, not republished articles.
                 </h2>
                 <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-                  These are reports published by approved public sources. Short alerts show the
+                  These are reports published by approved public sources. Each card shows the
+                  location the source published: the exact street address or intersection when
+                  available, otherwise the street name or city and state. Short alerts show the
                   source&apos;s own summary, or a clearly labeled excerpt when the alert is long;
                   longer reports are condensed into an AI-refined digest when this site ingests
                   them, so there is no extra step to read one. Every entry keeps its original URL,
-                  source label, publication time, and retrieval time. Visible headlines are
-                  generalized to the city, and street addresses, ZIP codes, and contact details are
-                  withheld from summaries. Business names may remain as published. Summaries are not
+                  source label, publication time, and retrieval time. Phone numbers and email
+                  addresses are withheld. Business names may remain as published. Summaries are not
                   independently verified by this chapter, and the source&apos;s own terms may apply.
                   Open the original source for exact wording.
                 </p>
@@ -120,12 +121,12 @@ export async function WebReportsSection() {
 export function WebReportCard({ report }: { report: IceSourceReport }) {
   const place = iceSourceReportPlaceLabel(report.city, report.state_code);
   const displayTitle = iceSourceReportDisplayTitle(report);
-  const titleGeneralized = iceSourceReportTitleGeneralized(report);
   const rawSourceTitle = report.source_title?.normalize('NFKC').replace(/\s+/g, ' ').trim() ?? '';
   const safeSourceTitle = rawSourceTitle
     ? iceSourceReportDisplayTitle({ ...report, title: rawSourceTitle })
     : '';
   const showSourceTitle = Boolean(safeSourceTitle) && safeSourceTitle !== displayTitle;
+  const location = sourceReportIncidentLocation(report);
   const body = sourceReportBody(report);
 
   return (
@@ -153,22 +154,11 @@ export function WebReportCard({ report }: { report: IceSourceReport }) {
         <span className="font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
           {place}
         </span>
-        {titleGeneralized ? (
-          <span className="border border-accent-gold/60 bg-accent-gold/15 px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-foreground">
-            City-level headline
-          </span>
-        ) : null}
       </div>
 
       <h3 className="mt-3 font-display text-2xl font-semibold leading-tight tracking-[-0.03em]">
         {displayTitle}
       </h3>
-      {titleGeneralized ? (
-        <p className="mt-1 text-[9px] leading-relaxed text-muted-foreground">
-          The original headline may contain a street-level location, so the visible headline is
-          generalized. The original source remains available below.
-        </p>
-      ) : null}
       {showSourceTitle ? (
         <p className="mt-1 break-words font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
           Source page: {safeSourceTitle}
@@ -188,6 +178,32 @@ export function WebReportCard({ report }: { report: IceSourceReport }) {
         <span aria-hidden="true">/</span>
         <span>Retrieved {sourceDate(report.source_retrieved_at)}</span>
       </p>
+
+      <div
+        className="mt-3 flex items-start gap-2 border-l-2 border-accent/50 pl-3"
+        data-incident-location={location.precision}
+      >
+        <MapPin className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden="true" />
+        <div>
+          <p className="font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+            {location.precision === 'exact'
+              ? 'Exact location'
+              : location.precision === 'street'
+                ? 'Street location'
+                : location.approximate
+                  ? 'Approximate location'
+                  : 'Incident location'}
+          </p>
+          <p className="mt-0.5 text-sm font-semibold leading-snug text-foreground">
+            {location.exact ?? location.approximate ?? 'Location not stated'}
+          </p>
+          {location.exact && location.approximate && location.approximate !== location.exact ? (
+            <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">
+              Area: {location.approximate}
+            </p>
+          ) : null}
+        </div>
+      </div>
 
       {body ? (
         <div className="mt-3 border-l-2 border-border pl-3">

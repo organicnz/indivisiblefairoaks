@@ -993,8 +993,28 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     await expect(page.getByRole('link', { name: 'Browse CA reports' })).toBeVisible();
     await expect(page.locator('#web-reports article').first()).toHaveAttribute('data-place', /CA$/);
     await expect(page.locator('#web-reports article').first()).toContainText(
-      'A city-level report used by the browser suite.'
+      'A report used by the browser suite. ICE agents were seen at 123 Main St, Sacramento, CA.'
     );
+    const firstCard = page.locator('#web-reports article').first();
+    await expect(firstCard.locator('[data-incident-location]')).toHaveAttribute(
+      'data-incident-location',
+      'exact'
+    );
+    await expect(firstCard).toContainText('Exact location');
+    await expect(firstCard).toContainText('123 Main St');
+    await expect(firstCard).not.toContainText('[street address withheld]');
+    await expect(firstCard).not.toContainText('916-555-1212');
+    await expect(firstCard).not.toContainText('tipline@example.org');
+    await expect(firstCard).toContainText('[phone number withheld]');
+    await expect(firstCard).toContainText('[email withheld]');
+
+    const secondCard = page.locator('#web-reports article').nth(1);
+    await expect(secondCard.locator('[data-incident-location]')).toHaveAttribute(
+      'data-incident-location',
+      'street'
+    );
+    await expect(secondCard).toContainText('Street location');
+    await expect(secondCard).toContainText('Main Street');
     await expect(page.getByText('Read AI-refined summary')).toHaveCount(0);
   });
 
@@ -1006,6 +1026,20 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     // on-demand control must be absent whether the archive has rows or not.
     await expect(page.getByText('Read AI-refined summary')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Read AI-refined summary/i })).toHaveCount(0);
+  });
+
+  test('archive cards keep the contact boundary', async ({ page }) => {
+    await page.goto('/ice-alerts/web-reports');
+
+    const cards = page.locator('article[data-place]');
+    await expect(cards.first()).toBeVisible();
+    const first = cards.first();
+    await expect(first).toContainText('[phone number withheld]');
+    await expect(first).toContainText('[email withheld]');
+
+    const mainText = await page.locator('main').textContent();
+    expect(mainText).not.toContain('916-555-1212');
+    expect(mainText).not.toContain('tipline@example.org');
   });
 
   test('labels older reports instead of presenting them as active', async ({ page }) => {

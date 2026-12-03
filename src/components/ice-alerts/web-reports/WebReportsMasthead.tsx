@@ -27,12 +27,13 @@ export function WebReportsMasthead({ total, filtered }: WebReportsMastheadProps)
             Browse reports from approved public sources. Short alerts show the source&apos;s own
             summary, or a clearly labeled excerpt when the alert is long; longer reports are
             condensed into an AI-refined digest when this site ingests them, so the summary is
-            already in place when you open the page. The original URL, source label, publication
-            time, and retrieval time stay attached. Visible headlines are generalized to the city,
-            and street addresses, ZIP codes, and contact details are withheld from summaries.
-            Business names may remain as published. Browse the full national archive, or narrow it
-            to the nearest city with collected reports. Summaries are not independently verified by
-            this chapter, and the source&apos;s own terms may apply.
+            already in place when you open the page. Each card shows the location the source
+            published: the exact street address or intersection when available, otherwise the street
+            name or city and state. The original URL, source label, publication time, and retrieval
+            time stay attached. Phone numbers and email addresses are withheld. Business names may
+            remain as published. Browse the full national archive, or narrow it to the nearest city
+            with collected reports. Summaries are not independently verified by this chapter, and
+            the source&apos;s own terms may apply.
           </p>
         </div>
       </CopyRegion>

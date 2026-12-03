@@ -166,6 +166,17 @@ export default defineConfig({
         // behaviour difference between those and `Buffer.from` pinned by a
         // test rather than by a comment.
         'src/lib/base64.ts',
+        // The source-report location parser is a privacy boundary: it decides
+        // what street detail is published and strips phone numbers and emails
+        // before a card can render them. Its property tests live beside the
+        // example tests so a future regex change cannot silently weaken that
+        // boundary without moving the coverage number.
+        'src/lib/ice-source-report-location-display.ts',
+        // The title and body projections also enforce the contact boundary;
+        // measuring only the parser would leave two thirds of the boundary
+        // outside the gate.
+        'src/lib/ice-source-report-search.ts',
+        'src/lib/ice-source-report-display.ts',
         'src/lib/safe-redirect.ts',
         // The two step-up and settings surfaces. `settings.ts` imports
         // `mfa-guard.ts`, so a change to a guard branch moves this file's number
@@ -351,6 +362,47 @@ export default defineConfig({
           branches: 96,
           functions: 100,
           lines: 95,
+        },
+
+        /**
+         * The source-report location parser. It is a privacy boundary, not a
+         * formatter: the raw source title/body is searched for a street or
+         * intersection, and phone/email fragments are removed before matching
+         * so a phone tail cannot become a house number. The floors are the
+         * measured result of the focused suite plus its property tests; they
+         * exist so the file cannot disappear from the gate again.
+         */
+        'src/lib/ice-source-report-location-display.ts': {
+          statements: 97,
+          branches: 90,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * Title projection. It keeps an address-shaped publisher headline on
+         * the card but redacts contacts, and the city-watch variant replaces
+         * address-shaped headlines with a city-level fallback. The floor now
+         * covers the filter/parse surface as well: repeated and empty params,
+         * every active-filter arm, and the bare archive/export links.
+         */
+        'src/lib/ice-source-report-search.ts': {
+          statements: 98,
+          branches: 95,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * Body projection. A digest or approved feed summary is rendered only
+         * after contact redaction and the source-copy policy; the floors keep
+         * that display boundary visible even though the route itself is E2E.
+         */
+        'src/lib/ice-source-report-display.ts': {
+          statements: 93,
+          branches: 93,
+          functions: 100,
+          lines: 100,
         },
 
         /**

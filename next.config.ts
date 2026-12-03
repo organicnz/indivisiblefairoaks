@@ -340,6 +340,8 @@ const nextConfig: NextConfig = {
       ? {
           resolveAlias: {
             '@/lib/ice-source-report-reader': '@/lib/ice-source-report-e2e-fixture',
+            '@/components/ice-alerts/web-reports/web-reports-query':
+              '@/lib/ice-source-report-e2e-archive',
           },
         }
       : {}),

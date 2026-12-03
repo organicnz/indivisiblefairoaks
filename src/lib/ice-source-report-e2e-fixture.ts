@@ -45,16 +45,17 @@ function report(
   };
 }
 
-const E2E_SOURCE_REPORTS: IceSourceReport[] = [
+export const E2E_SOURCE_REPORTS: IceSourceReport[] = [
   report({
     id: 'e2e-source-report-ca-sacramento',
     source_name: 'Sacramento Community News',
     source_url: 'https://www.stopice.net/?alert=e2e-sacramento-enforcement',
-    source_title: 'Sacramento enforcement report',
+    source_title: 'Sacramento enforcement report — call 916-555-1212',
     source_published_at: '2026-12-01T12:00:00.000Z',
     source_retrieved_at: '2026-12-01T12:05:00.000Z',
-    title: 'Sacramento enforcement report',
-    text_content: 'A city-level report used by the browser suite.',
+    title: 'Sacramento enforcement report — call 916-555-1212',
+    text_content:
+      'A report used by the browser suite. ICE agents were seen at 123 Main St, Sacramento, CA. Call 916-555-1212 or email tipline@example.org.',
     city: 'Sacramento',
     state_code: 'CA',
     kind: 'enforcement',
@@ -68,7 +69,8 @@ const E2E_SOURCE_REPORTS: IceSourceReport[] = [
     source_published_at: '2026-12-01T11:00:00.000Z',
     source_retrieved_at: '2026-12-01T11:05:00.000Z',
     title: 'Oakland detention report',
-    text_content: 'A second California report used by the browser suite.',
+    text_content:
+      'A second California report used by the browser suite. ICE activity was reported near Main Street.',
     city: 'Oakland',
     state_code: 'CA',
     kind: 'detention',

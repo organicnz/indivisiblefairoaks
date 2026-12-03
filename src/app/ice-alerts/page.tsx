@@ -21,7 +21,7 @@ import { getIceHeatmapSnapshot } from '@/lib/queries/ice-heatmap';
 export const metadata: Metadata = pageMetadata({
   title: 'ICE Alert — National Rapid-Response Map',
   description:
-    'A nationwide rapid-response map of community-reported ICE activity from the Stop ICE Alerts Network, with city-level locations, source labels, and safety guidance. Includes a separate historical FOIA city-level baseline from the Deportation Data Project. This is not an emergency service.',
+    'A nationwide rapid-response map of community-reported ICE activity from the Stop ICE Alerts Network, with published incident locations, source labels, and safety guidance. Includes a separate historical FOIA city-level baseline from the Deportation Data Project. This is not an emergency service.',
   path: '/ice-alerts',
   robots: { index: false, follow: false },
 });

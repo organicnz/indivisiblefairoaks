@@ -74,8 +74,10 @@ export function PrivacyPolicyContent() {
         bypass logins or robots.txt. An AI filtering step may remove navigation menus, consent copy,
         footers, and feedback prompts; it does not rewrite the report&apos;s substantive wording.
         Only sources added by an authorized admin with a republishing-rights confirmation are
-        eligible. These reports are not independently verified by the chapter, and the source&apos;s
-        own terms and privacy policy apply to the original page.
+        eligible. A source report may show the incident location the publisher supplied, including
+        an exact street address or intersection, with the city and state as a fallback. Phone
+        numbers and email addresses are withheld. These reports are not independently verified by
+        the chapter, and the source&apos;s own terms and privacy policy apply to the original page.
       </p>
       <p>
         If you believe a public source report should be removed or corrected, email{' '}
