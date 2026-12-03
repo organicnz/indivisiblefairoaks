@@ -1,6 +1,6 @@
 {
-  "$comment": "Accepted data-points findings. Each entry records that a human reviewed the mismatch and chose a disposition: \"pending wiring\" (a seeded key whose screen wire-up is still to come), \"no matching UI\" (the string the seed names no longer exists) or \"superseded\" (a later key carries the copy). `acceptedUnread` and `acceptedUnseededReads` are keyed by data-point key; `acceptedMismatches` is keyed by `<key> @ <file> (<shape>)` with shape inline, jsx or map. The gate fails when a finding is not listed here AND when a listed entry is no longer a finding, so a fix must delete its own excuse. Regenerate with: bun scripts/check-data-points.mjs --update-baseline",
-  "updated": "2026-11-23",
+  "$comment": "Accepted data-points findings. Each entry records that a human reviewed the mismatch and chose a disposition: \"pending wiring\" (a seeded key whose screen wire-up is still to come), \"no matching UI\" (the string the seed names no longer exists), \"superseded\" (a later key carries the copy) or \"retired\" (the screen was removed; the historical seed row is retained). `acceptedUnread` and `acceptedUnseededReads` are keyed by data-point key; `acceptedMismatches` is keyed by `<key> @ <file> (<shape>)` with shape inline, jsx or map. The gate fails when a finding is not listed here AND when a listed entry is no longer a finding, so a fix must delete its own excuse. Regenerate with: bun scripts/check-data-points.mjs --update-baseline",
+  "updated": "2026-12-03",
   "acceptedUnread": {
     "about.join.body": "retired — the About join paragraph was removed in the phase 1 feedback pass; the row is kept but nothing renders it",
     "home.hero.btn_choir": "retired — the third hero CTA was removed in the phase 1 feedback pass",
@@ -190,6 +190,8 @@
     "home.gallery.filter.unity": "no matching UI — the compact home gallery no longer renders filters",
     "home.gallery.filter.witty": "no matching UI — the compact home gallery no longer renders filters",
     "home.gallery.intro": "no matching UI — the compact home gallery uses its section headline and photo captions",
+    "home.impact.postcards": "retired — issue #205 removed the postcard count from the homepage impact band; the historical seed row is retained",
+    "home.impact.postcards_label": "retired — issue #205 removed the postcard count from the homepage impact band; the historical seed row is retained",
     "home.gathering.eyebrow": "superseded — the gathering card reads home.gathering.badge",
     "news.empty.title": "no matching UI — the empty state renders news.empty.desc only",
     "product.cta.enquire": "no matching UI — obsolete ecommerce/store artifact decommissioned (#158)",

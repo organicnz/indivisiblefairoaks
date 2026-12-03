@@ -20,9 +20,9 @@ export function HomeHero({
       />
       <div className="relative mx-auto max-w-7xl px-4 pb-14 pt-10 sm:px-6 md:pb-20 md:pt-14 lg:px-8">
         <div className="grid grid-cols-1 items-end gap-12 lg:grid-cols-12 lg:gap-8">
-          {/* Left — copy & CTAs. Wrapped in a copy region so the chapter can
-              rewrite the headline, mission paragraph and metrics from the visual
-              editor; the JSX below is the fallback until they do. */}
+          {/* Left — copy & CTAs. The headline and mission paragraph sit in a
+              copy region so the chapter can rewrite them from the visual editor;
+              the JSX below is the fallback until they do. */}
           <div className="min-w-0 lg:col-span-7">
             <div>
               <div className="border-b border-foreground/20 pb-4">
@@ -96,8 +96,8 @@ export function HomeHero({
                 </Link>
               </div>
 
-              {/* Impact figures as a printed rule band, not four floating cards. */}
-              <div className="mt-12 grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-4">
+              {/* Impact figures as a printed rule band, not floating cards. */}
+              <div className="mt-12 grid grid-cols-1 gap-px border border-border bg-border sm:grid-cols-3">
                 <div className="min-w-0 bg-background p-3 sm:p-4">
                   <DataPoint
                     name="home.impact.neighbors"
@@ -114,24 +114,6 @@ export function HomeHero({
                     className="mt-2 block text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground"
                   >
                     Active Neighbors
-                  </DataPoint>
-                </div>
-                <div className="min-w-0 bg-background p-3 sm:p-4">
-                  <DataPoint
-                    name="home.impact.postcards"
-                    as="div"
-                    initialData={dataPoints}
-                    className="font-display text-3xl font-semibold leading-none tracking-[-0.03em] text-foreground"
-                  >
-                    4,200+
-                  </DataPoint>
-                  <DataPoint
-                    name="home.impact.postcards_label"
-                    as="div"
-                    initialData={dataPoints}
-                    className="mt-2 block text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground"
-                  >
-                    Postcards Written
                   </DataPoint>
                 </div>
                 <div className="min-w-0 bg-background p-3 sm:p-4">
