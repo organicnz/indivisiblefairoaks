@@ -317,6 +317,10 @@ describe('source report contact redaction', () => {
     );
   });
 
+  it('redacts an email before a phone-shaped local part can split it', () => {
+    expect(redactSourceReportContacts('916-555-1212@example.org')).toBe('[email withheld]');
+  });
+
   it('redacts typographic dashes and non-breaking separators', () => {
     for (const phone of CONTACT_PHONES) {
       const redacted = redactSourceReportContacts(`Call ${phone} for information`);

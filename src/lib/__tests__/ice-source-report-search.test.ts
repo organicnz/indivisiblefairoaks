@@ -4,8 +4,8 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { contactArb, containsRawContact } from '@/lib/__tests__/fixtures/ice-source-report-contact';
 import { visitorCdnProvider, visitorReportPlace } from '@/lib/geo/visitor-place';
+import { sourceReportPlace } from '@/lib/ice-source-report-location-display';
 import {
-  cleanIceSourceReportCityName,
   DEFAULT_ICE_SOURCE_REPORT_FILTERS,
   hasIceSourceReportFilters,
   iceSourceReportArchiveHref,
@@ -34,8 +34,8 @@ describe('source report search filters', () => {
   });
 
   it('cleans punctuation that leaks into a displayed city label', () => {
-    expect(cleanIceSourceReportCityName('New York-')).toBe('New York');
-    expect(cleanIceSourceReportCityName("Dallas'")).toBe('Dallas');
+    expect(sourceReportPlace('New York-', 'NY')).toBe('New York, NY');
+    expect(sourceReportPlace("Dallas'", null)).toBe('Dallas');
     expect(iceSourceReportPlaceLabel('New York-', 'NY')).toBe('New York, NY');
     expect(iceSourceReportPlaceLabel(null, 'CA')).toBe('CA');
     expect(iceSourceReportPlaceLabel(null, null)).toBe('Location not stated');

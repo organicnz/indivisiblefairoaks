@@ -55,6 +55,34 @@ describe('source report XML export', () => {
     expect(xml).toContain('<filter name="city">Sacramento</filter>');
   });
 
+  it('withholds contacts from every exported free-text field', () => {
+    const xml = serializeIceSourceReportsXml(
+      [
+        {
+          ...REPORT,
+          source_name: 'News desk 916–555–1212 tipline@example.org',
+          source_title: 'Report 916‑555‑1212',
+          title: 'Call 916—555—1212',
+          text_content: 'Call 916-555-1212 or email tipline@example.org.',
+          refined_text: 'Digest 916-555-1212',
+          city: 'Vista 916-555-1212',
+          summary: 'Summary tipline@example.org',
+        },
+      ],
+      {
+        generatedAt: '2026-11-16T20:00:00.000Z',
+        filters: { query: '', kind: 'all', stateCode: '', city: '' },
+      }
+    );
+
+    expect(xml).toContain('[phone number withheld]');
+    expect(xml).toContain('[email withheld]');
+    expect(xml).not.toContain('916–555–1212');
+    expect(xml).not.toContain('916‑555‑1212');
+    expect(xml).not.toContain('916—555—1212');
+    expect(xml).not.toContain('tipline@example.org');
+  });
+
   it('emits empty optional elements instead of dropping fields', () => {
     const xml = serializeIceSourceReportsXml([{ ...REPORT, source_title: null, city: null }], {
       generatedAt: '2026-11-16T20:00:00.000Z',

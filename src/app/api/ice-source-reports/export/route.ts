@@ -6,6 +6,7 @@ import {
 } from '@/lib/ice-crawl-store';
 import type { IceSourceReport } from '@/lib/ice-crawl-types';
 import { serializeIceSourceReportsXml } from '@/lib/ice-source-report-export';
+import { contactSafeSourceReport } from '@/lib/ice-source-report-location-display';
 import { parseIceSourceReportFilters } from '@/lib/ice-source-report-search';
 
 export const maxDuration = 60;
@@ -62,12 +63,7 @@ export async function GET(request: Request) {
 
     const reports: IceSourceReport[] = [];
     for (let offset = 0; offset < total; offset += CHUNK_SIZE) {
-      const chunk = await getPublishedSourceReports(
-        store,
-        CHUNK_SIZE,
-        offset,
-        filters
-      );
+      const chunk = await getPublishedSourceReports(store, CHUNK_SIZE, offset, filters);
       if (chunk.length === 0) break;
       reports.push(...chunk);
     }
@@ -92,7 +88,7 @@ export async function GET(request: Request) {
             filters,
             attribution:
               'Source text remains attributed to its original publisher. Reports are not independently verified by Indivisible Fair Oaks-Carmichael. Do not use this data to identify, locate, or harass any person.',
-            reports,
+            reports: reports.map(contactSafeSourceReport),
           },
           null,
           2
@@ -107,16 +103,13 @@ export async function GET(request: Request) {
       );
     }
 
-    return new NextResponse(
-      serializeIceSourceReportsXml(reports, { generatedAt, filters }),
-      {
-        status: 200,
-        headers: {
-          ...headers,
-          'Content-Type': 'application/xml; charset=utf-8',
-        },
-      }
-    );
+    return new NextResponse(serializeIceSourceReportsXml(reports, { generatedAt, filters }), {
+      status: 200,
+      headers: {
+        ...headers,
+        'Content-Type': 'application/xml; charset=utf-8',
+      },
+    });
   } catch {
     return errorJson(
       500,

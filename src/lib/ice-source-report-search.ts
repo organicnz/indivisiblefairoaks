@@ -56,14 +56,6 @@ export function normalizeIceSourceReportQuery(value: unknown): string {
     .trim();
 }
 
-export function cleanIceSourceReportCityName(value: string): string {
-  return value
-    .normalize('NFKC')
-    .replace(/^[\s\-–—'.,]+/u, '')
-    .replace(/[\s\-–—'.,]+$/u, '')
-    .trim();
-}
-
 export { sourceReportPlaceLabel as iceSourceReportPlaceLabel };
 
 function iceSourceReportFallbackTitle(report: {

@@ -4,6 +4,7 @@ import {
   getPublishedSourceReportCount,
   getPublishedSourceReports,
 } from '@/lib/ice-crawl-store';
+import { contactSafeSourceReport } from '@/lib/ice-source-report-location-display';
 import { parseIceSourceReportFilters } from '@/lib/ice-source-report-search';
 
 export const maxDuration = 30;
@@ -58,12 +59,7 @@ export async function GET(request: Request) {
     const page = Math.min(requestedPage, totalPages);
     const reports =
       total > 0
-        ? await getPublishedSourceReports(
-            store,
-            perPage,
-            (page - 1) * perPage,
-            filters
-          )
+        ? await getPublishedSourceReports(store, perPage, (page - 1) * perPage, filters)
         : [];
 
     return json({
@@ -77,7 +73,7 @@ export async function GET(request: Request) {
       filters,
       attribution:
         'Source text remains attributed to its original publisher. Reports are not independently verified by Indivisible Fair Oaks-Carmichael. Do not use this data to identify, locate, or harass any person.',
-      reports,
+      reports: reports.map(contactSafeSourceReport),
     });
   } catch {
     return json(

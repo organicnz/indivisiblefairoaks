@@ -4,6 +4,8 @@
  * city/state wins. The AI digest is never a location source.
  */
 
+import type { IceSourceReport } from './ice-crawl-types';
+
 const STREET_SUFFIX =
   '(?:\\b(?:Street|St\\.?|Avenue|Ave\\.?|Road|Rd\\.?|Boulevard|Blvd\\.?|Lane|Ln\\.?|Drive|Dr\\.?|Court|Ct\\.?|Way|Place|Pl\\.?|Terrace|Ter\\.?|Trail|Trl\\.?|Circle|Cir\\.?|Parkway|Pkwy\\.?|Square|Sq\\.?|Highway|Hwy\\.?))';
 
@@ -73,7 +75,10 @@ export type SourceReportLocation = {
 };
 
 function replaceContacts(value: string, phone: string, email: string) {
-  return value.replace(PHONE_NUMBER, phone).replace(EMAIL_ADDRESS, email);
+  // Email first: a numeric local part (916-555-1212@example.org) otherwise
+  // loses its phone-shaped prefix before the email matcher sees the whole
+  // address, leaving a malformed placeholder behind.
+  return value.replace(EMAIL_ADDRESS, email).replace(PHONE_NUMBER, phone);
 }
 
 function removeContacts(value: string) {
@@ -182,6 +187,26 @@ export function sourceReportPlace(
 
 export function sourceReportPlaceLabel(city: string | null, stateCode: string | null): string {
   return sourceReportPlace(city, stateCode) ?? 'Location not stated';
+}
+
+/**
+ * The public API and export surfaces are the same publication boundary as the
+ * card. Keep every free-text field, not only the title/body, free of contacts.
+ */
+export function contactSafeSourceReport(report: IceSourceReport): IceSourceReport {
+  const safe = (value: string | null) =>
+    value === null ? null : redactSourceReportContacts(value);
+  return {
+    ...report,
+    source_name: redactSourceReportContacts(report.source_name),
+    source_title: safe(report.source_title),
+    title: redactSourceReportContacts(report.title),
+    text_content: redactSourceReportContacts(report.text_content),
+    refined_text: safe(report.refined_text),
+    city: safe(report.city),
+    state_code: safe(report.state_code),
+    summary: safe(report.summary),
+  };
 }
 
 /** Resolution order: source title, title, body; never the AI digest. */

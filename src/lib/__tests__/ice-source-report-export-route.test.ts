@@ -21,13 +21,16 @@ const PAST = '2020-01-01T00:00:00.000Z';
 function row(index: number) {
   return {
     id: `export-${String(index).padStart(4, '0')}`,
-    source_name: 'Example News',
+    source_name: index === 0 ? 'Example News 916–555–1212' : 'Example News',
     source_url: 'https://example.com/ice',
     source_title: null,
     source_published_at: null,
     source_retrieved_at: PAST,
     title: `Report ${index}`,
-    text_content: 'A source-attributed report about ICE enforcement activity.',
+    text_content:
+      index === 0
+        ? 'A source-attributed report. Call 916–555–1212 or email tipline@example.org.'
+        : 'A source-attributed report about ICE enforcement activity.',
     city: 'Sacramento',
     state_code: 'CA',
     kind: 'enforcement',
@@ -65,5 +68,10 @@ describe('GET /api/ice-source-reports/export', () => {
     expect(body.reports).toHaveLength(1005);
     expect(body.reports[0]?.id).toBe('export-0000');
     expect(body.reports[1004]?.id).toBe('export-1004');
+    const serialized = JSON.stringify(body);
+    expect(serialized).not.toContain('916–555–1212');
+    expect(serialized).not.toContain('tipline@example.org');
+    expect(serialized).toContain('[phone number withheld]');
+    expect(serialized).toContain('[email withheld]');
   });
 });
