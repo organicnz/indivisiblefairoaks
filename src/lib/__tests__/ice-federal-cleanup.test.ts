@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   clearFederalLaneFromRapidPayload,
@@ -8,6 +8,7 @@ import {
   isRetiredFederalCopyKey,
   planFederalIceCleanup,
   RETIRED_FEDERAL_COPY_KEYS,
+  rapidPayloadHasFederalLane,
   scrubFederalFeedCopy,
 } from '@/lib/ice-federal-cleanup';
 
@@ -154,6 +155,13 @@ describe('federal ICE database cleanup plan', () => {
 });
 
 describe('federal lane cache cleanup', () => {
+  it('detects only a real federal lane, not an already-clean payload', () => {
+    expect(rapidPayloadHasFederalLane({ alerts: [], community: { status: 'ok' } })).toBe(false);
+    expect(rapidPayloadHasFederalLane({ officialReleases: [] })).toBe(false);
+    expect(rapidPayloadHasFederalLane({ officialReleases: [{ id: 'official-1' }] })).toBe(true);
+    expect(rapidPayloadHasFederalLane({ official: { itemCount: 0 } })).toBe(true);
+  });
+
   it('clears only the federal fields and keeps community state', () => {
     const payload = {
       alerts: [{ id: 'a1' }],
@@ -190,23 +198,38 @@ describe('federal feed copy cleanup', () => {
       ),
       'utf8'
     );
-    const migrationDir = new URL('../../../supabase/migrations/', import.meta.url);
-    const allMigrations = readdirSync(migrationDir)
-      .filter((file) => file.endsWith('.sql'))
-      .map((file) => readFileSync(new URL(file, migrationDir), 'utf8'))
-      .join('\n');
+    const retirementMigration = readFileSync(
+      new URL(
+        '../../../supabase/migrations/20261203120000_remove_retired_official_feed_copy.sql',
+        import.meta.url
+      ),
+      'utf8'
+    );
 
     expect(migration).toContain(FEDERAL_LANE_CLEARED.note);
     expect(migration).toContain('"officialReleases": []');
     expect(migration).toContain('Community feed');
-    for (const key of RETIRED_FEDERAL_COPY_KEYS) expect(allMigrations).toContain(key);
+    expect(retirementMigration).toMatch(/delete from public\.data_points/i);
+    for (const key of RETIRED_FEDERAL_COPY_KEYS) {
+      expect(retirementMigration).toContain(key);
+    }
   });
 
-  it('identifies the six retired official-section labels', () => {
-    expect(RETIRED_FEDERAL_COPY_KEYS).toHaveLength(6);
+  it('identifies every retired official-section label and prefix', () => {
+    expect([...RETIRED_FEDERAL_COPY_KEYS]).toEqual([
+      'ice.feed.official.badge',
+      'ice.feed.official.link',
+      'ice.feed.empty.official.title',
+      'ice.feed.empty.official.body',
+      'ice.rapid.sources.official.body',
+      'ice.rapid.sources.official.link',
+    ]);
     for (const key of RETIRED_FEDERAL_COPY_KEYS) {
       expect(isRetiredFederalCopyKey(key)).toBe(true);
     }
+    expect(isRetiredFederalCopyKey('ice.feed.official.future-label')).toBe(true);
+    expect(isRetiredFederalCopyKey('ice.feed.empty.official.future-label')).toBe(true);
+    expect(isRetiredFederalCopyKey('ice.rapid.sources.official.future-label')).toBe(true);
     expect(isRetiredFederalCopyKey('ice.header.descriptor')).toBe(false);
   });
 

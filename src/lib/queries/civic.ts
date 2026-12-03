@@ -107,6 +107,20 @@ export interface DataPointRow {
   label: string;
 }
 
+/** One public projection owns the retired-lane policy for every page read. */
+function projectPublicDataPoints(
+  rows: readonly Pick<DataPointRow, 'key' | 'value'>[]
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const row of rows) {
+    // Defense in depth: a stale cache entry or a database that has not run
+    // the retire migration must never ship official-release copy again.
+    if (isRetiredFederalCopyKey(row.key)) continue;
+    map[row.key] = row.value;
+  }
+  return map;
+}
+
 /**
  * Data points are the root layout's blocking read: every page waits for this
  * query before it can stream `<main>`. Supabase's client has no default request
@@ -328,15 +342,7 @@ export async function getDataPoints(group?: string): Promise<Record<string, stri
       query = query.eq('group_name', group);
     }
     const { data } = await query.abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
-    const rows = (data ?? []) as DataPointRow[];
-    const map: Record<string, string> = {};
-    for (const r of rows) {
-      // Defense in depth: a stale cache entry or a database that has not run
-      // the retire migration must never ship official-release copy again.
-      if (isRetiredFederalCopyKey(r.key)) continue;
-      map[r.key] = r.value;
-    }
-    return map;
+    return projectPublicDataPoints((data ?? []) as DataPointRow[]);
   } catch {
     return {};
   }
@@ -355,12 +361,7 @@ export async function getDataPointsForKeys(
       .select('key, value')
       .in('key', [...keys].sort())
       .abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
-    const map: Record<string, string> = {};
-    for (const row of (data ?? []) as Pick<DataPointRow, 'key' | 'value'>[]) {
-      if (isRetiredFederalCopyKey(row.key)) continue;
-      map[row.key] = row.value;
-    }
-    return map;
+    return projectPublicDataPoints((data ?? []) as Pick<DataPointRow, 'key' | 'value'>[]);
   } catch {
     return {};
   }
@@ -379,12 +380,7 @@ export async function getDataPointsForGroups(
       .select('key, value')
       .in('group_name', [...groups].sort())
       .abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
-    const map: Record<string, string> = {};
-    for (const row of (data ?? []) as Pick<DataPointRow, 'key' | 'value'>[]) {
-      if (isRetiredFederalCopyKey(row.key)) continue;
-      map[row.key] = row.value;
-    }
-    return map;
+    return projectPublicDataPoints((data ?? []) as Pick<DataPointRow, 'key' | 'value'>[]);
   } catch {
     return {};
   }

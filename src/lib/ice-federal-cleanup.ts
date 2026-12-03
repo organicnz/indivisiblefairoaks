@@ -1,5 +1,11 @@
 import { DISCOVERY_SOURCE_URL } from '@/lib/ice-crawl-constants';
-import { isFederalNewsroomUrl } from '../../supabase/functions/_shared/ice-source-policy';
+import {
+  isFederalNewsroomUrl,
+  isRetiredFederalCopyKey,
+  RETIRED_FEDERAL_COPY_KEYS,
+} from '../../supabase/functions/_shared/ice-source-policy';
+
+export { isRetiredFederalCopyKey, RETIRED_FEDERAL_COPY_KEYS };
 
 /**
  * A source row that can be safely deleted by the one-off federal cleanup.
@@ -127,18 +133,11 @@ export const FEDERAL_FEED_COPY_KEYS = [
   'ice.feed.footer',
 ] as const;
 
-/** Seeded labels for the removed official section; delete the rows outright. */
-export const RETIRED_FEDERAL_COPY_KEYS = [
-  'ice.feed.official.badge',
-  'ice.feed.official.link',
-  'ice.feed.empty.official.title',
-  'ice.feed.empty.official.body',
-  'ice.rapid.sources.official.body',
-  'ice.rapid.sources.official.link',
-] as const;
-
-export function isRetiredFederalCopyKey(key: string): boolean {
-  return (RETIRED_FEDERAL_COPY_KEYS as readonly string[]).includes(key);
+/** True when the persisted rapid cache still carries any federal-lane data. */
+export function rapidPayloadHasFederalLane(payload: Record<string, unknown>): boolean {
+  const releases = payload.officialReleases;
+  if (releases !== undefined && (!Array.isArray(releases) || releases.length > 0)) return true;
+  return payload.official !== undefined;
 }
 
 /**

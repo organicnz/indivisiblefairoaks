@@ -20,6 +20,34 @@ export const FEDERAL_NEWSROOM_URL_REGEX =
 
 export const FEDERAL_SOURCE_BLOCK_MESSAGE = 'Federal newsroom sources are excluded.';
 
+/**
+ * Copy families for the retired official-release lane. These are prefixes, not
+ * only exact keys, so a database that predates the retire migration cannot
+ * expose a new label in one of these families through any public read.
+ */
+export const RETIRED_OFFICIAL_COPY_PREFIXES = [
+  'ice.feed.official.',
+  'ice.feed.empty.official.',
+  'ice.rapid.sources.official.',
+] as const;
+
+/** Exact seeded labels removed by the federal cleanup and retirement migration. */
+export const RETIRED_FEDERAL_COPY_KEYS = [
+  'ice.feed.official.badge',
+  'ice.feed.official.link',
+  'ice.feed.empty.official.title',
+  'ice.feed.empty.official.body',
+  'ice.rapid.sources.official.body',
+  'ice.rapid.sources.official.link',
+] as const;
+
+export function isRetiredFederalCopyKey(key: string): boolean {
+  return (
+    (RETIRED_FEDERAL_COPY_KEYS as readonly string[]).includes(key) ||
+    RETIRED_OFFICIAL_COPY_PREFIXES.some((prefix) => key.startsWith(prefix))
+  );
+}
+
 export function isFederalNewsroomUrl(raw: string | URL): boolean {
   try {
     const host = new URL(raw).hostname.toLowerCase().replace(/\.$/, '');

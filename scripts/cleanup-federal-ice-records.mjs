@@ -28,6 +28,7 @@ import {
   FEDERAL_FEED_COPY_KEYS,
   isRetiredFederalCopyKey,
   planFederalIceCleanup,
+  rapidPayloadHasFederalLane,
   RETIRED_FEDERAL_COPY_KEYS,
   scrubFederalFeedCopy,
 } from '../src/lib/ice-federal-cleanup.ts';
@@ -167,7 +168,7 @@ async function main() {
     finalPlan.sources.map((source) => source.id)
   );
 
-  if (cache && cacheHasFederalLane(cache.payload)) {
+  if (cache && rapidPayloadHasFederalLane(cache.payload)) {
     const cleaned = clearFederalLaneFromRapidPayload(cache.payload);
     const { error } = await store
       .from('ice_rapid_feed_cache')
@@ -344,7 +345,11 @@ function printPlan(plan, cache, dataPoints) {
   }
   console.log(
     `\nRapid cache: ${
-      cache ? (cacheHasFederalLane(cache.payload) ? 'federal lane present' : 'already clean') : 'no row'
+      cache
+        ? rapidPayloadHasFederalLane(cache.payload)
+          ? 'federal lane present'
+          : 'already clean'
+        : 'no row'
     }`
   );
   const copyChanges = dataPoints
@@ -378,12 +383,6 @@ async function setSourcesEnabled(ids, enabled) {
   if (ids.length === 0) return;
   const { error } = await store.from('ice_crawl_sources').update({ enabled }).in('id', ids);
   if (error) throw new Error(`source quiesce: ${error.message}`);
-}
-
-function cacheHasFederalLane(payload) {
-  const releases = payload.officialReleases;
-  if (releases !== undefined && (!Array.isArray(releases) || releases.length > 0)) return true;
-  return payload.official !== undefined;
 }
 
 function sleep(milliseconds) {

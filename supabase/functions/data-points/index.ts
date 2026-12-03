@@ -1,5 +1,6 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { isRetiredFederalCopyKey } from '../_shared/ice-source-policy.ts'
 
 // ---------------------------------------------------------------------------
 // Data Points Edge Function — Supabase Single Source of Truth API
@@ -117,7 +118,11 @@ Deno.serve(async (req: Request) => {
         )
       }
 
-      const rows = (data ?? []) as DataPointRow[]
+      // A direct anon-key caller reaches this endpoint without the Next API's
+      // projection. Apply the same retire policy at the source boundary.
+      const rows = ((data ?? []) as DataPointRow[]).filter(
+        (row) => !isRetiredFederalCopyKey(row.key),
+      )
       const dataPoints: Record<string, string> = {}
       for (const row of rows) {
         dataPoints[row.key] = row.value
