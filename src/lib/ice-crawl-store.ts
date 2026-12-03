@@ -104,6 +104,8 @@ export type IceSourceReportInput = {
   rights_status?: 'confirmed' | 'unconfirmed';
   summary?: string | null;
   discovery_id?: string | null;
+  refined_text?: string | null;
+  refined_at?: string | null;
 };
 
 export type IceCrawlDiscoveryTriageRow = {
@@ -118,17 +120,7 @@ export type IceCrawlDiscoveryTriageRow = {
 
 export type IceCrawlDiscoveryOrder = 'oldest' | 'confidence';
 
-export type IceSourceReportRefinementRow = Pick<
-  IceSourceReport,
-  'id' | 'source_url' | 'source_title' | 'title' | 'text_content' | 'refined_text' | 'refined_at'
->;
-
 type IceSourceReportRow = IceSourceReport & {
-  page_id: string | null;
-  source_id: string;
-};
-
-type IceSourceReportRefinementReadRow = IceSourceReportRefinementRow & {
   page_id: string | null;
   source_id: string;
 };
@@ -1336,43 +1328,6 @@ export async function getPublishedSourceReportCitySummary(
     total: ids.length,
     recent,
   };
-}
-
-export async function getSourceReportForRefinement(
-  store: IceCrawlStore,
-  id: string
-): Promise<IceSourceReportRefinementRow | null> {
-  const query = store
-    .from('ice_source_reports')
-    .select(
-      'id, source_url, source_title, title, text_content, refined_text, refined_at, page_id, source_id'
-    )
-    .eq('id', id)
-    .lte('published_at', new Date().toISOString())
-    .eq('rights_status', 'confirmed')
-    .eq('publication_status', 'published');
-  const { data, error } = await excludeFederalSourceUrls(query).maybeSingle();
-  if (error) throw new Error(`source report refinement read failed: ${error.message}`);
-  if (!data) return null;
-
-  const exclusions = await getFederalProvenanceExclusions(store);
-  if (isFederalProvenanceRow(data, exclusions)) return null;
-  return data as IceSourceReportRefinementReadRow;
-}
-
-export async function saveSourceReportRefinement(
-  store: IceCrawlStore,
-  id: string,
-  text: string,
-  refinedAt: string
-): Promise<boolean> {
-  const { data, error } = await store
-    .from('ice_source_reports')
-    .update({ refined_text: text, refined_at: refinedAt })
-    .eq('id', id)
-    .select('id');
-  if (error) throw new Error(`source report refinement write failed: ${error.message}`);
-  return (data?.length ?? 0) > 0;
 }
 
 function toPublicSourceReport(row: IceSourceReport): IceSourceReport {

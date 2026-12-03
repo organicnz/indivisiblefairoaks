@@ -992,6 +992,20 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     ).toBeVisible();
     await expect(page.getByRole('link', { name: 'Browse CA reports' })).toBeVisible();
     await expect(page.locator('#web-reports article').first()).toHaveAttribute('data-place', /CA$/);
+    await expect(page.locator('#web-reports article').first()).toContainText(
+      'A city-level report used by the browser suite.'
+    );
+    await expect(page.getByText('Read AI-refined summary')).toHaveCount(0);
+  });
+
+  test('has no on-demand refine control on the archive page', async ({ page }) => {
+    await page.goto('/ice-alerts/web-reports');
+
+    // The archive page reads the live store rather than the deterministic
+    // fixture, so its bodies are covered by the HTTP smoke check. The removed
+    // on-demand control must be absent whether the archive has rows or not.
+    await expect(page.getByText('Read AI-refined summary')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Read AI-refined summary/i })).toHaveCount(0);
   });
 
   test('labels older reports instead of presenting them as active', async ({ page }) => {

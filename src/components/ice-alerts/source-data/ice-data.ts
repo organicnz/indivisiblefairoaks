@@ -23,8 +23,9 @@ export const FIELDS = [
   ['source_retrieved_at', 'When this chapter retrieved the source text.'],
   ['title', 'The report headline derived from the source.'],
   ['text_content', 'The attributed readable source extract. Original wording is preserved.'],
-  ['refined_text', 'The cached AI-refined digest shown by the reading panel, when generated.'],
-  ['refined_at', 'When the cached digest was generated.'],
+  ['refined_text', 'The AI digest generated at ingestion for a crawled report.'],
+  ['refined_at', 'When the crawled report digest was generated.'],
+  ['summary', 'The discovery pipeline AI summary, when available.'],
   ['city', 'City or named area, when the source states one.'],
   ['state_code', 'Two-letter U.S. state code, when available.'],
   ['kind', 'enforcement, detention, checkpoint, or other.'],
@@ -63,7 +64,8 @@ export function statusLabel(value: string | null) {
 }
 
 export function statusClass(value: string | null) {
-  if (value === 'ok') return 'border-primary/35 bg-primary/10 text-primary dark:text-primary-on-dark';
+  if (value === 'ok')
+    return 'border-primary/35 bg-primary/10 text-primary dark:text-primary-on-dark';
   if (value === 'partial') return 'border-accent-gold/60 bg-accent-gold/15 text-foreground';
   if (value === 'error' || value === 'blocked') {
     return 'border-accent/40 bg-accent/10 text-accent';

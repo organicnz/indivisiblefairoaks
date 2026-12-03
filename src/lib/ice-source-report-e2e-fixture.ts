@@ -49,7 +49,7 @@ const E2E_SOURCE_REPORTS: IceSourceReport[] = [
   report({
     id: 'e2e-source-report-ca-sacramento',
     source_name: 'Sacramento Community News',
-    source_url: 'https://example.org/e2e/sacramento-enforcement',
+    source_url: 'https://www.stopice.net/?alert=e2e-sacramento-enforcement',
     source_title: 'Sacramento enforcement report',
     source_published_at: '2026-12-01T12:00:00.000Z',
     source_retrieved_at: '2026-12-01T12:05:00.000Z',
@@ -63,7 +63,7 @@ const E2E_SOURCE_REPORTS: IceSourceReport[] = [
   report({
     id: 'e2e-source-report-ca-oakland',
     source_name: 'Oakland Community News',
-    source_url: 'https://example.org/e2e/oakland-detention',
+    source_url: 'https://www.stopice.net/?alert=e2e-oakland-detention',
     source_title: 'Oakland detention report',
     source_published_at: '2026-12-01T11:00:00.000Z',
     source_retrieved_at: '2026-12-01T11:05:00.000Z',
@@ -77,7 +77,7 @@ const E2E_SOURCE_REPORTS: IceSourceReport[] = [
   report({
     id: 'e2e-source-report-il-chicago',
     source_name: 'Chicago Community News',
-    source_url: 'https://example.org/e2e/chicago-checkpoint',
+    source_url: 'https://www.stopice.net/?alert=e2e-chicago-checkpoint',
     source_title: 'Chicago checkpoint report',
     source_published_at: '2026-12-01T10:00:00.000Z',
     source_retrieved_at: '2026-12-01T10:05:00.000Z',

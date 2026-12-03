@@ -62,9 +62,11 @@ import type { IceCrawlSource, IceCrawlSummary, IceSourceReportKind } from '@/lib
 import {
   cleanSourceTextFallback,
   isLikelySourceReport,
+  refineSourceReportWithAi,
   refineSourceTextWithAi,
   shouldRefineSourceText,
 } from '@/lib/ice-source-refine';
+import { needsSourceReportDigest } from '@/lib/ice-source-report-policy';
 import { US_STATE_CODES } from '@/lib/rapid-city-match';
 import {
   FEDERAL_SOURCE_BLOCK_MESSAGE,
@@ -83,6 +85,12 @@ const FETCH_RETRY_BASE_MS = 500;
 const FETCH_RETRY_MAX_MS = 4_000;
 const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const AI_TIMEOUT_MS = 30_000;
+// A digest is prepared at admission so the reading panel never calls the model.
+// It runs inside the same bounded tick as page extraction, so it gets a shorter
+// ceiling and a per-page cap; a skipped digest leaves the card without a body
+// rather than risking the crawl's function window.
+const DIGEST_TIMEOUT_MS = 20_000;
+const MAX_DIGESTS_PER_PAGE = 4;
 // Monthly feeds can be several megabytes. A 2 MB cap silently skipped an
 // entire source page once its archive grew, so keep a bounded but realistic
 // ceiling and let the stored-text cap handle oversized HTML.
@@ -978,6 +986,7 @@ async function publishReports(
   const retrievedAt = new Date().toISOString();
   const seen = new Set<string>();
   const rows: Parameters<typeof insertIceSourceReports>[1] = [];
+  let digestAttempts = 0;
 
   for (const report of reports) {
     let text = normalizeText(report.text).slice(0, MAX_STORED_SOURCE_CHARS);
@@ -994,11 +1003,20 @@ async function publishReports(
       const refinementFitsBudget =
         deadline === undefined || deadline - Date.now() >= AI_TIMEOUT_MS + 2_000;
       if (refinementFitsBudget && shouldRefineSourceText(method, rawText)) {
-        const refined = await refineSourceTextWithAi({
-          text,
-          sourceUrl: report.sourceUrl,
-          sourceTitle: report.sourceTitle ?? report.title,
-        });
+        // The budget check uses the model timeout; passing the remaining time
+        // as the abort signal is what actually keeps a clean call inside it.
+        const timeoutMs =
+          deadline === undefined
+            ? undefined
+            : Math.max(5_000, Math.min(AI_TIMEOUT_MS, deadline - Date.now() - 2_000));
+        const refined = await refineSourceTextWithAi(
+          {
+            text,
+            sourceUrl: report.sourceUrl,
+            sourceTitle: report.sourceTitle ?? report.title,
+          },
+          { timeoutMs }
+        );
         if (refined) {
           if (!refined.isReport) continue;
           text = normalizeText(refined.text).slice(0, MAX_STORED_SOURCE_CHARS);
@@ -1018,6 +1036,28 @@ async function publishReports(
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
+    // An approved short-alert feed is rendered as published, and a long entry
+    // from it is shown as a labeled excerpt. A full article, or any feed from an
+    // unreviewed publisher, needs a validated paraphrase before its text can be
+    // shown. Materialize it here, at admission, so opening the page never spends
+    // AI budget.
+    const wantsDigest = needsSourceReportDigest(method, sourceUrl);
+    const digestFitsBudget =
+      deadline === undefined || deadline - Date.now() >= DIGEST_TIMEOUT_MS + 2_000;
+    let digest: string | null = null;
+    if (wantsDigest && digestFitsBudget && digestAttempts < MAX_DIGESTS_PER_PAGE) {
+      digestAttempts += 1;
+      const refined = await refineSourceReportWithAi(
+        {
+          text,
+          sourceUrl,
+          sourceTitle: report.sourceTitle ?? report.title,
+        },
+        { timeoutMs: DIGEST_TIMEOUT_MS }
+      );
+      if (refined?.isReport && refined.text) digest = refined.text;
+    }
+
     rows.push({
       source_id: source.id,
       page_id: pageId,
@@ -1034,6 +1074,8 @@ async function publishReports(
       extraction_method: rowMethod,
       dedupe_key: dedupeKey,
       published_at: report.publishedAt ?? retrievedAt,
+      refined_text: digest,
+      refined_at: digest ? retrievedAt : null,
     });
   }
 

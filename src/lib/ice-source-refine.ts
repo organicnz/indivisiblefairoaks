@@ -262,11 +262,14 @@ function groundedRefinement(source: string, refined: string) {
  * The digest is checked again here because the database cache is public: a
  * provider bug must never put copied or invented prose on the reading panel.
  */
-export async function refineSourceReportWithAi(input: {
-  text: string;
-  sourceUrl?: string | null;
-  sourceTitle?: string | null;
-}): Promise<SourceRefinement | null> {
+export async function refineSourceReportWithAi(
+  input: {
+    text: string;
+    sourceUrl?: string | null;
+    sourceTitle?: string | null;
+  },
+  options: { timeoutMs?: number } = {}
+): Promise<SourceRefinement | null> {
   const text = cleanSourceTextFallback(input.text);
   if (text.length < 40 || text.length > MAX_AI_REFINE_CHARS) return null;
 
@@ -289,7 +292,9 @@ export async function refineSourceReportWithAi(input: {
         mode: 'refine',
       }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(REFINE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(
+        Math.min(options.timeoutMs ?? REFINE_TIMEOUT_MS, REFINE_TIMEOUT_MS)
+      ),
     });
     if (!response.ok) return null;
 

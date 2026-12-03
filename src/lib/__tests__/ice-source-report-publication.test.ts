@@ -24,7 +24,6 @@ import {
   getPublishedSourceReportCitySummary,
   getPublishedSourceReportCount,
   getPublishedSourceReports,
-  getSourceReportForRefinement,
   type IceCrawlStore,
   type IceSourceReportInput,
   insertIceSourceReports,
@@ -134,7 +133,6 @@ describe('public source-report reads honour published_at and rights_status', () 
     expect(reports.map((row) => row.id)).not.toContain('federal-source-row');
     expect(await getPublishedSourceReportCount(makeStore())).toBe(2);
     expect((await getSourceReportPlaces()).map((place) => place.city)).not.toContain('Washington');
-    expect(await getSourceReportForRefinement(makeStore(), 'federal-source-row')).toBeNull();
     expect((await getPublishedSourceReportCitySummary(makeStore(), 'Washington', 'DC')).total).toBe(
       0
     );
@@ -211,9 +209,6 @@ describe('public source-report reads honour published_at and rights_status', () 
     ]);
     expect(await getPublishedSourceReportCount(store)).toBe(1);
     expect((await getPublishedSourceReportCitySummary(store, 'Washington', 'DC')).total).toBe(0);
-    expect(await getSourceReportForRefinement(store, 'federal-page-row')).toBeNull();
-    expect(await getSourceReportForRefinement(store, 'federal-final-url-row')).toBeNull();
-    expect(await getSourceReportForRefinement(store, 'federal-source-relation-row')).toBeNull();
     expect((await getPublishedSourceReportCitySummary(store, 'Sacramento', 'CA')).total).toBe(1);
 
     placesStore.current = store;
