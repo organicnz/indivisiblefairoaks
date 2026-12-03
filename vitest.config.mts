@@ -380,15 +380,18 @@ export default defineConfig({
         },
 
         /**
-         * Title projection. It keeps an address-shaped publisher headline on
-         * the card but redacts contacts, and the city-watch variant replaces
-         * address-shaped headlines with a city-level fallback. The floor now
-         * covers the filter/parse surface as well: repeated and empty params,
-         * every active-filter arm, and the bare archive/export links.
+         * Title/search projection. It keeps an address-shaped publisher
+         * headline on the card but redacts contacts, and the city-watch variant
+         * replaces address-shaped headlines with a city-level fallback. This is
+         * a pure module, so it carries the same 100% branch bar as the other
+         * fully testable modules rather than a per-file allowance: the array
+         * and scalar paths through query/city normalization, every filter arm,
+         * the combined-filter path, and the bare archive/export links are all
+         * pinned by the focused suite.
          */
         'src/lib/ice-source-report-search.ts': {
           statements: 100,
-          branches: 96,
+          branches: 100,
           functions: 100,
           lines: 100,
         },

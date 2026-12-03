@@ -26,11 +26,23 @@ describe('source report search filters', () => {
     expect(normalizeIceSourceReportQuery(null)).toBe('');
   });
 
+  it('normalizes the first value of an array-shaped query and rejects an empty one', () => {
+    expect(normalizeIceSourceReportQuery(['  Sacramento, (CA)%  ', 'ignored'])).toBe(
+      'Sacramento CA'
+    );
+    expect(normalizeIceSourceReportQuery([])).toBe('');
+  });
+
   it('normalizes a city while keeping apostrophes and periods', () => {
     expect(normalizeIceSourceReportCity("  O'Fallon, MO%  ")).toBe("O'Fallon MO");
     expect(normalizeIceSourceReportCity('  West St. Paul, MN  ')).toBe('West St. Paul MN');
     expect(normalizeIceSourceReportCity('Sacramento')).toBe('Sacramento');
     expect(normalizeIceSourceReportCity(null)).toBe('');
+  });
+
+  it('normalizes the first value of an array-shaped city and rejects an empty one', () => {
+    expect(normalizeIceSourceReportCity(["  O'Fallon, MO%  ", 'ignored'])).toBe("O'Fallon MO");
+    expect(normalizeIceSourceReportCity([])).toBe('');
   });
 
   it('cleans punctuation that leaks into a displayed city label', () => {
@@ -212,6 +224,14 @@ describe('source report search filters', () => {
   it('detects every active filter and omits empty query parameters', () => {
     const empty = DEFAULT_ICE_SOURCE_REPORT_FILTERS;
     expect(hasIceSourceReportFilters(empty)).toBe(false);
+    expect(
+      hasIceSourceReportFilters({
+        query: 'oakland',
+        kind: 'detention',
+        stateCode: 'CA',
+        city: 'Oakland',
+      })
+    ).toBe(true);
     for (const filters of [
       { ...empty, query: 'oakland' },
       { ...empty, kind: 'detention' as const },
