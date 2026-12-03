@@ -64,6 +64,9 @@ describe('source report search filters', () => {
       'ICE at Main & Oak',
       'ICE at Main and 5th',
       'ICE at 5th and Main Street',
+      'ICE closed 123 Main',
+      'Main and Oak closed',
+      'Main Street',
     ]) {
       expect(
         iceSourceReportDisplayTitle({

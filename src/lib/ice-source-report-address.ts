@@ -29,7 +29,7 @@ const HOUSE_NUMBER_UNSUFFIXED = /\b(at|near|on|in)[ \t]+\d{1,6}[ \t]+([A-Za-z][\
 const HOUSE_NUMBER_CITY =
   /\b\d{1,6}\s+([A-Za-z][\w.'-]{2,})\s*,\s*[A-Za-z][\w.'-]+(?:\s+[A-Za-z]{2})?\b/gi;
 const NON_ADDRESS_NAME =
-  /^(?:am|pm|noon|midnight|today|yesterday|tomorrow|tonight|morning|afternoon|evening|night|week|month|year|january|february|march|april|may|june|july|august|september|october|november|december)$/i;
+  /^(?:am|pm|noon|midnight|today|yesterday|tomorrow|tonight|morning|afternoon|evening|night|week|month|year|days?|weeks?|months?|years?|hours?|minutes?|seconds?|miles?|meters?|kilometers?|feet|blocks?|mph|km|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|election|elections|vote|voters|primary|general|midterm|president|presidential|congress|senate|senator|representative|governor|mayor|administration|department|agency|court|judge|justice|bill|law|policy|budget|report|reports|update|news|community|city|county|state|nation|national|federal|local|public|officials|government|residents|workers|students|families)$/i;
 const NON_STREET_WORDS =
   /\b(?:people|person|agents?|officers?|deputies|troopers|police|sheriff|ice|cbp|dhs|doj|fbi|border|patrol|immigration|migrants?|men|women|children|individuals|arrests?|arrested|detained|stopped|pulled|driving|drivers?|vehicles?|cars?|trucks?|suvs?|vans?|parked|blocked|closed|gathered|protest(?:s|ers|ing)?|scene|area|were|was|are|is|be|been|being|seen|spotted|reported|say|said|says|at|in|on|near|by|with|and|or|the|a|an|of|to|from|for|during|after|before|around|about|approximately)\b/i;
 const LOCATION_PREPOSITION = 'corner of|on|at|near|along|off|onto|into|by|circling';
@@ -80,6 +80,22 @@ const STREET_NAME = new RegExp(
   `\\b(${LOCATION_PREPOSITION})\\s+(?!(?:the|a|an)\\s+(?:${STREET_NAME_SUFFIX})\\b)(?:(?:the|a|an)\\s+)?(?:${STREET_NAME_WORD}){1,3}(?:${STREET_NAME_SUFFIX})\\b`,
   'giu'
 );
+// A headline can be just the street: "Main Street", with no preposition.
+// This is a title/body form, not a generic phrase, and the suffix must be a
+// real street suffix.
+const STANDALONE_STREET = new RegExp(
+  `\\b(?:[A-Z][\\w.'-]*\\s+){1,3}(?:${CAPITALIZED_STREET_SUFFIX})\\b`,
+  'gu'
+);
+// A pair with no preposition or suffix is still an intersection: "Main and
+// Oak closed". Guards keep agency pairs ("ICE and CBP") and ordinary dates or
+// counts out of the address policy.
+const STANDALONE_CROSS_STREET =
+  /\b([A-Z][\w.'-]*|\d{1,3}(?:st|nd|rd|th))\s+(?:and|&)\s+([A-Z][\w.'-]*|\d{1,3}(?:st|nd|rd|th))\b/g;
+// A standalone house number and name: "ICE closed 123 Main". This is the last
+// form with no preposition, suffix or comma to anchor it; the name guard is the
+// only thing that keeps counts and dates readable.
+const STANDALONE_HOUSE_NUMBER = /\b\d{1,6}\s+([A-Z][\w.'-]{2,})\b/g;
 const ZIP_CODE = /\b([A-Z]{2})[ \t]+\d{5}(?:-\d{4})?\b/giu;
 // A bare five-digit ZIP is still a ZIP when the publisher omits the state:
 // "Vista 92083" and "Fort Myers 33916" both need the same treatment.
@@ -108,6 +124,20 @@ export function withholdStreetLevelDetails(value: string) {
         : `${preposition} [street address withheld]`
     )
     .replace(HOUSE_NUMBER_CITY, (match, name: string) =>
+      NON_STREET_WORDS.test(name) || NON_ADDRESS_NAME.test(name)
+        ? match
+        : '[street address withheld]'
+    )
+    .replace(STANDALONE_CROSS_STREET, (match, left: string, right: string) =>
+      NON_STREET_WORDS.test(left) ||
+      NON_STREET_WORDS.test(right) ||
+      NON_ADDRESS_NAME.test(left) ||
+      NON_ADDRESS_NAME.test(right)
+        ? match
+        : '[street address withheld]'
+    )
+    .replace(STANDALONE_STREET, '[street address withheld]')
+    .replace(STANDALONE_HOUSE_NUMBER, (match, name: string) =>
       NON_STREET_WORDS.test(name) || NON_ADDRESS_NAME.test(name)
         ? match
         : '[street address withheld]'

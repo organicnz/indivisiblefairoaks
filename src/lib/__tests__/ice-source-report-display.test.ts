@@ -215,6 +215,31 @@ describe('source report body projection', () => {
     expect(preposition?.text).toBe('ICE agents were seen at [street address withheld], Vista');
   });
 
+  it('withholds standalone street and intersection forms without a preposition', () => {
+    const house = sourceReportBody(report({ text_content: 'ICE closed 123 Main' }));
+    expect(house?.text).toBe('ICE closed [street address withheld]');
+
+    const pair = sourceReportBody(
+      report({ text_content: 'Main and Oak closed during the operation' })
+    );
+    expect(pair?.text).toBe('[street address withheld] closed during the operation');
+
+    const street = sourceReportBody(report({ text_content: 'Main Street' }));
+    expect(street).toBeNull();
+  });
+
+  it('keeps an agency pair and a weekday pair readable', () => {
+    const agency = sourceReportBody(
+      report({ text_content: 'ICE and CBP announced a joint operation on Tuesday.' })
+    );
+    expect(agency?.text).toBe('ICE and CBP announced a joint operation on Tuesday.');
+
+    const days = sourceReportBody(
+      report({ text_content: 'Monday and Tuesday are the scheduled hearing days.' })
+    );
+    expect(days?.text).toBe('Monday and Tuesday are the scheduled hearing days.');
+  });
+
   it('rejects a discovery summary that carries a link or markup', () => {
     const linked = sourceReportBody(
       report({
