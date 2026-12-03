@@ -2,11 +2,10 @@ import { DISCOVERY_SOURCE_URL } from '@/lib/ice-crawl-constants';
 import {
   isFederalNewsroomUrl,
   isRetiredFederalCopyKey,
-  RETIRED_FEDERAL_COPY_KEYS,
   RETIRED_OFFICIAL_COPY_PREFIXES,
 } from '../../supabase/functions/_shared/ice-source-policy';
 
-export { isRetiredFederalCopyKey, RETIRED_FEDERAL_COPY_KEYS, RETIRED_OFFICIAL_COPY_PREFIXES };
+export { isRetiredFederalCopyKey, RETIRED_OFFICIAL_COPY_PREFIXES };
 
 /**
  * A source row that can be safely deleted by the one-off federal cleanup.
@@ -100,16 +99,6 @@ export function planFederalIceCleanup(input: IceFederalCleanupInput): IceFederal
 
   return { sources, pages, reports, discoveries, preservedFederalSources };
 }
-
-export const FEDERAL_LANE_CLEARED = {
-  status: 'unavailable',
-  sourceName: 'Federal newsroom feed',
-  sourceUrl: '',
-  checkedAt: null,
-  latestAt: null,
-  itemCount: 0,
-  note: 'Federal newsroom ingestion is disabled.',
-} as const;
 
 /**
  * Keep the community feed and alerts, but remove every federal-release field

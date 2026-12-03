@@ -31,21 +31,30 @@ export const RETIRED_OFFICIAL_COPY_PREFIXES = [
   'ice.rapid.sources.official.',
 ] as const;
 
-/** Exact seeded labels removed by the federal cleanup and retirement migration. */
-export const RETIRED_FEDERAL_COPY_KEYS = [
-  'ice.feed.official.badge',
-  'ice.feed.official.link',
-  'ice.feed.empty.official.title',
-  'ice.feed.empty.official.body',
-  'ice.rapid.sources.official.body',
-  'ice.rapid.sources.official.link',
-] as const;
-
 export function isRetiredFederalCopyKey(key: string): boolean {
-  return (
-    (RETIRED_FEDERAL_COPY_KEYS as readonly string[]).includes(key) ||
-    RETIRED_OFFICIAL_COPY_PREFIXES.some((prefix) => key.startsWith(prefix))
-  );
+  return RETIRED_OFFICIAL_COPY_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+/** The minimum shape shared by every public data-point read. */
+export type PublicDataPointRow = { key: string; value: string };
+
+/**
+ * The one public projection for data points. It drops every retired official
+ * family and builds the key-value map from the same surviving rows, so no
+ * caller can filter one shape and not the other. Extra row fields are
+ * preserved for API callers that need them.
+ */
+export function projectPublicDataPoints<T extends PublicDataPointRow>(
+  rows: readonly T[] | null | undefined
+): { rows: T[]; dataPoints: Record<string, string> } {
+  const publicRows: T[] = [];
+  const dataPoints: Record<string, string> = {};
+  for (const row of rows ?? []) {
+    if (isRetiredFederalCopyKey(row.key)) continue;
+    publicRows.push(row);
+    dataPoints[row.key] = row.value;
+  }
+  return { rows: publicRows, dataPoints };
 }
 
 export function isFederalNewsroomUrl(raw: string | URL): boolean {

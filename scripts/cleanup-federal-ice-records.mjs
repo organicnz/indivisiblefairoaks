@@ -29,7 +29,7 @@ import {
   isRetiredFederalCopyKey,
   planFederalIceCleanup,
   rapidPayloadHasFederalLane,
-  RETIRED_FEDERAL_COPY_KEYS,
+  RETIRED_OFFICIAL_COPY_PREFIXES,
   scrubFederalFeedCopy,
 } from '../src/lib/ice-federal-cleanup.ts';
 import { loadEnvLocal } from './load-env-local.mjs';
@@ -241,6 +241,22 @@ async function fetchByColumn(table, column, values, columns = '*') {
   return rows;
 }
 
+async function fetchByPrefix(table, column, prefix, columns = '*') {
+  const rows = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await store
+      .from(table)
+      .select(columns)
+      .like(column, `${prefix}%`)
+      .order(column, { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw new Error(`${table} ${column} prefix ${prefix}: ${error.message}`);
+    rows.push(...(data ?? []));
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+  return rows;
+}
+
 async function readCache() {
   const { data, error } = await store
     .from('ice_rapid_feed_cache')
@@ -256,21 +272,23 @@ async function readCache() {
 }
 
 async function readDataPoints() {
-  const copyKeys = new Set([...FEDERAL_FEED_COPY_KEYS, ...RETIRED_FEDERAL_COPY_KEYS]);
-  const points = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const { data, error } = await store
-      .from('data_points')
-      .select('key,value')
-      .order('key', { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
-    if (error) throw new Error(`data_points: ${error.message}`);
-    points.push(...(data ?? []));
-    if (!data || data.length < PAGE_SIZE) break;
+  const [retiredFamilies, feedCopy] = await Promise.all([
+    Promise.all(
+      RETIRED_OFFICIAL_COPY_PREFIXES.map((prefix) =>
+        fetchByPrefix('data_points', 'key', prefix, 'key,value')
+      )
+    ),
+    fetchByColumn('data_points', 'key', [...FEDERAL_FEED_COPY_KEYS], 'key,value'),
+  ]);
+  const feedCopyKeys = new Set(FEDERAL_FEED_COPY_KEYS);
+  const byKey = new Map();
+  for (const point of [...retiredFamilies.flat(), ...feedCopy]) {
+    // The database query is already prefix-narrowed; the shared predicate is
+    // the final check so a broadened filter cannot select an unrelated key.
+    if (!feedCopyKeys.has(point.key) && !isRetiredFederalCopyKey(point.key)) continue;
+    byKey.set(point.key, point);
   }
-  // Prefix policy, not the exact seed list: an unknown label in a retired
-  // family must still be backed up and deleted by the cleanup.
-  return points.filter((point) => copyKeys.has(point.key) || isRetiredFederalCopyKey(point.key));
+  return [...byKey.values()].sort((left, right) => left.key.localeCompare(right.key));
 }
 
 async function buildBackup(plan, cache, dataPoints, sourceStateBeforeQuiesce) {

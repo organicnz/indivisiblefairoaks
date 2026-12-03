@@ -4,25 +4,16 @@ import { z } from 'zod';
 import { requireAdminApi } from '@/lib/admin-api-auth';
 import { recordAdminAudit } from '@/lib/admin-audit';
 import { env } from '@/lib/env';
-import { isRetiredFederalCopyKey } from '@/lib/ice-federal-cleanup';
 import { readJsonBodyWithLimit } from '@/lib/request-body';
 import { createPublicClient } from '@/lib/supabase-server';
+import {
+  isRetiredFederalCopyKey,
+  type PublicDataPointRow,
+  projectPublicDataPoints,
+} from '../../../../supabase/functions/_shared/ice-source-policy';
 
 /** Bounded JSON bodies: these routes are reachable by admins, not the open internet. */
 const MAX_JSON_BODY_BYTES = 64_000;
-
-function projectPublicRows<T extends { key: string; value: string }>(
-  rows: T[],
-  dataPoints?: Record<string, string>
-): { rows: T[]; dataPoints: Record<string, string> } {
-  const publicRows = rows.filter((row) => !isRetiredFederalCopyKey(row.key));
-  const publicMap = dataPoints
-    ? Object.fromEntries(
-        Object.entries(dataPoints).filter(([key]) => !isRetiredFederalCopyKey(key))
-      )
-    : Object.fromEntries(publicRows.map((row) => [row.key, row.value]));
-  return { rows: publicRows, dataPoints: publicMap };
-}
 
 const dataPointSchema = z.object({
   key: z.string().trim().min(1, 'Key is required').max(120),
@@ -62,11 +53,11 @@ export async function GET(req: NextRequest) {
 
         if (edgeRes.ok) {
           const json = await edgeRes.json();
-          if (json?.dataPoints) {
-            const projected = projectPublicRows(
-              json.rows ?? [],
-              json.dataPoints as Record<string, string>
-            );
+          if (Array.isArray(json?.rows)) {
+            // The edge response's map is not trusted separately: project the
+            // rows and derive both shapes here, so an edge build that predates
+            // the retire policy cannot leak its map through this route.
+            const projected = projectPublicDataPoints(json.rows as PublicDataPointRow[]);
             return NextResponse.json(
               { success: true, ...projected },
               {
@@ -115,7 +106,10 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { success: true, ...projectPublicRows(data ?? []) },
+      {
+        success: true,
+        ...projectPublicDataPoints((data ?? []) as PublicDataPointRow[]),
+      },
       {
         status: 200,
         headers: {

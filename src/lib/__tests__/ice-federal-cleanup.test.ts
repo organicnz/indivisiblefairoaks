@@ -4,14 +4,23 @@ import { describe, expect, it } from 'vitest';
 import {
   clearFederalLaneFromRapidPayload,
   FEDERAL_FEED_COPY_KEYS,
-  FEDERAL_LANE_CLEARED,
   isRetiredFederalCopyKey,
   planFederalIceCleanup,
-  RETIRED_FEDERAL_COPY_KEYS,
   RETIRED_OFFICIAL_COPY_PREFIXES,
   rapidPayloadHasFederalLane,
   scrubFederalFeedCopy,
 } from '@/lib/ice-federal-cleanup';
+import { projectPublicDataPoints } from '../../../supabase/functions/_shared/ice-source-policy';
+
+/** The labels seeded before the lane was retired; prefixes must cover all six. */
+const SEEDED_RETIRED_COPY_KEYS = [
+  'ice.feed.official.badge',
+  'ice.feed.official.link',
+  'ice.feed.empty.official.title',
+  'ice.feed.empty.official.body',
+  'ice.rapid.sources.official.body',
+  'ice.rapid.sources.official.link',
+] as const;
 
 const ICE_SOURCE = '11111111-1111-4111-8111-111111111111';
 const DHS_SOURCE = '22222222-2222-4222-8222-222222222222';
@@ -207,21 +216,18 @@ describe('federal feed copy cleanup', () => {
       'utf8'
     );
 
-    expect(migration).toContain(FEDERAL_LANE_CLEARED.note);
     expect(migration).toContain('"officialReleases": []');
     expect(migration).toContain('Community feed');
     expect(retirementMigration).toMatch(/delete from public\.data_points/i);
-    for (const key of RETIRED_FEDERAL_COPY_KEYS) {
-      expect(retirementMigration).toContain(key);
-    }
     expect(writeGuardMigration).toContain('data_points_retired_official_copy_check');
     for (const prefix of RETIRED_OFFICIAL_COPY_PREFIXES) {
+      expect(retirementMigration).toContain(`${prefix}%`);
       expect(writeGuardMigration).toContain(`${prefix}%`);
     }
   });
 
   it('identifies every retired official-section label and prefix', () => {
-    expect([...RETIRED_FEDERAL_COPY_KEYS]).toEqual([
+    expect([...SEEDED_RETIRED_COPY_KEYS]).toEqual([
       'ice.feed.official.badge',
       'ice.feed.official.link',
       'ice.feed.empty.official.title',
@@ -229,13 +235,28 @@ describe('federal feed copy cleanup', () => {
       'ice.rapid.sources.official.body',
       'ice.rapid.sources.official.link',
     ]);
-    for (const key of RETIRED_FEDERAL_COPY_KEYS) {
+    for (const key of SEEDED_RETIRED_COPY_KEYS) {
       expect(isRetiredFederalCopyKey(key)).toBe(true);
     }
     expect(isRetiredFederalCopyKey('ice.feed.official.future-label')).toBe(true);
     expect(isRetiredFederalCopyKey('ice.feed.empty.official.future-label')).toBe(true);
     expect(isRetiredFederalCopyKey('ice.rapid.sources.official.future-label')).toBe(true);
     expect(isRetiredFederalCopyKey('ice.header.descriptor')).toBe(false);
+  });
+
+  it('projects public rows and map through the one shared filter', () => {
+    const rows = [
+      { key: 'home.hero.headline', value: 'Democracy in action', label: 'Hero' },
+      { key: 'ice.feed.official.badge', value: 'Official ICE release', label: 'Badge' },
+      { key: 'ice.feed.official.future', value: 'future label', label: 'Future' },
+      { key: 'ice.feed.empty.official.body', value: 'empty state', label: 'Empty' },
+      { key: 'ice.rapid.sources.official.link', value: 'official link', label: 'Link' },
+    ];
+
+    const projected = projectPublicDataPoints(rows);
+
+    expect(projected.rows).toEqual([rows[0]]);
+    expect(projected.dataPoints).toEqual({ 'home.hero.headline': 'Democracy in action' });
   });
 
   it('removes official-lane wording from the three seeded labels', () => {
