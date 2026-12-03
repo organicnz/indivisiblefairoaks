@@ -28,15 +28,22 @@ next scheduled refresh, check the rapid response, public reports and exports,
 and crawler history. Clear any shared HTTP caches that still serve old payloads.
 
 The public store also applies an anchored, case-insensitive `source_url`
-exclusion regex to the archive, counts, city summaries, refinement reads, and
+exclusion regex to the archive, counts, city summaries, summary reads, and
 Near-me place list. It matches only when the URL's host is a federal domain, so
 an independent story whose path or query merely contains `ice.gov` survives.
 The same policy regex resolves federal `ice_crawl_pages` (`url` or `final_url`)
 and `ice_crawl_sources` (`url`) ids; public report reads filter rows linked to
-those ids before counting, listing, summarizing, refining, or building places.
+those ids before counting, listing, summarizing, or building places.
 This is defense in depth for an app-first deploy; it does not replace the
 migration, which also clears stale drafts/cache state and makes the database
 constraints authoritative.
+
+Source-report bodies are materialized at admission. Full articles and
+unreviewed feeds require a validated AI digest stored on the row; approved
+short-alert feeds keep the publisher's own summary (or a labeled excerpt).
+Public display applies the shared privacy projection — house numbers, street
+names and cross streets, ZIP codes, phone numbers and emails — and there is no
+on-demand refine route or read-time model call.
 
 The persisted queue is `ice_crawl_frontier`; the run history is
 `ice_crawl_ticks`. Nationwide discovery is separate: it queues candidates for

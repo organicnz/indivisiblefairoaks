@@ -699,13 +699,20 @@ export async function getDiscoveryReportForPromotion(store: IceCrawlStore, id: s
 export async function promoteDiscoveryReport(
   store: IceCrawlStore,
   id: string,
-  textContent: string
+  textContent: string,
+  summary: string | null
 ) {
+  // Keep the validated discovery digest as the public body. Clearing it while
+  // flipping provenance to `crawl`/`html` made the promoted card headline-only:
+  // the display gate deliberately refuses raw HTML without a stored digest.
+  const digest = summary?.trim() || null;
   const query = store
     .from('ice_source_reports')
     .update({
       text_content: textContent.slice(0, 500_000),
       summary: null,
+      refined_text: digest,
+      refined_at: digest ? new Date().toISOString() : null,
       provenance: 'crawl',
       rights_status: 'confirmed',
       extraction_method: 'html',

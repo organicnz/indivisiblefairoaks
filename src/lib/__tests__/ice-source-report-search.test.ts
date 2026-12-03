@@ -56,6 +56,26 @@ describe('source report search filters', () => {
     ).toBe('Source report · Detention in Los Angeles, CA');
   });
 
+  it('generalizes the title forms that bypassed the body matcher', () => {
+    for (const title of [
+      '123 Oak Terrace',
+      '123 Main, Vista',
+      'ICE near Main and Oak',
+      'ICE at Main & Oak',
+      'ICE at Main and 5th',
+      'ICE at 5th and Main Street',
+    ]) {
+      expect(
+        iceSourceReportDisplayTitle({
+          title,
+          kind: 'enforcement',
+          city: 'Vista',
+          state_code: 'CA',
+        })
+      ).toBe('Source report · Enforcement in Vista, CA');
+    }
+  });
+
   it('marks only address-shaped or generic titles as generalized', () => {
     expect(
       iceSourceReportTitleGeneralized({

@@ -1,5 +1,4 @@
 import { env } from '@/lib/env';
-import type { IceSourceExtractionMethod } from '@/lib/ice-crawl-types';
 import {
   isAttributedSourceDigest,
   isSafeSourceDigest,
@@ -198,16 +197,6 @@ export function cleanSourceTextFallback(value: string) {
   }
 
   return normalizeText(output.join('\n')).slice(0, MAX_STORED_CHARS);
-}
-
-/**
- * Every HTML page and whole-page fallback gets one classification call. HTML
- * extraction can return a generic agency page as easily as a report, and only
- * the model reliably tells them apart; feed entries are already source-shaped.
- * Keeping the decision here also makes the fallback path testable.
- */
-export function shouldRefineSourceText(method: IceSourceExtractionMethod, _text: string) {
-  return method === 'html' || method === 'fallback';
 }
 
 const ICE_SIGNAL = /\b(?:ice|immigration and customs enforcement|immigration enforcement)\b/i;

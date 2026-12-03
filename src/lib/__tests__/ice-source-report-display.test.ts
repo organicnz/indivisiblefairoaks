@@ -110,6 +110,40 @@ describe('source report body projection', () => {
     expect(zip?.text).toBe('ICE agents were seen in Vista, CA [ZIP code withheld].');
   });
 
+  it('withholds bare ZIPs and the suffix that used to be missed', () => {
+    const bareZip = sourceReportBody(
+      report({ text_content: 'ICE agents were seen in Vista 92083.' })
+    );
+    expect(bareZip?.text).toBe('ICE agents were seen in Vista [ZIP code withheld].');
+
+    const way = sourceReportBody(report({ text_content: 'ICE agents were seen near Main Way.' }));
+    expect(way?.text).toBe('ICE agents were seen near [street address withheld].');
+
+    const place = sourceReportBody(report({ text_content: 'ICE agents were seen at Elm Place.' }));
+    expect(place?.text).toBe('ICE agents were seen at [street address withheld].');
+
+    const terrace = sourceReportBody(
+      report({ text_content: 'ICE agents were seen at 123 Oak Terrace.' })
+    );
+    expect(terrace?.text).toBe('ICE agents were seen at [street address withheld].');
+  });
+
+  it('withholds a suffix-less house number after a location preposition', () => {
+    const body = sourceReportBody(report({ text_content: 'ICE agents were seen at 123 Main.' }));
+
+    expect(body?.text).toBe('ICE agents were seen at [street address withheld].');
+  });
+
+  it('does not turn ordinary prose into an address', () => {
+    const way = sourceReportBody(
+      report({ text_content: 'ICE agents were seen on my way to the store.' })
+    );
+    expect(way?.text).toBe('ICE agents were seen on my way to the store.');
+
+    const noon = sourceReportBody(report({ text_content: 'ICE agents were seen at 12 noon.' }));
+    expect(noon?.text).toBe('ICE agents were seen at 12 noon.');
+  });
+
   it('withholds a cross street and the ZIP code in a live-style alert', () => {
     const body = sourceReportBody(
       report({
@@ -152,6 +186,55 @@ describe('source report body projection', () => {
 
     expect(body).toMatchObject({ kind: 'digest', label: 'AI digest', text: DIGEST });
     expect(body?.note).toContain('discovery pipeline');
+  });
+
+  it('withholds suffix-less named cross streets and a comma-separated house number', () => {
+    const mainOak = sourceReportBody(
+      report({ text_content: 'ICE agents were seen near Main and Oak.' })
+    );
+    expect(mainOak?.text).toBe('ICE agents were seen near [street address withheld].');
+
+    const ampersand = sourceReportBody(
+      report({ text_content: 'ICE agents were seen at Main & Oak.' })
+    );
+    expect(ampersand?.text).toBe('ICE agents were seen at [street address withheld].');
+
+    const mainFifth = sourceReportBody(
+      report({ text_content: 'ICE agents were seen at Main and 5th.' })
+    );
+    expect(mainFifth?.text).toBe('ICE agents were seen at [street address withheld].');
+
+    const city = sourceReportBody(report({ text_content: '123 Main, Vista' }));
+    // Nothing but the address remains, so the card has no body rather than a
+    // placeholder-only one.
+    expect(city).toBeNull();
+
+    const preposition = sourceReportBody(
+      report({ text_content: 'ICE agents were seen at 123 Main, Vista' })
+    );
+    expect(preposition?.text).toBe('ICE agents were seen at [street address withheld], Vista');
+  });
+
+  it('rejects a discovery summary that carries a link or markup', () => {
+    const linked = sourceReportBody(
+      report({
+        provenance: 'discovery',
+        extraction_method: 'ai',
+        summary: `${DIGEST} Read more at https://example.com/story`,
+        text_content: DIGEST,
+      })
+    );
+    expect(linked).toBeNull();
+
+    const marked = sourceReportBody(
+      report({
+        provenance: 'discovery',
+        extraction_method: 'ai',
+        summary: `${DIGEST} <b>Read more</b>`,
+        text_content: DIGEST,
+      })
+    );
+    expect(marked).toBeNull();
   });
 
   it('withholds a cross street even when the alert omits a location preposition', () => {

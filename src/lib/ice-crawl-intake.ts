@@ -476,7 +476,7 @@ export async function promoteDiscoveryReportById(store: IceCrawlStore, id: strin
     extracted.map((entry) => entry.text).sort((a, b) => b.length - a.length)[0] ||
     readableText(page.text);
   if (fullText.trim().length < 20) throw new Error('No readable full text on the source page.');
-  const promoted = await promoteDiscoveryReport(store, id, fullText);
+  const promoted = await promoteDiscoveryReport(store, id, fullText, report.summary);
   if (!promoted) throw new Error('The report changed before it could be promoted.');
   return { title: report.title, sourceUrl: report.source_url };
 }

@@ -1,4 +1,5 @@
-import { iceSourceKindLabel, type IceSourceReportKind } from './ice-crawl-types';
+import { type IceSourceReportKind, iceSourceKindLabel } from './ice-crawl-types';
+import { containsStreetLevelLocation } from './ice-source-report-address';
 import { US_STATE_CODES } from './rapid-city-match';
 
 export type IceSourceReportKindFilter = 'all' | IceSourceReportKind;
@@ -11,9 +12,7 @@ export type IceSourceReportFilters = {
 };
 
 type SearchParamValue = string | string[] | null | undefined;
-type SearchParamSource =
-  | URLSearchParams
-  | Record<string, SearchParamValue>;
+type SearchParamSource = URLSearchParams | Record<string, SearchParamValue>;
 
 export const DEFAULT_ICE_SOURCE_REPORT_FILTERS: IceSourceReportFilters = {
   query: '',
@@ -22,12 +21,7 @@ export const DEFAULT_ICE_SOURCE_REPORT_FILTERS: IceSourceReportFilters = {
   city: '',
 };
 
-const KINDS = new Set<IceSourceReportKind>([
-  'enforcement',
-  'detention',
-  'checkpoint',
-  'other',
-]);
+const KINDS = new Set<IceSourceReportKind>(['enforcement', 'detention', 'checkpoint', 'other']);
 
 const MAX_QUERY_LENGTH = 80;
 
@@ -66,17 +60,14 @@ export function cleanIceSourceReportCityName(value: string): string {
     .trim();
 }
 
-export function iceSourceReportPlaceLabel(
-  city: string | null,
-  stateCode: string | null
-): string {
+export function iceSourceReportPlaceLabel(city: string | null, stateCode: string | null): string {
   const cleanCity = city ? cleanIceSourceReportCityName(city) : '';
   if (cleanCity && stateCode) return `${cleanCity}, ${stateCode}`;
   return cleanCity || stateCode || 'Location not stated';
 }
 
-const STREET_ADDRESS_PATTERN =
-  /\b\d{1,6}\s+[^,]{2,80}\b(?:street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|lane|ln\.?|drive|dr\.?|court|ct\.?|way|highway|hwy\.?|freeway|fwy\.?|place|pl\.?)\b/iu;
+// A title with any five-digit ZIP is generalized even when it is not a
+// California ZIP; the body policy handles the address itself.
 const ZIP_CODE_PATTERN = /\b\d{5}(?:-\d{4})?\b/;
 
 /**
@@ -103,7 +94,7 @@ export function iceSourceReportDisplayTitle(report: {
   if (!title) return fallback;
   if (
     /^source report\b/i.test(title) ||
-    STREET_ADDRESS_PATTERN.test(title) ||
+    containsStreetLevelLocation(title) ||
     ZIP_CODE_PATTERN.test(title)
   ) {
     return fallback;
@@ -135,14 +126,10 @@ export function normalizeIceSourceReportCity(value: unknown): string {
     .trim();
 }
 
-export function parseIceSourceReportFilters(
-  params: SearchParamSource
-): IceSourceReportFilters {
+export function parseIceSourceReportFilters(params: SearchParamSource): IceSourceReportFilters {
   const query = normalizeIceSourceReportQuery(readParam(params, 'q'));
   const rawKind = readParam(params, 'kind').trim().toLowerCase();
-  const kind = KINDS.has(rawKind as IceSourceReportKind)
-    ? (rawKind as IceSourceReportKind)
-    : 'all';
+  const kind = KINDS.has(rawKind as IceSourceReportKind) ? (rawKind as IceSourceReportKind) : 'all';
   const rawState = readParam(params, 'state').trim().toUpperCase();
   const stateCode = US_STATE_CODES.has(rawState) ? rawState : '';
   const city = normalizeIceSourceReportCity(readParam(params, 'city'));
@@ -168,20 +155,14 @@ export function iceSourceReportFilterParams(filters: IceSourceReportFilters) {
   return params;
 }
 
-export function iceSourceReportArchiveHref(
-  filters: IceSourceReportFilters,
-  page = 1
-) {
+export function iceSourceReportArchiveHref(filters: IceSourceReportFilters, page = 1) {
   const params = iceSourceReportFilterParams(filters);
   if (page > 1) params.set('page', String(page));
   const query = params.toString();
   return query ? `/ice-alerts/web-reports?${query}` : '/ice-alerts/web-reports';
 }
 
-export function iceSourceReportExportHref(
-  format: 'json' | 'xml',
-  filters: IceSourceReportFilters
-) {
+export function iceSourceReportExportHref(format: 'json' | 'xml', filters: IceSourceReportFilters) {
   const params = iceSourceReportFilterParams(filters);
   params.set('format', format);
   return `/api/ice-source-reports/export?${params.toString()}`;

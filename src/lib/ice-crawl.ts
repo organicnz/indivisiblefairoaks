@@ -63,8 +63,6 @@ import {
   cleanSourceTextFallback,
   isLikelySourceReport,
   refineSourceReportWithAi,
-  refineSourceTextWithAi,
-  shouldRefineSourceText,
 } from '@/lib/ice-source-refine';
 import { needsSourceReportDigest } from '@/lib/ice-source-report-policy';
 import { US_STATE_CODES } from '@/lib/rapid-city-match';
@@ -90,7 +88,25 @@ const AI_TIMEOUT_MS = 30_000;
 // ceiling and a per-page cap; a skipped digest leaves the card without a body
 // rather than risking the crawl's function window.
 const DIGEST_TIMEOUT_MS = 20_000;
+const MIN_DIGEST_TIMEOUT_MS = 5_000;
 const MAX_DIGESTS_PER_PAGE = 4;
+// A manual/admin crawl has no per-tick slice, so it needs its own wall-clock
+// bound. The server action's function window is 60s; 45s leaves room for the
+// page fetch, extraction, one digest, and the result write.
+const MANUAL_CRAWL_BUDGET_MS = 45_000;
+
+/**
+ * Fit a digest into the remaining source slice instead of requiring the full
+ * 20-second ceiling. A two-source 35-second tick gives each source 17.5s, which
+ * used to fail the old `>= 22s` gate and store a body-less card. The last 2s is
+ * reserved for the row write.
+ */
+export function digestTimeoutFor(deadline?: number): number | null {
+  if (deadline === undefined) return DIGEST_TIMEOUT_MS;
+  const remaining = deadline - Date.now();
+  if (remaining < MIN_DIGEST_TIMEOUT_MS + 2_000) return null;
+  return Math.min(DIGEST_TIMEOUT_MS, remaining - 2_000);
+}
 // Monthly feeds can be several megabytes. A 2 MB cap silently skipped an
 // entire source page once its archive grew, so keep a bounded but realistic
 // ceiling and let the stored-text cap handle oversized HTML.
@@ -990,48 +1006,17 @@ async function publishReports(
 
   for (const report of reports) {
     let text = normalizeText(report.text).slice(0, MAX_STORED_SOURCE_CHARS);
-    if (text.length < 20) continue;
-    let rowMethod = method;
+    const sourceUrl = safeSourceUrl(report.sourceUrl, pageUrl);
 
     // HTML and whole-page fallback records can contain navigation and the
-    // publisher's feedback survey. The refinement endpoint names the source
-    // lines that belong to the report; the deterministic cleaner is used when
-    // the endpoint or its provider is unavailable.
+    // publisher's feedback survey. Strip that deterministically. The digest
+    // below is the only model call on this path, so a short source slice is
+    // spent on the body rather than on a separate clean pass.
     if (method === 'html' || method === 'fallback') {
-      const rawText = text;
       text = cleanSourceTextFallback(text);
-      const refinementFitsBudget =
-        deadline === undefined || deadline - Date.now() >= AI_TIMEOUT_MS + 2_000;
-      if (refinementFitsBudget && shouldRefineSourceText(method, rawText)) {
-        // The budget check uses the model timeout; passing the remaining time
-        // as the abort signal is what actually keeps a clean call inside it.
-        const timeoutMs =
-          deadline === undefined
-            ? undefined
-            : Math.max(5_000, Math.min(AI_TIMEOUT_MS, deadline - Date.now() - 2_000));
-        const refined = await refineSourceTextWithAi(
-          {
-            text,
-            sourceUrl: report.sourceUrl,
-            sourceTitle: report.sourceTitle ?? report.title,
-          },
-          { timeoutMs }
-        );
-        if (refined) {
-          if (!refined.isReport) continue;
-          text = normalizeText(refined.text).slice(0, MAX_STORED_SOURCE_CHARS);
-          rowMethod = 'ai';
-        } else if (!isLikelySourceReport(`${report.title}\n${text}`)) {
-          // The endpoint is unavailable and this is not a report. Do not
-          // republish navigation or a generic agency page just because it
-          // mentions ICE somewhere.
-          continue;
-        }
-      }
     }
-
     if (text.length < 20) continue;
-    const sourceUrl = safeSourceUrl(report.sourceUrl, pageUrl);
+
     const dedupeKey = await sha256(`${source.id}|${sourceUrl}|${text}`);
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
@@ -1042,10 +1027,9 @@ async function publishReports(
     // shown. Materialize it here, at admission, so opening the page never spends
     // AI budget.
     const wantsDigest = needsSourceReportDigest(method, sourceUrl);
-    const digestFitsBudget =
-      deadline === undefined || deadline - Date.now() >= DIGEST_TIMEOUT_MS + 2_000;
+    const digestTimeoutMs = digestTimeoutFor(deadline);
     let digest: string | null = null;
-    if (wantsDigest && digestFitsBudget && digestAttempts < MAX_DIGESTS_PER_PAGE) {
+    if (wantsDigest && digestTimeoutMs !== null && digestAttempts < MAX_DIGESTS_PER_PAGE) {
       digestAttempts += 1;
       const refined = await refineSourceReportWithAi(
         {
@@ -1053,9 +1037,19 @@ async function publishReports(
           sourceUrl,
           sourceTitle: report.sourceTitle ?? report.title,
         },
-        { timeoutMs: DIGEST_TIMEOUT_MS }
+        { timeoutMs: digestTimeoutMs }
       );
-      if (refined?.isReport && refined.text) digest = refined.text;
+      if (refined) {
+        if (!refined.isReport) continue;
+        digest = refined.text;
+      } else if (!isLikelySourceReport(`${report.title}\n${text}`)) {
+        // The endpoint was unavailable and this is not a report. Do not
+        // republish navigation or a generic agency page just because it
+        // mentions ICE somewhere.
+        continue;
+      }
+    } else if (wantsDigest && !isLikelySourceReport(`${report.title}\n${text}`)) {
+      continue;
     }
 
     rows.push({
@@ -1071,7 +1065,7 @@ async function publishReports(
       city: report.city,
       state_code: report.stateCode,
       kind: report.kind,
-      extraction_method: rowMethod,
+      extraction_method: method,
       dedupe_key: dedupeKey,
       published_at: report.publishedAt ?? retrievedAt,
       refined_text: digest,
@@ -1685,7 +1679,7 @@ export async function crawlIceSourceById(id: string) {
   const source = await getIceCrawlSource(store, id);
   if (!source) throw new Error('Source not found.');
   const cities = await loadCrawlCities(store);
-  return crawlIceSource(source, cities);
+  return crawlIceSource(source, cities, { deadline: Date.now() + MANUAL_CRAWL_BUDGET_MS });
 }
 
 /**
