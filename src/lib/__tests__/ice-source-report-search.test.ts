@@ -2,6 +2,7 @@
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { contactArb, containsRawContact } from '@/lib/__tests__/fixtures/ice-source-report-contact';
 import { visitorCdnProvider, visitorReportPlace } from '@/lib/geo/visitor-place';
 import {
   cleanIceSourceReportCityName,
@@ -235,23 +236,15 @@ describe('source report search filters', () => {
 
 describe('source report title privacy invariants', () => {
   it('never emits a phone or email in either title projection', () => {
-    const contact = fc.oneof(
-      fc.emailAddress(),
-      fc.stringMatching(/^[2-9]\d{2}[-. ]?[2-9]\d{2}[-. ]\d{4}$/),
-      fc.stringMatching(/^\+1 \(\d{3}\) \d{3}-\d{4}$/),
-      fc.constantFrom('916–555–1212', '916—555—1212', '916‑555‑1212')
-    );
-
     fc.assert(
-      fc.property(contact, fc.string({ maxLength: 30 }), (details, prose) => {
+      fc.property(contactArb(), fc.string({ maxLength: 30 }), (details, prose) => {
         const title = `${prose} ${details} for information`;
         const report = { title, kind: 'other' as const, city: 'Vista', state_code: 'CA' };
         const shown = [iceSourceReportDisplayTitle(report), iceSourceReportCityLevelTitle(report)];
 
         for (const value of shown) {
           expect(value).not.toContain(details);
-          expect(value).not.toMatch(/[^\s@]+@[^\s@]+\.[a-z]{2,}/i);
-          expect(value).not.toMatch(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/);
+          expect(containsRawContact(value)).toBe(false);
         }
       }),
       { numRuns: 100, seed: 20261203 }
@@ -260,20 +253,12 @@ describe('source report title privacy invariants', () => {
 
   it('never emits a contact from a publisher-supplied city label', () => {
     fc.assert(
-      fc.property(
-        fc.oneof(
-          fc.emailAddress(),
-          fc.constantFrom('916–555–1212', '916—555—1212', '916‑555‑1212')
-        ),
-        fc.string({ maxLength: 20 }),
-        (details, prose) => {
-          const label = iceSourceReportPlaceLabel(`${prose} ${details}`, 'CA');
+      fc.property(contactArb(), fc.string({ maxLength: 20 }), (details, prose) => {
+        const label = iceSourceReportPlaceLabel(`${prose} ${details}`, 'CA');
 
-          expect(label).not.toContain(details);
-          expect(label).not.toMatch(/[^\s@]+@[^\s@]+\.[a-z]{2,}/i);
-          expect(label).not.toMatch(/\b\d{3}[\s.\-–—‑]\d{3}[\s.\-–—‑]\d{4}\b/);
-        }
-      ),
+        expect(label).not.toContain(details);
+        expect(containsRawContact(label)).toBe(false);
+      }),
       { numRuns: 100, seed: 20261203 }
     );
   });

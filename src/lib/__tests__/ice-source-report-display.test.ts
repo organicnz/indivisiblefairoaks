@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { contactArb, containsRawContact } from '@/lib/__tests__/fixtures/ice-source-report-contact';
 import { sourceReportBody } from '@/lib/ice-source-report-display';
 import {
   canRenderSourceSummary,
@@ -172,15 +173,8 @@ describe('source report body projection', () => {
 
 describe('source report body privacy invariants', () => {
   it('never emits a phone or email in a rendered body', () => {
-    const contact = fc.oneof(
-      fc.emailAddress(),
-      fc.stringMatching(/^[2-9]\d{2}[-. ]?[2-9]\d{2}[-. ]\d{4}$/),
-      fc.stringMatching(/^\+1 \(\d{3}\) \d{3}-\d{4}$/),
-      fc.constantFrom('916–555–1212', '916—555—1212', '916‑555‑1212')
-    );
-
     fc.assert(
-      fc.property(contact, fc.string({ maxLength: 30 }), (details, prose) => {
+      fc.property(contactArb(), fc.string({ maxLength: 30 }), (details, prose) => {
         const body = sourceReportBody(
           report({
             text_content: `${prose} ${details} ICE agents were seen at 123 Main St.`,
@@ -191,8 +185,8 @@ describe('source report body privacy invariants', () => {
 
         expect(shown).not.toContain(details);
         expect(body?.note ?? '').not.toContain(details);
-        expect(shown).not.toMatch(/[^\s@]+@[^\s@]+\.[a-z]{2,}/i);
-        expect(shown).not.toMatch(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/);
+        expect(containsRawContact(shown)).toBe(false);
+        expect(containsRawContact(body?.note ?? '')).toBe(false);
       }),
       { numRuns: 100, seed: 20261203 }
     );

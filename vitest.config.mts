@@ -374,7 +374,7 @@ export default defineConfig({
          */
         'src/lib/ice-source-report-location-display.ts': {
           statements: 97,
-          branches: 90,
+          branches: 91,
           functions: 100,
           lines: 100,
         },
@@ -387,8 +387,8 @@ export default defineConfig({
          * every active-filter arm, and the bare archive/export links.
          */
         'src/lib/ice-source-report-search.ts': {
-          statements: 98,
-          branches: 95,
+          statements: 100,
+          branches: 96,
           functions: 100,
           lines: 100,
         },

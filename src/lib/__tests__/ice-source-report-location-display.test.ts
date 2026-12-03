@@ -2,6 +2,11 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  CONTACT_PHONES,
+  contactArb,
+  containsRawContact,
+} from '@/lib/__tests__/fixtures/ice-source-report-contact';
+import {
   redactSourceReportContacts,
   sourceReportIncidentLocation,
 } from '@/lib/ice-source-report-location-display';
@@ -269,25 +274,16 @@ describe('source report incident location', () => {
 describe('source report location invariants', () => {
   it('never emits an email or phone number as a location', () => {
     fc.assert(
-      fc.property(
-        fc.oneof(
-          fc.emailAddress(),
-          fc.stringMatching(/^[2-9]\d{2}-[2-9]\d{2}-\d{4}$/),
-          fc.constantFrom('916–555–1212', '916—555—1212', '916‑555‑1212', '+1 (916) 555-1212')
-        ),
-        fc.string({ maxLength: 30 }),
-        (contact, prose) => {
-          const result = sourceReportIncidentLocation({
-            ...VISTA,
-            text_content: `${prose} ${contact} Main Street`,
-          });
-          const shown = [result.exact, result.approximate].filter(Boolean).join(' ');
+      fc.property(contactArb(), fc.string({ maxLength: 30 }), (contact, prose) => {
+        const result = sourceReportIncidentLocation({
+          ...VISTA,
+          text_content: `${prose} ${contact} Main Street`,
+        });
+        const shown = [result.exact, result.approximate].filter(Boolean).join(' ');
 
-          expect(shown).not.toContain(contact);
-          expect(shown).not.toMatch(/[^\s@]+@[^\s@]+\.[a-z]{2,}/i);
-          expect(shown).not.toMatch(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/);
-        }
-      ),
+        expect(shown).not.toContain(contact);
+        expect(containsRawContact(shown)).toBe(false);
+      }),
       { numRuns: 100, seed: 20261203 }
     );
   });
@@ -322,13 +318,7 @@ describe('source report contact redaction', () => {
   });
 
   it('redacts typographic dashes and non-breaking separators', () => {
-    for (const phone of [
-      '916–555–1212',
-      '916—555—1212',
-      '916‑555‑1212',
-      '916 555 1212',
-      '+1 (916) 555-1212',
-    ]) {
+    for (const phone of CONTACT_PHONES) {
       const redacted = redactSourceReportContacts(`Call ${phone} for information`);
       expect(redacted).toBe('Call [phone number withheld] for information');
     }

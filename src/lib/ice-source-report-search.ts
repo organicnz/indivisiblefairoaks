@@ -2,6 +2,7 @@ import { type IceSourceReportKind, iceSourceKindLabel } from './ice-crawl-types'
 import {
   redactSourceReportContacts,
   sourceReportIncidentLocation,
+  sourceReportPlaceLabel,
 } from './ice-source-report-location-display';
 import { US_STATE_CODES } from './rapid-city-match';
 
@@ -63,16 +64,7 @@ export function cleanIceSourceReportCityName(value: string): string {
     .trim();
 }
 
-export function iceSourceReportPlaceLabel(city: string | null, stateCode: string | null): string {
-  // A city field is publisher-supplied free text, not a validated enum. Redact
-  // it before it becomes the card's data-place, area line, or fallback title;
-  // otherwise a malformed row leaks a contact from the one field the location
-  // parser does not inspect.
-  const cleanCity = city ? redactSourceReportContacts(cleanIceSourceReportCityName(city)) : '';
-  const cleanState = stateCode ? redactSourceReportContacts(stateCode) : '';
-  if (cleanCity && cleanState) return `${cleanCity}, ${cleanState}`;
-  return cleanCity || cleanState || 'Location not stated';
-}
+export { sourceReportPlaceLabel as iceSourceReportPlaceLabel };
 
 function iceSourceReportFallbackTitle(report: {
   kind: IceSourceReportKind;
@@ -80,9 +72,7 @@ function iceSourceReportFallbackTitle(report: {
   state_code: string | null;
 }) {
   const place =
-    report.city || report.state_code
-      ? iceSourceReportPlaceLabel(report.city, report.state_code)
-      : '';
+    report.city || report.state_code ? sourceReportPlaceLabel(report.city, report.state_code) : '';
   return `Source report · ${iceSourceKindLabel(report.kind)}${place ? ` in ${place}` : ''}`;
 }
 
