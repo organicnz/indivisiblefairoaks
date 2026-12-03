@@ -4,7 +4,7 @@ import {
   getPublishedSourceReportCount,
   getPublishedSourceReports,
 } from '@/lib/ice-crawl-store';
-import { contactSafeSourceReport } from '@/lib/ice-source-report-location-display';
+import { contactSafeSourceReport } from '@/lib/ice-source-report-publication';
 import { parseIceSourceReportFilters } from '@/lib/ice-source-report-search';
 
 export const maxDuration = 30;

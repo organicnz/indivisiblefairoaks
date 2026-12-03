@@ -6,10 +6,8 @@ import {
   contactArb,
   containsRawContact,
 } from '@/lib/__tests__/fixtures/ice-source-report-contact';
-import {
-  redactSourceReportContacts,
-  sourceReportIncidentLocation,
-} from '@/lib/ice-source-report-location-display';
+import { redactSourceReportContacts } from '@/lib/ice-source-report-contact';
+import { sourceReportIncidentLocation } from '@/lib/ice-source-report-location-display';
 
 const VISTA = { city: 'Vista', state_code: 'CA' };
 
@@ -111,6 +109,16 @@ describe('source report incident location', () => {
     expect(result.approximate).toContain('[email withheld]');
     expect(result.approximate).not.toContain('916–555–1212');
     expect(result.approximate).not.toContain('tipline@example.org');
+  });
+
+  it('skips a suffix window with a zip-like prefix and recovers the street', () => {
+    expect(
+      sourceReportIncidentLocation({
+        city: null,
+        state_code: null,
+        text_content: '123456 Main Street',
+      })
+    ).toEqual({ precision: 'street', exact: 'Main Street', approximate: null });
   });
 
   it('does not take an exact address from the AI digest alone', () => {

@@ -1,10 +1,13 @@
+import {
+  redactSourceReportContacts,
+  removeSourceReportContacts,
+} from './ice-source-report-contact';
+import { sourceReportPlace } from './ice-source-report-place';
+
 /**
- * One sanitizer owns phone/email handling for every display boundary; one
- * extraction pass owns the location. House, intersection, street, then
+ * One extraction pass owns the location. House, intersection, street, then
  * city/state wins. The AI digest is never a location source.
  */
-
-import type { IceSourceReport } from './ice-crawl-types';
 
 const STREET_SUFFIX =
   '(?:\\b(?:Street|St\\.?|Avenue|Ave\\.?|Road|Rd\\.?|Boulevard|Blvd\\.?|Lane|Ln\\.?|Drive|Dr\\.?|Court|Ct\\.?|Way|Place|Pl\\.?|Terrace|Ter\\.?|Trail|Trl\\.?|Circle|Cir\\.?|Parkway|Pkwy\\.?|Square|Sq\\.?|Highway|Hwy\\.?))';
@@ -56,16 +59,6 @@ const RULES: Rule[] = [
   },
 ];
 
-// Copy/paste routinely turns hyphens into typographic dashes and spaces into
-// non-breaking space. The sanitizer must see the shapes a publisher actually
-// supplies, not only ASCII.
-const SEPARATOR_CLASS = '[\\s.\\-\\u2010\\u2011\\u2012\\u2013\\u2014\\u2015]';
-const PHONE_NUMBER = new RegExp(
-  `(?:\\+?1${SEPARATOR_CLASS}?)?(?:\\(\\d{3}\\)|\\d{3})${SEPARATOR_CLASS}?\\d{3}${SEPARATOR_CLASS}?\\d{4}\\b`,
-  'g'
-);
-const EMAIL_ADDRESS = /[^\s@]+@[^\s@]+\.[a-z0-9-]+/gi;
-
 export type SourceReportLocation = {
   precision: 'exact' | 'street' | 'approximate' | 'unstated';
   /** The street, address, or intersection the source published, if any. */
@@ -73,22 +66,6 @@ export type SourceReportLocation = {
   /** City/state fallback, safe to show when the source supplied it. */
   approximate: string | null;
 };
-
-function replaceContacts(value: string, phone: string, email: string) {
-  // Email first: a numeric local part (916-555-1212@example.org) otherwise
-  // loses its phone-shaped prefix before the email matcher sees the whole
-  // address, leaving a malformed placeholder behind.
-  return value.replace(EMAIL_ADDRESS, email).replace(PHONE_NUMBER, phone);
-}
-
-function removeContacts(value: string) {
-  return replaceContacts(value, ' ', ' ');
-}
-
-/** The one display sanitizer for phones and emails. */
-export function redactSourceReportContacts(value: string) {
-  return replaceContacts(value, '[phone number withheld]', '[email withheld]');
-}
 
 function clean(value: string) {
   return value
@@ -111,27 +88,33 @@ function validHouse(value: string) {
   return value.length > 1 && Boolean(streetPart) && !NON_ADDRESS_WORDS.test(streetPart);
 }
 
-function findLocation(candidates: string[]) {
+type Located = { text: string; precision: 'exact' | 'street' };
+
+/**
+ * One ordered candidate stream: the structured rules first (they can prove a
+ * house/intersection), then the single suffix fallback that also recovers a
+ * lowercase street. The first valid candidate wins, so callers never have to
+ * choose between two extraction engines.
+ */
+function* locationCandidates(candidates: string[]): Generator<Located> {
   for (const text of candidates) {
     for (const rule of RULES) {
       rule.pattern.lastIndex = 0;
       let match = rule.pattern.exec(text);
       while (match) {
-        const value = clean(match[rule.group ?? 0] ?? match[0]);
+        const value = clean(match[rule.group ?? 0] as string);
         const valid =
           (!rule.validate || rule.validate(value)) &&
           (rule.mode === 'house' ? validHouse(value) : validAddress(value, true));
         if (valid) {
           const textValue = value.replace(/^(?:at|near|on|corner of)\s+/i, '');
-          if (textValue) return { text: textValue, precision: 'exact' as const };
+          if (textValue) yield { text: textValue, precision: 'exact' };
         }
-        if (match.index === rule.pattern.lastIndex) rule.pattern.lastIndex += 1;
         match = rule.pattern.exec(text);
       }
     }
   }
 
-  // The single suffix fallback; it also recovers lowercase houses.
   for (const text of candidates) {
     const suffixPattern = new RegExp(STREET_SUFFIX, 'gi');
     let suffix = suffixPattern.exec(text);
@@ -140,16 +123,19 @@ function findLocation(candidates: string[]) {
       for (let count = Math.min(3, words.length); count >= 1; count -= 1) {
         const value = clean(`${words.slice(-count).join(' ')} ${suffix[0]}`);
         if (validAddress(value) && !/^\d{6,}\s/.test(value)) {
-          return /^\d{1,5}\s/.test(value)
-            ? ({ text: value, precision: 'exact' } as const)
-            : ({ text: value, precision: 'street' } as const);
+          yield {
+            text: value,
+            precision: /^\d{1,5}\s/.test(value) ? 'exact' : 'street',
+          };
         }
       }
-      if (suffix.index === suffixPattern.lastIndex) suffixPattern.lastIndex += 1;
       suffix = suffixPattern.exec(text);
     }
   }
-  return null;
+}
+
+function findLocation(candidates: string[]): Located | null {
+  return locationCandidates(candidates).next().value ?? null;
 }
 
 function escapeRegExp(value: string) {
@@ -169,46 +155,6 @@ function stripArea(
     .trim();
 }
 
-function cleanPlacePart(value: string) {
-  return redactSourceReportContacts(value.normalize('NFKC').replace(/\s+/g, ' ').trim())
-    .replace(/^[\s\-–—'.,]+|[\s\-–—'.,]+$/gu, '')
-    .trim();
-}
-
-/** City/state fallback, or null when the publisher supplied neither. */
-export function sourceReportPlace(
-  city: string | null | undefined,
-  stateCode: string | null | undefined
-): string | null {
-  const cleanCity = city ? cleanPlacePart(city) : '';
-  const cleanState = stateCode ? cleanPlacePart(stateCode).toUpperCase() : '';
-  return cleanCity && cleanState ? `${cleanCity}, ${cleanState}` : cleanCity || cleanState || null;
-}
-
-export function sourceReportPlaceLabel(city: string | null, stateCode: string | null): string {
-  return sourceReportPlace(city, stateCode) ?? 'Location not stated';
-}
-
-/**
- * The public API and export surfaces are the same publication boundary as the
- * card. Keep every free-text field, not only the title/body, free of contacts.
- */
-export function contactSafeSourceReport(report: IceSourceReport): IceSourceReport {
-  const safe = (value: string | null) =>
-    value === null ? null : redactSourceReportContacts(value);
-  return {
-    ...report,
-    source_name: redactSourceReportContacts(report.source_name),
-    source_title: safe(report.source_title),
-    title: redactSourceReportContacts(report.title),
-    text_content: redactSourceReportContacts(report.text_content),
-    refined_text: safe(report.refined_text),
-    city: safe(report.city),
-    state_code: safe(report.state_code),
-    summary: safe(report.summary),
-  };
-}
-
 /** Resolution order: source title, title, body; never the AI digest. */
 export function sourceReportIncidentLocation(input: {
   text_content?: string | null;
@@ -221,7 +167,7 @@ export function sourceReportIncidentLocation(input: {
 }): SourceReportLocation {
   const candidates = [input.source_title, input.title, input.text_content]
     .map((value) => value?.normalize('NFKC').replace(/\s+/g, ' ').trim())
-    .map((value) => (value ? removeContacts(value) : value))
+    .map((value) => (value ? removeSourceReportContacts(value) : value))
     .filter((value): value is string => Boolean(value));
 
   const found = findLocation(candidates);

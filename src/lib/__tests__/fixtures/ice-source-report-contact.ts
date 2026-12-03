@@ -1,4 +1,5 @@
 import fc from 'fast-check';
+import { sourceReportHasContacts } from '@/lib/ice-source-report-contact';
 
 /**
  * Shared contact corpus for the source-report privacy suites. ASCII, en dash,
@@ -17,13 +18,6 @@ export const CONTACT_PHONES = [
   '+1 (916) 555-1212',
 ] as const;
 
-const SEPARATOR_CLASS = '[\\s.\\-\\u2010\\u2011\\u2012\\u2013\\u2014\\u2015]';
-const PHONE_PATTERN = new RegExp(
-  `(?:\\+?1${SEPARATOR_CLASS}?)?(?:\\(\\d{3}\\)|\\d{3})${SEPARATOR_CLASS}?\\d{3}${SEPARATOR_CLASS}?\\d{4}\\b`,
-  'i'
-);
-const EMAIL_PATTERN = /[^\s@]+@[^\s@]+\.[a-z0-9-]+/i;
-
 export function contactArb() {
   const area = fc.integer({ min: 200, max: 999 });
   const exchange = fc.integer({ min: 200, max: 999 });
@@ -41,7 +35,7 @@ export function contactArb() {
   );
 }
 
-/** True when a displayed value still contains a raw phone number or email. */
+/** True when the shared sanitizer would still find a raw phone number or email. */
 export function containsRawContact(value: string) {
-  return PHONE_PATTERN.test(value) || EMAIL_PATTERN.test(value);
+  return sourceReportHasContacts(value);
 }

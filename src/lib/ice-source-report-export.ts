@@ -1,5 +1,5 @@
 import type { IceSourceReport } from './ice-crawl-types';
-import { contactSafeSourceReport } from './ice-source-report-location-display';
+import { contactSafeSourceReport } from './ice-source-report-publication';
 import type { IceSourceReportFilters } from './ice-source-report-search';
 
 export type IceSourceReportExportMeta = {

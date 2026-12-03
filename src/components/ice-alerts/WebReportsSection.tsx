@@ -4,11 +4,10 @@ import { connection } from 'next/server';
 import { CopyRegion } from '@/components/cms/CopyRegion';
 import { visitorReportPlace } from '@/lib/geo/visitor-place';
 import { type IceSourceReport, iceSourceKindLabel } from '@/lib/ice-crawl-types';
+import { redactSourceReportContacts } from '@/lib/ice-source-report-contact';
 import { sourceReportBody } from '@/lib/ice-source-report-display';
-import {
-  redactSourceReportContacts,
-  sourceReportIncidentLocation,
-} from '@/lib/ice-source-report-location-display';
+import { sourceReportIncidentLocation } from '@/lib/ice-source-report-location-display';
+import { contactSafeSourceUrl } from '@/lib/ice-source-report-publication';
 import { readWebReports } from '@/lib/ice-source-report-reader';
 import {
   iceSourceReportArchiveHref,
@@ -131,6 +130,7 @@ export function WebReportCard({ report }: { report: IceSourceReport }) {
   const showSourceTitle = Boolean(safeSourceTitle) && safeSourceTitle !== displayTitle;
   const location = sourceReportIncidentLocation(report);
   const body = sourceReportBody(report);
+  const sourceUrl = contactSafeSourceUrl(report.source_url);
 
   return (
     <article data-place={place} className="border border-border bg-surface-card p-5">
@@ -169,7 +169,7 @@ export function WebReportCard({ report }: { report: IceSourceReport }) {
       ) : null}
       <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
         <a
-          href={report.source_url}
+          href={sourceUrl || undefined}
           target="_blank"
           rel="noopener noreferrer"
           className="underline underline-offset-2 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -217,7 +217,7 @@ export function WebReportCard({ report }: { report: IceSourceReport }) {
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <a
-          href={report.source_url}
+          href={sourceUrl || undefined}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex min-h-9 items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.09em] text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"

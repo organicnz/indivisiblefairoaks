@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { FormEvent } from 'react';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { isUsPoint } from '@/lib/geo/us-boundary';
-import { sourceReportPlace } from '@/lib/ice-source-report-location-display';
+import { sourceReportPlace } from '@/lib/ice-source-report-place';
 import {
   type IceSourceReportFilters,
   iceSourceReportFilterParams,

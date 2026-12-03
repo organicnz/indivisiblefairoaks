@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { contactArb, containsRawContact } from '@/lib/__tests__/fixtures/ice-source-report-contact';
 import { visitorCdnProvider, visitorReportPlace } from '@/lib/geo/visitor-place';
-import { sourceReportPlace } from '@/lib/ice-source-report-location-display';
+import { sourceReportPlace } from '@/lib/ice-source-report-place';
 import {
   DEFAULT_ICE_SOURCE_REPORT_FILTERS,
   hasIceSourceReportFilters,
@@ -17,6 +17,7 @@ import {
   normalizeIceSourceReportCity,
   normalizeIceSourceReportQuery,
   parseIceSourceReportFilters,
+  readIceSourceReportParam,
 } from '@/lib/ice-source-report-search';
 
 describe('source report search filters', () => {
@@ -176,6 +177,17 @@ describe('source report search filters', () => {
       stateCode: '',
       city: '',
     });
+  });
+
+  it('reads the first repeated param and an absent array directly', () => {
+    expect(readIceSourceReportParam({ q: ['Oakland', 'ignored'] }, 'q')).toBe('Oakland');
+    expect(readIceSourceReportParam({ q: [] }, 'q')).toBe('');
+    expect(readIceSourceReportParam({}, 'q')).toBe('');
+    expect(readIceSourceReportParam({ q: null }, 'q')).toBe('');
+    expect(readIceSourceReportParam({ q: 'Oakland' }, 'q')).toBe('Oakland');
+    expect(readIceSourceReportParam(new URLSearchParams('q=Oakland&q=ignored'), 'q')).toBe(
+      'Oakland'
+    );
   });
 
   it('reads repeated params and empty arrays without inventing a filter', () => {

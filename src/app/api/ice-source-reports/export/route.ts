@@ -6,7 +6,7 @@ import {
 } from '@/lib/ice-crawl-store';
 import type { IceSourceReport } from '@/lib/ice-crawl-types';
 import { serializeIceSourceReportsXml } from '@/lib/ice-source-report-export';
-import { contactSafeSourceReport } from '@/lib/ice-source-report-location-display';
+import { contactSafeSourceReport } from '@/lib/ice-source-report-publication';
 import { parseIceSourceReportFilters } from '@/lib/ice-source-report-search';
 
 export const maxDuration = 60;

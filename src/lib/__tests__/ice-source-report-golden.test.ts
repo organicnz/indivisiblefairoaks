@@ -3,11 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { containsRawContact } from '@/lib/__tests__/fixtures/ice-source-report-contact';
 import { GOLDEN_CASES, type GoldenCase } from '@/lib/__tests__/fixtures/ice-source-report-golden';
 import type { IceSourceExtractionMethod, IceSourceReportKind } from '@/lib/ice-crawl-types';
+import { redactSourceReportContacts } from '@/lib/ice-source-report-contact';
 import { sourceReportBody } from '@/lib/ice-source-report-display';
-import {
-  redactSourceReportContacts,
-  sourceReportIncidentLocation,
-} from '@/lib/ice-source-report-location-display';
+import { sourceReportIncidentLocation } from '@/lib/ice-source-report-location-display';
 import {
   iceSourceReportCityLevelTitle,
   iceSourceReportDisplayTitle,

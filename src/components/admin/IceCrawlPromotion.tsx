@@ -8,6 +8,8 @@ import {
   iceSourceReportPublicationState,
   iceSourceReportPublicationStateLabel,
 } from '@/lib/ice-discovery-publication';
+import { redactSourceReportContacts } from '@/lib/ice-source-report-contact';
+import { contactSafeSourceUrl } from '@/lib/ice-source-report-publication';
 
 type DiscoveryReport = {
   id: string;
@@ -106,7 +108,7 @@ export function IceCrawlPromotion({
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0">
                     <p className="font-mono text-[9px] uppercase tracking-[0.08em] text-muted-foreground">
-                      {report.source_name} · summary only ·{' '}
+                      {redactSourceReportContacts(report.source_name)} · summary only ·{' '}
                       {iceSourceReportPublicationStateLabel(
                         iceSourceReportPublicationState({
                           ...report,
@@ -116,12 +118,12 @@ export function IceCrawlPromotion({
                     </p>
                     <h3 className="mt-1 max-w-4xl font-display text-lg font-semibold leading-tight">
                       <a
-                        href={report.source_url}
+                        href={contactSafeSourceUrl(report.source_url) || undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="underline decoration-border underline-offset-4 hover:text-primary"
                       >
-                        {report.title}
+                        {redactSourceReportContacts(report.title)}
                         <ExternalLink className="ml-1 inline size-3.5" aria-hidden="true" />
                       </a>
                     </h3>
@@ -161,16 +163,16 @@ export function IceCrawlPromotion({
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0">
                     <p className="font-mono text-[9px] uppercase tracking-[0.08em] text-muted-foreground">
-                      {report.source_name} · full text · not public
+                      {redactSourceReportContacts(report.source_name)} · full text · not public
                     </p>
                     <h3 className="mt-1 max-w-4xl font-display text-lg font-semibold leading-tight">
                       <a
-                        href={report.source_url}
+                        href={contactSafeSourceUrl(report.source_url) || undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="underline decoration-border underline-offset-4 hover:text-primary"
                       >
-                        {report.title}
+                        {redactSourceReportContacts(report.title)}
                         <ExternalLink className="ml-1 inline size-3.5" aria-hidden="true" />
                       </a>
                     </h3>

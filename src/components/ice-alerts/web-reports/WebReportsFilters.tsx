@@ -1,7 +1,7 @@
 import { Download, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import Link from 'next/link';
 import { SourceReportStateSelect } from '@/components/ice-alerts/SourceReportStateSelect';
-import { sourceReportPlace } from '@/lib/ice-source-report-location-display';
+import { sourceReportPlace } from '@/lib/ice-source-report-place';
 import {
   type IceSourceReportFilters,
   iceSourceReportExportHref,

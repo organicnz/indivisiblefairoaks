@@ -1,5 +1,5 @@
 import type { IceSourceReport } from '@/lib/ice-crawl-types';
-import { redactSourceReportContacts } from '@/lib/ice-source-report-location-display';
+import { redactSourceReportContacts } from '@/lib/ice-source-report-contact';
 import {
   canRenderSourceSummary,
   MAX_INLINE_SOURCE_SUMMARY_CHARS,

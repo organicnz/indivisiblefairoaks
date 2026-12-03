@@ -1,9 +1,7 @@
 import { type IceSourceReportKind, iceSourceKindLabel } from './ice-crawl-types';
-import {
-  redactSourceReportContacts,
-  sourceReportIncidentLocation,
-  sourceReportPlaceLabel,
-} from './ice-source-report-location-display';
+import { redactSourceReportContacts } from './ice-source-report-contact';
+import { sourceReportIncidentLocation } from './ice-source-report-location-display';
+import { sourceReportPlaceLabel } from './ice-source-report-place';
 import { US_STATE_CODES } from './rapid-city-match';
 
 export type IceSourceReportKindFilter = 'all' | IceSourceReportKind;
@@ -29,7 +27,7 @@ const KINDS = new Set<IceSourceReportKind>(['enforcement', 'detention', 'checkpo
 
 const MAX_QUERY_LENGTH = 80;
 
-function readParam(params: SearchParamSource, key: string): string {
+export function readIceSourceReportParam(params: SearchParamSource, key: string): string {
   if (params instanceof URLSearchParams) return params.get(key) ?? '';
 
   const value = params[key];
@@ -134,12 +132,12 @@ export function normalizeIceSourceReportCity(value: unknown): string {
 }
 
 export function parseIceSourceReportFilters(params: SearchParamSource): IceSourceReportFilters {
-  const query = normalizeIceSourceReportQuery(readParam(params, 'q'));
-  const rawKind = readParam(params, 'kind').trim().toLowerCase();
+  const query = normalizeIceSourceReportQuery(readIceSourceReportParam(params, 'q'));
+  const rawKind = readIceSourceReportParam(params, 'kind').trim().toLowerCase();
   const kind = KINDS.has(rawKind as IceSourceReportKind) ? (rawKind as IceSourceReportKind) : 'all';
-  const rawState = readParam(params, 'state').trim().toUpperCase();
+  const rawState = readIceSourceReportParam(params, 'state').trim().toUpperCase();
   const stateCode = US_STATE_CODES.has(rawState) ? rawState : '';
-  const city = normalizeIceSourceReportCity(readParam(params, 'city'));
+  const city = normalizeIceSourceReportCity(readIceSourceReportParam(params, 'city'));
 
   return { query, kind, stateCode, city };
 }

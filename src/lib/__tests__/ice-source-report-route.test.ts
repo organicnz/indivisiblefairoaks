@@ -25,7 +25,7 @@ beforeEach(() => {
         {
           id: 'route-contact-row',
           source_name: 'News desk 916–555–1212 tipline@example.org',
-          source_url: 'https://example.com/ice',
+          source_url: 'https://example.com/ice?id=7&email=tipline@example.org',
           source_title: 'Report 916‑555‑1212',
           source_published_at: null,
           source_retrieved_at: PAST,
@@ -73,6 +73,7 @@ describe('GET /api/ice-source-reports', () => {
     expect(serialized).not.toContain('916—555—1212');
     expect(serialized).not.toContain('916-555-1212');
     expect(serialized).not.toContain('tipline@example.org');
+    expect(serialized).toContain('https://example.com/ice?id=7');
     expect(serialized).toContain('[phone number withheld]');
     expect(serialized).toContain('[email withheld]');
   });
