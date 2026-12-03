@@ -256,12 +256,21 @@ async function readCache() {
 }
 
 async function readDataPoints() {
-  const { data, error } = await store
-    .from('data_points')
-    .select('key,value')
-    .in('key', [...FEDERAL_FEED_COPY_KEYS, ...RETIRED_FEDERAL_COPY_KEYS]);
-  if (error) throw new Error(`data_points: ${error.message}`);
-  return data ?? [];
+  const copyKeys = new Set([...FEDERAL_FEED_COPY_KEYS, ...RETIRED_FEDERAL_COPY_KEYS]);
+  const points = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await store
+      .from('data_points')
+      .select('key,value')
+      .order('key', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw new Error(`data_points: ${error.message}`);
+    points.push(...(data ?? []));
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+  // Prefix policy, not the exact seed list: an unknown label in a retired
+  // family must still be backed up and deleted by the cleanup.
+  return points.filter((point) => copyKeys.has(point.key) || isRetiredFederalCopyKey(point.key));
 }
 
 async function buildBackup(plan, cache, dataPoints, sourceStateBeforeQuiesce) {

@@ -88,6 +88,24 @@ describe('Data Points Edge API Route (/api/data-points)', () => {
     expect(json.rows[0].key).toBe('home.hero.headline');
   });
 
+  it('POST rejects retired official-release keys before writing', async () => {
+    requireAdminApi.mockResolvedValue(adminSession({ from: () => ({}) }));
+
+    const req = new Request('https://indivisiblefairoaks.org/api/data-points', {
+      method: 'POST',
+      body: JSON.stringify({
+        key: 'ice.feed.official.badge',
+        value: 'Official ICE release',
+        group_name: 'ice',
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postDataPoint(req);
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toBe('Retired official-release copy cannot be saved.');
+  });
+
   it('POST rejects unauthenticated users with 401', async () => {
     requireAdminApi.mockResolvedValue({ ok: false, status: 401, error: 'Unauthenticated' });
 

@@ -11,8 +11,17 @@ import { createPublicClient } from '@/lib/supabase-server';
 /** Bounded JSON bodies: these routes are reachable by admins, not the open internet. */
 const MAX_JSON_BODY_BYTES = 64_000;
 
-function filterRetiredRows<T extends { key: string }>(rows: T[]): T[] {
-  return rows.filter((row) => !isRetiredFederalCopyKey(row.key));
+function projectPublicRows<T extends { key: string; value: string }>(
+  rows: T[],
+  dataPoints?: Record<string, string>
+): { rows: T[]; dataPoints: Record<string, string> } {
+  const publicRows = rows.filter((row) => !isRetiredFederalCopyKey(row.key));
+  const publicMap = dataPoints
+    ? Object.fromEntries(
+        Object.entries(dataPoints).filter(([key]) => !isRetiredFederalCopyKey(key))
+      )
+    : Object.fromEntries(publicRows.map((row) => [row.key, row.value]));
+  return { rows: publicRows, dataPoints: publicMap };
 }
 
 const dataPointSchema = z.object({
@@ -54,14 +63,12 @@ export async function GET(req: NextRequest) {
         if (edgeRes.ok) {
           const json = await edgeRes.json();
           if (json?.dataPoints) {
-            const rows = filterRetiredRows(json.rows ?? []);
-            const dataPoints = Object.fromEntries(
-              Object.entries(json.dataPoints as Record<string, string>).filter(
-                ([key]) => !isRetiredFederalCopyKey(key)
-              )
+            const projected = projectPublicRows(
+              json.rows ?? [],
+              json.dataPoints as Record<string, string>
             );
             return NextResponse.json(
-              { success: true, dataPoints, rows },
+              { success: true, ...projected },
               {
                 status: 200,
                 headers: {
@@ -107,14 +114,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Failed to fetch data points' }, { status: 500 });
     }
 
-    const rows = filterRetiredRows(data ?? []);
-    const dataPoints: Record<string, string> = {};
-    for (const r of rows) {
-      dataPoints[r.key] = r.value;
-    }
-
     return NextResponse.json(
-      { success: true, dataPoints, rows },
+      { success: true, ...projectPublicRows(data ?? []) },
       {
         status: 200,
         headers: {
@@ -163,6 +164,13 @@ export async function POST(req: NextRequest) {
     }
 
     const payload = parsed.data;
+    if (isRetiredFederalCopyKey(payload.key)) {
+      return NextResponse.json(
+        { error: 'Retired official-release copy cannot be saved.' },
+        { status: 400 }
+      );
+    }
+
     const upsertRow = {
       key: payload.key,
       value: payload.value,

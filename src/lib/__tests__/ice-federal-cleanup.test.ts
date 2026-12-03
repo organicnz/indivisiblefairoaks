@@ -8,6 +8,7 @@ import {
   isRetiredFederalCopyKey,
   planFederalIceCleanup,
   RETIRED_FEDERAL_COPY_KEYS,
+  RETIRED_OFFICIAL_COPY_PREFIXES,
   rapidPayloadHasFederalLane,
   scrubFederalFeedCopy,
 } from '@/lib/ice-federal-cleanup';
@@ -176,16 +177,9 @@ describe('federal lane cache cleanup', () => {
     expect(cleaned.alerts).toEqual(payload.alerts);
     expect(cleaned.community).toEqual(payload.community);
     expect(cleaned.generatedAt).toBe(payload.generatedAt);
-    expect(cleaned.officialReleases).toEqual([]);
-    expect(cleaned.official).toEqual({
-      status: 'unavailable',
-      sourceName: 'Federal newsroom feed',
-      sourceUrl: '',
-      checkedAt: null,
-      latestAt: null,
-      itemCount: 0,
-      note: 'Federal newsroom ingestion is disabled.',
-    });
+    expect(cleaned).not.toHaveProperty('officialReleases');
+    expect(cleaned).not.toHaveProperty('official');
+    expect(rapidPayloadHasFederalLane(cleaned)).toBe(false);
   });
 });
 
@@ -205,6 +199,13 @@ describe('federal feed copy cleanup', () => {
       ),
       'utf8'
     );
+    const writeGuardMigration = readFileSync(
+      new URL(
+        '../../../supabase/migrations/20261203130000_guard_retired_official_copy.sql',
+        import.meta.url
+      ),
+      'utf8'
+    );
 
     expect(migration).toContain(FEDERAL_LANE_CLEARED.note);
     expect(migration).toContain('"officialReleases": []');
@@ -212,6 +213,10 @@ describe('federal feed copy cleanup', () => {
     expect(retirementMigration).toMatch(/delete from public\.data_points/i);
     for (const key of RETIRED_FEDERAL_COPY_KEYS) {
       expect(retirementMigration).toContain(key);
+    }
+    expect(writeGuardMigration).toContain('data_points_retired_official_copy_check');
+    for (const prefix of RETIRED_OFFICIAL_COPY_PREFIXES) {
+      expect(writeGuardMigration).toContain(`${prefix}%`);
     }
   });
 

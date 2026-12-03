@@ -3,9 +3,10 @@ import {
   isFederalNewsroomUrl,
   isRetiredFederalCopyKey,
   RETIRED_FEDERAL_COPY_KEYS,
+  RETIRED_OFFICIAL_COPY_PREFIXES,
 } from '../../supabase/functions/_shared/ice-source-policy';
 
-export { isRetiredFederalCopyKey, RETIRED_FEDERAL_COPY_KEYS };
+export { isRetiredFederalCopyKey, RETIRED_FEDERAL_COPY_KEYS, RETIRED_OFFICIAL_COPY_PREFIXES };
 
 /**
  * A source row that can be safely deleted by the one-off federal cleanup.
@@ -117,11 +118,10 @@ export const FEDERAL_LANE_CLEARED = {
 export function clearFederalLaneFromRapidPayload(
   payload: Record<string, unknown>
 ): Record<string, unknown> {
-  return {
-    ...payload,
-    officialReleases: [],
-    official: { ...FEDERAL_LANE_CLEARED },
-  };
+  const cleaned = { ...payload };
+  delete cleaned.officialReleases;
+  delete cleaned.official;
+  return cleaned;
 }
 
 const FEDERAL_FOOTER_SENTENCE =
