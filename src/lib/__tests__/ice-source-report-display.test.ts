@@ -151,6 +151,20 @@ describe('source report body projection', () => {
     expect(marked).toBeNull();
   });
 
+  it('redacts contacts from the source-name attribution note', () => {
+    const body = sourceReportBody(
+      report({
+        text_content: 'ICE agents were seen at 123 Main St, Vista, CA.',
+        source_name: 'News desk 916–555–1212 tipline@example.org',
+      })
+    );
+
+    expect(body?.note).toContain('[phone number withheld]');
+    expect(body?.note).toContain('[email withheld]');
+    expect(body?.note).not.toContain('916–555–1212');
+    expect(body?.note).not.toContain('tipline@example.org');
+  });
+
   it('returns no body for an empty record', () => {
     expect(sourceReportBody(report({ text_content: '   ' }))).toBeNull();
   });
@@ -161,7 +175,8 @@ describe('source report body privacy invariants', () => {
     const contact = fc.oneof(
       fc.emailAddress(),
       fc.stringMatching(/^[2-9]\d{2}[-. ]?[2-9]\d{2}[-. ]\d{4}$/),
-      fc.stringMatching(/^\+1 \(\d{3}\) \d{3}-\d{4}$/)
+      fc.stringMatching(/^\+1 \(\d{3}\) \d{3}-\d{4}$/),
+      fc.constantFrom('916–555–1212', '916—555—1212', '916‑555‑1212')
     );
 
     fc.assert(
@@ -169,11 +184,13 @@ describe('source report body privacy invariants', () => {
         const body = sourceReportBody(
           report({
             text_content: `${prose} ${details} ICE agents were seen at 123 Main St.`,
+            source_name: `News desk ${details}`,
           })
         );
         const shown = body?.text ?? '';
 
         expect(shown).not.toContain(details);
+        expect(body?.note ?? '').not.toContain(details);
         expect(shown).not.toMatch(/[^\s@]+@[^\s@]+\.[a-z]{2,}/i);
         expect(shown).not.toMatch(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/);
       }),

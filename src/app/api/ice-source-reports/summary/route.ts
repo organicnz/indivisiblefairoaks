@@ -1,5 +1,6 @@
 import { connection, NextResponse } from 'next/server';
 import { getIceCrawlStore, getPublishedSourceReportCitySummary } from '@/lib/ice-crawl-store';
+import { redactSourceReportContacts } from '@/lib/ice-source-report-location-display';
 import {
   iceSourceReportCityLevelTitle,
   normalizeIceSourceReportCity,
@@ -67,7 +68,7 @@ export async function GET(request: Request) {
       recent: recent.map((report) => ({
         id: report.id,
         displayTitle: iceSourceReportCityLevelTitle(report),
-        sourceName: report.source_name,
+        sourceName: redactSourceReportContacts(report.source_name),
         sourceUrl: report.source_url,
         publishedAt: report.source_published_at ?? report.published_at,
         kind: report.kind,

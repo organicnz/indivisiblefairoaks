@@ -123,6 +123,25 @@ describe('source report search filters', () => {
     ).toBe('Call [phone number withheld] for information');
   });
 
+  it('redacts contacts from a publisher-supplied place label and its fallback title', () => {
+    const city = 'Call 916–555–1212 or tipline@example.org';
+    const label = iceSourceReportPlaceLabel(city, 'CA');
+
+    expect(label).toContain('[phone number withheld]');
+    expect(label).toContain('[email withheld]');
+    expect(label).not.toContain('916–555–1212');
+    expect(label).not.toContain('tipline@example.org');
+
+    const title = iceSourceReportDisplayTitle({
+      title: 'Source report: unknown location',
+      kind: 'other',
+      city,
+      state_code: 'CA',
+    });
+    expect(title).not.toContain('916–555–1212');
+    expect(title).not.toContain('tipline@example.org');
+  });
+
   it('keeps a real source headline and supplies a safe fallback without a place', () => {
     expect(
       iceSourceReportDisplayTitle({
@@ -219,7 +238,8 @@ describe('source report title privacy invariants', () => {
     const contact = fc.oneof(
       fc.emailAddress(),
       fc.stringMatching(/^[2-9]\d{2}[-. ]?[2-9]\d{2}[-. ]\d{4}$/),
-      fc.stringMatching(/^\+1 \(\d{3}\) \d{3}-\d{4}$/)
+      fc.stringMatching(/^\+1 \(\d{3}\) \d{3}-\d{4}$/),
+      fc.constantFrom('916–555–1212', '916—555—1212', '916‑555‑1212')
     );
 
     fc.assert(
@@ -234,6 +254,26 @@ describe('source report title privacy invariants', () => {
           expect(value).not.toMatch(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/);
         }
       }),
+      { numRuns: 100, seed: 20261203 }
+    );
+  });
+
+  it('never emits a contact from a publisher-supplied city label', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.emailAddress(),
+          fc.constantFrom('916–555–1212', '916—555—1212', '916‑555‑1212')
+        ),
+        fc.string({ maxLength: 20 }),
+        (details, prose) => {
+          const label = iceSourceReportPlaceLabel(`${prose} ${details}`, 'CA');
+
+          expect(label).not.toContain(details);
+          expect(label).not.toMatch(/[^\s@]+@[^\s@]+\.[a-z]{2,}/i);
+          expect(label).not.toMatch(/\b\d{3}[\s.\-–—‑]\d{3}[\s.\-–—‑]\d{4}\b/);
+        }
+      ),
       { numRuns: 100, seed: 20261203 }
     );
   });

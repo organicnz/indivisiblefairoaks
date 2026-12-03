@@ -79,6 +79,35 @@ describe('source report incident location', () => {
     ).toMatchObject({ precision: 'street', exact: 'Main Street' });
   });
 
+  it('does not turn injury prose or typographic phone separators into a location', () => {
+    expect(
+      sourceReportIncidentLocation({
+        ...VISTA,
+        text_content: '3 injured near Main Street',
+      })
+    ).toMatchObject({ precision: 'street', exact: 'Main Street' });
+
+    expect(
+      sourceReportIncidentLocation({
+        ...VISTA,
+        text_content: 'Call 916–555–1212 Main Street',
+      })
+    ).toMatchObject({ precision: 'street', exact: 'Main Street' });
+  });
+
+  it('redacts contacts supplied through the city fallback', () => {
+    const result = sourceReportIncidentLocation({
+      city: 'Call 916–555–1212 or tipline@example.org',
+      state_code: 'CA',
+      text_content: 'ICE agents were seen nearby.',
+    });
+
+    expect(result.approximate).toContain('[phone number withheld]');
+    expect(result.approximate).toContain('[email withheld]');
+    expect(result.approximate).not.toContain('916–555–1212');
+    expect(result.approximate).not.toContain('tipline@example.org');
+  });
+
   it('does not take an exact address from the AI digest alone', () => {
     expect(
       sourceReportIncidentLocation({
@@ -241,7 +270,11 @@ describe('source report location invariants', () => {
   it('never emits an email or phone number as a location', () => {
     fc.assert(
       fc.property(
-        fc.oneof(fc.emailAddress(), fc.stringMatching(/^[2-9]\d{2}-[2-9]\d{2}-\d{4}$/)),
+        fc.oneof(
+          fc.emailAddress(),
+          fc.stringMatching(/^[2-9]\d{2}-[2-9]\d{2}-\d{4}$/),
+          fc.constantFrom('916–555–1212', '916—555—1212', '916‑555‑1212', '+1 (916) 555-1212')
+        ),
         fc.string({ maxLength: 30 }),
         (contact, prose) => {
           const result = sourceReportIncidentLocation({
@@ -286,5 +319,18 @@ describe('source report contact redaction', () => {
     expect(redactSourceReportContacts(text)).toBe(
       'ICE agents were seen at 123 Main St, Vista, CA 92083. Call [phone number withheld] or email [email withheld].'
     );
+  });
+
+  it('redacts typographic dashes and non-breaking separators', () => {
+    for (const phone of [
+      '916–555–1212',
+      '916—555—1212',
+      '916‑555‑1212',
+      '916 555 1212',
+      '+1 (916) 555-1212',
+    ]) {
+      const redacted = redactSourceReportContacts(`Call ${phone} for information`);
+      expect(redacted).toBe('Call [phone number withheld] for information');
+    }
   });
 });

@@ -5,7 +5,10 @@ import { CopyRegion } from '@/components/cms/CopyRegion';
 import { visitorReportPlace } from '@/lib/geo/visitor-place';
 import { type IceSourceReport, iceSourceKindLabel } from '@/lib/ice-crawl-types';
 import { sourceReportBody } from '@/lib/ice-source-report-display';
-import { sourceReportIncidentLocation } from '@/lib/ice-source-report-location-display';
+import {
+  redactSourceReportContacts,
+  sourceReportIncidentLocation,
+} from '@/lib/ice-source-report-location-display';
 import { readWebReports } from '@/lib/ice-source-report-reader';
 import {
   iceSourceReportArchiveHref,
@@ -171,7 +174,7 @@ export function WebReportCard({ report }: { report: IceSourceReport }) {
           rel="noopener noreferrer"
           className="underline underline-offset-2 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          {report.source_name}
+          {redactSourceReportContacts(report.source_name)}
         </a>
         <span aria-hidden="true">/</span>
         <span>Published {sourceDate(report.source_published_at)}</span>

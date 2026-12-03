@@ -1004,6 +1004,7 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     await expect(firstCard).toContainText('123 Main St');
     await expect(firstCard).not.toContainText('[street address withheld]');
     await expect(firstCard).not.toContainText('916-555-1212');
+    await expect(firstCard).not.toContainText('916–555–1212');
     await expect(firstCard).not.toContainText('tipline@example.org');
     await expect(firstCard).toContainText('[phone number withheld]');
     await expect(firstCard).toContainText('[email withheld]');
@@ -1039,6 +1040,7 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
 
     const mainText = await page.locator('main').textContent();
     expect(mainText).not.toContain('916-555-1212');
+    expect(mainText).not.toContain('916–555–1212');
     expect(mainText).not.toContain('tipline@example.org');
   });
 

@@ -64,9 +64,14 @@ export function cleanIceSourceReportCityName(value: string): string {
 }
 
 export function iceSourceReportPlaceLabel(city: string | null, stateCode: string | null): string {
-  const cleanCity = city ? cleanIceSourceReportCityName(city) : '';
-  if (cleanCity && stateCode) return `${cleanCity}, ${stateCode}`;
-  return cleanCity || stateCode || 'Location not stated';
+  // A city field is publisher-supplied free text, not a validated enum. Redact
+  // it before it becomes the card's data-place, area line, or fallback title;
+  // otherwise a malformed row leaks a contact from the one field the location
+  // parser does not inspect.
+  const cleanCity = city ? redactSourceReportContacts(cleanIceSourceReportCityName(city)) : '';
+  const cleanState = stateCode ? redactSourceReportContacts(stateCode) : '';
+  if (cleanCity && cleanState) return `${cleanCity}, ${cleanState}`;
+  return cleanCity || cleanState || 'Location not stated';
 }
 
 function iceSourceReportFallbackTitle(report: {

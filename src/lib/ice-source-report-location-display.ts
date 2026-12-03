@@ -17,7 +17,7 @@ const STREET_SUFFIX =
 // than a street. The pattern is deliberately a guard, not a redactor: the
 // location is published on purpose.
 const NON_ADDRESS_WORDS =
-  /\b(?:people|person|members?|residents?|neighbors?|shoppers?|attendees?|crowd|community|events?|agents?|officers?|deputies|troopers|police|sheriff|ice|cbp|dhs|doj|fbi|border|patrol|immigration|migrants?|men|women|children|individuals|arrests?|arrested|detained|stopped|pulled|driving|drivers?|vehicles?|cars?|trucks?|suvs?|vans?|parked|blocked|closed|gathered|protest(?:s|ers|ing)?|scene|area|were|was|are|is|be|been|being|seen|spotted|reported|say|said|says|at|in|on|near|by|with|and|or|the|a|an|of|to|from|for|during|after|before|around|about|approximately|am|pm|noon|midnight|today|yesterday|tomorrow|tonight|morning|afternoon|evening|night|week|month|year|days?|weeks?|months?|years?|hours?|minutes?|seconds?|miles?|meters?|kilometers?|feet|blocks?|mph|km|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|election|elections|vote|voters|their|his|her|its|our|your|my|this|that|these|those|some|any|no|other|another|source|report|reports|update|updates|alert|alerts|breaking|news|call|called|calling|contact|phone|email|text|hotline|tipline|tacos?|vendors?|business(?:es)?|owners?)\b/i;
+  /\b(?:people|person|members?|residents?|neighbors?|shoppers?|attendees?|crowd|community|events?|agents?|officers?|deputies|troopers|police|sheriff|ice|cbp|dhs|doj|fbi|border|patrol|immigration|migrants?|men|women|children|individuals|arrests?|arrested|detained|stopped|pulled|driving|drivers?|vehicles?|cars?|trucks?|suvs?|vans?|parked|blocked|closed|gathered|protest(?:s|ers|ing)?|scene|area|were|was|are|is|be|been|being|seen|spotted|reported|say|said|says|injured|injur(?:y|ies)|killed|killing|dead|deaths?|hurt|wounded|hospitalized|crash(?:ed|es)?|shooting|shot|fire|burned|struck|collision|emergency|responders?|paramedics?|ambulance|at|in|on|near|by|with|and|or|the|a|an|of|to|from|for|during|after|before|around|about|approximately|am|pm|noon|midnight|today|yesterday|tomorrow|tonight|morning|afternoon|evening|night|week|month|year|days?|weeks?|months?|years?|hours?|minutes?|seconds?|miles?|meters?|kilometers?|feet|blocks?|mph|km|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|election|elections|vote|voters|their|his|her|its|our|your|my|this|that|these|those|some|any|no|other|another|source|report|reports|update|updates|alert|alerts|breaking|news|call|called|calling|contact|phone|email|text|hotline|tipline|tacos?|vendors?|business(?:es)?|owners?)\b/i;
 
 // The suffix makes a house path reliable even when the source is lowercase.
 // The first-word guard still rejects "5 community members at Main Street" and
@@ -52,7 +52,15 @@ const STANDALONE_CROSS_STREET_CUE =
 const STANDALONE_CROSS_STREET_ORDINAL =
   /\b([A-Z][\w.'-]*|\d{1,3}(?:st|nd|rd|th))\s+(?:and|&)\s+([A-Z][\w.'-]*|\d{1,3}(?:st|nd|rd|th))\b/gi;
 
-const PHONE_NUMBER = /(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g;
+// Copy/paste from a publisher routinely turns ASCII hyphens into typographic
+// dashes (en, em, non-breaking) and spaces into non-breaking spaces. Keep the
+// separator class Unicode-aware; otherwise the redactor misses the shapes a
+// human is most likely to paste.
+const PHONE_SEPARATOR = '[\\s.\\-\\u2010\\u2011\\u2012\\u2013\\u2014\\u2015]';
+const PHONE_NUMBER = new RegExp(
+  `(?:\\+?1${PHONE_SEPARATOR}?)?(?:\\(\\d{3}\\)|\\d{3})${PHONE_SEPARATOR}?\\d{3}${PHONE_SEPARATOR}?\\d{4}\\b`,
+  'g'
+);
 const EMAIL_ADDRESS = /[^\s@]+@[^\s@]+\.[a-z0-9-]+/gi;
 
 export type SourceReportLocation = {
@@ -103,8 +111,12 @@ function acceptable(value: string, structural = false) {
 }
 
 function acceptableHouse(value: string) {
-  const first = value.match(/^\d{1,5}\s+([A-Za-z][\w.'-]*)/)?.[1] ?? '';
-  return value.length > 1 && Boolean(first) && !NON_ADDRESS_WORDS.test(first);
+  // The regex is case-insensitive so a lowercase publisher address still
+  // resolves, which means the guard must look at the whole matched span rather
+  // than only its first word: "3 injured near Main Street" otherwise becomes a
+  // house on "injured near Main Street".
+  const streetPart = value.replace(/^\d{1,5}\s+/, '');
+  return value.length > 1 && Boolean(streetPart) && !NON_ADDRESS_WORDS.test(streetPart);
 }
 
 function acceptableStreet(value: string) {
@@ -140,7 +152,7 @@ function stripArea(
   city: string | null | undefined,
   state: string | null | undefined
 ) {
-  const cleanCity = city?.trim();
+  const cleanCity = city ? redactSourceReportContacts(city).trim() : '';
   if (!cleanCity) return value;
   const cityPattern = cleanCity.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const statePattern = state?.trim()
@@ -200,8 +212,8 @@ function approximateLocation(
 ) {
   const cleanCity = city?.normalize('NFKC').replace(/\s+/g, ' ').trim() ?? '';
   const cleanState = stateCode?.trim().toUpperCase() ?? '';
-  if (cleanCity && cleanState) return `${cleanCity}, ${cleanState}`;
-  return cleanCity || cleanState || null;
+  const value = cleanCity && cleanState ? `${cleanCity}, ${cleanState}` : cleanCity || cleanState;
+  return value ? redactSourceReportContacts(value) : null;
 }
 
 /**

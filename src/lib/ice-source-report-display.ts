@@ -64,7 +64,8 @@ function isDisplayableDiscoverySummary(value: string) {
 }
 
 function sourceNote(sourceName: string, excerpt: boolean) {
-  return `${excerpt ? 'Excerpt from the source summary' : 'Source summary'} published by ${sourceName}. ${PRIVACY} It is not independently verified. Open the original for ${
+  const safeName = redactSourceReportContacts(sourceName);
+  return `${excerpt ? 'Excerpt from the source summary' : 'Source summary'} published by ${safeName}. ${PRIVACY} It is not independently verified. Open the original for ${
     excerpt ? 'the full account' : 'exact wording'
   }.`;
 }

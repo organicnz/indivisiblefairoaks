@@ -48,7 +48,7 @@ function report(
 export const E2E_SOURCE_REPORTS: IceSourceReport[] = [
   report({
     id: 'e2e-source-report-ca-sacramento',
-    source_name: 'Sacramento Community News',
+    source_name: 'Sacramento Community News — 916–555–1212',
     source_url: 'https://www.stopice.net/?alert=e2e-sacramento-enforcement',
     source_title: 'Sacramento enforcement report — call 916-555-1212',
     source_published_at: '2026-12-01T12:00:00.000Z',
