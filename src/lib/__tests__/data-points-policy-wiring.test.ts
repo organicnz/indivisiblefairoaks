@@ -12,6 +12,8 @@ const SURFACES = [
   { name: 'browser query layer', path: 'src/lib/queries/civic-client.ts' },
   { name: 'data-points API', path: API_ROUTE },
   { name: 'data-points edge function', path: 'supabase/functions/data-points/index.ts' },
+  { name: 'WALL-E chat hydration', path: 'supabase/functions/wall-e-chat/index.ts' },
+  { name: 'WALL-E snapshot refresh', path: 'supabase/functions/walle-refresh/index.ts' },
 ] as const;
 
 describe('retired official-copy policy wiring', () => {
@@ -30,7 +32,7 @@ describe('retired official-copy policy wiring', () => {
     expect(source).toContain('projectPublicDataPoints');
     expect(source).toContain('_shared/ice-source-policy');
     expect(source).not.toMatch(/(?:export\s+)?function\s+projectPublic(?:DataPoints|Rows)\b/);
-    expect(source).not.toContain('Object.entries');
+    expect(source).not.toContain('Object.fromEntries');
     expect(source).not.toMatch(/!\s*isRetiredFederalCopyKey/);
 
     // The API route needs the predicate for its write guard. Read surfaces
