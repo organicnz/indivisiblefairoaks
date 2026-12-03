@@ -16,9 +16,8 @@
  *
  * The plan keeps the disabled `Nationwide web discovery` sentinel and its
  * independent draft reports. It deletes only federal-domain publisher sources,
- * pages, reports, federal discoveries, the retired rapid-feed lane, the three
- * active official-lane labels, and the four retired official-section labels.
- * Community reporting is preserved.
+ * pages, reports, federal discoveries, the retired rapid-feed lane, and every
+ * retired official-lane label. Community reporting is preserved.
  */
 import { createClient } from '@supabase/supabase-js';
 import { chmod, mkdir } from 'node:fs/promises';
@@ -168,7 +167,7 @@ async function main() {
     finalPlan.sources.map((source) => source.id)
   );
 
-  if (cache) {
+  if (cache && cacheHasFederalLane(cache.payload)) {
     const cleaned = clearFederalLaneFromRapidPayload(cache.payload);
     const { error } = await store
       .from('ice_rapid_feed_cache')
@@ -176,6 +175,8 @@ async function main() {
       .eq('id', CACHE_ID);
     if (error) throw new Error(`rapid cache cleanup: ${error.message}`);
     console.log('Cleared the retired federal lane from ice_rapid_feed_cache.');
+  } else if (cache) {
+    console.log('ice_rapid_feed_cache already has no federal lane.');
   }
 
   for (const point of dataPoints) {
@@ -343,9 +344,7 @@ function printPlan(plan, cache, dataPoints) {
   }
   console.log(
     `\nRapid cache: ${
-      cache
-        ? `${Array.isArray(cache.payload.officialReleases) ? cache.payload.officialReleases.length : 'missing'} official release(s)`
-        : 'no row'
+      cache ? (cacheHasFederalLane(cache.payload) ? 'federal lane present' : 'already clean') : 'no row'
     }`
   );
   const copyChanges = dataPoints
@@ -379,6 +378,12 @@ async function setSourcesEnabled(ids, enabled) {
   if (ids.length === 0) return;
   const { error } = await store.from('ice_crawl_sources').update({ enabled }).in('id', ids);
   if (error) throw new Error(`source quiesce: ${error.message}`);
+}
+
+function cacheHasFederalLane(payload) {
+  const releases = payload.officialReleases;
+  if (releases !== undefined && (!Array.isArray(releases) || releases.length > 0)) return true;
+  return payload.official !== undefined;
 }
 
 function sleep(milliseconds) {
@@ -432,10 +437,13 @@ async function verifyClean(originalPlan, before) {
   if (cache) {
     const official = cache.payload.official;
     const releases = cache.payload.officialReleases;
-    if (!Array.isArray(releases) || releases.length !== 0) {
+    if (releases !== undefined && (!Array.isArray(releases) || releases.length !== 0)) {
       problems.push('rapid cache still has official releases');
     }
-    if (!official || typeof official !== 'object' || official.itemCount !== 0) {
+    if (
+      official !== undefined &&
+      (!official || typeof official !== 'object' || official.itemCount !== 0)
+    ) {
       problems.push('rapid cache still has an official source');
     }
   }

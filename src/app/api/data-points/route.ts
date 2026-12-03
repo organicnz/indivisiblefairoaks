@@ -4,11 +4,16 @@ import { z } from 'zod';
 import { requireAdminApi } from '@/lib/admin-api-auth';
 import { recordAdminAudit } from '@/lib/admin-audit';
 import { env } from '@/lib/env';
+import { isRetiredFederalCopyKey } from '@/lib/ice-federal-cleanup';
 import { readJsonBodyWithLimit } from '@/lib/request-body';
 import { createPublicClient } from '@/lib/supabase-server';
 
 /** Bounded JSON bodies: these routes are reachable by admins, not the open internet. */
 const MAX_JSON_BODY_BYTES = 64_000;
+
+function filterRetiredRows<T extends { key: string }>(rows: T[]): T[] {
+  return rows.filter((row) => !isRetiredFederalCopyKey(row.key));
+}
 
 const dataPointSchema = z.object({
   key: z.string().trim().min(1, 'Key is required').max(120),
@@ -49,8 +54,14 @@ export async function GET(req: NextRequest) {
         if (edgeRes.ok) {
           const json = await edgeRes.json();
           if (json?.dataPoints) {
+            const rows = filterRetiredRows(json.rows ?? []);
+            const dataPoints = Object.fromEntries(
+              Object.entries(json.dataPoints as Record<string, string>).filter(
+                ([key]) => !isRetiredFederalCopyKey(key)
+              )
+            );
             return NextResponse.json(
-              { success: true, dataPoints: json.dataPoints, rows: json.rows || [] },
+              { success: true, dataPoints, rows },
               {
                 status: 200,
                 headers: {
@@ -96,7 +107,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Failed to fetch data points' }, { status: 500 });
     }
 
-    const rows = data ?? [];
+    const rows = filterRetiredRows(data ?? []);
     const dataPoints: Record<string, string> = {};
     for (const r of rows) {
       dataPoints[r.key] = r.value;

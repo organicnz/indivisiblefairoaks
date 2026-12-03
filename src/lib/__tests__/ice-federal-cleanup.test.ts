@@ -202,8 +202,8 @@ describe('federal feed copy cleanup', () => {
     for (const key of RETIRED_FEDERAL_COPY_KEYS) expect(allMigrations).toContain(key);
   });
 
-  it('identifies the four retired official-section labels', () => {
-    expect(RETIRED_FEDERAL_COPY_KEYS).toHaveLength(4);
+  it('identifies the six retired official-section labels', () => {
+    expect(RETIRED_FEDERAL_COPY_KEYS).toHaveLength(6);
     for (const key of RETIRED_FEDERAL_COPY_KEYS) {
       expect(isRetiredFederalCopyKey(key)).toBe(true);
     }

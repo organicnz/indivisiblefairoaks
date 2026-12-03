@@ -51,13 +51,20 @@ describe('Data Points Edge API Route (/api/data-points)', () => {
     audits.length = 0;
   });
 
-  it('GET returns mapped key-value pairs and row list', async () => {
+  it('GET returns mapped key-value pairs and row list without retired federal copy', async () => {
     const mockRows = [
       {
         key: 'home.hero.headline',
         value: 'Democracy in action',
         group_name: 'home',
         label: 'Hero Headline',
+        updated_at: '2026-10-14T00:00:00Z',
+      },
+      {
+        key: 'ice.feed.official.badge',
+        value: 'Official ICE release',
+        group_name: 'ice',
+        label: 'Official Release Badge',
         updated_at: '2026-10-14T00:00:00Z',
       },
     ];
@@ -76,7 +83,9 @@ describe('Data Points Edge API Route (/api/data-points)', () => {
     const json = await res.json();
     expect(json.success).toBe(true);
     expect(json.dataPoints['home.hero.headline']).toBe('Democracy in action');
+    expect(json.dataPoints['ice.feed.official.badge']).toBeUndefined();
     expect(json.rows).toHaveLength(1);
+    expect(json.rows[0].key).toBe('home.hero.headline');
   });
 
   it('POST rejects unauthenticated users with 401', async () => {

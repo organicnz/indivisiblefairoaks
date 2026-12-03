@@ -129,6 +129,8 @@ export const FEDERAL_FEED_COPY_KEYS = [
 
 /** Seeded labels for the removed official section; delete the rows outright. */
 export const RETIRED_FEDERAL_COPY_KEYS = [
+  'ice.feed.official.badge',
+  'ice.feed.official.link',
   'ice.feed.empty.official.title',
   'ice.feed.empty.official.body',
   'ice.rapid.sources.official.body',

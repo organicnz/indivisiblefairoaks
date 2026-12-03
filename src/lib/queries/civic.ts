@@ -10,6 +10,7 @@ import {
   getFallbackMeeting,
   selectUpcomingMeetingEvent,
 } from '@/lib/civic-events';
+import { isRetiredFederalCopyKey } from '@/lib/ice-federal-cleanup';
 import { createPublicClient } from '@/lib/supabase-server';
 
 // New civic tables predate the next `types:generate` run, so reads go through
@@ -330,6 +331,9 @@ export async function getDataPoints(group?: string): Promise<Record<string, stri
     const rows = (data ?? []) as DataPointRow[];
     const map: Record<string, string> = {};
     for (const r of rows) {
+      // Defense in depth: a stale cache entry or a database that has not run
+      // the retire migration must never ship official-release copy again.
+      if (isRetiredFederalCopyKey(r.key)) continue;
       map[r.key] = r.value;
     }
     return map;
@@ -353,6 +357,7 @@ export async function getDataPointsForKeys(
       .abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
     const map: Record<string, string> = {};
     for (const row of (data ?? []) as Pick<DataPointRow, 'key' | 'value'>[]) {
+      if (isRetiredFederalCopyKey(row.key)) continue;
       map[row.key] = row.value;
     }
     return map;
@@ -376,6 +381,7 @@ export async function getDataPointsForGroups(
       .abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
     const map: Record<string, string> = {};
     for (const row of (data ?? []) as Pick<DataPointRow, 'key' | 'value'>[]) {
+      if (isRetiredFederalCopyKey(row.key)) continue;
       map[row.key] = row.value;
     }
     return map;
