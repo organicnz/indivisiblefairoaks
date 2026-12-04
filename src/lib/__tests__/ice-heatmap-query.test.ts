@@ -1,14 +1,16 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getIceHeatmapSnapshot } from '@/lib/queries/ice-heatmap';
+import { iceHeatmapFixtureSnapshot } from '@/lib/queries/ice-heatmap-fixture';
 
 /**
  * The production read behind `/ice-alerts` and `/api/ice-heatmap`.
  *
  * The e2e build serves the verified fixture (see
  * `src/lib/queries/ice-heatmap-fixture.ts`), so these assertions are what keeps
- * the Supabase path — its 1,000-row paging and the invariants that make a
- * partial release fatal — from regressing unobserved.
+ * the Supabase path — its table names, its release filter, the stable order that
+ * range pagination depends on, and the invariants that make a partial release
+ * fatal — from regressing unobserved.
  */
 const { fakeEnv, createPublicClient, cacheLife, cacheTag } = vi.hoisted(() => ({
   fakeEnv: { NEXT_E2E_BUILD: undefined as 'true' | undefined },
@@ -22,6 +24,7 @@ vi.mock('next/cache', () => ({ cacheLife, cacheTag }));
 vi.mock('@/lib/supabase-server', () => ({ createPublicClient }));
 
 type QueryError = { message: string } | null;
+type Order = [column: string, options: { ascending: boolean }];
 
 function releaseRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -57,12 +60,31 @@ function releaseRow(overrides: Record<string, unknown> = {}): Record<string, unk
 }
 
 function releaseQuery(result: { data: unknown; error: QueryError }) {
+  const calls = {
+    select: [] as string[],
+    order: [] as Order[],
+    limit: [] as number[],
+    abortSignal: [] as AbortSignal[],
+  };
   const builder: Record<string, ReturnType<typeof vi.fn>> = {};
-  for (const method of ['select', 'order', 'limit', 'abortSignal']) {
-    builder[method] = vi.fn(() => builder);
-  }
+  builder.select = vi.fn((columns: string) => {
+    calls.select.push(columns);
+    return builder;
+  });
+  builder.order = vi.fn((column: string, options: { ascending: boolean }) => {
+    calls.order.push([column, options]);
+    return builder;
+  });
+  builder.limit = vi.fn((count: number) => {
+    calls.limit.push(count);
+    return builder;
+  });
+  builder.abortSignal = vi.fn((signal: AbortSignal) => {
+    calls.abortSignal.push(signal);
+    return builder;
+  });
   builder.maybeSingle = vi.fn(async () => result);
-  return builder;
+  return { builder, calls };
 }
 
 function cityRows(count: number): Record<string, unknown>[] {
@@ -78,23 +100,37 @@ function cityRows(count: number): Record<string, unknown>[] {
 
 function citiesQuery(rows: Record<string, unknown>[], error: QueryError = null) {
   const ranges: Array<[number, number]> = [];
+  const eqCalls: Array<[column: string, value: unknown]> = [];
+  const orders: Order[] = [];
   const builder = {
     select: vi.fn(() => builder),
-    eq: vi.fn(() => builder),
-    order: vi.fn(() => builder),
+    eq: vi.fn((column: string, value: unknown) => {
+      eqCalls.push([column, value]);
+      return builder;
+    }),
+    order: vi.fn((column: string, options: { ascending: boolean }) => {
+      orders.push([column, options]);
+      return builder;
+    }),
     abortSignal: vi.fn(() => builder),
     range: vi.fn(async (from: number, to: number) => {
       ranges.push([from, to]);
       return { data: rows.slice(from, to + 1), error };
     }),
   };
-  return { builder, ranges };
+  return { builder, ranges, eqCalls, orders };
 }
 
-function install(options: { release: unknown; cities: unknown }) {
+/** Installs the client and returns the table names `from()` was called with. */
+function install(options: { release: unknown; cities: unknown }): string[] {
+  const tables: string[] = [];
   createPublicClient.mockReturnValue({
-    from: (table: string) => (table === 'ice_heatmap_releases' ? options.release : options.cities),
+    from: (table: string) => {
+      tables.push(table);
+      return table === 'ice_heatmap_releases' ? options.release : options.cities;
+    },
   });
+  return tables;
 }
 
 describe('getIceHeatmapSnapshot', () => {
@@ -103,15 +139,13 @@ describe('getIceHeatmapSnapshot', () => {
     createPublicClient.mockReset();
   });
 
-  it('pages every city and maps the release metadata', async () => {
-    const cities = citiesQuery(cityRows(1_500));
-    install({
-      release: releaseQuery({
-        data: releaseRow({ mapped_cities: 1_500, mapped_records: 1_500, max_city_count: 1 }),
-        error: null,
-      }),
-      cities: cities.builder,
+  it('pages every city in release order and maps the snapshot', async () => {
+    const release = releaseQuery({
+      data: releaseRow({ mapped_cities: 1_500, mapped_records: 1_500, max_city_count: 1 }),
+      error: null,
     });
+    const cities = citiesQuery(cityRows(1_500));
+    const tables = install({ release: release.builder, cities: cities.builder });
 
     const snapshot = await getIceHeatmapSnapshot();
 
@@ -120,9 +154,30 @@ describe('getIceHeatmapSnapshot', () => {
     expect(snapshot.meta.mappedCities).toBe(1_500);
     expect(snapshot.meta.mappedRecords).toBe(1_500);
     expect(snapshot.meta.maxCityCount).toBe(1);
+    expect(tables).toEqual(['ice_heatmap_releases', 'ice_heatmap_cities', 'ice_heatmap_cities']);
     expect(cities.ranges).toEqual([
       [0, 999],
       [1_000, 1_999],
+    ]);
+    expect(release.calls.select).toHaveLength(1);
+    expect(release.calls.select[0]).toContain('mapped_cities');
+    expect(release.calls.order).toEqual([
+      ['period_end', { ascending: false }],
+      ['generated_at', { ascending: false }],
+    ]);
+    expect(release.calls.limit).toEqual([1]);
+    expect(release.calls.abortSignal).toHaveLength(1);
+    expect(cities.eqCalls).toEqual([
+      ['release_id', 'release-1'],
+      ['release_id', 'release-1'],
+    ]);
+    expect(cities.orders).toEqual([
+      ['arrest_count', { ascending: false }],
+      ['state_code', { ascending: true }],
+      ['city', { ascending: true }],
+      ['arrest_count', { ascending: false }],
+      ['state_code', { ascending: true }],
+      ['city', { ascending: true }],
     ]);
   });
 
@@ -132,7 +187,7 @@ describe('getIceHeatmapSnapshot', () => {
       release: releaseQuery({
         data: releaseRow({ mapped_cities: 1_000, mapped_records: 1_000, max_city_count: 1 }),
         error: null,
-      }),
+      }).builder,
       cities: cities.builder,
     });
 
@@ -147,7 +202,7 @@ describe('getIceHeatmapSnapshot', () => {
 
   it('refuses a release read error', async () => {
     install({
-      release: releaseQuery({ data: null, error: { message: 'boom' } }),
+      release: releaseQuery({ data: null, error: { message: 'boom' } }).builder,
       cities: citiesQuery([]).builder,
     });
 
@@ -158,7 +213,7 @@ describe('getIceHeatmapSnapshot', () => {
 
   it('refuses a deployment with no published release', async () => {
     install({
-      release: releaseQuery({ data: null, error: null }),
+      release: releaseQuery({ data: null, error: null }).builder,
       cities: citiesQuery([]).builder,
     });
 
@@ -169,7 +224,7 @@ describe('getIceHeatmapSnapshot', () => {
 
   it('refuses a city read error', async () => {
     install({
-      release: releaseQuery({ data: releaseRow(), error: null }),
+      release: releaseQuery({ data: releaseRow(), error: null }).builder,
       cities: citiesQuery([], { message: 'cities down' }).builder,
     });
 
@@ -180,7 +235,7 @@ describe('getIceHeatmapSnapshot', () => {
 
   it('refuses a non-integer release field', async () => {
     install({
-      release: releaseQuery({ data: releaseRow({ mapped_records: 1.5 }), error: null }),
+      release: releaseQuery({ data: releaseRow({ mapped_records: 1.5 }), error: null }).builder,
       cities: citiesQuery([]).builder,
     });
 
@@ -189,7 +244,7 @@ describe('getIceHeatmapSnapshot', () => {
 
   it('refuses a non-numeric release field', async () => {
     install({
-      release: releaseQuery({ data: releaseRow({ mapped_cities: 'many' }), error: null }),
+      release: releaseQuery({ data: releaseRow({ mapped_cities: 'many' }), error: null }).builder,
       cities: citiesQuery([]).builder,
     });
 
@@ -198,7 +253,7 @@ describe('getIceHeatmapSnapshot', () => {
 
   it('refuses fewer city rows than the release declares', async () => {
     install({
-      release: releaseQuery({ data: releaseRow({ mapped_cities: 3 }), error: null }),
+      release: releaseQuery({ data: releaseRow({ mapped_cities: 3 }), error: null }).builder,
       cities: citiesQuery(cityRows(2)).builder,
     });
 
@@ -209,7 +264,7 @@ describe('getIceHeatmapSnapshot', () => {
 
   it('refuses more city rows than the release declares', async () => {
     install({
-      release: releaseQuery({ data: releaseRow({ mapped_cities: 1 }), error: null }),
+      release: releaseQuery({ data: releaseRow({ mapped_cities: 1 }), error: null }).builder,
       cities: citiesQuery(cityRows(2)).builder,
     });
 
@@ -220,7 +275,7 @@ describe('getIceHeatmapSnapshot', () => {
 
   it('refuses city totals that do not add up to the release total', async () => {
     install({
-      release: releaseQuery({ data: releaseRow({ mapped_records: 3 }), error: null }),
+      release: releaseQuery({ data: releaseRow({ mapped_records: 3 }), error: null }).builder,
       cities: citiesQuery(cityRows(2)).builder,
     });
 
@@ -232,7 +287,7 @@ describe('getIceHeatmapSnapshot', () => {
       release: releaseQuery({
         data: releaseRow({ mapped_records: 2, max_city_count: 60 }),
         error: null,
-      }),
+      }).builder,
       cities: citiesQuery(cityRows(2)).builder,
     });
 
@@ -245,7 +300,7 @@ describe('getIceHeatmapSnapshot', () => {
       release: releaseQuery({
         data: releaseRow({ mapped_cities: 2, mapped_records: 2, max_city_count: 1 }),
         error: null,
-      }),
+      }).builder,
       cities: citiesQuery(duplicate).builder,
     });
 
@@ -254,14 +309,12 @@ describe('getIceHeatmapSnapshot', () => {
     );
   });
 
-  it('serves the verified release without a database in an e2e build', async () => {
+  it('serves the verified fixture without touching the client in an e2e build', async () => {
     fakeEnv.NEXT_E2E_BUILD = 'true';
 
     const snapshot = await getIceHeatmapSnapshot();
 
-    expect(snapshot.cities).toHaveLength(8_599);
-    expect(snapshot.meta.mappedRecords).toBe(760_248);
-    expect(snapshot.cities[0]).toMatchObject({ city: 'Conroe', stateCode: 'TX' });
+    expect(snapshot).toBe(iceHeatmapFixtureSnapshot);
     expect(createPublicClient).not.toHaveBeenCalled();
   });
 });

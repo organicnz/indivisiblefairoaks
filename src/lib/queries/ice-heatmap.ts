@@ -2,8 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { cacheLife, cacheTag } from 'next/cache';
 import type { CityPoint, HeatmapMeta, HeatmapSnapshot } from '@/components/ice-alerts/types';
 import { env } from '@/lib/env';
+import { iceHeatmapFixtureSnapshot } from '@/lib/queries/ice-heatmap-fixture';
 import { createPublicClient } from '@/lib/supabase-server';
-import { iceHeatmapFixtureSnapshot } from './ice-heatmap-fixture';
 
 const CITY_PAGE_SIZE = 1_000;
 const HEATMAP_QUERY_TIMEOUT_MS = 8_000;
@@ -174,9 +174,12 @@ export async function getIceHeatmapSnapshot(): Promise<HeatmapSnapshot> {
   cacheLife('hours');
   cacheTag('ice-heatmap');
 
-  // The e2e bundle is built and run without a database (see
-  // `ice-heatmap-fixture.ts`). Production always takes the query below, where
-  // the invariants stay fatal.
+  // The e2e build serves the verified release so the browser suite asserts
+  // fixed totals whether or not a database is configured (see
+  // `ice-heatmap-fixture.ts`). Production aliases that module to a stub (see
+  // `next.config.ts`), so the 853 KB release JSON never enters a deployed
+  // server chunk. Production always takes the query below, where the invariants
+  // stay fatal.
   if (env.NEXT_E2E_BUILD === 'true') {
     return iceHeatmapFixtureSnapshot;
   }

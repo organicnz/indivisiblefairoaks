@@ -333,6 +333,17 @@ const nextConfig: NextConfig = {
         as: '*.js',
       },
     },
+    // The e2e release fixture is 853 KB of JSON that only the browser suite
+    // reads. Alias it to a throwing stub in every other build so a deployed
+    // server chunk never carries the payload; the query's e2e branch is false
+    // there, so nothing reads the stub.
+    ...(isE2EBuild
+      ? {}
+      : {
+          resolveAlias: {
+            '@/lib/queries/ice-heatmap-fixture': './src/lib/queries/ice-heatmap-fixture.stub.ts',
+          },
+        }),
   },
 };
 

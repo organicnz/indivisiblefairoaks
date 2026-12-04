@@ -2,15 +2,17 @@ import type { HeatmapSnapshot } from '@/components/ice-alerts/types';
 import snapshot from '@/data/ice-arrest-heatmap.json';
 
 /**
- * The verified release snapshot, served by the self-contained e2e build.
+ * The verified release snapshot, served by the deterministic e2e build.
  *
  * `/ice-alerts` reads its snapshot from Supabase on the server, and that query
  * is deliberately fatal: a partial or internally inconsistent release would
- * change every count, rank and share the map prints. The browser suite is built
- * for a fresh checkout with no `.env.local` and runs on a placeholder Supabase
- * URL, so the read cannot succeed there — the route's error boundary replaced
- * the whole page with "Something Snapped" and 21 map tests failed before they
- * reached the map.
+ * change every count, rank and share the map prints. The browser suite pins
+ * exact release totals, so it cannot depend on whatever a configured database
+ * happens to hold. A fresh checkout has no `.env.local` and builds against a
+ * placeholder Supabase URL; CI is configured, but it serves the same fixture so
+ * both runs test identical data. Without it, the fatal read threw and the
+ * route's error boundary replaced the whole page with "Something Snapped" — 21
+ * map tests failed before they reached the map.
  *
  * `src/data/ice-arrest-heatmap.json` is the release fixture the Supabase
  * migration is generated from and `ice-heatmap-data.test.ts` verifies. Using it
