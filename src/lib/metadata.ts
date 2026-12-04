@@ -7,7 +7,7 @@ import {
   SITE_SHORT_DESCRIPTION,
   siteUrl,
 } from '@/config/site';
-import { truncateGraphemes } from '@/lib/editor/graphemes';
+import { truncateAtWordBoundary } from '@/lib/editor/graphemes';
 
 // Why this helper exists
 // ---------------------
@@ -149,16 +149,7 @@ export function privateMetadata({
 
 /** Trim free text to a SERP-safe length without cutting mid-word where avoidable. */
 export function metaDescription(text: string, max = 155): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  // A grapheme is never shorter than one UTF-16 code unit, so this fast path
-  // cannot hide a value that would need a grapheme cut.
-  if (clean.length <= max) return clean;
-  // Truncate whole graphemes, not code units: a description that ended halfway
-  // through an emoji shipped a lone surrogate in `og:description`.
-  const cut = truncateGraphemes(clean, max);
-  if (cut === clean) return clean;
-  const lastSpace = cut.lastIndexOf(' ');
-  return `${(lastSpace > cut.length * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[,;:.\s]+$/, '')}…`;
+  return truncateAtWordBoundary(text.replace(/\s+/g, ' ').trim(), max);
 }
 
 export { SITE_DESCRIPTION, SITE_NAME, SITE_SHORT_DESCRIPTION };

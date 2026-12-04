@@ -112,14 +112,20 @@ describe('htmlToExcerpt', () => {
 
   it('never splits a grapheme when truncating', () => {
     const family = '👨‍👩‍👧‍👦';
-    expect(htmlToExcerpt(`<p>${family.repeat(10)}</p>`, 3)).toBe(`${family.repeat(3)}…`);
+    expect(htmlToExcerpt(`<p>${family.repeat(10)}</p>`, 3)).toBe(`${family}…`);
   });
 
-  it('does not append an ellipsis when the text fits by grapheme', () => {
+  it('keeps the code-unit budget when the text is all emoji', () => {
     const family = '👨‍👩‍👧‍👦';
-    // 22 UTF-16 units, two reader-visible characters. The code-unit fast path
-    // misses it; the grapheme cut must return the whole value untouched.
-    expect(htmlToExcerpt(`<p>${family.repeat(2)}</p>`, 5)).toBe(family.repeat(2));
+    const excerpt = htmlToExcerpt(`<p>${family.repeat(200)}</p>`, 140);
+    expect(excerpt.length).toBeLessThanOrEqual(141);
+    expect(excerpt.startsWith(family)).toBe(true);
+    expect(excerpt.endsWith('…')).toBe(true);
+  });
+
+  it('does not append an ellipsis when the text fits the budget', () => {
+    const family = '👨‍👩‍👧‍👦';
+    expect(htmlToExcerpt(`<p>${family.repeat(2)}</p>`, 22)).toBe(family.repeat(2));
   });
 
   it('returns an empty string when there is no content', () => {

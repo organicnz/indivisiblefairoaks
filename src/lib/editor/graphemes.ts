@@ -269,32 +269,41 @@ function normalizeLimit(maxGraphemes: number): number {
 }
 
 /**
- * Truncate without splitting a grapheme. A non-finite or negative limit is
- * treated as zero; an infinite limit returns the original string.
+ * Truncate prose to a UTF-16 code-unit budget without splitting a grapheme.
+ *
+ * The caller's budget is a code-unit cap (a SERP description, a fixed OG
+ * card), not a grapheme count. Cutting by grapheme alone let 155 family emoji
+ * occupy 1,705 code units, which is not the contract those limits describe.
+ * This walks whole clusters until the next one would exceed the cap, then
+ * prefers the last space in the prefix so the result does not end mid-word.
+ * One oversized cluster is allowed when the cap is smaller than that cluster,
+ * because returning nothing would be worse and splitting it is not an option.
  */
-export function truncateGraphemes(input: string, maxGraphemes: number): string {
-  const limit = normalizeLimit(maxGraphemes);
-  if (limit === 0) return '';
-  if (limit === Number.POSITIVE_INFINITY) return input;
+export function truncateAtWordBoundary(input: string, maxCodeUnits: number): string {
+  if (input.length <= maxCodeUnits) return input;
+  if (maxCodeUnits <= 0) return '…';
+
+  let cut = '';
+  const append = (segment: string): boolean => {
+    if (cut.length > 0 && cut.length + segment.length > maxCodeUnits) return false;
+    cut += segment;
+    return cut.length < maxCodeUnits;
+  };
 
   const segmenter = getSegmenter();
-  if (!segmenter) {
-    const segments = segmentWithoutIntl(input);
-    if (segments.length <= limit) return input;
-    return segments.slice(0, limit).join('');
+  if (segmenter) {
+    for (const part of segmenter.segment(input)) {
+      if (!append(part.segment)) break;
+    }
+  } else {
+    for (const segment of segmentWithoutIntl(input)) {
+      if (!append(segment)) break;
+    }
   }
 
-  // Stop at the limit instead of materializing every segment: truncation runs
-  // on whole article bodies for metadata, and the caller only needs a prefix.
-  let count = 0;
-  let end = 0;
-  for (const part of segmenter.segment(input)) {
-    if (count === limit) break;
-    count += 1;
-    end = part.index + part.segment.length;
-  }
-
-  return count < limit ? input : input.slice(0, end);
+  const lastSpace = cut.lastIndexOf(' ');
+  const clipped = lastSpace > cut.length * 0.6 ? cut.slice(0, lastSpace) : cut;
+  return `${clipped.replace(/[,;:.\s]+$/, '')}…`;
 }
 
 /** Whether `input` fits within a grapheme limit. */

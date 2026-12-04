@@ -118,8 +118,8 @@ export default defineConfig({
         'src/lib/draft-recovery.ts',
         'src/lib/editor-history.ts',
         // Unicode grapheme measurement is the shared client/server boundary for
-        // editorial limits. It is pure and fully covered, so it belongs in the
-        // gate before any surface starts using it.
+        // editorial limits and public truncation. It is pure and fully covered,
+        // so it belongs in the gate.
         'src/lib/editor/graphemes.ts',
         'src/lib/rate-limit.ts',
         'src/lib/theme.ts',

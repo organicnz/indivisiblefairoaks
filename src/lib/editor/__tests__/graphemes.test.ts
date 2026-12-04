@@ -6,7 +6,7 @@ import {
   countPersistedGraphemes,
   isWithinGraphemeLimit,
   segmentGraphemes,
-  truncateGraphemes,
+  truncateAtWordBoundary,
 } from '../graphemes';
 
 const FAMILY = '👨‍👩‍👧‍👦';
@@ -93,28 +93,31 @@ describe('grapheme segmentation', () => {
     expect(countPersistedGraphemes('\n\t')).toBe(0);
   });
 
-  it('truncates without splitting a family, modifier, flag, or keycap', () => {
-    expect(truncateGraphemes(`a${FAMILY}b`, 1)).toBe('a');
-    expect(truncateGraphemes(`a${FAMILY}b`, 2)).toBe(`a${FAMILY}`);
-    expect(truncateGraphemes(`a${FAMILY}b`, 3)).toBe(`a${FAMILY}b`);
-    expect(truncateGraphemes(WAVE_SKIN_TONE, 1)).toBe(WAVE_SKIN_TONE);
-    expect(truncateGraphemes(`${US_FLAG}${KEYCAP_ONE}`, 1)).toBe(US_FLAG);
-    expect(truncateGraphemes('abc', 5)).toBe('abc');
+  it('truncates prose at a word boundary without splitting a grapheme', () => {
+    expect(truncateAtWordBoundary('abc', 5)).toBe('abc');
+    expect(truncateAtWordBoundary('word '.repeat(80), 100)).toMatch(/…$/);
+    expect(truncateAtWordBoundary('word '.repeat(80), 100)).not.toMatch(/wor…$/);
+    expect(truncateAtWordBoundary(`a${FAMILY}b`, 2)).toBe('a…');
+    expect(truncateAtWordBoundary(FAMILY, 1)).toBe(`${FAMILY}…`);
+    expect(truncateAtWordBoundary(`${US_FLAG}${KEYCAP_ONE}`, 4)).toBe(`${US_FLAG}…`);
+    expect(truncateAtWordBoundary('abc', 0)).toBe('…');
   });
 
-  it('normalizes limits without surprising callers', () => {
-    expect(truncateGraphemes('abc', 0)).toBe('');
-    expect(truncateGraphemes('abc', -1)).toBe('');
-    expect(truncateGraphemes('abc', Number.NaN)).toBe('');
-    expect(truncateGraphemes('abc', 1.9)).toBe('a');
-    expect(truncateGraphemes('abc', Number.POSITIVE_INFINITY)).toBe('abc');
-    expect(truncateGraphemes(HANGUL_SYLLABLE, 1)).toBe(HANGUL_SYLLABLE);
+  it('bounds the code-unit budget instead of letting emoji exceed it', () => {
+    const result = truncateAtWordBoundary(FAMILY.repeat(200), 155);
+    expect(result.length).toBeLessThanOrEqual(156);
+    expect(result.startsWith(FAMILY)).toBe(true);
+    expect(result.endsWith('…')).toBe(true);
+  });
+
+  it('normalizes grapheme limits without surprising callers', () => {
     expect(isWithinGraphemeLimit('', 0)).toBe(true);
     expect(isWithinGraphemeLimit('a', 0)).toBe(false);
     expect(isWithinGraphemeLimit(FAMILY, 1)).toBe(true);
     expect(isWithinGraphemeLimit('abc', Number.POSITIVE_INFINITY)).toBe(true);
     expect(isWithinGraphemeLimit('abc', Number.NaN)).toBe(false);
     expect(isWithinGraphemeLimit('a'.repeat(100_000), 400)).toBe(false);
+    expect(isWithinGraphemeLimit(HANGUL_SYLLABLE, 1)).toBe(true);
   });
 });
 
@@ -127,8 +130,8 @@ describe('grapheme fallback', () => {
     for (const [input, expected] of samples) {
       expect(fallback.segmentGraphemes(input)).toEqual(expected);
     }
-    expect(fallback.truncateGraphemes(`a${FAMILY}b`, 2)).toBe(`a${FAMILY}`);
-    expect(fallback.truncateGraphemes(FAMILY, 1)).toBe(FAMILY);
+    expect(fallback.truncateAtWordBoundary(`a${FAMILY}b`, 2)).toBe('a…');
+    expect(fallback.truncateAtWordBoundary(FAMILY, 20)).toBe(FAMILY);
     expect(fallback.isWithinGraphemeLimit(FAMILY, 1)).toBe(true);
     expect(fallback.isWithinGraphemeLimit('abc', 2)).toBe(false);
   });

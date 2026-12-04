@@ -281,8 +281,15 @@ describe('metaDescription', () => {
   it('truncates whole graphemes rather than splitting an emoji', async () => {
     const { metadata } = await loadSite(PRODUCTION);
     const family = '👨‍👩‍👧‍👦';
-    expect(metadata.metaDescription(family.repeat(10), 3)).toBe(`${family.repeat(3)}…`);
-    // Two graphemes fit in five, even though they are 22 UTF-16 units.
-    expect(metadata.metaDescription(family.repeat(2), 5)).toBe(family.repeat(2));
+    expect(metadata.metaDescription(family.repeat(10), 3)).toBe(`${family}…`);
+    expect(metadata.metaDescription(family.repeat(2), 22)).toBe(family.repeat(2));
+  });
+
+  it('keeps the code-unit budget for emoji-heavy descriptions', async () => {
+    const { metadata } = await loadSite(PRODUCTION);
+    const family = '👨‍👩‍👧‍👦';
+    const result = metadata.metaDescription(family.repeat(200), 155);
+    expect(result.length).toBeLessThanOrEqual(156);
+    expect(result.startsWith(family)).toBe(true);
   });
 });
