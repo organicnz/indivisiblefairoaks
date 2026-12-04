@@ -307,6 +307,32 @@ describe('grapheme fallback', () => {
     }
   });
 
+  it('keeps the GB9c form the shipping segmenters implement', () => {
+    // Unicode 18.0 relaxed GB9c to `Linker InCB=Extend* × Consonant`, so its
+    // GraphemeBreakTest expects `\u094D` to join `\u0915`. No shipping
+    // `Intl.Segmenter` implements that yet; these ten cases are where the
+    // relaxed rule and ICU disagree. The fallback keeps ICU's form so a client
+    // without a segmenter counts what the server validates. If ICU adopts the
+    // relaxed rule these counts change, and so should the fallback.
+    const gb9c = [
+      '\u094D\u0915',
+      '\u094D\u0308\u0915',
+      '\u1CF5\u0915',
+      '\u1CF5\u0308\u0915',
+      'a\u094D\u0924',
+      '?\u094D\u0924',
+      '\u1B05\u1B44\u1B33\u1B03',
+      '\u1CF5\u0995',
+      '\u1CF6\u09AA',
+      '\u{11A3A}\u{11A0B}',
+    ];
+
+    for (const input of gb9c) {
+      expect(segmentGraphemesFallback(input).length).toBe(2);
+      expect(segmentGraphemesFallback(input).length).toBe(segmentGraphemes(input).length);
+    }
+  });
+
   it('never loses text for generated input without Intl.Segmenter', () => {
     fc.assert(
       fc.property(generatedText, (input) => {

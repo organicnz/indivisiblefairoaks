@@ -14,10 +14,13 @@
  * Hangul and Indic conjuncts without a script list. Compared with ICU on every
  * code point through U+1FFFF it differs only where the two Unicode versions
  * disagree: ICU joins private-use code points that Unicode gives no property
- * (U+F870..), and it does not yet know the Vedic linkers U+1CF5/U+1CF6 and
- * U+11A3A, or the consonants U+11B0A/U+11DF1 that Unicode 18 added to `InCB`.
- * Where they disagree this module follows 18.0. Treat a runtime without
- * `Intl.Segmenter` as a compatibility fallback, not as the desired measurement.
+ * (U+F870..), and it does not yet know the linkers U+1CF5/U+1CF6 and U+11A3A,
+ * or the consonants U+11B0A/U+11DF1 that Unicode 18 added to `InCB`. Where
+ * they disagree this module follows 18.0, except for GB9c: it keeps the
+ * context-sensitive rule the shipping segmenters implement instead of the
+ * relaxed form Unicode 18 defines, and the ten conformance cases that separate
+ * them are pinned in the suite. Treat a runtime without `Intl.Segmenter` as a
+ * compatibility fallback, not as the desired measurement.
  *
  * Keep this module pure: it is shared by client counters and server schema
  * refinements, so it must not read the DOM, React, or environment variables.
@@ -100,10 +103,10 @@ const PREPENDS: ReadonlyArray<readonly [number, number]> = [
 /**
  * `InCB=Linker` (Unicode 18.0): the marks that open a conjunct under GB9c.
  *
- * Deliberately not "every virama". Myanmar ASAT (U+103A), the Thai and Lao
- * killers, and the Tibetan and Khmer marks outside this list are `Extend`
- * only; treating them as linkers joined ordinary Burmese words such as
- * `မြန်မာ` into fewer graphemes than the runtime segmenter reports.
+ * Deliberately not "every virama": Myanmar ASAT (U+103A) and the Thai and Lao
+ * killers are `Extend` only, and treating them as linkers joined ordinary
+ * Burmese words such as `မြန်မာ` into fewer graphemes than the runtime
+ * segmenter reports.
  */
 const INCB_LINKERS = new Set([
   0x094d, 0x09cd, 0x0acd, 0x0b4d, 0x0c4d, 0x0d4d, 0x1039, 0x17d2, 0x1a60, 0x1b44, 0x1bab, 0x1cf5,
@@ -487,11 +490,14 @@ export function segmentGraphemesFallback(input: string): string[] {
       continue;
     }
 
-    // GB9c: Consonant [InCB=Extend InCB=Linker]* Linker [InCB=Extend Linker]*
-    // × Consonant. Both sides are `InCB=Consonant`, which is not a script test —
-    // that also matched Devanagari digits and independent vowels — and the
-    // linker is `InCB=Linker`, which excludes Myanmar ASAT and the Thai and Lao
-    // killers, so `မြန်မာ` no longer loses a cluster.
+    // GB9c in the context-sensitive form current ICU implements:
+    // Consonant [InCB=Extend InCB=Linker]* Linker [InCB=Extend InCB=Linker]*
+    // × Consonant. Unicode 18.0 relaxed it to `Linker InCB=Extend* × Consonant`,
+    // which no shipping `Intl.Segmenter` implements yet; following the relaxed
+    // rule would make a runtime without a segmenter disagree with the server
+    // validating the same text, so `afterConsonant` stays required. Both sides
+    // are `InCB=Consonant`, which is not a script test — that also matched
+    // Devanagari digits and independent vowels.
     if (afterConsonant && afterLinker && isConsonant(codePoint)) {
       append(codePoint);
       continue;
