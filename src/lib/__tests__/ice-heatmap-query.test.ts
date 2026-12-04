@@ -127,7 +127,9 @@ function install(options: { release: unknown; cities: unknown }): string[] {
   createPublicClient.mockReturnValue({
     from: (table: string) => {
       tables.push(table);
-      return table === 'ice_heatmap_releases' ? options.release : options.cities;
+      if (table === 'ice_heatmap_releases') return options.release;
+      if (table === 'ice_heatmap_cities') return options.cities;
+      throw new Error(`Unexpected table: ${table}`);
     },
   });
   return tables;
@@ -151,9 +153,34 @@ describe('getIceHeatmapSnapshot', () => {
 
     expect(snapshot.cities).toHaveLength(1_500);
     expect(snapshot.cities[0]).toMatchObject({ city: 'City 0', stateCode: 'CA', count: 1 });
-    expect(snapshot.meta.mappedCities).toBe(1_500);
-    expect(snapshot.meta.mappedRecords).toBe(1_500);
-    expect(snapshot.meta.maxCityCount).toBe(1);
+    expect(snapshot.meta).toEqual({
+      generatedAt: '2026-11-14',
+      releaseCheckedAt: '2026-11-15',
+      releaseNote: 'note',
+      periodStart: '2022-10-01',
+      periodEnd: '2026-08-06',
+      sourceName: 'Deportation Data Project',
+      sourceUrl: 'https://deportationdata.org/data/processed/ice.html',
+      sourceDataUrl: 'https://github.com/deportationdata/ice',
+      sourceRelease: 'Latest available release',
+      sourceCitation: 'FOIA release processed by DDP',
+      license: 'CC0 1.0',
+      coordinateSource: 'Census Gazetteer',
+      coordinateUrl: 'https://www.census.gov/geographies/reference-files/2025',
+      rawRecords: 100,
+      duplicateRowsRemoved: 0,
+      records: 100,
+      recordsWithUsCity: 100,
+      mappedRecords: 1_500,
+      unmappedCityRecords: 0,
+      recordsWithoutUsableCity: 0,
+      mappedCities: 1_500,
+      mappedShareOfCityTagged: 1,
+      mappedShareOfAll: 1,
+      maxCityCount: 1,
+      sha256: 'a'.repeat(64),
+      method: 'method',
+    });
     expect(tables).toEqual(['ice_heatmap_releases', 'ice_heatmap_cities', 'ice_heatmap_cities']);
     expect(cities.ranges).toEqual([
       [0, 999],
@@ -179,6 +206,28 @@ describe('getIceHeatmapSnapshot', () => {
       ['state_code', { ascending: true }],
       ['city', { ascending: true }],
     ]);
+  });
+
+  it('skips the city read when the release maps no cities', async () => {
+    const release = releaseQuery({
+      data: releaseRow({
+        records_with_us_city: 0,
+        mapped_cities: 0,
+        mapped_records: 0,
+        max_city_count: 0,
+      }),
+      error: null,
+    });
+    const cities = citiesQuery([]);
+    const tables = install({ release: release.builder, cities: cities.builder });
+
+    const snapshot = await getIceHeatmapSnapshot();
+
+    expect(snapshot.cities).toEqual([]);
+    expect(snapshot.meta.mappedCities).toBe(0);
+    expect(snapshot.meta.maxCityCount).toBe(0);
+    expect(tables).toEqual(['ice_heatmap_releases']);
+    expect(cities.ranges).toEqual([]);
   });
 
   it('probes one page past an exact multiple of the page size', async () => {
