@@ -20,8 +20,9 @@
  */
 
 /** The small part of `Intl.Segmenter` this module needs. */
+type GraphemeSegment = { segment: string; index: number };
 type GraphemeSegmenter = {
-  segment(input: string): Iterable<{ segment: string }>;
+  segment(input: string): Iterable<GraphemeSegment>;
 };
 
 const ZERO_WIDTH_JOINER = '\u200D';
@@ -263,9 +264,24 @@ export function truncateGraphemes(input: string, maxGraphemes: number): string {
   if (limit === 0) return '';
   if (limit === Number.POSITIVE_INFINITY) return input;
 
-  const segments = segmentGraphemes(input);
-  if (segments.length <= limit) return input;
-  return segments.slice(0, limit).join('');
+  const segmenter = getSegmenter();
+  if (!segmenter) {
+    const segments = segmentWithoutIntl(input);
+    if (segments.length <= limit) return input;
+    return segments.slice(0, limit).join('');
+  }
+
+  // Stop at the limit instead of materializing every segment: truncation runs
+  // on whole article bodies for metadata, and the caller only needs a prefix.
+  let count = 0;
+  let end = 0;
+  for (const part of segmenter.segment(input)) {
+    if (count === limit) break;
+    count += 1;
+    end = part.index + part.segment.length;
+  }
+
+  return count < limit ? input : input.slice(0, end);
 }
 
 /** Whether `input` fits within a grapheme limit. */

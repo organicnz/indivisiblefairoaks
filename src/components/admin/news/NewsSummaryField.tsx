@@ -72,7 +72,9 @@ export function NewsSummaryField({
         value={value}
         onChange={(event) => {
           const next = event.target.value;
-          const nextCount = countGraphemes(next);
+          // The server trims before it measures, so invisible leading/trailing
+          // whitespace must not spend the author's budget here either.
+          const nextCount = countGraphemes(next.trim());
           // Reject an over-limit edit instead of trimming it: a middle insertion
           // would otherwise preserve the new character and silently drop the
           // last existing one. Changes that reduce an already-over-limit value

@@ -77,6 +77,39 @@ describe('NewsSummaryField', () => {
     expect(onChange).toHaveBeenCalledWith('x');
   });
 
+  it('does not spend the budget on whitespace the server trims', async () => {
+    const onChange = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <NewsSummaryField
+          id="summary"
+          label="Summary"
+          value="abc"
+          onChange={onChange}
+          maxGraphemes={3}
+          cardLength={180}
+          help="Shown on the card."
+        />
+      );
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('#summary');
+    if (!textarea) throw new Error('summary textarea did not render');
+    expect(container.textContent).toContain('3/3 characters');
+
+    const change = reactProps(textarea).onChange;
+    if (!change) throw new Error('textarea has no onChange handler');
+
+    await act(async () => {
+      change({ target: { value: 'xyz   ' } });
+    });
+
+    // The stored value is `xyz`: three graphemes. Counting the three trailing
+    // spaces would reject an edit the server accepts.
+    expect(onChange).toHaveBeenCalledWith('xyz   ');
+  });
+
   it('allows a reduction from an already over-limit legacy value', async () => {
     const onChange = vi.fn();
 

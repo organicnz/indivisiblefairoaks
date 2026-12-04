@@ -92,7 +92,11 @@ export function analyzeNewsText(value: string): NewsTextAnalysis {
   const words = countWords(value);
   const sentences = splitSentences(value);
   return {
-    characters: countGraphemes(value),
+    // Measure the text a write path will persist. The excerpt and summary
+    // schemas trim before they validate, so counting the raw textarea value
+    // would make the editor reject a draft the server would accept: pasted
+    // prose arrives with a trailing newline far more often than not.
+    characters: countGraphemes(value.trim()),
     charactersNoSpaces: countGraphemes(value.replace(/\s/g, '')),
     words,
     sentences: sentences.length,

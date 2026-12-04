@@ -121,6 +121,7 @@ describe('grapheme fallback', () => {
       expect(fallback.segmentGraphemes(input)).toEqual(expected);
     }
     expect(fallback.truncateGraphemes(`a${FAMILY}b`, 2)).toBe(`a${FAMILY}`);
+    expect(fallback.truncateGraphemes(FAMILY, 1)).toBe(FAMILY);
     expect(fallback.isWithinGraphemeLimit(FAMILY, 1)).toBe(true);
     expect(fallback.isWithinGraphemeLimit('abc', 2)).toBe(false);
   });

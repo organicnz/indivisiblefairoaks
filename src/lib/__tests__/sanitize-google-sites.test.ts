@@ -110,6 +110,18 @@ describe('htmlToExcerpt', () => {
     expect(excerpt.endsWith('…')).toBe(true);
   });
 
+  it('never splits a grapheme when truncating', () => {
+    const family = '👨‍👩‍👧‍👦';
+    expect(htmlToExcerpt(`<p>${family.repeat(10)}</p>`, 3)).toBe(`${family.repeat(3)}…`);
+  });
+
+  it('does not append an ellipsis when the text fits by grapheme', () => {
+    const family = '👨‍👩‍👧‍👦';
+    // 22 UTF-16 units, two reader-visible characters. The code-unit fast path
+    // misses it; the grapheme cut must return the whole value untouched.
+    expect(htmlToExcerpt(`<p>${family.repeat(2)}</p>`, 5)).toBe(family.repeat(2));
+  });
+
   it('returns an empty string when there is no content', () => {
     expect(htmlToExcerpt('')).toBe('');
     expect(htmlToExcerpt('<nav>only chrome</nav>')).toBe('');

@@ -277,4 +277,12 @@ describe('metaDescription', () => {
     const result = metadata.metaDescription('x'.repeat(200), 20);
     expect(result).toBe(`${'x'.repeat(20)}…`);
   });
+
+  it('truncates whole graphemes rather than splitting an emoji', async () => {
+    const { metadata } = await loadSite(PRODUCTION);
+    const family = '👨‍👩‍👧‍👦';
+    expect(metadata.metaDescription(family.repeat(10), 3)).toBe(`${family.repeat(3)}…`);
+    // Two graphemes fit in five, even though they are 22 UTF-16 units.
+    expect(metadata.metaDescription(family.repeat(2), 5)).toBe(family.repeat(2));
+  });
 });

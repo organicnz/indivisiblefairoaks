@@ -3,6 +3,7 @@
  * All functions are fail-safe: they never throw and return '' on error.
  */
 import sanitizeHtml, { type IOptions } from 'sanitize-html';
+import { truncateGraphemes } from '@/lib/editor/graphemes';
 import { getStorageUrl } from './supabase';
 
 export const SPAM_KEYWORDS = [
@@ -783,10 +784,16 @@ export function htmlToExcerpt(html: string, maxLength = 155): string {
     .replace(/\s+/g, ' ')
     .trim();
 
+  // The fast path is safe: a grapheme is never shorter than one UTF-16 code
+  // unit, so anything that fits by code unit also fits by grapheme.
   if (text.length <= maxLength) return text;
-  const cut = text.slice(0, maxLength);
+  // Cut on a grapheme boundary. A code-unit slice split a family emoji or a
+  // flag in half, and the broken surrogate pair then shipped in the meta
+  // description and the social card.
+  const cut = truncateGraphemes(text, maxLength);
+  if (cut === text) return text;
   const lastSpace = cut.lastIndexOf(' ');
-  return `${(lastSpace > maxLength * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[,;:.\s]+$/, '')}…`;
+  return `${(lastSpace > cut.length * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[,;:.\s]+$/, '')}…`;
 }
 
 /**

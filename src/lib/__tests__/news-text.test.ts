@@ -295,6 +295,9 @@ describe('news and newsletter text processing', () => {
     const family = '👨‍👩‍👧‍👦';
     expect(analyzeNewsText(family).characters).toBe(1);
     expect(analyzeNewsText(`${family} ${family}`).characters).toBe(3);
+    // The write schemas trim before they measure, so the editor's live count
+    // must ignore whitespace that will never be stored.
+    expect(analyzeNewsText(`  ${family}  `).characters).toBe(1);
 
     const review = inspectNewsText(`${family}${'x'.repeat(9)}`, { cardLength: 1 });
     expect(
