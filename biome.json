@@ -16,6 +16,7 @@
       "!**/*.css",
       "!**/next-env.d.ts",
       "!**/src/types/supabase.ts",
+      "!**/src/lib/editor/__tests__/fixtures/*.json",
       "!**/supabase/functions",
       "!**/scratch",
       "!**/coverage",

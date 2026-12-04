@@ -63,7 +63,7 @@ const ZWJ_AFTER_LATIN = 'a\u200D\u{1F468}';
 // ZWNJ is Extend, so it stays in the cluster, but it ends the conjunct: the
 // following consonant is its own grapheme.
 const ZWNJ_CONJUNCT = '\u0915\u094D\u200C\u0937';
-// GB9c's left side is Consonant [InCB=Extend Linker]* Linker. A ZWNJ or a
+// GB9c's left side is Consonant [InCB=Extend InCB=Linker]* Linker. A ZWNJ or a
 // spacing mark between the consonant and the linker clears the consonant, so
 // the following consonant does not join.
 const ZWNJ_BEFORE_LINKER = '\u0915\u200C\u094D\u0937';

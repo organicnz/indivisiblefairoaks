@@ -169,9 +169,9 @@ const FIXTURE_URL = new URL('./fixtures/GraphemeBreakTest-18.0.0.txt', import.me
 const fixtureSource = await Bun.file(FIXTURE_URL).text();
 const fixtureCases = parseFixture(fixtureSource);
 
-const classSnapshot = (await Bun.file(
-  new URL('./fixtures/grapheme-classes-18.0.0.json', import.meta.url)
-).json()) as ClassSnapshot;
+const SNAPSHOT_URL = new URL('./fixtures/grapheme-classes-18.0.0.json', import.meta.url);
+const SNAPSHOT_SHA256 = '72f59572c7ed4136a77e441aefe0568f70e6375c425188a0d500de50bbba343c';
+const classSnapshot = (await Bun.file(SNAPSHOT_URL).json()) as ClassSnapshot;
 
 const CLASS_PREDICATES: Record<ClassName, (value: string) => boolean> = {
   control: graphemeCodePointClassifiers.isControl,
@@ -421,7 +421,10 @@ describe('grapheme table conformance', () => {
 });
 
 describe('unicode property snapshot', () => {
-  it('classifies every code point as Unicode 18 does', () => {
+  it('classifies every code point as Unicode 18 does', async () => {
+    const bytes = await Bun.file(SNAPSHOT_URL).arrayBuffer();
+
+    expect(new Bun.CryptoHasher('sha256').update(bytes).digest('hex')).toBe(SNAPSHOT_SHA256);
     expect(classSnapshot.version).toBe('18.0.0');
     expect(classSnapshot.sources.map((source) => source.name)).toEqual([
       'GraphemeBreakProperty.txt',

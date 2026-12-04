@@ -40,12 +40,16 @@ bun scripts/generate-grapheme-classes.mjs
 | Input SHA-256 | recorded in the file's `sources` array |
 | Output SHA-256 | `72f59572c7ed4136a77e441aefe0568f70e6375c425188a0d500de50bbba343c` |
 | Size | 52,688 bytes |
-| Determinism | ranges are sorted and merged and keys are emitted in a fixed order; two consecutive runs produced this checksum |
+| Determinism | ranges are sorted and merged and keys are emitted in a fixed order; the file is excluded from Biome, so rerunning the generator against the same inputs reproduces these exact bytes |
 | License | [Unicode Terms of Use](https://www.unicode.org/terms_of_use.html) |
 
 The snapshot is transformed data rather than a verbatim copy, and the
-generator is committed so it is byte-regenerable: rerunning it against the same
-inputs reproduces the file exactly.
+generator is committed so it is byte-regenerable: rerunning it against the
+same inputs reproduces the file exactly. The file is excluded from Biome's
+formatter in `biome.json` because a generated artifact with a pinned checksum
+must not be silently rewritten by a formatter upgrade; the suite asserts the
+checksum above, so a regeneration that changes the data fails until the new
+value is recorded here and in the test.
 
 ## Refreshing
 

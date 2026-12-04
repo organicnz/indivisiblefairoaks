@@ -275,7 +275,11 @@ function isSpacingMark(value: string): boolean {
   );
 }
 
-/** `Grapheme_Extend` (GB9), the property a cluster continues across. */
+/**
+ * GCB=Extend (GB9), the class a cluster continues across: `\p{Grapheme_Extend}`
+ * plus the Unicode 18 code points the runtime's property data predates
+ * (`EXTEND_RESERVED`).
+ */
 function isExtend(value: string): boolean {
   if (EXTEND.test(value)) return true;
 
@@ -285,11 +289,9 @@ function isExtend(value: string): boolean {
 }
 
 /**
- * The emoji modifiers, U+1F3FB..U+1F3FF. They are GCB=Extend, but not
- * `\p{Grapheme_Extend}`, so the fallback joins them through GB9 explicitly and
- * the conformance guard treats the two predicates as one class. `EXTEND_RESERVED`
- * is the other half of that gap: the Unicode 18 marks the runtime's regex data
- * predates.
+ * The emoji modifiers, U+1F3FB..U+1F3FF. They are GCB=Extend but not
+ * `\p{Grapheme_Extend}`, so GB9 joins them only through this predicate; the
+ * conformance guard treats the two as one class.
  */
 function isEmojiModifier(value: string): boolean {
   return EMOJI_MODIFIER.test(value);
