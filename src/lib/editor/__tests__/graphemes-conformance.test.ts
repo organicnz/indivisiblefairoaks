@@ -1,11 +1,8 @@
 // @vitest-environment node
 
 import { describe, expect, it } from 'vitest';
-import {
-  graphemeCodePointClassifiers,
-  segmentGraphemes,
-  segmentGraphemesFallback,
-} from '../graphemes';
+import { segmentGraphemes, segmentGraphemesFallback } from '../graphemes';
+import { graphemeCodePointClassifiers } from '../graphemes-properties';
 
 /**
  * Unicode 18.0 UAX #29 conformance, against the official `GraphemeBreakTest`

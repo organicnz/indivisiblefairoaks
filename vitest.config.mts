@@ -121,6 +121,11 @@ export default defineConfig({
         // editorial limits and public truncation. It is pure and fully covered,
         // so it belongs in the gate.
         'src/lib/editor/graphemes.ts',
+        // The Unicode property tables and classifiers the fallback segments by.
+        // Split out of `graphemes.ts` so the conformance suite compares against
+        // a real module boundary; pure data and predicates, fully covered, so
+        // the same 100% floor applies.
+        'src/lib/editor/graphemes-properties.ts',
         'src/lib/rate-limit.ts',
         'src/lib/theme.ts',
         'src/lib/visual-edit-document.ts',
@@ -247,6 +252,19 @@ export default defineConfig({
          * 100% is a limit change that was not tested, not a cosmetic drop.
          */
         'src/lib/editor/graphemes.ts': {
+          statements: 100,
+          branches: 100,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * The property layer behind that boundary: seven tables, the predicates
+         * over them and the `InCB` rules. It is pure and fully covered; the
+         * conformance suite reaches every predicate on every code point, so a
+         * drop below 100% means a table or branch lost its test.
+         */
+        'src/lib/editor/graphemes-properties.ts': {
           statements: 100,
           branches: 100,
           functions: 100,
