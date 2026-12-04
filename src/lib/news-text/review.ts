@@ -1,3 +1,4 @@
+import { countGraphemes } from '@/lib/editor/graphemes';
 import { NEWSLETTER_CARD_EXCERPT_LENGTH } from './newsletter';
 import {
   analyzeNewsText,
@@ -60,13 +61,14 @@ function reviewPreparedNewsText(
   if (!text) return [];
 
   const cardLength = Math.max(1, Math.floor(options.cardLength ?? NEWSLETTER_CARD_EXCERPT_LENGTH));
+  const characters = countGraphemes(text);
   const suggestions: NewsTextSuggestion[] = [];
 
-  if (text.length > cardLength) {
+  if (characters > cardLength) {
     suggestions.push({
       id: 'card-length',
       tone: 'warning',
-      message: `This summary is ${text.length} characters. The public card shows about ${cardLength}; put the essential who, what, and why in the opening.`,
+      message: `This summary is ${characters} characters. The public card shows about ${cardLength}; put the essential who, what, and why in the opening.`,
     });
   }
 

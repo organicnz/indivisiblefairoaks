@@ -88,6 +88,20 @@ describe('newsletter contract', () => {
     expect(badDate.success).toBe(false);
   });
 
+  it('counts the summary limit by grapheme, not UTF-16 code units', () => {
+    const family = '👨‍👩‍👧‍👦';
+    const summary = family.repeat(NEWSLETTER_LIMITS.description);
+    expect(summary.length).toBeGreaterThan(NEWSLETTER_LIMITS.description);
+
+    expect(newsletterInputSchema.safeParse({ ...base, description: summary }).success).toBe(true);
+    expect(
+      newsletterInputSchema.safeParse({
+        ...base,
+        description: family.repeat(NEWSLETTER_LIMITS.description + 1),
+      }).success
+    ).toBe(false);
+  });
+
   it('rejects an unbounded topic list', () => {
     const parsed = newsletterInputSchema.safeParse({
       ...base,

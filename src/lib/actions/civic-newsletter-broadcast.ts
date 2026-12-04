@@ -7,6 +7,7 @@ import {
 } from '@/lib/actions/crm/broadcasts';
 import { sendBlockedInE2E } from '@/lib/actions/crm/shared';
 import { requireAdmin } from '@/lib/admin-auth';
+import { isWithinGraphemeLimit } from '@/lib/editor/graphemes';
 import { buildBulletinBroadcast } from '@/lib/newsletter-subscription';
 import {
   NEWSLETTER_LIMITS,
@@ -47,7 +48,7 @@ function validateDraft(draft: NewsletterBroadcastDraft): string | null {
     return `Issue labels are limited to ${NEWSLETTER_LIMITS.dateLabel} characters.`;
   }
   if (!description) return 'Add a short summary before sending.';
-  if (description.length > NEWSLETTER_LIMITS.description) {
+  if (!isWithinGraphemeLimit(description, NEWSLETTER_LIMITS.description)) {
     return `Summaries are limited to ${NEWSLETTER_LIMITS.description} characters.`;
   }
   if ((draft.body?.length ?? 0) > NEWSLETTER_LIMITS.body) {

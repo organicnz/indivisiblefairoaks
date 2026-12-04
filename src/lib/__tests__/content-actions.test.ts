@@ -62,7 +62,7 @@ const {
   setContentStatus,
 } = await import('@/lib/actions/content');
 const { createMockAdminClient, defaultInsertedUpdatedAt } = await import('./supabase-mock');
-const { MAX_BODY_BYTES } = await import('@/lib/content');
+const { CONTENT_EXCERPT_MAX, MAX_BODY_BYTES } = await import('@/lib/content');
 
 // ---------------------------------------------------------------------------
 // getContentForEdit
@@ -970,6 +970,57 @@ describe('saveContent — body size boundary', () => {
     });
     expect(result).toMatchObject({ error: expect.stringContaining('too large to save') });
     // Rejected before any write, not after an INSERT that then had to be undone.
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe('saveContent — excerpt grapheme boundary', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('accepts a full limit of complex graphemes even when its UTF-16 length is larger', async () => {
+    const family = '👨‍👩‍👧‍👦';
+    const excerpt = family.repeat(CONTENT_EXCERPT_MAX);
+    expect(excerpt.length).toBeGreaterThan(CONTENT_EXCERPT_MAX);
+
+    const rows: Record<string, unknown>[] = [];
+    requireAdmin.mockResolvedValue({
+      adminClient: createMockAdminClient({
+        content: { rows, insert: { id: 1 }, onInsert: defaultInsertedUpdatedAt() },
+      }),
+    });
+
+    const result = await saveContent({
+      title: 'Grapheme page',
+      slug: 'grapheme-page',
+      status: 'draft',
+      type: 'page',
+      metadata: {},
+      excerpt,
+    });
+
+    expect(result).toMatchObject({ success: true });
+    expect(rows[0]?.excerpt).toBe(excerpt);
+  });
+
+  it('rejects one grapheme over the limit before writing', async () => {
+    const rows: Record<string, unknown>[] = [];
+    requireAdmin.mockResolvedValue({
+      adminClient: createMockAdminClient({ content: { rows } }),
+    });
+
+    const result = await saveContent({
+      title: 'Too long page',
+      slug: 'too-long-page',
+      status: 'draft',
+      type: 'page',
+      metadata: {},
+      excerpt: '👨‍👩‍👧‍👦'.repeat(CONTENT_EXCERPT_MAX + 1),
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      error: `Excerpt must be ${CONTENT_EXCERPT_MAX} characters or fewer`,
+    });
     expect(rows).toHaveLength(0);
   });
 });

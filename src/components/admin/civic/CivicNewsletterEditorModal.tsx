@@ -484,7 +484,7 @@ export function CivicNewsletterEditorModal({
                 label="Summary / overview"
                 value={draft.description}
                 onChange={(value) => updateDraft({ description: value })}
-                maxLength={NEWSLETTER_LIMITS.description}
+                maxGraphemes={NEWSLETTER_LIMITS.description}
                 cardLength={NEWSLETTER_CARD_EXCERPT_LENGTH}
                 rows={5}
                 required

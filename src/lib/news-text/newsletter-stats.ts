@@ -6,6 +6,7 @@
  * measure the same text in the same way.
  */
 
+import { countGraphemes } from '@/lib/editor/graphemes';
 import { INVISIBLE_CHARACTERS, UNICODE_SPACES } from './normalize';
 
 const WORDS_PER_MINUTE = 200;
@@ -91,8 +92,8 @@ export function analyzeNewsText(value: string): NewsTextAnalysis {
   const words = countWords(value);
   const sentences = splitSentences(value);
   return {
-    characters: value.length,
-    charactersNoSpaces: value.replace(/\s/g, '').length,
+    characters: countGraphemes(value),
+    charactersNoSpaces: countGraphemes(value.replace(/\s/g, '')),
     words,
     sentences: sentences.length,
     paragraphs: countParagraphs(value),

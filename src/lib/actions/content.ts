@@ -15,6 +15,7 @@ import {
   unreachableContentSlugs,
 } from '@/lib/content';
 import { isCopyRegionSlug } from '@/lib/copy-regions';
+import { isWithinGraphemeLimit } from '@/lib/editor/graphemes';
 import { env } from '@/lib/env';
 import { measureImageSize } from '@/lib/image-size';
 import { isOwnImageUrl } from '@/lib/own-media';
@@ -65,7 +66,15 @@ const contentSchema = z.object({
   id: z.number().int().positive().optional(),
   title: z.string().trim().min(1, 'Title is required').max(200),
   slug: slugSchema,
-  excerpt: z.string().trim().max(CONTENT_EXCERPT_MAX).nullable().optional(),
+  excerpt: z
+    .string()
+    .trim()
+    .refine(
+      (value) => isWithinGraphemeLimit(value, CONTENT_EXCERPT_MAX),
+      `Excerpt must be ${CONTENT_EXCERPT_MAX} characters or fewer`
+    )
+    .nullable()
+    .optional(),
   type: z.enum(CONTENT_TYPES).default('page'),
   status: z.enum(['publish', 'draft']).default('draft'),
   /** Rendered HTML from the block editor. */

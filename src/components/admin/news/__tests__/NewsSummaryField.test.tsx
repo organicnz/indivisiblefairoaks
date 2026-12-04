@@ -1,0 +1,79 @@
+// @vitest-environment jsdom-same-realm
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NewsSummaryField } from '@/components/admin/news/NewsSummaryField';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const FAMILY = '👨‍👩‍👧‍👦';
+
+type TextareaProps = {
+  onChange?: (event: { target: { value: string } }) => void;
+};
+
+function reactProps(element: HTMLElement): TextareaProps {
+  const propsKey = Object.keys(element).find((key) => key.startsWith('__reactProps$'));
+  if (!propsKey) throw new Error('React props were not attached to the textarea');
+  return (element as unknown as Record<string, TextareaProps>)[propsKey];
+}
+
+describe('NewsSummaryField', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('counts reader-visible characters and rejects an over-limit edit without deleting existing text', async () => {
+    const onChange = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <NewsSummaryField
+          id="summary"
+          label="Summary"
+          value={FAMILY}
+          onChange={onChange}
+          maxGraphemes={1}
+          cardLength={180}
+          help="Shown on the card."
+        />
+      );
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('#summary');
+    if (!textarea) throw new Error('summary textarea did not render');
+
+    expect(container.textContent).toContain('1/1 characters');
+    // The browser's maxLength counts UTF-16 units and would split the family.
+    expect(textarea.hasAttribute('maxlength')).toBe(false);
+
+    const change = reactProps(textarea).onChange;
+    if (!change) throw new Error('textarea has no onChange handler');
+
+    await act(async () => {
+      change({ target: { value: `${FAMILY}${FAMILY}` } });
+    });
+
+    // Rejecting is what prevents a middle insertion at the limit from
+    // preserving the new character and silently dropping the last old one.
+    expect(onChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      change({ target: { value: 'x' } });
+    });
+
+    expect(onChange).toHaveBeenCalledWith('x');
+  });
+});

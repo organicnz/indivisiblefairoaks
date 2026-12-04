@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { NewsFieldHeader } from '@/components/admin/news/NewsFieldHeader';
 import { NewsTextReview } from '@/components/admin/news/NewsTextReview';
 import { NewsTextStats } from '@/components/admin/news/NewsTextStats';
+import { countGraphemes } from '@/lib/editor/graphemes';
 import { inspectNewsText } from '@/lib/news-text';
 import { cn } from '@/lib/utils';
 
@@ -17,7 +18,8 @@ type NewsSummaryFieldProps = {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  maxLength: number;
+  /** Maximum reader-visible characters, not UTF-16 code units. */
+  maxGraphemes: number;
   /** How much of the summary the public card can show before it clamps. */
   cardLength: number;
   help: ReactNode;
@@ -42,7 +44,7 @@ export function NewsSummaryField({
   label,
   value,
   onChange,
-  maxLength,
+  maxGraphemes,
   cardLength,
   help,
   rows = 4,
@@ -62,14 +64,21 @@ export function NewsSummaryField({
         label={label}
         htmlFor={id}
         required={required}
-        count={`${value.length}/${maxLength} chars`}
+        count={`${analysis.characters}/${maxGraphemes} characters`}
       />
 
       <textarea
         id={id}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-        maxLength={maxLength}
+        onChange={(event) => {
+          const next = event.target.value;
+          const nextCount = countGraphemes(next);
+          // Reject an over-limit edit instead of trimming it: a middle insertion
+          // would otherwise preserve the new character and silently drop the
+          // last existing one. Changes that reduce an already-over-limit value
+          // stay available so a legacy row can be repaired.
+          if (nextCount <= maxGraphemes || nextCount <= analysis.characters) onChange(next);
+        }}
         rows={rows}
         placeholder={placeholder}
         required={required}

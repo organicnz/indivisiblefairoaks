@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isWithinGraphemeLimit } from '@/lib/editor/graphemes';
 import { foldSpecialLetters } from './news-text/normalize';
 import { normalizeNewsletterTopics } from './news-text/topics';
 
@@ -79,7 +80,10 @@ export const newsletterInputSchema = z.object({
     .string()
     .trim()
     .min(1, 'A short summary is required')
-    .max(NEWSLETTER_LIMITS.description),
+    .refine(
+      (value) => isWithinGraphemeLimit(value, NEWSLETTER_LIMITS.description),
+      `Summaries must be ${NEWSLETTER_LIMITS.description} characters or fewer`
+    ),
   /** Plain-text full issue. A bulletin can still be summary-only. */
   body: z.string().trim().max(NEWSLETTER_LIMITS.body).default(''),
   /** Durable external copies, optional because older rows have neither. */

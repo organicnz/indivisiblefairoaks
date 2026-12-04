@@ -291,6 +291,17 @@ describe('news and newsletter text processing', () => {
     ]);
   });
 
+  it('counts graphemes in the character total and the review message', () => {
+    const family = '👨‍👩‍👧‍👦';
+    expect(analyzeNewsText(family).characters).toBe(1);
+    expect(analyzeNewsText(`${family} ${family}`).characters).toBe(3);
+
+    const review = inspectNewsText(`${family}${'x'.repeat(9)}`, { cardLength: 1 });
+    expect(
+      review.suggestions.find((suggestion) => suggestion.id === 'card-length')?.message
+    ).toContain('This summary is 10 characters.');
+  });
+
   it('counts words and gives a minimum one-minute reading estimate', () => {
     expect(analyzeNewsText('  One two three  ').words).toBe(3);
     expect(analyzeNewsText('   ').words).toBe(0);

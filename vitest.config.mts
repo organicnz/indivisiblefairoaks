@@ -117,6 +117,10 @@ export default defineConfig({
         'src/lib/copy-regions.ts',
         'src/lib/draft-recovery.ts',
         'src/lib/editor-history.ts',
+        // Unicode grapheme measurement is the shared client/server boundary for
+        // editorial limits. It is pure and fully covered, so it belongs in the
+        // gate before any surface starts using it.
+        'src/lib/editor/graphemes.ts',
         'src/lib/rate-limit.ts',
         'src/lib/theme.ts',
         'src/lib/visual-edit-document.ts',
@@ -235,6 +239,18 @@ export default defineConfig({
           branches: 88,
           functions: 90,
           lines: 90,
+        },
+
+        /**
+         * The grapheme boundary is the server/client contract for every
+         * editorial limit. It is pure and fully covered; a regression below
+         * 100% is a limit change that was not tested, not a cosmetic drop.
+         */
+        'src/lib/editor/graphemes.ts': {
+          statements: 100,
+          branches: 100,
+          functions: 100,
+          lines: 100,
         },
 
         /**

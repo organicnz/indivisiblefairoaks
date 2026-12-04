@@ -1,8 +1,4 @@
-import {
-  isLegacySlug,
-  LEGACY_SLUGS,
-  legacyRedirectDestination,
-} from '@/config/legacy-redirects';
+import { isLegacySlug, LEGACY_SLUGS, legacyRedirectDestination } from '@/config/legacy-redirects';
 import { ROUTES } from '@/config/routes';
 import {
   copyRegionComposeHref,
@@ -25,7 +21,11 @@ export type ContentType = (typeof CONTENT_TYPES)[number];
  */
 export const MAX_BODY_BYTES = 64 * 1024;
 
-/** The card summary / excerpt ceiling, shared by the editor and write schema. */
+/**
+ * The card summary / excerpt ceiling, shared by the editor and write schema.
+ * It counts grapheme clusters, so a family emoji costs one character and the
+ * client cannot cut a cluster the server would have accepted.
+ */
 export const CONTENT_EXCERPT_MAX = 400;
 
 /** How much of the card summary the news card can show before it clamps. */

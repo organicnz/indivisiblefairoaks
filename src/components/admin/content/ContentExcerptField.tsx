@@ -28,15 +28,13 @@ export function ContentExcerptField({
       label="Card summary / excerpt"
       value={excerpt}
       onChange={onChange}
-      maxLength={CONTENT_EXCERPT_MAX}
+      maxGraphemes={CONTENT_EXCERPT_MAX}
       cardLength={CONTENT_CARD_EXCERPT_LENGTH}
       rows={3}
       placeholder={derivedExcerpt || 'A short summary for the news card.'}
       help="Shown on the news card. The SEO description controls search results."
       generatedSummary={
-        derivedExcerpt
-          ? { onUse: onUseGeneratedSummary, label: 'Use generated' }
-          : undefined
+        derivedExcerpt ? { onUse: onUseGeneratedSummary, label: 'Use generated' } : undefined
       }
     />
   );
