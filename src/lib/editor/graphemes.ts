@@ -14,12 +14,13 @@
  * Hangul and Indic conjuncts without a script list. Compared with ICU on every
  * code point through U+1FFFF it differs only where the two Unicode versions
  * disagree: ICU joins private-use code points that Unicode gives no property
- * (U+F870..), and it does not yet know the linkers U+1CF5/U+1CF6 and U+11A3A,
- * or the consonants U+11B0A/U+11DF1 that Unicode 18 added to `InCB`. Where
- * they disagree this module follows 18.0, except for GB9c: it keeps the
- * context-sensitive rule the shipping segmenters implement instead of the
- * relaxed form Unicode 18 defines, and the ten conformance cases that separate
- * them are pinned in the suite. Treat a runtime without `Intl.Segmenter` as a
+ * (U+F870..), and it does not yet know the Vedic linkers U+1CF5/U+1CF6, the
+ * Zanabazar Square linker U+11A3A, or the consonants U+11B0A/U+11DF1 that
+ * Unicode 18 added to `InCB`. Where they disagree this module follows 18.0,
+ * except for GB9c: it keeps the context-sensitive rule the shipping segmenters
+ * implement instead of the relaxed form Unicode 18 defines, and the ten
+ * conformance cases that separate them are pinned against the vendored 18.0
+ * GraphemeBreakTest. Treat a runtime without `Intl.Segmenter` as a
  * compatibility fallback, not as the desired measurement.
  *
  * Keep this module pure: it is shared by client counters and server schema
@@ -256,6 +257,21 @@ function isSpacingMark(value: string): boolean {
  * ZWJ, ZWNJ and the prepends are all `Cf`, but each is claimed by a different
  * rule — ZWJ by GB11, ZWNJ by GB9, a prepend by GB9b — so none is a control.
  */
+/** `Grapheme_Extend` (GB9), the property a cluster continues across. */
+function isExtend(value: string): boolean {
+  return EXTEND.test(value);
+}
+
+/**
+ * GCB=Extend code points that `\p{Grapheme_Extend}` does not contain: the
+ * emoji modifiers, U+1F3FB..U+1F3FF. The fallback joins them through GB9 and
+ * UAX #29's `Extend` class includes them, so the conformance guard has to
+ * treat the two predicates as one class.
+ */
+function isEmojiModifier(value: string): boolean {
+  return EMOJI_MODIFIER.test(value);
+}
+
 function isControl(value: string): boolean {
   // GCB=Control is Cc, Cf, Zl and Zp *minus* every code point another rule
   // already claims: ZWNJ, ZWJ, the prepends, and everything `Extend`. The tag
@@ -302,6 +318,28 @@ function isPrepend(value: string): boolean {
 
   return PREPENDS.some(([start, end]) => codePoint >= start && codePoint <= end);
 }
+
+/**
+ * The fallback's per-code-point classification, exposed for the Unicode
+ * conformance suite in `__tests__/graphemes-conformance.test.ts`.
+ *
+ * `Extend` and `SpacingMark` join a cluster identically here, so the official
+ * `GraphemeBreakTest` annotations cannot tell them apart through segmentation
+ * alone. The suite compares every predicate with the class the fixture states
+ * for each code point it exercises, so a table edit fails even when none of the
+ * 853 cases distinguishes it. Production code calls the helpers directly;
+ * nothing else imports this object.
+ */
+export const graphemeCodePointClassifiers = {
+  isExtend,
+  isEmojiModifier,
+  isSpacingMark,
+  isPrepend,
+  isControl,
+  isConsonant,
+  isLinker,
+  isIncbExtend,
+} as const;
 
 function hangulType(value: string): 'L' | 'V' | 'T' | 'LV' | 'LVT' | null {
   const codePoint = value.codePointAt(0) as number;
