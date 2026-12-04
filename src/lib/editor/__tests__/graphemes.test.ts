@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   countGraphemes,
+  countPersistedGraphemes,
   isWithinGraphemeLimit,
   segmentGraphemes,
   truncateGraphemes,
@@ -87,12 +88,18 @@ describe('grapheme segmentation', () => {
     expect(countGraphemes(FAMILY)).toBe(1);
   });
 
+  it('measures the trimmed text an editorial schema persists', () => {
+    expect(countPersistedGraphemes(`  ${FAMILY}  `)).toBe(1);
+    expect(countPersistedGraphemes('\n\t')).toBe(0);
+  });
+
   it('truncates without splitting a family, modifier, flag, or keycap', () => {
     expect(truncateGraphemes(`a${FAMILY}b`, 1)).toBe('a');
     expect(truncateGraphemes(`a${FAMILY}b`, 2)).toBe(`a${FAMILY}`);
     expect(truncateGraphemes(`a${FAMILY}b`, 3)).toBe(`a${FAMILY}b`);
     expect(truncateGraphemes(WAVE_SKIN_TONE, 1)).toBe(WAVE_SKIN_TONE);
     expect(truncateGraphemes(`${US_FLAG}${KEYCAP_ONE}`, 1)).toBe(US_FLAG);
+    expect(truncateGraphemes('abc', 5)).toBe('abc');
   });
 
   it('normalizes limits without surprising callers', () => {

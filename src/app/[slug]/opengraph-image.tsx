@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
 import { BRAND } from '@/config/brand';
 import { SITE_NAME } from '@/config/site';
+import { truncateGraphemes } from '@/lib/editor/graphemes';
 import { getPublishedContent } from '@/lib/queries/content';
 
 export const size = { width: 1200, height: 630 };
@@ -18,9 +19,13 @@ export default async function ContentOgImage({ params }: { params: Promise<{ slu
   }
 
   const title = content.title;
-  const description =
-    content.body?.replace(/<[^>]*>?/gm, '').slice(0, 140) ??
-    'Grassroots democracy in action — Fair Oaks, Carmichael, and Sacramento County, CA.';
+  // Cut whole graphemes, not UTF-16 units: a code-unit slice can leave half a
+  // surrogate pair and satori renders it as a replacement glyph in a card that
+  // is cached and shared. Empty bodies still get the chapter fallback.
+  const bodyText = content.body?.replace(/<[^>]*>?/gm, '').trim();
+  const description = bodyText
+    ? truncateGraphemes(bodyText, 140)
+    : 'Grassroots democracy in action — Fair Oaks, Carmichael, and Sacramento County, CA.';
 
   return new ImageResponse(
     <div

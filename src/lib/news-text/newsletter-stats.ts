@@ -6,7 +6,7 @@
  * measure the same text in the same way.
  */
 
-import { countGraphemes } from '@/lib/editor/graphemes';
+import { countGraphemes, countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { INVISIBLE_CHARACTERS, UNICODE_SPACES } from './normalize';
 
 const WORDS_PER_MINUTE = 200;
@@ -96,7 +96,7 @@ export function analyzeNewsText(value: string): NewsTextAnalysis {
     // schemas trim before they validate, so counting the raw textarea value
     // would make the editor reject a draft the server would accept: pasted
     // prose arrives with a trailing newline far more often than not.
-    characters: countGraphemes(value.trim()),
+    characters: countPersistedGraphemes(value),
     charactersNoSpaces: countGraphemes(value.replace(/\s/g, '')),
     words,
     sentences: sentences.length,

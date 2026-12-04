@@ -77,6 +77,44 @@ describe('NewsSummaryField', () => {
     expect(onChange).toHaveBeenCalledWith('x');
   });
 
+  it('announces a refused edit instead of silently ignoring it', async () => {
+    const onChange = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <NewsSummaryField
+          id="summary"
+          label="Summary"
+          value={FAMILY}
+          onChange={onChange}
+          maxGraphemes={1}
+          cardLength={180}
+          help="Shown on the card."
+        />
+      );
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('#summary');
+    if (!textarea) throw new Error('summary textarea did not render');
+
+    const valueSetter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value'
+    )?.set;
+    if (!valueSetter) throw new Error('textarea value setter is unavailable');
+
+    await act(async () => {
+      valueSetter.call(textarea, `${FAMILY}${FAMILY}`);
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    // A controlled textarea must snap back to the rendered value, and the
+    // refusal has to be visible to a sighted and a screen-reader user alike.
+    expect(onChange).not.toHaveBeenCalled();
+    expect(textarea.value).toBe(FAMILY);
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('The limit is 1.');
+  });
+
   it('does not spend the budget on whitespace the server trims', async () => {
     const onChange = vi.fn();
 

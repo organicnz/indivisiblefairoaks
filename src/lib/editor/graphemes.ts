@@ -249,6 +249,19 @@ export function countGraphemes(input: string): number {
   return segmentGraphemes(input).length;
 }
 
+/**
+ * Count the graphemes an editorial write path will persist.
+ *
+ * The excerpt and summary schemas trim before they validate, so measuring the
+ * raw textarea value makes the client stricter than the server: a pasted
+ * paragraph with a trailing newline is one character shorter than it looks.
+ * Keeping the trim in one named helper is what stops the next field from
+ * re-deriving the rule and drifting from the schema.
+ */
+export function countPersistedGraphemes(input: string): number {
+  return countGraphemes(input.trim());
+}
+
 function normalizeLimit(maxGraphemes: number): number {
   if (maxGraphemes === Number.POSITIVE_INFINITY) return Number.POSITIVE_INFINITY;
   if (!Number.isFinite(maxGraphemes) || maxGraphemes <= 0) return 0;
