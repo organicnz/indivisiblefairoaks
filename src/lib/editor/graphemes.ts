@@ -7,14 +7,16 @@
  * ZWJ sequence in half and still report the wrong remaining count.
  *
  * `Intl.Segmenter` with `granularity: 'grapheme'` implements UAX #29 and is
- * the primary path. The fallback covers the rules that decide text this site
- * stores: `Extend` and `SpacingMark` (including ZWNJ, the halfwidth katakana
- * sound marks, Thai and Lao AM, and emoji modifiers), regional-indicator
- * flags, keycaps, tag sequences, ZWJ sequences, Hangul jamo, Indic conjuncts,
- * prepends, control characters, and CRLF. It is deliberately not a full UAX
- * #29 implementation for every script — private-use code points, for one, are
- * left to the runtime segmenter — so a runtime without `Intl.Segmenter` must
- * be treated as a compatibility fallback, not as the desired measurement.
+ * the primary path. The fallback applies the rules by property from Unicode
+ * 18.0 — `Extend`, `SpacingMark`, `Prepend`, `Control`, regional indicators,
+ * Hangul jamo, extended pictographs and the `InCB` pair for conjuncts — so it
+ * covers control clusters, CRLF, keycaps, tag and ZWJ sequences, flags,
+ * Hangul and Indic conjuncts without a script list. Compared with ICU on every
+ * code point through U+1FFFF it differs only where the runtime holds state
+ * Unicode has no property for: private-use joins ICU performs on its own
+ * (U+F870..), and two consonants added to `InCB` in 18.0 that an older ICU
+ * does not know (U+11B0A, U+11DF1). Treat a runtime without `Intl.Segmenter`
+ * as a compatibility fallback, not as the desired measurement.
  *
  * Keep this module pure: it is shared by client counters and server schema
  * refinements, so it must not read the DOM, React, or environment variables.
@@ -46,26 +48,152 @@ const SPACING_MARK = /\p{Mc}/u;
 const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const EMOJI_MODIFIER = /[\u{1F3FB}-\u{1F3FF}]/u;
 const REGIONAL_INDICATOR = /[\u{1F1E6}-\u{1F1FF}]/u;
-const TAG_CHARACTER = /[\u{E0020}-\u{E007F}]/u;
-const PREPEND =
-  /[\u0600-\u0605\u06DD\u070F\u0890-\u0891\u08E2\u0D4E\u{110BD}\u{110CD}\u{111C2}\u{111C3}\u{1193F}\u{11941}\u{11A3A}\u{11A84}-\u{11A89}\u{11D46}\u{11F02}]/u;
-const INDIC_LETTER =
-  /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Thai}\p{Script=Lao}\p{Script=Tibetan}\p{Script=Myanmar}\p{Script=Khmer}\p{Script=Balinese}\p{Script=Javanese}\p{Script=Sundanese}\p{Script=Batak}\p{Script=Tai_Tham}]/u;
 const EXTENDED_PICTOGRAPHIC = /\p{Extended_Pictographic}/u;
 
 /**
- * Virama/linker code points from the scripts used in chapter copy. This is a
- * curated subset, not the full Unicode `InCB=Linker` set; the runtime segmenter
- * is still the authority when it is available.
+ * GCB=Control also covers reserved default-ignorable ranges that no general
+ * category does — they are `Cn`: U+2065, U+FFF0..U+FFF8, and two blocks of
+ * unassigned tag and ideographic-description characters. GraphemeBreakProperty
+ * lists them as Control, so a mark after one is a separate grapheme.
  */
-const VIRAMAS = new Set([
-  0x094d, 0x09cd, 0x0a4d, 0x0acd, 0x0b4d, 0x0bcd, 0x0c4d, 0x0ccd, 0x0d4d, 0x0dca, 0x0e3a, 0x0eba,
-  0x0f84, 0x1039, 0x103a, 0x1714, 0x1734, 0x17d2, 0x1a60, 0x1b44, 0x1baa, 0x1bab, 0x1bf2, 0x1bf3,
-  0x2d7f, 0xa806, 0xa82c, 0xa8c4, 0xa953, 0xa9c0, 0xaaf6, 0xabed, 0x10a3f, 0x11046, 0x11070,
-  0x1107f, 0x110b9, 0x11133, 0x11134, 0x111c0, 0x11235, 0x112ea, 0x1134d, 0x11442, 0x11446, 0x114c2,
-  0x115bf, 0x1163f, 0x116b6, 0x1172b, 0x11839, 0x1193d, 0x1193e, 0x119e0, 0x11a34, 0x11a47, 0x11a99,
-  0x11c3f, 0x11d44, 0x11d45, 0x11d97, 0x11f41, 0x11f42,
+const CONTROL_RESERVED: ReadonlyArray<readonly [number, number]> = [
+  [0x2065, 0x2065],
+  [0xfff0, 0xfff8],
+  [0xe0000, 0xe0000],
+  [0xe0002, 0xe001f],
+  [0xe0080, 0xe00ff],
+  [0xe01f0, 0xe0fff],
+];
+
+/**
+ * UAX #29 `Prepend` (GB9b), the 15 ranges in GraphemeBreakProperty 18.0.
+ *
+ * Refreshed from that file rather than from `Prepended_Concatenation_Mark`:
+ * the two properties are not the same set. U+0D4E, U+111C2..U+111C3, U+113D1,
+ * U+1193F, U+11941, U+11A84..U+11A89, U+11D46 and U+11F02 are `Prepend`
+ * without being prepended concatenation marks, and U+11A3A is a linker, not a
+ * prepend. Deriving the list from PropList dropped those fourteen joins and
+ * kept the wrong one.
+ */
+const PREPENDS: ReadonlyArray<readonly [number, number]> = [
+  [0x0600, 0x0605],
+  [0x06dd, 0x06dd],
+  [0x070f, 0x070f],
+  [0x0890, 0x0891],
+  [0x08e2, 0x08e2],
+  [0x0d4e, 0x0d4e],
+  [0x110bd, 0x110bd],
+  [0x110cd, 0x110cd],
+  [0x111c2, 0x111c3],
+  [0x113d1, 0x113d1],
+  [0x1193f, 0x1193f],
+  [0x11941, 0x11941],
+  [0x11a84, 0x11a89],
+  [0x11d46, 0x11d46],
+  [0x11f02, 0x11f02],
+];
+
+/**
+ * `InCB=Linker` (Unicode 18.0): the marks that open a conjunct under GB9c.
+ *
+ * Deliberately not "every virama". Myanmar ASAT (U+103A), the Thai and Lao
+ * killers, and the Tibetan and Khmer marks outside this list are `Extend`
+ * only; treating them as linkers joined ordinary Burmese words such as
+ * `မြန်မာ` into fewer graphemes than the runtime segmenter reports.
+ */
+const INCB_LINKERS = new Set([
+  0x094d, 0x09cd, 0x0acd, 0x0b4d, 0x0c4d, 0x0d4d, 0x1039, 0x17d2, 0x1a60, 0x1b44, 0x1bab, 0x1cf5,
+  0x1cf6, 0xa9c0, 0xaaf6, 0x10a3f, 0x11133, 0x113d0, 0x1193e, 0x11a3a, 0x11a47, 0x11a99, 0x11f42,
 ]);
+
+/**
+ * `InCB=Consonant` (Unicode 18.0), the two sides of GB9c.
+ *
+ * A script test is not a substitute for the property: `\p{Script=Devanagari}`
+ * also matches the digits and the independent vowels, so `क्` + `१` and
+ * `क्` + `अ` joined when the runtime segmenter reports two graphemes. These are
+ * the 78 ranges DerivedCoreProperties.txt lists for the property.
+ */
+const INCB_CONSONANTS: ReadonlyArray<readonly [number, number]> = [
+  [0x0915, 0x0939],
+  [0x0958, 0x095f],
+  [0x0978, 0x097f],
+  [0x0995, 0x09a8],
+  [0x09aa, 0x09b0],
+  [0x09b2, 0x09b2],
+  [0x09b6, 0x09b9],
+  [0x09dc, 0x09dd],
+  [0x09df, 0x09df],
+  [0x09f0, 0x09f1],
+  [0x0a95, 0x0aa8],
+  [0x0aaa, 0x0ab0],
+  [0x0ab2, 0x0ab3],
+  [0x0ab5, 0x0ab9],
+  [0x0af9, 0x0af9],
+  [0x0b15, 0x0b28],
+  [0x0b2a, 0x0b30],
+  [0x0b32, 0x0b33],
+  [0x0b35, 0x0b39],
+  [0x0b5c, 0x0b5d],
+  [0x0b5f, 0x0b5f],
+  [0x0b71, 0x0b71],
+  [0x0c15, 0x0c28],
+  [0x0c2a, 0x0c39],
+  [0x0c58, 0x0c5a],
+  [0x0d15, 0x0d3a],
+  [0x1000, 0x102a],
+  [0x103f, 0x103f],
+  [0x1050, 0x1055],
+  [0x105a, 0x105d],
+  [0x1061, 0x1061],
+  [0x1065, 0x1066],
+  [0x106e, 0x1070],
+  [0x1075, 0x1081],
+  [0x108e, 0x108e],
+  [0x1780, 0x17b3],
+  [0x1a20, 0x1a54],
+  [0x1b0b, 0x1b0c],
+  [0x1b13, 0x1b33],
+  [0x1b45, 0x1b4c],
+  [0x1b83, 0x1ba0],
+  [0x1bae, 0x1baf],
+  [0x1bbb, 0x1bbd],
+  [0xa989, 0xa98b],
+  [0xa98f, 0xa9b2],
+  [0xa9e0, 0xa9e4],
+  [0xa9e7, 0xa9ef],
+  [0xa9fa, 0xa9fe],
+  [0xaa60, 0xaa6f],
+  [0xaa71, 0xaa73],
+  [0xaa7a, 0xaa7a],
+  [0xaa7e, 0xaa7f],
+  [0xaae0, 0xaaea],
+  [0xabc0, 0xabda],
+  [0x10a00, 0x10a00],
+  [0x10a10, 0x10a13],
+  [0x10a15, 0x10a17],
+  [0x10a19, 0x10a35],
+  [0x11103, 0x11126],
+  [0x11144, 0x11144],
+  [0x11147, 0x11147],
+  [0x11380, 0x11389],
+  [0x1138b, 0x1138b],
+  [0x1138e, 0x1138e],
+  [0x11390, 0x113b5],
+  [0x11900, 0x11906],
+  [0x11909, 0x11909],
+  [0x1190c, 0x11913],
+  [0x11915, 0x11916],
+  [0x11918, 0x1192f],
+  [0x11a00, 0x11a00],
+  [0x11a0b, 0x11a32],
+  [0x11a50, 0x11a50],
+  [0x11a5c, 0x11a83],
+  [0x11b0a, 0x11b0a],
+  [0x11df1, 0x11df1],
+  [0x11f04, 0x11f10],
+  [0x11f12, 0x11f33],
+];
 
 /**
  * The Mc code points whose `Grapheme_Cluster_Break` is `Other`, not
@@ -131,15 +259,28 @@ function isControl(value: string): boolean {
   if (isPrepend(value)) return false;
   if (EXTEND.test(value)) return false;
 
-  return CONTROL.test(value);
+  const codePoint = value.codePointAt(0) as number;
+
+  return (
+    CONTROL.test(value) ||
+    CONTROL_RESERVED.some(([start, end]) => codePoint >= start && codePoint <= end)
+  );
+}
+
+function isConsonant(value: string): boolean {
+  const codePoint = value.codePointAt(0) as number;
+
+  return INCB_CONSONANTS.some(([start, end]) => codePoint >= start && codePoint <= end);
+}
+
+function isLinker(value: string): boolean {
+  return INCB_LINKERS.has(value.codePointAt(0) as number);
 }
 
 function isPrepend(value: string): boolean {
-  return PREPEND.test(value);
-}
+  const codePoint = value.codePointAt(0) as number;
 
-function isVirama(value: string): boolean {
-  return VIRAMAS.has(value.codePointAt(0) as number);
+  return PREPENDS.some(([start, end]) => codePoint >= start && codePoint <= end);
 }
 
 function hangulType(value: string): 'L' | 'V' | 'T' | 'LV' | 'LVT' | null {
@@ -243,7 +384,7 @@ function endsWithJoinerAfterPictographic(cluster: string): boolean {
   for (let index = points.length - 2; index >= 0; index -= 1) {
     const point = points[index] as string;
     if (EXTENDED_PICTOGRAPHIC.test(point)) return true;
-    if (EXTEND.test(point) || EMOJI_MODIFIER.test(point) || TAG_CHARACTER.test(point)) continue;
+    if (EXTEND.test(point) || EMOJI_MODIFIER.test(point)) continue;
     return false;
   }
   return false;
@@ -253,12 +394,7 @@ function extendsCluster(codePoint: string, cluster: string, previous: string): b
   if (isPrepend(previous)) return true;
   if (extendsHangul(previous, codePoint)) return true;
 
-  if (
-    EXTEND.test(codePoint) ||
-    isSpacingMark(codePoint) ||
-    EMOJI_MODIFIER.test(codePoint) ||
-    TAG_CHARACTER.test(codePoint)
-  ) {
+  if (EXTEND.test(codePoint) || isSpacingMark(codePoint) || EMOJI_MODIFIER.test(codePoint)) {
     return true;
   }
 
@@ -278,28 +414,30 @@ function extendsCluster(codePoint: string, cluster: string, previous: string): b
 /**
  * Best-effort UAX #29 subset used only when `Intl.Segmenter` is unavailable.
  *
- * The code point iterator matters: `for...of` walks code points, so an emoji
+ * Exported so the conformance suite exercises the algorithm directly;
+ * `segmentGraphemes` dispatches here when the runtime has no segmenter. The
+ * code point iterator matters: `for...of` walks code points, so an emoji
  * outside the BMP arrives as one string rather than two surrogate halves.
  */
-function segmentWithoutIntl(input: string): string[] {
+export function segmentGraphemesFallback(input: string): string[] {
   const segments: string[] = [];
   let cluster = '';
   let previous = '';
-  /** A virama opens a conjunct; nukta/ZWJ may sit between it and the letter. */
-  let viramaOpen = false;
+  /** A linker opens a conjunct (GB9c) when the cluster holds a consonant. */
+  let linkerOpen = false;
 
   for (const codePoint of input) {
     if (cluster === '') {
       cluster = codePoint;
       previous = codePoint;
-      viramaOpen = isVirama(codePoint);
+      linkerOpen = isLinker(codePoint);
       continue;
     }
 
     // GB3: CR × LF is one cluster. GB4/GB5: a control or line break is never a
     // base, so it ends the previous cluster and starts its own — a combining
     // mark after a control is a separate grapheme, not part of it. This runs
-    // before the virama branch on purpose: that branch attaches marks without
+    // before the conjunct branch on purpose: that branch attaches marks without
     // looking at what it is attaching to, which made `\u0001` + a vowel sign a
     // single cluster and left DEL carrying a variation selector.
     if (previous === '\r' && codePoint === '\n') {
@@ -311,24 +449,17 @@ function segmentWithoutIntl(input: string): string[] {
       segments.push(cluster);
       cluster = codePoint;
       previous = codePoint;
-      viramaOpen = isVirama(codePoint);
+      linkerOpen = isLinker(codePoint);
       continue;
     }
 
-    if (viramaOpen) {
-      // GB9c needs a consonant on its left. Testing the cluster for "contains
-      // an Indic letter" is not enough: a virama *is* an Indic letter of its
-      // own script, so `\u0B4D` + any Indic consonant passed that test and a
-      // leading virama swallowed the following word. Gate on the code point the
-      // cluster starts with, and on it not being the virama itself.
-      //
-      // Joining is script-agnostic on purpose: `\u0915\u094D` + a Thai letter
-      // is one cluster here and two under UAX #29, because Thai consonants are
-      // not `InCB=Consonant`. A mixed-script sequence is not a word in any
-      // language this site publishes, and a per-script table would cost more
-      // than the case is worth. Every same-script conjunct matches.
-      const base = Array.from(cluster)[0] as string;
-      if (INDIC_LETTER.test(base) && !isVirama(base)) {
+    if (linkerOpen) {
+      // GB9c: Consonant [Extend Linker]* Linker [Extend Linker]* × Consonant.
+      // Both sides are `InCB=Consonant`, which is not a script test — a script
+      // test also matched Devanagari digits and independent vowels — and the
+      // linker is `InCB=Linker`, which excludes Myanmar ASAT and the Thai and
+      // Lao killers, so `မြန်မာ` no longer loses a cluster.
+      if (Array.from(cluster).some(isConsonant)) {
         if (codePoint === ZERO_WIDTH_JOINER) {
           cluster += codePoint;
           previous = codePoint;
@@ -340,7 +471,7 @@ function segmentWithoutIntl(input: string): string[] {
         if (codePoint === ZERO_WIDTH_NON_JOINER) {
           cluster += codePoint;
           previous = codePoint;
-          viramaOpen = false;
+          linkerOpen = false;
           continue;
         }
         if (EXTEND.test(codePoint)) {
@@ -348,45 +479,32 @@ function segmentWithoutIntl(input: string): string[] {
           previous = codePoint;
           continue;
         }
-        if (INDIC_LETTER.test(codePoint)) {
+        if (isConsonant(codePoint)) {
           cluster += codePoint;
           previous = codePoint;
-          viramaOpen = false;
+          linkerOpen = false;
           continue;
         }
       }
-      viramaOpen = false;
+      linkerOpen = false;
     }
 
     if (extendsCluster(codePoint, cluster, previous)) {
       cluster += codePoint;
       previous = codePoint;
-      viramaOpen = isVirama(codePoint);
+      linkerOpen = isLinker(codePoint);
       continue;
     }
 
     segments.push(cluster);
     cluster = codePoint;
     previous = codePoint;
-    viramaOpen = isVirama(codePoint);
+    linkerOpen = isLinker(codePoint);
   }
 
   if (cluster !== '') segments.push(cluster);
 
   return segments;
-}
-
-/**
- * The UAX #29 subset in `segmentWithoutIntl`, under a name the tests can call.
- *
- * Exported so the conformance suite exercises the algorithm directly. The
- * alternative — emptying `Intl` and re-importing this module — makes coverage
- * depend on module-instance identity, so a branch can read as untested while
- * the suite is in fact running it. Production code reaches this through
- * `segmentGraphemes` when the runtime has no `Intl.Segmenter`.
- */
-export function segmentGraphemesFallback(input: string): string[] {
-  return segmentWithoutIntl(input);
 }
 
 /** Split text into user-perceived characters. */

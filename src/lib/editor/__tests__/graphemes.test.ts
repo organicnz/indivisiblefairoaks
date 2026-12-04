@@ -66,6 +66,27 @@ const ZWNJ_CONJUNCT = '\u0915\u094D\u200C\u0937';
 // GB9b plus GB12: the prepend joins the flag's first indicator and the second
 // indicator still completes the pair.
 const PREPEND_FLAG = '\u0600\u{1F1E9}\u{1F1EA}';
+// `InCB=Linker` is not "every virama": Myanmar ASAT (U+103A) is Extend only, so
+// the ordinary word `မြန်မာ` keeps the four graphemes ICU reports.
+const BURMESE_WORD = '\u1019\u103C\u1014\u103A\u1019\u102C';
+// `InCB=Consonant` is not "every letter of the script": Devanagari digits and
+// independent vowels do not take a conjunct.
+const VIRAMA_DIGIT = '\u0915\u094D\u0967';
+const VIRAMA_VOWEL = '\u0915\u094D\u0905';
+// The Thai and Lao killers end the word; they are not linkers.
+const THAI_KILLER = '\u0E01\u0E3A\u0E01';
+// ...but Myanmar VIRAMA (U+1039) is one.
+const MYANMAR_CONJUNCT = '\u1000\u1039\u1000';
+// Regional indicators pair only when adjacent: a linker between them breaks the
+// pair, and a third indicator starts its own cluster.
+const RI_LINKER_RI = '\u{1F1F8}\u094D\u{1F1F8}';
+const THREE_INDICATORS = '\u{1F1FA}\u{1F1F8}\u{1F1E9}';
+// U+11A3A is a linker in Unicode 18, not a prepend; the old table joined it to
+// the character after it.
+const FORMER_PREPEND = '\u{11A3A}a';
+// GCB=Control includes reserved default-ignorables that no general category
+// covers.
+const RESERVED_CONTROL_MARK = '\uFFF0\u0301';
 
 const samples = [
   ['', []],
@@ -112,6 +133,15 @@ const samples = [
   [PREPEND_FLAG, [PREPEND_FLAG]],
   [ZWJ_AFTER_LATIN, ['a\u200D', '\u{1F468}']],
   [ZWNJ_CONJUNCT, ['\u0915\u094D\u200C', '\u0937']],
+  [BURMESE_WORD, ['\u1019\u103C', '\u1014\u103A', '\u1019', '\u102C']],
+  [VIRAMA_DIGIT, ['\u0915\u094D', '\u0967']],
+  [VIRAMA_VOWEL, ['\u0915\u094D', '\u0905']],
+  [THAI_KILLER, ['\u0E01\u0E3A', '\u0E01']],
+  [MYANMAR_CONJUNCT, [MYANMAR_CONJUNCT]],
+  [RI_LINKER_RI, ['\u{1F1F8}\u094D', '\u{1F1F8}']],
+  [THREE_INDICATORS, ['\u{1F1FA}\u{1F1F8}', '\u{1F1E9}']],
+  [FORMER_PREPEND, ['\u{11A3A}', 'a']],
+  [RESERVED_CONTROL_MARK, ['\uFFF0', '\u0301']],
 ] as const;
 
 /**
@@ -277,6 +307,10 @@ describe('grapheme fallback', () => {
 
   it('dispatches to the fallback when Intl.Segmenter is unavailable', async () => {
     vi.stubGlobal('Intl', { ...globalThis.Intl, Segmenter: undefined });
+    // The segmenter is resolved once per module instance, so a fresh import is
+    // what makes the stub take effect; without it this test only re-ran the
+    // cached real segmenter and passed either way.
+    vi.resetModules();
     const fallback = await import('../graphemes');
 
     expect(fallback.segmentGraphemes(FAMILY)).toEqual([FAMILY]);
@@ -289,6 +323,7 @@ describe('grapheme fallback', () => {
 
   it('falls back when Intl is absent entirely', async () => {
     vi.stubGlobal('Intl', undefined);
+    vi.resetModules();
     const fallback = await import('../graphemes');
 
     expect(fallback.countGraphemes('abc')).toBe(3);
@@ -302,6 +337,7 @@ describe('grapheme fallback', () => {
     }
 
     vi.stubGlobal('Intl', { ...globalThis.Intl, Segmenter: ThrowingSegmenter });
+    vi.resetModules();
     const fallback = await import('../graphemes');
 
     expect(fallback.segmentGraphemes(FAMILY)).toEqual([FAMILY]);
