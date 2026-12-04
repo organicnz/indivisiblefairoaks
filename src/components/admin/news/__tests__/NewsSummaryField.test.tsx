@@ -76,4 +76,33 @@ describe('NewsSummaryField', () => {
 
     expect(onChange).toHaveBeenCalledWith('x');
   });
+
+  it('allows a reduction from an already over-limit legacy value', async () => {
+    const onChange = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <NewsSummaryField
+          id="summary"
+          label="Summary"
+          value="abc"
+          onChange={onChange}
+          maxGraphemes={1}
+          cardLength={180}
+          help="Shown on the card."
+        />
+      );
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('#summary');
+    if (!textarea) throw new Error('summary textarea did not render');
+    const change = reactProps(textarea).onChange;
+    if (!change) throw new Error('textarea has no onChange handler');
+
+    await act(async () => {
+      change({ target: { value: 'ab' } });
+    });
+
+    expect(onChange).toHaveBeenCalledWith('ab');
+  });
 });

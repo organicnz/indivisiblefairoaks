@@ -32,7 +32,8 @@ const VARIATION_SELECTOR = /[\uFE0E\uFE0F\u{E0100}-\u{E01EF}]/u;
 const TAG_CHARACTER = /[\u{E0020}-\u{E007F}]/u;
 const PREPEND =
   /[\u0600-\u0605\u06DD\u070F\u0890-\u0891\u08E2\u0D4E\u{110BD}\u{110CD}\u{111C2}\u{111C3}\u{1193F}\u{11941}\u{11A3A}\u{11A84}-\u{11A89}\u{11D46}\u{11F02}]/u;
-const LETTER = /\p{L}/u;
+const INDIC_LETTER =
+  /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Thai}\p{Script=Lao}\p{Script=Tibetan}\p{Script=Myanmar}\p{Script=Khmer}\p{Script=Balinese}\p{Script=Javanese}\p{Script=Sundanese}\p{Script=Batak}\p{Script=Tai_Tham}]/u;
 const EXTENDED_PICTOGRAPHIC = /\p{Extended_Pictographic}/u;
 
 /**
@@ -135,11 +136,21 @@ function isRegionalIndicatorPair(codePoint: string, cluster: string): boolean {
   );
 }
 
+function endsWithJoinerAfterPictographic(cluster: string): boolean {
+  const points = Array.from(cluster);
+  // The last point is the joiner. Walk back over extenders (emoji variation
+  // selectors and combining marks) to find the pictograph it belongs to.
+  for (let index = points.length - 2; index >= 0; index -= 1) {
+    const point = points[index] as string;
+    if (EXTENDED_PICTOGRAPHIC.test(point)) return true;
+    if (VARIATION_SELECTOR.test(point) || COMBINING_MARK.test(point)) continue;
+    return false;
+  }
+  return false;
+}
+
 function extendsCluster(codePoint: string, cluster: string, previous: string): boolean {
   if (isPrepend(previous)) return true;
-  // A virama only joins the next letter. Unconditional joining swallowed the
-  // space after a conjunct and reported a count lower than the reader sees.
-  if (isVirama(previous)) return LETTER.test(codePoint);
   if (extendsHangul(previous, codePoint)) return true;
 
   if (
@@ -154,9 +165,12 @@ function extendsCluster(codePoint: string, cluster: string, previous: string): b
   // A ZWJ joins the next code point to the cluster. Appending the joiner
   // itself is what makes the next iteration see `cluster.endsWith(ZWJ)`.
   if (codePoint === ZERO_WIDTH_JOINER) return true;
-  // ZWJ joins a pictograph, not arbitrary following text. Without this check
-  // a stray joiner made the following space part of the same cluster.
-  if (cluster.endsWith(ZERO_WIDTH_JOINER)) return EXTENDED_PICTOGRAPHIC.test(codePoint);
+  // ZWJ joins a pictograph, not arbitrary following text. Without both checks
+  // a stray joiner made the following space part of the same cluster, and a
+  // virama + ZWJ before an emoji looked like an emoji sequence.
+  if (cluster.endsWith(ZERO_WIDTH_JOINER)) {
+    return EXTENDED_PICTOGRAPHIC.test(codePoint) && endsWithJoinerAfterPictographic(cluster);
+  }
 
   return isRegionalIndicatorPair(codePoint, cluster);
 }
@@ -171,12 +185,30 @@ function segmentWithoutIntl(input: string): string[] {
   const segments: string[] = [];
   let cluster = '';
   let previous = '';
+  /** A virama opens a conjunct; nukta/ZWJ may sit between it and the letter. */
+  let viramaOpen = false;
 
   for (const codePoint of input) {
     if (cluster === '') {
       cluster = codePoint;
       previous = codePoint;
+      viramaOpen = isVirama(codePoint);
       continue;
+    }
+
+    if (viramaOpen) {
+      if (codePoint === ZERO_WIDTH_JOINER || COMBINING_MARK.test(codePoint)) {
+        cluster += codePoint;
+        previous = codePoint;
+        continue;
+      }
+      if (INDIC_LETTER.test(codePoint)) {
+        cluster += codePoint;
+        previous = codePoint;
+        viramaOpen = false;
+        continue;
+      }
+      viramaOpen = false;
     }
 
     if (codePoint === '\n' && cluster.endsWith('\r')) {
@@ -188,12 +220,14 @@ function segmentWithoutIntl(input: string): string[] {
     if (extendsCluster(codePoint, cluster, previous)) {
       cluster += codePoint;
       previous = codePoint;
+      viramaOpen = isVirama(codePoint);
       continue;
     }
 
     segments.push(cluster);
     cluster = codePoint;
     previous = codePoint;
+    viramaOpen = isVirama(codePoint);
   }
 
   if (cluster !== '') segments.push(cluster);
