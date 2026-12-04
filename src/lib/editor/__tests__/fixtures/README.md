@@ -63,7 +63,7 @@ curl -fsSL https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakTest
 To move to a new Unicode release, update `VERSION` in
 `scripts/generate-grapheme-classes.mjs`, add the new conformance file, update
 the URLs and checksums above, update `graphemes-conformance.test.ts` (the pass
-counts, the GB9c exception list, the 87-code-point count and the per-class
-counts are all version-specific), regenerate the snapshot, and delete the old
-files. Do not hand-edit either file: their value is that they are reproducible
+counts, the GB9c exception list, the 87-code-point count, the per-class counts
+and `SNAPSHOT_SHA256` are all version-specific), regenerate the snapshot, and
+delete the old files. Do not hand-edit either file: their value is that they are reproducible
 from the published data.
