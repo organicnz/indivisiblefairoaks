@@ -213,6 +213,19 @@ describe('Unicode 18.0 grapheme conformance', () => {
     }
   });
 
+  it('does not carry a conjunct across a cluster break', () => {
+    // U+1CF5, U+1CF6 and U+11A3A are InCB=Linker but GCB=Other, so a break
+    // precedes them. The consonant before that break must not supply GB9c
+    // context to the one after it: this is three clusters, as ICU reports.
+    for (const linker of [0x1cf5, 0x1cf6, 0x11a3a]) {
+      const text = `\u0915\u094d${String.fromCodePoint(linker)}\u0915`;
+      const expected = ['\u0915\u094d', String.fromCodePoint(linker), '\u0915'];
+
+      expect(segmentGraphemesFallback(text), `U+${linker.toString(16)}`).toEqual(expected);
+      expect(segmentGraphemes(text), `U+${linker.toString(16)}`).toEqual(expected);
+    }
+  });
+
   it('keeps the named exceptions pointing at the cases they describe', () => {
     expect(GB9C_RELAXATION).toHaveLength(10);
 

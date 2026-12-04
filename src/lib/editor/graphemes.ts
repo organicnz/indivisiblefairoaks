@@ -32,6 +32,7 @@
  */
 
 import {
+  hangulType,
   isConsonant,
   isControl,
   isEmojiModifier,
@@ -50,34 +51,6 @@ type GraphemeSegment = { segment: string; index: number };
 type GraphemeSegmenter = {
   segment(input: string): Iterable<GraphemeSegment>;
 };
-
-function hangulType(value: string): 'L' | 'V' | 'T' | 'LV' | 'LVT' | null {
-  const codePoint = value.codePointAt(0) as number;
-
-  if (
-    (codePoint >= 0x1100 && codePoint <= 0x115f) ||
-    (codePoint >= 0xa960 && codePoint <= 0xa97c)
-  ) {
-    return 'L';
-  }
-  if (
-    (codePoint >= 0x1160 && codePoint <= 0x11a7) ||
-    (codePoint >= 0xd7b0 && codePoint <= 0xd7c6)
-  ) {
-    return 'V';
-  }
-  if (
-    (codePoint >= 0x11a8 && codePoint <= 0x11ff) ||
-    (codePoint >= 0xd7cb && codePoint <= 0xd7fb)
-  ) {
-    return 'T';
-  }
-  if (codePoint >= 0xac00 && codePoint <= 0xd7a3) {
-    return (codePoint - 0xac00) % 28 === 0 ? 'LV' : 'LVT';
-  }
-
-  return null;
-}
 
 function extendsHangul(previous: string, current: string): boolean {
   const previousType = hangulType(previous);
@@ -199,6 +172,16 @@ export function segmentGraphemesFallback(input: string): string[] {
   let afterLinker = false;
 
   const append = (codePoint: string): void => {
+    // GB9c's left context is the current cluster. Starting a new one must
+    // clear it: a linker such as U+1CF5 is GCB=Other, so a break precedes it,
+    // and the consonant before that break cannot license a conjunct after it.
+    // Without this reset `क्` + U+1CF5 + `क` came out as two clusters where ICU
+    // and the context-sensitive rule report three.
+    if (cluster === '') {
+      afterConsonant = false;
+      afterLinker = false;
+    }
+
     cluster += codePoint;
     previous = codePoint;
 

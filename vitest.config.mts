@@ -121,10 +121,10 @@ export default defineConfig({
         // editorial limits and public truncation. It is pure and fully covered,
         // so it belongs in the gate.
         'src/lib/editor/graphemes.ts',
-        // The Unicode property tables and classifiers the fallback segments by.
-        // Split out of `graphemes.ts` so the conformance suite compares against
-        // a real module boundary; pure data and predicates, fully covered, so
-        // the same 100% floor applies.
+        // The Unicode tables and classifiers the fallback segments by, split
+        // out of `graphemes.ts` so the conformance suite compares against a real
+        // module boundary. Pure data and predicates; both this file and
+        // graphemes.ts hold the 100% floor.
         'src/lib/editor/graphemes-properties.ts',
         'src/lib/rate-limit.ts',
         'src/lib/theme.ts',
@@ -259,10 +259,11 @@ export default defineConfig({
         },
 
         /**
-         * The property layer behind that boundary: seven tables, the predicates
-         * over them and the `InCB` rules. It is pure and fully covered; the
-         * conformance suite reaches every predicate on every code point, so a
-         * drop below 100% means a table or branch lost its test.
+         * The property layer behind that boundary: the tables, the predicates
+         * over them, the `InCB` rules and the Hangul classifier. It is pure and
+         * fully covered — the full-range snapshot reaches the seven classes and
+         * the segmentation suite reaches the Hangul, flag and emoji paths — so
+         * a drop below 100% means a table or branch lost its test.
          */
         'src/lib/editor/graphemes-properties.ts': {
           statements: 100,

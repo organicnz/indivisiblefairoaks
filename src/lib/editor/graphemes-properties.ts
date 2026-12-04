@@ -3,9 +3,10 @@
  *
  * Every table the no-segmenter fallback needs lives here: `Extend` and the
  * code points the runtime's property data predates, `SpacingMark` and its
- * corrections, `Prepend`, `Control` and its reserved ranges, and the three
- * `InCB` classes GB9c is defined over. `graphemes.ts` owns the segmentation
- * algorithm and imports these predicates; it holds no property data.
+ * corrections, `Prepend`, `Control` and its reserved ranges, the three `InCB`
+ * classes GB9c is defined over, and the Hangul jamo ranges. `graphemes.ts`
+ * owns the segmentation algorithm and imports these predicates; it holds no
+ * property data.
  *
  * The conformance suite compares every predicate with the official
  * `GraphemeBreakTest` annotations and with a snapshot generated from
@@ -324,7 +325,7 @@ export function isLinker(value: string): boolean {
 export function isIncbExtend(value: string): boolean {
   if (isLinker(value) || value === ZERO_WIDTH_NON_JOINER) return false;
 
-  return value === ZERO_WIDTH_JOINER || EMOJI_MODIFIER.test(value) || isExtend(value);
+  return value === ZERO_WIDTH_JOINER || isEmojiModifier(value) || isExtend(value);
 }
 
 export function isPrepend(value: string): boolean {
@@ -349,14 +350,51 @@ export function isExtendedPictographic(value: string): boolean {
 }
 
 /**
- * The property layer's classification API, and the conformance suite's seam.
+ * UAX #29 Hangul syllable classes (GB6-GB8): the jamo ranges and the syllable
+ * block, where LV and LVT are distinguished by the trailing-consonant index.
+ *
+ * `extendsHangul`, the rule over these classes, stays in `graphemes.ts`; this
+ * is the classification it reads.
+ */
+export function hangulType(value: string): 'L' | 'V' | 'T' | 'LV' | 'LVT' | null {
+  const codePoint = value.codePointAt(0) as number;
+
+  if (
+    (codePoint >= 0x1100 && codePoint <= 0x115f) ||
+    (codePoint >= 0xa960 && codePoint <= 0xa97c)
+  ) {
+    return 'L';
+  }
+  if (
+    (codePoint >= 0x1160 && codePoint <= 0x11a7) ||
+    (codePoint >= 0xd7b0 && codePoint <= 0xd7c6)
+  ) {
+    return 'V';
+  }
+  if (
+    (codePoint >= 0x11a8 && codePoint <= 0x11ff) ||
+    (codePoint >= 0xd7cb && codePoint <= 0xd7fb)
+  ) {
+    return 'T';
+  }
+  if (codePoint >= 0xac00 && codePoint <= 0xd7a3) {
+    return (codePoint - 0xac00) % 28 === 0 ? 'LV' : 'LVT';
+  }
+
+  return null;
+}
+
+/**
+ * The seven classes the conformance snapshot compares, as one object.
  *
  * `Extend` and `SpacingMark` join a cluster identically, so the official
  * `GraphemeBreakTest` annotations cannot tell them apart through segmentation
  * alone. The suite compares every predicate with the class the fixture states
  * for each code point it exercises, and with the generated full-range snapshot,
  * so a table edit fails even when none of the 853 cases distinguishes it.
- * `graphemes.ts` imports the predicates directly and does not use this object.
+ * `isRegionalIndicator` and `isExtendedPictographic` are separate: the snapshot
+ * has no column for them. `graphemes.ts` imports the predicates directly and
+ * does not use this object.
  */
 export const graphemeCodePointClassifiers = {
   isExtend,
