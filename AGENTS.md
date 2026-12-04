@@ -1664,15 +1664,18 @@ The 19 newly reported IDs, plus the previously accepted
 `GHSA-25mm-r35j-6hgm`, are all cleared by `tar` 8.1.2; most are fixed only in
 the 8 line, one (`GHSA-ph3c-p786-j4rp`) is also fixed in 7.5.24, and no 7.x
 release clears the set. The override is repository-wide, and three Vercel CLI
-consumers need small compatibility
-patches because they use version-7 shapes:
+consumers need small compatibility patches because they use version-7 shapes:
 `extract({ sync: true })` in `@vercel/container`, a piped `extract()` whose `C`
 shorthand selects the directory and whose return value is a stream in
 `@vercel/fun`, and a piped `extract()` plus callback-based `create()` in
 `@mapbox/node-pre-gyp`. The patches in `patches/` use `extractSync`, `input`,
-and the promise forms, respectively; they are pinned by exact package version
-and a future Vercel bump that changes those files fails the install loudly,
-which is the signal to refresh or remove the compatibility patch. `tar` 8
+and the promise forms, respectively. Bun keys a patch by the exact package
+version, so a future Vercel bump can leave the key stale and silently skip the
+patch. The installed-patch guard in
+`src/lib/__tests__/dependency-patches.test.ts` asserts each exact version,
+patch file and applied marker; a silent drop fails the unit suite instead of
+shipping, which is the signal to refresh or remove the compatibility patch.
+`tar` 8
 raises `engines.node` to 22, but this repository runs Bun and the CLI is
 invoked through `bun --bun`, so no Node toolchain is introduced. The baseline
 entry for the old advisory is deleted — not replaced — so a tar regression

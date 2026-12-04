@@ -20,7 +20,15 @@ diff --git a/dist/src/install-python.js b/dist/src/install-python.js
 index 9236f517a1ced431c2234d78e1cbc65567f07f6e..47fc9d68fdd26ec58b3603aa8bb18bcd45ca00fa 100644
 --- a/dist/src/install-python.js
 +++ b/dist/src/install-python.js
-@@ -28,7 +28,11 @@ async function installPython(dest, version, platform = process.platform, arch =
+@@ -9,7 +9,6 @@
+ const tar_1 = require("tar");
+ const node_fetch_1 = __importDefault(require("node-fetch"));
+ const debug_1 = __importDefault(require("debug"));
+ const node_zlib_1 = require("node:zlib");
+-const promises_1 = require("node:stream/promises");
+ const node_path_1 = require("node:path");
+ const promises_2 = require("node:fs/promises");
+@@ -28,7 +27,11 @@ async function installPython(dest, version, platform = process.platform, arch =
          throw new Error(`HTTP request ${tarballUrl} failed: ${res.status}`);
      }
      debug('Extracting Python %s tarball to %o', version, dest);
