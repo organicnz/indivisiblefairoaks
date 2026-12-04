@@ -1,11 +1,13 @@
 // @vitest-environment node
 
+import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   countGraphemes,
   countPersistedGraphemes,
   isWithinGraphemeLimit,
   segmentGraphemes,
+  segmentGraphemesFallback,
   truncateAtWordBoundary,
 } from '../graphemes';
 
@@ -36,6 +38,34 @@ const DEVANAGARI_ZWJ_EMOJI = '\u0915\u094D\u200D👨';
 const LONE_ZWJ_EMOJI = '\u200D👨';
 const ARABIC_PREPEND = '\u0600\u0661';
 const ENGLAND_TAG_FLAG = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
+// ZWNJ is Extend (GB9), so it joins the letter before it. Persian writes
+// "می‌خواهم" with one, and `\p{M}` does not contain it.
+const PERSIAN_ZWNJ = 'a\u200Cb';
+// SpacingMark (GB9a) reaches beyond `\p{Mc}`: Thai SARA AM is an Lo that
+// attaches to the consonant before it, so "ทำ" is one grapheme, not two.
+const THAI_AM = '\u0E17\u0E33';
+const HALFWIDTH_KANA = '\uFF76\uFF9E';
+// U+09BE is Mc *and* Other_Grapheme_Extend: Extend, not SpacingMark. It is the
+// case that separates the two halves of the classification.
+const BENGALI_EXTEND_MARK = 'a\u09BE';
+// ...and it stops short of the Myanmar vowel signs Unicode keeps separate.
+const MYANMAR_VOWEL = '\u1000\u102B';
+// GB4/GB5: a control character is never a base. These used to swallow the
+// mark that followed them.
+const CONTROL_MARK = '\u0001\u0301';
+const DEL_VARIATION_SELECTOR = '\u007F\uFE0F';
+const CRLF_MARK = '\r\n\u0301';
+// GB9c needs a consonant to the left of the linker; at the start of the text
+// the virama stands alone.
+const LEADING_VIRAMA = '\u094D\u0915';
+// A joiner with a non-pictograph behind it: the ZWJ joins, the emoji does not.
+const ZWJ_AFTER_LATIN = 'a\u200D\u{1F468}';
+// ZWNJ is Extend, so it stays in the cluster, but it ends the conjunct: the
+// following consonant is its own grapheme.
+const ZWNJ_CONJUNCT = '\u0915\u094D\u200C\u0937';
+// GB9b plus GB12: the prepend joins the flag's first indicator and the second
+// indicator still completes the pair.
+const PREPEND_FLAG = '\u0600\u{1F1E9}\u{1F1EA}';
 
 const samples = [
   ['', []],
@@ -70,7 +100,100 @@ const samples = [
   [ENGLAND_TAG_FLAG, [ENGLAND_TAG_FLAG]],
   ['\r\n', ['\r\n']],
   [`a${WAVE_SKIN_TONE}b`, ['a', WAVE_SKIN_TONE, 'b']],
+  [PERSIAN_ZWNJ, ['a\u200C', 'b']],
+  [THAI_AM, [THAI_AM]],
+  [HALFWIDTH_KANA, [HALFWIDTH_KANA]],
+  [BENGALI_EXTEND_MARK, [BENGALI_EXTEND_MARK]],
+  [MYANMAR_VOWEL, ['\u1000', '\u102B']],
+  [CONTROL_MARK, ['\u0001', '\u0301']],
+  [DEL_VARIATION_SELECTOR, ['\u007F', '\uFE0F']],
+  [CRLF_MARK, ['\r\n', '\u0301']],
+  [LEADING_VIRAMA, ['\u094D', '\u0915']],
+  [PREPEND_FLAG, [PREPEND_FLAG]],
+  [ZWJ_AFTER_LATIN, ['a\u200D', '\u{1F468}']],
+  [ZWNJ_CONJUNCT, ['\u0915\u094D\u200C', '\u0937']],
 ] as const;
+
+/**
+ * Code points spanning every class the fallback classifies: bases, controls,
+ * Extend, SpacingMark, emoji modifiers, regional indicators, tags, Hangul jamo,
+ * viramas, prepends and the halfwidth katakana sound marks.
+ */
+const INVARIANT_POOL = [
+  'a',
+  ' ',
+  '\n',
+  '\r',
+  '\t',
+  '\u0001',
+  '\u007F',
+  '\u0301',
+  '\u200D',
+  '\u200C',
+  '\uFE0F',
+  '\u20E3',
+  '\u{1F3FB}',
+  '\u{1F1FA}',
+  '\u{1F1F8}',
+  '\u{1F468}',
+  '\u{1F469}',
+  '\u{1F467}',
+  '\u{1F466}',
+  '\u{1F3F4}',
+  '\u{E0067}',
+  '\u{E007F}',
+  '\u1100',
+  '\u1161',
+  '\u11A8',
+  '\u0915',
+  '\u094D',
+  '\u0937',
+  '\u0E01',
+  '\u0E33',
+  '\u0E3A',
+  '\u0600',
+  '\u0627',
+  '\u102B',
+  '\uFF76',
+  '\uFF9E',
+  '\u2764',
+];
+
+const generatedText = fc
+  .array(fc.constantFrom(...INVARIANT_POOL), { maxLength: 16 })
+  .map((parts) => parts.join(''));
+
+type GraphemeApi = {
+  segmentGraphemes: typeof segmentGraphemes;
+  countGraphemes: typeof countGraphemes;
+  isWithinGraphemeLimit: typeof isWithinGraphemeLimit;
+  truncateAtWordBoundary: typeof truncateAtWordBoundary;
+};
+
+/**
+ * The properties every implementation must hold regardless of which one runs:
+ * nothing is lost, no segment is empty, the counted total agrees with the
+ * segmented list, the limit check agrees with the count (the fast path in
+ * `isWithinGraphemeLimit` is exactly the kind of shortcut that can disagree),
+ * and truncation only ever removes whole clusters from the end.
+ */
+function expectSegmentInvariants(api: GraphemeApi, input: string): void {
+  const segments = api.segmentGraphemes(input);
+
+  expect(segments.join('')).toBe(input);
+  expect(segments.every((segment) => segment.length > 0)).toBe(true);
+  expect(api.countGraphemes(input)).toBe(segments.length);
+
+  const limits = [0, 1, 2, segments.length - 1, segments.length, segments.length + 1];
+  for (const limit of limits) {
+    if (limit < 0) continue;
+    expect(api.isWithinGraphemeLimit(input, limit)).toBe(segments.length <= limit);
+  }
+
+  const truncated = api.truncateAtWordBoundary(input, Math.min(input.length, 8));
+  const body = truncated.endsWith('…') ? truncated.slice(0, -1) : truncated;
+  expect(input.startsWith(body)).toBe(true);
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -110,6 +233,18 @@ describe('grapheme segmentation', () => {
     expect(result.endsWith('…')).toBe(true);
   });
 
+  it('keeps its invariants for generated text', () => {
+    fc.assert(
+      fc.property(generatedText, (input) => {
+        expectSegmentInvariants(
+          { segmentGraphemes, countGraphemes, isWithinGraphemeLimit, truncateAtWordBoundary },
+          input
+        );
+      }),
+      { numRuns: 150 }
+    );
+  });
+
   it('normalizes grapheme limits without surprising callers', () => {
     expect(isWithinGraphemeLimit('', 0)).toBe(true);
     expect(isWithinGraphemeLimit('a', 0)).toBe(false);
@@ -122,14 +257,30 @@ describe('grapheme segmentation', () => {
 });
 
 describe('grapheme fallback', () => {
-  it('uses the documented subset when Intl.Segmenter is unavailable', async () => {
+  it('segments every documented sample without Intl.Segmenter', () => {
+    expect(segmentGraphemesFallback('a')).toEqual(['a']);
+    for (const [input, expected] of samples) {
+      expect(segmentGraphemesFallback(input)).toEqual(expected);
+    }
+  });
+
+  it('never loses text for generated input without Intl.Segmenter', () => {
+    fc.assert(
+      fc.property(generatedText, (input) => {
+        const segments = segmentGraphemesFallback(input);
+        expect(segments.join('')).toBe(input);
+        expect(segments.every((segment) => segment.length > 0)).toBe(true);
+      }),
+      { numRuns: 150 }
+    );
+  });
+
+  it('dispatches to the fallback when Intl.Segmenter is unavailable', async () => {
     vi.stubGlobal('Intl', { ...globalThis.Intl, Segmenter: undefined });
     const fallback = await import('../graphemes');
 
-    expect(fallback.segmentGraphemes('a')).toEqual(['a']);
-    for (const [input, expected] of samples) {
-      expect(fallback.segmentGraphemes(input)).toEqual(expected);
-    }
+    expect(fallback.segmentGraphemes(FAMILY)).toEqual([FAMILY]);
+    expect(fallback.countGraphemes(FAMILY)).toBe(1);
     expect(fallback.truncateAtWordBoundary(`a${FAMILY}b`, 2)).toBe('a…');
     expect(fallback.truncateAtWordBoundary(FAMILY, 20)).toBe(FAMILY);
     expect(fallback.isWithinGraphemeLimit(FAMILY, 1)).toBe(true);

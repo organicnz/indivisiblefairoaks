@@ -7,13 +7,14 @@
  * ZWJ sequence in half and still report the wrong remaining count.
  *
  * `Intl.Segmenter` with `granularity: 'grapheme'` implements UAX #29 and is
- * the primary path. The fallback is deliberately limited to the sequences
- * this repository stores today: combining marks, variation selectors, emoji
- * modifiers, regional-indicator flags, keycaps, tag sequences, ZWJ sequences,
- * Hangul jamo, common Indic viramas, prepends, and CRLF. It is not a full UAX
- * #29 implementation for every script; a runtime without `Intl.Segmenter`
- * should be treated as a compatibility fallback, not as the desired
- * measurement.
+ * the primary path. The fallback covers the rules that decide text this site
+ * stores: `Extend` and `SpacingMark` (including ZWNJ, the halfwidth katakana
+ * sound marks, Thai and Lao AM, and emoji modifiers), regional-indicator
+ * flags, keycaps, tag sequences, ZWJ sequences, Hangul jamo, Indic conjuncts,
+ * prepends, control characters, and CRLF. It is deliberately not a full UAX
+ * #29 implementation for every script — private-use code points, for one, are
+ * left to the runtime segmenter — so a runtime without `Intl.Segmenter` must
+ * be treated as a compatibility fallback, not as the desired measurement.
  *
  * Keep this module pure: it is shared by client counters and server schema
  * refinements, so it must not read the DOM, React, or environment variables.
@@ -26,10 +27,25 @@ type GraphemeSegmenter = {
 };
 
 const ZERO_WIDTH_JOINER = '\u200D';
-const COMBINING_MARK = /\p{M}/u;
+const ZERO_WIDTH_NON_JOINER = '\u200C';
+/**
+ * UAX #29 `Extend` (GB9): the cluster continues across it.
+ *
+ * This is the property the rule is defined from, not `\p{M}`. The difference
+ * is real in both directions. ZWNJ, the halfwidth katakana sound marks
+ * (U+FF9E/U+FF9F), the tag characters and the Mc code points Unicode lists as
+ * `Other_Grapheme_Extend` are Extend but are not marks; every Mc that is not
+ * `Other_Grapheme_Extend` is SpacingMark instead. Using `\p{M}` therefore
+ * both missed Persian ZWNJ joins and joined Burmese vowel signs Unicode keeps
+ * apart.
+ */
+const EXTEND = /\p{Grapheme_Extend}/u;
+/** The `\p{Mc}` half of UAX #29 `SpacingMark`; see the corrections below. */
+const SPACING_MARK = /\p{Mc}/u;
+/** UAX #29 `Control` (GB4/GB5): Cc, Cf, Zl and Zp. */
+const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const EMOJI_MODIFIER = /[\u{1F3FB}-\u{1F3FF}]/u;
 const REGIONAL_INDICATOR = /[\u{1F1E6}-\u{1F1FF}]/u;
-const VARIATION_SELECTOR = /[\uFE0E\uFE0F\u{E0100}-\u{E01EF}]/u;
 const TAG_CHARACTER = /[\u{E0020}-\u{E007F}]/u;
 const PREPEND =
   /[\u0600-\u0605\u06DD\u070F\u0890-\u0891\u08E2\u0D4E\u{110BD}\u{110CD}\u{111C2}\u{111C3}\u{1193F}\u{11941}\u{11A3A}\u{11A84}-\u{11A89}\u{11D46}\u{11F02}]/u;
@@ -50,6 +66,73 @@ const VIRAMAS = new Set([
   0x115bf, 0x1163f, 0x116b6, 0x1172b, 0x11839, 0x1193d, 0x1193e, 0x119e0, 0x11a34, 0x11a47, 0x11a99,
   0x11c3f, 0x11d44, 0x11d45, 0x11d97, 0x11f41, 0x11f42,
 ]);
+
+/**
+ * The Mc code points whose `Grapheme_Cluster_Break` is `Other`, not
+ * `SpacingMark` (GraphemeBreakProperty.txt, Unicode 18.0). Every entry belongs
+ * to Myanmar, Tai Tham or Ahom, where the vowel sign is a separate grapheme:
+ * `က` + U+102B is two clusters. Treating the whole of `\p{Mc}` as SpacingMark
+ * undercounted Burmese text by one grapheme per sign.
+ */
+const MC_NOT_SPACING_MARK: ReadonlyArray<readonly [number, number]> = [
+  [0x102b, 0x102c],
+  [0x1038, 0x1038],
+  [0x1062, 0x1064],
+  [0x1067, 0x106d],
+  [0x1083, 0x1083],
+  [0x1087, 0x108c],
+  [0x108f, 0x108f],
+  [0x109a, 0x109c],
+  [0x1a61, 0x1a61],
+  [0x1a63, 0x1a64],
+  [0xaa7b, 0xaa7b],
+  [0xaa7d, 0xaa7d],
+  [0x11720, 0x11721],
+];
+
+/**
+ * SpacingMark code points outside `\p{Mc}`. Thai SARA AM and Lao vowel sign
+ * AM are `Lo`, and both attach to the preceding cluster: `ทำ` is one grapheme,
+ * not two.
+ */
+const SPACING_MARK_LETTERS = new Set([0x0e33, 0x0eb3]);
+
+/**
+ * UAX #29 `SpacingMark` (GB9a), exactly.
+ *
+ * `\p{Mc}` plus the two AM letters, minus the `Other_Grapheme_Extend` code
+ * points (which are Extend, and GB9 already covers them) and the ranges above.
+ * Against GraphemeBreakProperty.txt (Unicode 18.0) this reproduces the
+ * SpacingMark set with no missing and no extra code point through U+1FFFF.
+ */
+function isSpacingMark(value: string): boolean {
+  const codePoint = value.codePointAt(0) as number;
+
+  return (
+    (SPACING_MARK.test(value) || SPACING_MARK_LETTERS.has(codePoint)) &&
+    !EXTEND.test(value) &&
+    !MC_NOT_SPACING_MARK.some(([start, end]) => codePoint >= start && codePoint <= end)
+  );
+}
+
+/**
+ * A control or line/paragraph separator.
+ *
+ * ZWJ, ZWNJ and the prepends are all `Cf`, but each is claimed by a different
+ * rule — ZWJ by GB11, ZWNJ by GB9, a prepend by GB9b — so none is a control.
+ */
+function isControl(value: string): boolean {
+  // GCB=Control is Cc, Cf, Zl and Zp *minus* every code point another rule
+  // already claims: ZWNJ, ZWJ, the prepends, and everything `Extend`. The tag
+  // characters are the ones that matter here — they are `Cf`, they are also
+  // `Extend`, and a control-first test split a tag flag into its emoji, its
+  // tag characters and its closing tag.
+  if (value === ZERO_WIDTH_JOINER || value === ZERO_WIDTH_NON_JOINER) return false;
+  if (isPrepend(value)) return false;
+  if (EXTEND.test(value)) return false;
+
+  return CONTROL.test(value);
+}
 
 function isPrepend(value: string): boolean {
   return PREPEND.test(value);
@@ -129,12 +212,28 @@ function getSegmenter(): GraphemeSegmenter | null {
   return cachedSegmenter;
 }
 
-function isRegionalIndicatorPair(codePoint: string, cluster: string): boolean {
-  return (
-    REGIONAL_INDICATOR.test(codePoint) &&
-    REGIONAL_INDICATOR.test(cluster) &&
-    Array.from(cluster).length === 1
-  );
+/**
+ * GB12/GB13: regional indicators pair in twos, and only when they are
+ * adjacent.
+ *
+ * Counting the run at the *end* of the cluster is what keeps the pairing
+ * intact after a prepend — an Arabic number sign plus a flag joins GB9b to the
+ * flag's first indicator, and the second indicator still completes the pair —
+ * while refusing to pair across anything else. Counting every indicator in the
+ * cluster instead let a flag re-pair across a virama or an emoji modifier, so
+ * `\u{1F1F8}` + a virama + `\u{1F1F8}` came out as one cluster.
+ */
+function joinsRegionalIndicator(codePoint: string, cluster: string): boolean {
+  if (!REGIONAL_INDICATOR.test(codePoint)) return false;
+
+  const points = Array.from(cluster);
+  let run = 0;
+  for (let index = points.length - 1; index >= 0; index -= 1) {
+    if (!REGIONAL_INDICATOR.test(points[index] as string)) break;
+    run += 1;
+  }
+
+  return run % 2 === 1;
 }
 
 function endsWithJoinerAfterPictographic(cluster: string): boolean {
@@ -144,7 +243,7 @@ function endsWithJoinerAfterPictographic(cluster: string): boolean {
   for (let index = points.length - 2; index >= 0; index -= 1) {
     const point = points[index] as string;
     if (EXTENDED_PICTOGRAPHIC.test(point)) return true;
-    if (VARIATION_SELECTOR.test(point) || COMBINING_MARK.test(point)) continue;
+    if (EXTEND.test(point) || EMOJI_MODIFIER.test(point) || TAG_CHARACTER.test(point)) continue;
     return false;
   }
   return false;
@@ -155,8 +254,8 @@ function extendsCluster(codePoint: string, cluster: string, previous: string): b
   if (extendsHangul(previous, codePoint)) return true;
 
   if (
-    COMBINING_MARK.test(codePoint) ||
-    VARIATION_SELECTOR.test(codePoint) ||
+    EXTEND.test(codePoint) ||
+    isSpacingMark(codePoint) ||
     EMOJI_MODIFIER.test(codePoint) ||
     TAG_CHARACTER.test(codePoint)
   ) {
@@ -173,7 +272,7 @@ function extendsCluster(codePoint: string, cluster: string, previous: string): b
     return EXTENDED_PICTOGRAPHIC.test(codePoint) && endsWithJoinerAfterPictographic(cluster);
   }
 
-  return isRegionalIndicatorPair(codePoint, cluster);
+  return joinsRegionalIndicator(codePoint, cluster);
 }
 
 /**
@@ -197,25 +296,66 @@ function segmentWithoutIntl(input: string): string[] {
       continue;
     }
 
-    if (viramaOpen) {
-      if (codePoint === ZERO_WIDTH_JOINER || COMBINING_MARK.test(codePoint)) {
-        cluster += codePoint;
-        previous = codePoint;
-        continue;
-      }
-      if (INDIC_LETTER.test(codePoint)) {
-        cluster += codePoint;
-        previous = codePoint;
-        viramaOpen = false;
-        continue;
-      }
-      viramaOpen = false;
-    }
-
-    if (codePoint === '\n' && cluster.endsWith('\r')) {
+    // GB3: CR × LF is one cluster. GB4/GB5: a control or line break is never a
+    // base, so it ends the previous cluster and starts its own — a combining
+    // mark after a control is a separate grapheme, not part of it. This runs
+    // before the virama branch on purpose: that branch attaches marks without
+    // looking at what it is attaching to, which made `\u0001` + a vowel sign a
+    // single cluster and left DEL carrying a variation selector.
+    if (previous === '\r' && codePoint === '\n') {
       cluster += codePoint;
       previous = codePoint;
       continue;
+    }
+    if (isControl(codePoint) || isControl(previous)) {
+      segments.push(cluster);
+      cluster = codePoint;
+      previous = codePoint;
+      viramaOpen = isVirama(codePoint);
+      continue;
+    }
+
+    if (viramaOpen) {
+      // GB9c needs a consonant on its left. Testing the cluster for "contains
+      // an Indic letter" is not enough: a virama *is* an Indic letter of its
+      // own script, so `\u0B4D` + any Indic consonant passed that test and a
+      // leading virama swallowed the following word. Gate on the code point the
+      // cluster starts with, and on it not being the virama itself.
+      //
+      // Joining is script-agnostic on purpose: `\u0915\u094D` + a Thai letter
+      // is one cluster here and two under UAX #29, because Thai consonants are
+      // not `InCB=Consonant`. A mixed-script sequence is not a word in any
+      // language this site publishes, and a per-script table would cost more
+      // than the case is worth. Every same-script conjunct matches.
+      const base = Array.from(cluster)[0] as string;
+      if (INDIC_LETTER.test(base) && !isVirama(base)) {
+        if (codePoint === ZERO_WIDTH_JOINER) {
+          cluster += codePoint;
+          previous = codePoint;
+          continue;
+        }
+        // ZWNJ is `Extend`, but its whole purpose is to prevent the join: UAX
+        // #29 continues a conjunct across `InCB=Extend`, and ZWNJ is not one.
+        // It still belongs to the cluster (GB9); it just ends the conjunct.
+        if (codePoint === ZERO_WIDTH_NON_JOINER) {
+          cluster += codePoint;
+          previous = codePoint;
+          viramaOpen = false;
+          continue;
+        }
+        if (EXTEND.test(codePoint)) {
+          cluster += codePoint;
+          previous = codePoint;
+          continue;
+        }
+        if (INDIC_LETTER.test(codePoint)) {
+          cluster += codePoint;
+          previous = codePoint;
+          viramaOpen = false;
+          continue;
+        }
+      }
+      viramaOpen = false;
     }
 
     if (extendsCluster(codePoint, cluster, previous)) {
@@ -236,10 +376,23 @@ function segmentWithoutIntl(input: string): string[] {
   return segments;
 }
 
+/**
+ * The UAX #29 subset in `segmentWithoutIntl`, under a name the tests can call.
+ *
+ * Exported so the conformance suite exercises the algorithm directly. The
+ * alternative — emptying `Intl` and re-importing this module — makes coverage
+ * depend on module-instance identity, so a branch can read as untested while
+ * the suite is in fact running it. Production code reaches this through
+ * `segmentGraphemes` when the runtime has no `Intl.Segmenter`.
+ */
+export function segmentGraphemesFallback(input: string): string[] {
+  return segmentWithoutIntl(input);
+}
+
 /** Split text into user-perceived characters. */
 export function segmentGraphemes(input: string): string[] {
   const segmenter = getSegmenter();
-  if (!segmenter) return segmentWithoutIntl(input);
+  if (!segmenter) return segmentGraphemesFallback(input);
 
   return Array.from(segmenter.segment(input), (part) => part.segment);
 }
@@ -296,7 +449,7 @@ export function truncateAtWordBoundary(input: string, maxCodeUnits: number): str
       if (!append(part.segment)) break;
     }
   } else {
-    for (const segment of segmentWithoutIntl(input)) {
+    for (const segment of segmentGraphemesFallback(input)) {
       if (!append(segment)) break;
     }
   }
@@ -315,7 +468,7 @@ export function isWithinGraphemeLimit(input: string, maxGraphemes: number): bool
   if (input.length <= limit) return true;
 
   const segmenter = getSegmenter();
-  if (!segmenter) return segmentWithoutIntl(input).length <= limit;
+  if (!segmenter) return segmentGraphemesFallback(input).length <= limit;
 
   let count = 0;
   for (const _segment of segmenter.segment(input)) {
