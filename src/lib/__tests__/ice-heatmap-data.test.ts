@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import heatmap from '@/data/ice-arrest-heatmap.json';
+import { iceHeatmapFixtureSnapshot } from '@/lib/queries/ice-heatmap-fixture';
 
 /**
  * The /ice-alerts map reads Supabase at runtime. This JSON is the release
@@ -78,6 +79,16 @@ describe('verified ICE heat-map snapshot', () => {
     expect(cities).toContainEqual(
       expect.objectContaining({ city: 'Carmichael', stateCode: 'CA', count: 11 })
     );
+  });
+
+  it('exposes the same verified release as the e2e fixture', () => {
+    expect(iceHeatmapFixtureSnapshot.cities).toHaveLength(8_599);
+    expect(iceHeatmapFixtureSnapshot.meta.mappedRecords).toBe(760_248);
+    expect(iceHeatmapFixtureSnapshot.cities[0]).toMatchObject({
+      city: 'Conroe',
+      stateCode: 'TX',
+      count: 29_537,
+    });
   });
 
   it('seeds the Supabase migration with the same rows and hash', () => {

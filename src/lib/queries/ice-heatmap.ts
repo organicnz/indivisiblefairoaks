@@ -1,7 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cacheLife, cacheTag } from 'next/cache';
 import type { CityPoint, HeatmapMeta, HeatmapSnapshot } from '@/components/ice-alerts/types';
+import { env } from '@/lib/env';
 import { createPublicClient } from '@/lib/supabase-server';
+import { iceHeatmapFixtureSnapshot } from './ice-heatmap-fixture';
 
 const CITY_PAGE_SIZE = 1_000;
 const HEATMAP_QUERY_TIMEOUT_MS = 8_000;
@@ -172,6 +174,13 @@ export async function getIceHeatmapSnapshot(): Promise<HeatmapSnapshot> {
   cacheLife('hours');
   cacheTag('ice-heatmap');
 
+  // The e2e bundle is built and run without a database (see
+  // `ice-heatmap-fixture.ts`). Production always takes the query below, where
+  // the invariants stay fatal.
+  if (env.NEXT_E2E_BUILD === 'true') {
+    return iceHeatmapFixtureSnapshot;
+  }
+
   const supabase = publicClient();
   const release = await readLatestRelease(supabase);
   const expectedCities = integerField(release.mapped_cities, 'mapped_cities');
@@ -196,9 +205,7 @@ export async function getIceHeatmapSnapshot(): Promise<HeatmapSnapshot> {
 
   const totalMapped = cities.reduce((total, city) => total + city.count, 0);
   if (totalMapped !== expectedRecords) {
-    throw new Error(
-      `ICE heat-map city totals add to ${totalMapped}, expected ${expectedRecords}`
-    );
+    throw new Error(`ICE heat-map city totals add to ${totalMapped}, expected ${expectedRecords}`);
   }
 
   const maxCityCount = cities.reduce((max, city) => Math.max(max, city.count), 0);
@@ -226,17 +233,11 @@ export async function getIceHeatmapSnapshot(): Promise<HeatmapSnapshot> {
     coordinateSource: release.coordinate_source,
     coordinateUrl: release.coordinate_url,
     rawRecords: integerField(release.raw_records, 'raw_records'),
-    duplicateRowsRemoved: integerField(
-      release.duplicate_rows_removed,
-      'duplicate_rows_removed'
-    ),
+    duplicateRowsRemoved: integerField(release.duplicate_rows_removed, 'duplicate_rows_removed'),
     records: integerField(release.records, 'records'),
     recordsWithUsCity: integerField(release.records_with_us_city, 'records_with_us_city'),
     mappedRecords: expectedRecords,
-    unmappedCityRecords: integerField(
-      release.unmapped_city_records,
-      'unmapped_city_records'
-    ),
+    unmappedCityRecords: integerField(release.unmapped_city_records, 'unmapped_city_records'),
     recordsWithoutUsableCity: integerField(
       release.records_without_usable_city,
       'records_without_usable_city'
