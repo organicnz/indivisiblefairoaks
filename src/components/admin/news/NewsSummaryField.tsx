@@ -56,19 +56,17 @@ export function NewsSummaryField({
   className,
 }: NewsSummaryFieldProps) {
   const { analysis, suggestions, tidied, canTidy } = inspectNewsText(value, { cardLength });
-  const [limitNotice, setLimitNotice] = useState<{
-    message: string;
-    forValue: string;
-    forMax: number;
-  } | null>(null);
+  const [limitNotice, setLimitNotice] = useState<string | null>(null);
+  const [limitScope, setLimitScope] = useState({ value, maxGraphemes });
   // A parent can replace the value (a saved row, a generated summary, a reset)
-  // while a refusal notice from the previous value is still on screen. Deriving
-  // the visible notice from the values it describes clears it in the same
-  // render, with no effect and no stale frame.
-  const visibleLimitNotice =
-    limitNotice?.forValue === value && limitNotice.forMax === maxGraphemes
-      ? limitNotice.message
-      : null;
+  // while a refusal notice from the previous value is still on screen. Adjust
+  // the scope during render, React's supported pattern for derived state, so
+  // the notice is gone before the new value paints and cannot reappear if the
+  // parent later restores the old value.
+  if (limitScope.value !== value || limitScope.maxGraphemes !== maxGraphemes) {
+    setLimitScope({ value, maxGraphemes });
+    setLimitNotice(null);
+  }
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const selectionRef = useRef({ start: 0, end: 0 });
   const helpId = `${id}-help`;
@@ -112,11 +110,9 @@ export function NewsSummaryField({
           } else {
             // A rejection that changes nothing on screen reads as a broken
             // textarea. Name the measured count and the ceiling instead.
-            setLimitNotice({
-              message: `That edit would be ${nextCount} characters. The limit is ${maxGraphemes}. Shorten the summary first.`,
-              forValue: value,
-              forMax: maxGraphemes,
-            });
+            setLimitNotice(
+              `That edit would be ${nextCount} characters. The limit is ${maxGraphemes}. Shorten the summary first.`
+            );
             // React restores the controlled value after this handler. Restore
             // the caret too, or a paste rejected at character zero leaves the
             // cursor at the end of the old text and the next keystroke lands
@@ -134,17 +130,17 @@ export function NewsSummaryField({
         rows={rows}
         placeholder={placeholder}
         required={required}
-        aria-describedby={visibleLimitNotice ? `${describedBy} ${limitId}` : describedBy}
+        aria-describedby={limitNotice ? `${describedBy} ${limitId}` : describedBy}
         className="w-full resize-y rounded-sm border border-border bg-background px-3.5 py-2.5 text-sm font-medium leading-relaxed transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
       />
 
-      {visibleLimitNotice ? (
+      {limitNotice ? (
         <p
           id={limitId}
           role="status"
           className="mt-1 text-[10px] font-bold leading-relaxed text-amber-700 dark:text-amber-300"
         >
-          {visibleLimitNotice}
+          {limitNotice}
         </p>
       ) : null}
 

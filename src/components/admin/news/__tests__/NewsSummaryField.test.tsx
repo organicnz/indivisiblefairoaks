@@ -164,6 +164,23 @@ describe('NewsSummaryField', () => {
     });
 
     expect(container.querySelector('[role="status"]')).toBeNull();
+
+    // Restoring the old value must not restore the refusal that belonged to it.
+    await act(async () => {
+      root.render(
+        <NewsSummaryField
+          id="summary"
+          label="Summary"
+          value={FAMILY}
+          onChange={onChange}
+          maxGraphemes={1}
+          cardLength={180}
+          help="Shown on the card."
+        />
+      );
+    });
+
+    expect(container.querySelector('[role="status"]')).toBeNull();
   });
 
   it('restores the caret after a rejected edit', async () => {
