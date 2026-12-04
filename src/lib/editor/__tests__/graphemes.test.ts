@@ -63,6 +63,15 @@ const ZWJ_AFTER_LATIN = 'a\u200D\u{1F468}';
 // ZWNJ is Extend, so it stays in the cluster, but it ends the conjunct: the
 // following consonant is its own grapheme.
 const ZWNJ_CONJUNCT = '\u0915\u094D\u200C\u0937';
+// GB9c's left side is Consonant [InCB=Extend Linker]* Linker. A ZWNJ or a
+// spacing mark between the consonant and the linker clears the consonant, so
+// the following consonant does not join.
+const ZWNJ_BEFORE_LINKER = '\u0915\u200C\u094D\u0937';
+const SPACING_MARK_BEFORE_LINKER = '\u0915\u093E\u094D\u0937';
+// ...while `InCB=Extend` continues it: an emoji modifier and a second linker
+// both sit between the linker and the consonant that joins.
+const EMOJI_MODIFIER_CONJUNCT = '\u0915\u094D\u{1F3FB}\u0937';
+const DOUBLE_LINKER_CONJUNCT = '\u0915\u094D\u094D\u0937';
 // GB9b plus GB12: the prepend joins the flag's first indicator and the second
 // indicator still completes the pair.
 const PREPEND_FLAG = '\u0600\u{1F1E9}\u{1F1EA}';
@@ -142,6 +151,10 @@ const samples = [
   [THREE_INDICATORS, ['\u{1F1FA}\u{1F1F8}', '\u{1F1E9}']],
   [FORMER_PREPEND, ['\u{11A3A}', 'a']],
   [RESERVED_CONTROL_MARK, ['\uFFF0', '\u0301']],
+  [ZWNJ_BEFORE_LINKER, ['\u0915\u200C\u094D', '\u0937']],
+  [SPACING_MARK_BEFORE_LINKER, ['\u0915\u093E\u094D', '\u0937']],
+  [EMOJI_MODIFIER_CONJUNCT, [EMOJI_MODIFIER_CONJUNCT]],
+  [DOUBLE_LINKER_CONJUNCT, [DOUBLE_LINKER_CONJUNCT]],
 ] as const;
 
 /**

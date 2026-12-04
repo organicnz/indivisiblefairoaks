@@ -12,11 +12,12 @@
  * Hangul jamo, extended pictographs and the `InCB` pair for conjuncts — so it
  * covers control clusters, CRLF, keycaps, tag and ZWJ sequences, flags,
  * Hangul and Indic conjuncts without a script list. Compared with ICU on every
- * code point through U+1FFFF it differs only where the runtime holds state
- * Unicode has no property for: private-use joins ICU performs on its own
- * (U+F870..), and two consonants added to `InCB` in 18.0 that an older ICU
- * does not know (U+11B0A, U+11DF1). Treat a runtime without `Intl.Segmenter`
- * as a compatibility fallback, not as the desired measurement.
+ * code point through U+1FFFF it differs only where the two Unicode versions
+ * disagree: ICU joins private-use code points that Unicode gives no property
+ * (U+F870..), and it does not yet know the Vedic linkers U+1CF5/U+1CF6 and
+ * U+11A3A, or the consonants U+11B0A/U+11DF1 that Unicode 18 added to `InCB`.
+ * Where they disagree this module follows 18.0. Treat a runtime without
+ * `Intl.Segmenter` as a compatibility fallback, not as the desired measurement.
  *
  * Keep this module pure: it is shared by client counters and server schema
  * refinements, so it must not read the DOM, React, or environment variables.
@@ -44,7 +45,10 @@ const ZERO_WIDTH_NON_JOINER = '\u200C';
 const EXTEND = /\p{Grapheme_Extend}/u;
 /** The `\p{Mc}` half of UAX #29 `SpacingMark`; see the corrections below. */
 const SPACING_MARK = /\p{Mc}/u;
-/** UAX #29 `Control` (GB4/GB5): Cc, Cf, Zl and Zp. */
+/**
+ * UAX #29 `Control` (GB4/GB5): Cc, Cf, Zl and Zp, plus the reserved
+ * default-ignorables in `CONTROL_RESERVED`.
+ */
 const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const EMOJI_MODIFIER = /[\u{1F3FB}-\u{1F3FF}]/u;
 const REGIONAL_INDICATOR = /[\u{1F1E6}-\u{1F1FF}]/u;
@@ -277,6 +281,19 @@ function isLinker(value: string): boolean {
   return INCB_LINKERS.has(value.codePointAt(0) as number);
 }
 
+/**
+ * `InCB=Extend`, the only class GB9c lets sit between a consonant, its linker
+ * and the consonant that joins.
+ *
+ * It is not `Grapheme_Extend`: ZWNJ is Extend but ends the conjunct, while the
+ * emoji modifiers and ZWJ continue it and are not `Grapheme_Extend`.
+ */
+function isIncbExtend(value: string): boolean {
+  if (isLinker(value) || value === ZERO_WIDTH_NON_JOINER) return false;
+
+  return value === ZERO_WIDTH_JOINER || EMOJI_MODIFIER.test(value) || EXTEND.test(value);
+}
+
 function isPrepend(value: string): boolean {
   const codePoint = value.codePointAt(0) as number;
 
@@ -423,83 +440,71 @@ export function segmentGraphemesFallback(input: string): string[] {
   const segments: string[] = [];
   let cluster = '';
   let previous = '';
-  /** A linker opens a conjunct (GB9c) when the cluster holds a consonant. */
-  let linkerOpen = false;
+  // GB9c's left side, carried instead of rescanned: a consonant, then only
+  // `InCB=Extend` or a linker, then the consonant that joins. ZWNJ is not
+  // `InCB=Extend`, so it ends the conjunct even though it stays in the cluster;
+  // a spacing mark before the linker clears the consonant and does the same.
+  let afterConsonant = false;
+  let afterLinker = false;
+
+  const append = (codePoint: string): void => {
+    cluster += codePoint;
+    previous = codePoint;
+
+    if (isLinker(codePoint)) {
+      afterLinker = true;
+    } else if (isIncbExtend(codePoint)) {
+      // The conjunct may continue across it; both flags keep their value.
+    } else if (isConsonant(codePoint)) {
+      afterConsonant = true;
+      afterLinker = false;
+    } else {
+      afterConsonant = false;
+      afterLinker = false;
+    }
+  };
 
   for (const codePoint of input) {
     if (cluster === '') {
-      cluster = codePoint;
-      previous = codePoint;
-      linkerOpen = isLinker(codePoint);
+      append(codePoint);
       continue;
     }
 
     // GB3: CR × LF is one cluster. GB4/GB5: a control or line break is never a
     // base, so it ends the previous cluster and starts its own — a combining
     // mark after a control is a separate grapheme, not part of it. This runs
-    // before the conjunct branch on purpose: that branch attaches marks without
+    // before the conjunct check on purpose: that check attaches marks without
     // looking at what it is attaching to, which made `\u0001` + a vowel sign a
     // single cluster and left DEL carrying a variation selector.
     if (previous === '\r' && codePoint === '\n') {
-      cluster += codePoint;
-      previous = codePoint;
+      append(codePoint);
       continue;
     }
     if (isControl(codePoint) || isControl(previous)) {
       segments.push(cluster);
-      cluster = codePoint;
-      previous = codePoint;
-      linkerOpen = isLinker(codePoint);
+      cluster = '';
+      append(codePoint);
       continue;
     }
 
-    if (linkerOpen) {
-      // GB9c: Consonant [Extend Linker]* Linker [Extend Linker]* × Consonant.
-      // Both sides are `InCB=Consonant`, which is not a script test — a script
-      // test also matched Devanagari digits and independent vowels — and the
-      // linker is `InCB=Linker`, which excludes Myanmar ASAT and the Thai and
-      // Lao killers, so `မြန်မာ` no longer loses a cluster.
-      if (Array.from(cluster).some(isConsonant)) {
-        if (codePoint === ZERO_WIDTH_JOINER) {
-          cluster += codePoint;
-          previous = codePoint;
-          continue;
-        }
-        // ZWNJ is `Extend`, but its whole purpose is to prevent the join: UAX
-        // #29 continues a conjunct across `InCB=Extend`, and ZWNJ is not one.
-        // It still belongs to the cluster (GB9); it just ends the conjunct.
-        if (codePoint === ZERO_WIDTH_NON_JOINER) {
-          cluster += codePoint;
-          previous = codePoint;
-          linkerOpen = false;
-          continue;
-        }
-        if (EXTEND.test(codePoint)) {
-          cluster += codePoint;
-          previous = codePoint;
-          continue;
-        }
-        if (isConsonant(codePoint)) {
-          cluster += codePoint;
-          previous = codePoint;
-          linkerOpen = false;
-          continue;
-        }
-      }
-      linkerOpen = false;
+    // GB9c: Consonant [InCB=Extend InCB=Linker]* Linker [InCB=Extend Linker]*
+    // × Consonant. Both sides are `InCB=Consonant`, which is not a script test —
+    // that also matched Devanagari digits and independent vowels — and the
+    // linker is `InCB=Linker`, which excludes Myanmar ASAT and the Thai and Lao
+    // killers, so `မြန်မာ` no longer loses a cluster.
+    if (afterConsonant && afterLinker && isConsonant(codePoint)) {
+      append(codePoint);
+      continue;
     }
 
     if (extendsCluster(codePoint, cluster, previous)) {
-      cluster += codePoint;
-      previous = codePoint;
-      linkerOpen = isLinker(codePoint);
+      append(codePoint);
       continue;
     }
 
     segments.push(cluster);
-    cluster = codePoint;
-    previous = codePoint;
-    linkerOpen = isLinker(codePoint);
+    cluster = '';
+    append(codePoint);
   }
 
   if (cluster !== '') segments.push(cluster);
