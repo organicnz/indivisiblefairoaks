@@ -28,6 +28,13 @@ import {
  * fixture's annotations. It exists because the boundary cases cannot separate
  * every table: `Extend` and `SpacingMark` join identically here, so moving a
  * code point between them would not change a single cluster.
+ *
+ * A fourth compares every one of the 1,114,112 code points with the property
+ * snapshot generated from GraphemeBreakProperty and DerivedCoreProperties
+ * (`scripts/generate-grapheme-classes.mjs`). The annotations only reach the 87
+ * code points the official cases exercise; the snapshot reaches every table
+ * entry, including the Unicode 18 additions and the reserved control ranges no
+ * conformance case can contain.
  */
 
 type FixtureCase = {
@@ -42,6 +49,22 @@ type Exception = {
   line: number;
   points: readonly number[];
   name: string;
+};
+
+type ClassName =
+  | 'control'
+  | 'prepend'
+  | 'extend'
+  | 'spacingMark'
+  | 'incbConsonant'
+  | 'incbLinker'
+  | 'incbExtend';
+
+type ClassSnapshot = {
+  version: string;
+  generator: string;
+  sources: { name: string; url: string; sha256: string }[];
+  classes: Record<ClassName, [string, string][]>;
 };
 
 /**
@@ -64,7 +87,7 @@ const GB9C_RELAXATION: readonly Exception[] = [
   {
     line: 871,
     points: [0x1b05, 0x1b44, 0x1b33, 0x1b03],
-    name: 'Balinese A + adeg adeg + KA + vowel sign',
+    name: 'Balinese AKARA + adeg adeg + HA + sign surang',
   },
   { line: 875, points: [0x1cf5, 0x0995], name: 'Vedic jihvamuliya × Bengali KA' },
   { line: 876, points: [0x1cf6, 0x09aa], name: 'Vedic upadhmaniya × Bengali PA' },
@@ -142,22 +165,55 @@ function parseAnnotations(comment: string, count: number): string[] {
   return annotations;
 }
 
-const fixtureSource = await Bun.file(
-  new URL('./fixtures/GraphemeBreakTest-18.0.0.txt', import.meta.url)
-).text();
+const FIXTURE_URL = new URL('./fixtures/GraphemeBreakTest-18.0.0.txt', import.meta.url);
+const fixtureSource = await Bun.file(FIXTURE_URL).text();
 const fixtureCases = parseFixture(fixtureSource);
+
+const classSnapshot = (await Bun.file(
+  new URL('./fixtures/grapheme-classes-18.0.0.json', import.meta.url)
+).json()) as ClassSnapshot;
+
+const CLASS_PREDICATES: Record<ClassName, (value: string) => boolean> = {
+  control: graphemeCodePointClassifiers.isControl,
+  prepend: graphemeCodePointClassifiers.isPrepend,
+  extend: (value) =>
+    graphemeCodePointClassifiers.isExtend(value) ||
+    graphemeCodePointClassifiers.isEmojiModifier(value),
+  spacingMark: graphemeCodePointClassifiers.isSpacingMark,
+  incbConsonant: graphemeCodePointClassifiers.isConsonant,
+  incbLinker: graphemeCodePointClassifiers.isLinker,
+  incbExtend: graphemeCodePointClassifiers.isIncbExtend,
+};
+
+const CLASS_NAMES = Object.keys(CLASS_PREDICATES) as ClassName[];
 
 function sameBoundaries(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((cluster, index) => cluster === right[index]);
 }
 
 describe('Unicode 18.0 grapheme conformance', () => {
-  it('vendors the official fixture unmodified', () => {
+  it('vendors the official fixture unmodified', async () => {
+    const bytes = await Bun.file(FIXTURE_URL).arrayBuffer();
+
+    expect(new Bun.CryptoHasher('sha256').update(bytes).digest('hex')).toBe(
+      'b0cf047ee94485bbdc846de2b902f5f8a815f6b674f9d04223cddadd91c9df31'
+    );
     expect(fixtureSource).toContain('# GraphemeBreakTest-18.0.0.txt');
     expect(fixtureCases).toHaveLength(853);
     expect(fixtureCases.every((testCase) => testCase.text === testCase.expected.join(''))).toBe(
       true
     );
+  });
+
+  it('joins the Unicode 18 Extend code points the engine data predates', () => {
+    // `\p{Grapheme_Extend}` does not know these 37 code points yet, while
+    // GraphemeBreakProperty lists them as Extend. ICU does not join them
+    // either, which is why no official case covers them.
+    for (const codePoint of [0x05c8, 0x1aec, 0x1d127, 0x10ecb]) {
+      const text = `a${String.fromCodePoint(codePoint)}`;
+
+      expect(segmentGraphemesFallback(text), `U+${codePoint.toString(16)}`).toEqual([text]);
+    }
   });
 
   it('keeps the named exceptions pointing at the cases they describe', () => {
@@ -361,5 +417,57 @@ describe('grapheme table conformance', () => {
     // Every table the fixture can reach is exercised. A zero would mean the
     // annotation grammar stopped matching and the guard went quiet.
     expect(counts).toEqual({ control: 3, prepend: 2, extend: 19, spacingMark: 2, incb: 52 });
+  });
+});
+
+describe('unicode property snapshot', () => {
+  it('classifies every code point as Unicode 18 does', () => {
+    expect(classSnapshot.version).toBe('18.0.0');
+    expect(classSnapshot.sources.map((source) => source.name)).toEqual([
+      'GraphemeBreakProperty.txt',
+      'DerivedCoreProperties.txt',
+    ]);
+    expect(Object.keys(classSnapshot.classes).sort()).toEqual([...CLASS_NAMES].sort());
+
+    // One bit per class, so 1.1 million comparisons are a typed-array lookup
+    // rather than a range scan per code point.
+    const expected = new Uint8Array(0x110000);
+
+    for (const [index, name] of CLASS_NAMES.entries()) {
+      for (const [start, end] of classSnapshot.classes[name]) {
+        const last = Number.parseInt(end, 16);
+        if (last >= expected.length)
+          throw new Error(`${name} range ${start}..${end} is not Unicode`);
+
+        for (let codePoint = Number.parseInt(start, 16); codePoint <= last; codePoint += 1) {
+          expected[codePoint] = (expected[codePoint] ?? 0) | (1 << index);
+        }
+      }
+    }
+
+    const mismatches: string[] = [];
+    let mismatchCount = 0;
+
+    for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
+      const value = String.fromCodePoint(codePoint);
+      const flags = expected[codePoint] ?? 0;
+
+      for (const [index, name] of CLASS_NAMES.entries()) {
+        const actual = CLASS_PREDICATES[name](value);
+        const wanted = (flags & (1 << index)) !== 0;
+
+        if (actual !== wanted) {
+          mismatchCount += 1;
+          if (mismatches.length < 20) {
+            mismatches.push(
+              `U+${codePoint.toString(16).toUpperCase()}: ${name} is ${actual}, expected ${wanted}`
+            );
+          }
+        }
+      }
+    }
+
+    expect(mismatches).toEqual([]);
+    expect(mismatchCount).toBe(0);
   });
 });

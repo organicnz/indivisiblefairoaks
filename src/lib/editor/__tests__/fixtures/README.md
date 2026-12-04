@@ -1,8 +1,12 @@
-# Unicode 18.0 grapheme cluster break test data
+# Unicode 18.0 grapheme test data
 
-`GraphemeBreakTest-18.0.0.txt` is the official Unicode conformance file for
-UAX #29 grapheme cluster boundaries, vendored **verbatim**. The conformance
-suite reads it directly; nothing transforms or regenerates it.
+Two files, both derived from the official Unicode 18.0 data release.
+
+## `GraphemeBreakTest-18.0.0.txt`
+
+The official conformance file for UAX #29 grapheme cluster boundaries, vendored
+**verbatim**. The conformance suite reads it directly; nothing transforms or
+regenerates it.
 
 | | |
 |---|---|
@@ -13,17 +17,49 @@ suite reads it directly; nothing transforms or regenerates it.
 | Size | 137,090 bytes, 883 lines, 853 test cases |
 | License | [Unicode Terms of Use](https://www.unicode.org/terms_of_use.html); the copyright notice is retained in the file header |
 
+## `grapheme-classes-18.0.0.json`
+
+The per-class snapshot the table guard compares the module against: for
+`control`, `prepend`, `extend`, `spacingMark`, `incbConsonant`, `incbLinker`
+and `incbExtend`, the code point ranges that `GraphemeBreakProperty.txt` and
+`DerivedCoreProperties.txt` define. The suite checks all seven predicates for
+every one of the 1,114,112 code points, which is what catches an edit to a
+table entry no official conformance case reaches — the Unicode 18 additions to
+`InCB`, the reserved control ranges, and the `Prepend` code points outside the
+exercised set.
+
+It is generated, not hand-written:
+
+```sh
+bun scripts/generate-grapheme-classes.mjs
+```
+
+| | |
+|---|---|
+| Inputs | [GraphemeBreakProperty.txt](https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakProperty.txt), [DerivedCoreProperties.txt](https://www.unicode.org/Public/18.0.0/ucd/DerivedCoreProperties.txt) |
+| Input SHA-256 | recorded in the file's `sources` array |
+| Output SHA-256 | `72f59572c7ed4136a77e441aefe0568f70e6375c425188a0d500de50bbba343c` |
+| Size | 52,688 bytes |
+| Determinism | ranges are sorted and merged and keys are emitted in a fixed order; two consecutive runs produced this checksum |
+| License | [Unicode Terms of Use](https://www.unicode.org/terms_of_use.html) |
+
+The snapshot is transformed data rather than a verbatim copy, and the
+generator is committed so it is byte-regenerable: rerunning it against the same
+inputs reproduces the file exactly.
+
 ## Refreshing
 
-To confirm the vendored copy is the official release:
+To confirm the vendored conformance file is the official release:
 
 ```sh
 curl -fsSL https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakTest.txt \
   | shasum -a 256
 ```
 
-To move to a new Unicode release, add the new versioned file, update the URL
-and checksum above, update `graphemes-conformance.test.ts` (the pass counts and
-the GB9c exception list are version-specific), and delete the old file. Do not
-hand-edit the fixture: its value is that it is byte-identical to the published
-file.
+To move to a new Unicode release, update `VERSION` in
+`scripts/generate-grapheme-classes.mjs`, add the new conformance file, update
+the URLs and checksums above, update `graphemes-conformance.test.ts` (the pass
+counts, the GB9c exception list, the 87-code-point count and the per-class
+counts are all version-specific), regenerate the snapshot, and delete the old
+files. Do not hand-edit either file: their value is that they are reproducible
+from the published data.

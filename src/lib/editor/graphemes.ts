@@ -47,6 +47,30 @@ const ZERO_WIDTH_NON_JOINER = '\u200C';
  * apart.
  */
 const EXTEND = /\p{Grapheme_Extend}/u;
+
+/**
+ * GCB=Extend code points that the engine's `\p{Grapheme_Extend}` data predates.
+ *
+ * Unicode 18.0 assigns all 37 to Extend (and DerivedCoreProperties gives them
+ * `InCB=Extend`), but the runtime's regex does not know them yet. Without this
+ * list the fallback broke `a` + U+05C8 apart where Unicode 18 joins it, and a
+ * full-range comparison against GraphemeBreakProperty found exactly these 74
+ * flag differences — two per code point — and nothing else.
+ */
+const EXTEND_RESERVED: ReadonlyArray<readonly [number, number]> = [
+  [0x05c8, 0x05c9],
+  [0x0b53, 0x0b54],
+  [0x1ade, 0x1adf],
+  [0x1aec, 0x1af0],
+  [0x10ecb, 0x10ecf],
+  [0x10ef0, 0x10ef9],
+  [0x11df0, 0x11df0],
+  [0x1d127, 0x1d128],
+  [0x1d250, 0x1d252],
+  [0x1d25b, 0x1d25c],
+  [0x1d25f, 0x1d25f],
+  [0x1d280, 0x1d281],
+];
 /** The `\p{Mc}` half of UAX #29 `SpacingMark`; see the corrections below. */
 const SPACING_MARK = /\p{Mc}/u;
 /**
@@ -239,7 +263,7 @@ const SPACING_MARK_LETTERS = new Set([0x0e33, 0x0eb3]);
  * `\p{Mc}` plus the two AM letters, minus the `Other_Grapheme_Extend` code
  * points (which are Extend, and GB9 already covers them) and the ranges above.
  * Against GraphemeBreakProperty.txt (Unicode 18.0) this reproduces the
- * SpacingMark set with no missing and no extra code point through U+1FFFF.
+ * SpacingMark set with no missing and no extra code point.
  */
 function isSpacingMark(value: string): boolean {
   const codePoint = value.codePointAt(0) as number;
@@ -251,27 +275,32 @@ function isSpacingMark(value: string): boolean {
   );
 }
 
+/** `Grapheme_Extend` (GB9), the property a cluster continues across. */
+function isExtend(value: string): boolean {
+  if (EXTEND.test(value)) return true;
+
+  const codePoint = value.codePointAt(0) as number;
+
+  return EXTEND_RESERVED.some(([start, end]) => codePoint >= start && codePoint <= end);
+}
+
+/**
+ * The emoji modifiers, U+1F3FB..U+1F3FF. They are GCB=Extend, but not
+ * `\p{Grapheme_Extend}`, so the fallback joins them through GB9 explicitly and
+ * the conformance guard treats the two predicates as one class. `EXTEND_RESERVED`
+ * is the other half of that gap: the Unicode 18 marks the runtime's regex data
+ * predates.
+ */
+function isEmojiModifier(value: string): boolean {
+  return EMOJI_MODIFIER.test(value);
+}
+
 /**
  * A control or line/paragraph separator.
  *
  * ZWJ, ZWNJ and the prepends are all `Cf`, but each is claimed by a different
  * rule — ZWJ by GB11, ZWNJ by GB9, a prepend by GB9b — so none is a control.
  */
-/** `Grapheme_Extend` (GB9), the property a cluster continues across. */
-function isExtend(value: string): boolean {
-  return EXTEND.test(value);
-}
-
-/**
- * GCB=Extend code points that `\p{Grapheme_Extend}` does not contain: the
- * emoji modifiers, U+1F3FB..U+1F3FF. The fallback joins them through GB9 and
- * UAX #29's `Extend` class includes them, so the conformance guard has to
- * treat the two predicates as one class.
- */
-function isEmojiModifier(value: string): boolean {
-  return EMOJI_MODIFIER.test(value);
-}
-
 function isControl(value: string): boolean {
   // GCB=Control is Cc, Cf, Zl and Zp *minus* every code point another rule
   // already claims: ZWNJ, ZWJ, the prepends, and everything `Extend`. The tag
@@ -280,7 +309,7 @@ function isControl(value: string): boolean {
   // tag characters and its closing tag.
   if (value === ZERO_WIDTH_JOINER || value === ZERO_WIDTH_NON_JOINER) return false;
   if (isPrepend(value)) return false;
-  if (EXTEND.test(value)) return false;
+  if (isExtend(value)) return false;
 
   const codePoint = value.codePointAt(0) as number;
 
@@ -310,7 +339,7 @@ function isLinker(value: string): boolean {
 function isIncbExtend(value: string): boolean {
   if (isLinker(value) || value === ZERO_WIDTH_NON_JOINER) return false;
 
-  return value === ZERO_WIDTH_JOINER || EMOJI_MODIFIER.test(value) || EXTEND.test(value);
+  return value === ZERO_WIDTH_JOINER || EMOJI_MODIFIER.test(value) || isExtend(value);
 }
 
 function isPrepend(value: string): boolean {
@@ -442,7 +471,7 @@ function endsWithJoinerAfterPictographic(cluster: string): boolean {
   for (let index = points.length - 2; index >= 0; index -= 1) {
     const point = points[index] as string;
     if (EXTENDED_PICTOGRAPHIC.test(point)) return true;
-    if (EXTEND.test(point) || EMOJI_MODIFIER.test(point)) continue;
+    if (isExtend(point) || EMOJI_MODIFIER.test(point)) continue;
     return false;
   }
   return false;
@@ -452,7 +481,7 @@ function extendsCluster(codePoint: string, cluster: string, previous: string): b
   if (isPrepend(previous)) return true;
   if (extendsHangul(previous, codePoint)) return true;
 
-  if (EXTEND.test(codePoint) || isSpacingMark(codePoint) || EMOJI_MODIFIER.test(codePoint)) {
+  if (isExtend(codePoint) || isSpacingMark(codePoint) || EMOJI_MODIFIER.test(codePoint)) {
     return true;
   }
 
