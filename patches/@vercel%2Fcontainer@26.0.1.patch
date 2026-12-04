@@ -1,0 +1,13 @@
+diff --git a/dist/index.js b/dist/index.js
+index 2eb277f2b2b5b1d75fb9d0c693a6507161cf9a8f..d59a5e808f87861822a63161d1435ceb629f82cf 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -2033,7 +2033,7 @@ async function fetchPinnedArchive(archive, destinationDir) {
+   const archivePath = (0, import_node_path8.join)(destinationDir, `${archive.sha256}.tgz`);
+   try {
+     await downloadPinnedArchive(archive, archivePath);
+-    (0, import_tar.extract)({ file: archivePath, cwd: destinationDir, sync: true });
++    (0, import_tar.extractSync)({ file: archivePath, cwd: destinationDir });
+   } finally {
+     (0, import_node_fs5.rmSync)(archivePath, { force: true });
+   }
