@@ -1,10 +1,10 @@
 # Workflow security
 
 > The `.github/workflows` directory is executable infrastructure: a workflow can
-> be made to run text a pull request controls, and it can also be shaped so
-> that a wedged job holds a runner for six hours or two runs collide. This page
-> is the two gates that watch it, the findings they fixed, and the one way to
-> silence the security one.
+> be made to run text a pull request controls, it can be shaped so that a
+> wedged job holds a runner for six hours, and it can name a job, step or
+> runner that does not exist. This page is the three gates that watch it, the
+> findings the security gate fixed, and the one way to silence it.
 
 ## The gate
 
@@ -51,6 +51,35 @@ persistent failure still fails the step.
 
 The `Change scope` job treats `scripts/` as runtime, so a change to this gate
 runs the job that exercises it. `ci-gate-wiring.test.ts` pins that contract.
+
+## The semantic gate: actionlint
+
+```bash
+bun run check:actions
+```
+
+YAML parsing and SHA-pinning say the file is well formed. zizmor says it cannot
+be made to execute pull-request text. Neither says the workflow **resolves**.
+`needs:` can name a job that does not exist, `steps.<id>` can name no step, a
+runner label can be misspelled or retired, an event filter can be invalid, and
+an expression can be malformed — all while every existing gate stays green.
+GitHub then rejects the workflow only when it is triggered, which is worst for
+the scheduled and ops workflows that nobody watches.
+
+`scripts/check-actions-semantics.mjs` runs [actionlint](https://github.com/rhysd/actionlint)
+`1.7.12` over every workflow in `Lint & Types`. It follows the zizmor
+provisioning rule exactly: a pinned version, a SHA-256 for each of the four
+platform archives recorded in the script, a fresh extraction per run, and a
+fetch or digest mismatch that fails rather than skips. It is not a marketplace
+action, so a fork PR runs it without a token.
+
+Shellcheck integration is disabled with `-shellcheck=`. zizmor already covers
+the dangerous half of shell bodies (template injection), the remaining
+shellcheck findings on this tree are style-level, and leaving the integration
+on would make the gate's verdict depend on whether the runner image happens to
+ship shellcheck. The gate refuses to run if a repository-level
+`actionlint.yaml` exists: a config file can ignore findings across every
+workflow without ever appearing in the workflow diff.
 
 ## What the first run found, and what happened to it
 
@@ -116,7 +145,13 @@ question.
    ARM64 Linux, so it exercises the `linux-arm64` archive that a developer Mac
    cannot.
 
-## The second gate: workflow hygiene
+actionlint is pinned the same way in `scripts/check-actions-semantics.mjs`:
+replace `ACTIONLINT_VERSION`, the four asset names and the four digests in one
+commit, then run `bun run check:actions`. Its release publishes a checksum file,
+but the digest still belongs in this repository so it is reviewed with the
+bump.
+
+## The shape gate: workflow hygiene
 
 ```bash
 bun scripts/check-workflow-hygiene.mjs

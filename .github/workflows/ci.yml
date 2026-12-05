@@ -284,6 +284,16 @@ jobs:
       - name: Workflow YAML and action pinning
         run: bun scripts/hooks/workflow-yaml.mjs .github/workflows/*.yml
 
+      # Parsing and pinning do not prove the workflow resolves. actionlint
+      # checks the semantics GitHub only discovers at run time: `needs` naming
+      # a missing job, `steps.<id>` naming no step, unknown runner labels,
+      # invalid event filters and malformed expressions. A scheduled workflow
+      # with any of those is silently broken until it fires. Pinned binary and
+      # digest in the script, no marketplace action; shellcheck is disabled so
+      # the verdict does not depend on whether the runner image ships it.
+      - name: Workflow semantics — actionlint
+        run: bun scripts/check-actions-semantics.mjs
+
       # Parsing and SHA-pinning are not the same question as "can this workflow
       # be made to execute text a pull request controls". zizmor answers the
       # second: template injection, dangerous triggers, excessive permissions,

@@ -22,6 +22,7 @@
     "format": "bun --bun biome format --write ./src",
     "check:ci": "bun run lint:check",
     "check:workflows": "bun scripts/check-workflows-security.mjs",
+    "check:actions": "bun scripts/check-actions-semantics.mjs",
     "test": "bun --bun vitest --run",
     "e2e:install": "bun node_modules/@playwright/test/cli.js install chromium",
     "test:e2e": "bun run e2e:install && bun node_modules/@playwright/test/cli.js test",

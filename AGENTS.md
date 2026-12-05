@@ -1521,6 +1521,12 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   and expand `$NAME`, never splice `${{ … }}` into shell source. Deliberate
   triggers and checkouts are suppressed inline with a reason, on the exact
   construct. See [`docs/workflow-security.md`](./docs/workflow-security.md).
+- **A workflow must resolve, not just parse.** `bun scripts/check-actions-semantics.mjs`
+  runs actionlint 1.7.12 over `.github/workflows` in `Lint & Types`, from a
+  digest-pinned release with shellcheck disabled. It catches the errors the
+  parser, the SHA-pin gate and zizmor all miss: `needs` naming no job, step
+  output references to no step, unknown runner labels, invalid event filters
+  and malformed expressions.
 - **A workflow's shape is a gate too.** `bun scripts/check-workflow-hygiene.mjs`
   runs in `Lint & Types` and refuses a job with no `timeout-minutes` (GitHub's
   default is 360 minutes, so a wedged job holds a runner for six hours and the
