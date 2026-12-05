@@ -1130,6 +1130,16 @@ export type Database = {
           until: string | null
         }
         ComputedFields: never
+        Insert: {
+          kind?: string | null
+          reason?: string | null
+          until?: string | null
+        }
+        Update: {
+          kind?: string | null
+          reason?: string | null
+          until?: string | null
+        }
         Relationships: []
       }
       ice_scan_health: {
