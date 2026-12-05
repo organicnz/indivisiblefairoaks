@@ -1050,7 +1050,10 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   also fails when an active job that has run before has not succeeded inside two
   of its own schedule periods plus a quarter of an hour: that comparison is the
   only way a daily job can be caught at all, because a fixed fifteen-minute
-  window reads the same `0/15m` for a healthy daily job and a dead one. And it
+  window reads the same `0/15m` for a healthy daily job and a dead one. A
+  schedule whose window is longer than the seven days of history the retention
+  job keeps is reported as not judged, never passed: the evidence is pruned
+  before the answer is knowable. And it
   fails if any statement over a `public` table touches 8,000+ blocks (about 64 MB) per
   call across 100+ calls, or dirties ~500 MB, spills ~50 MB to temp files, or
   writes ~500 MB of WAL per day — the numbers the Disk IO budget is actually

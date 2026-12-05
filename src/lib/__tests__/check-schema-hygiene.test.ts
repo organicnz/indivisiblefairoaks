@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   main as checkSchemaHygiene,
+  classifyCronJob,
   cronPeriodMinutes,
   describeCronLiveness,
   findHotStatements,
@@ -625,6 +626,7 @@ describe('schema-hygiene: the schedule liveness invariant', () => {
     expect(cronPeriodMinutes('23 4 * * *')).toBe(1_440);
     expect(cronPeriodMinutes('0 4 * * 1')).toBe(7 * 1_440);
     expect(cronPeriodMinutes('0 4 1 * *')).toBe(31 * 1_440);
+    expect(cronPeriodMinutes('0 0 1 1 *')).toBe(366 * 1_440);
     // A pinned hour is a daily job whatever its minute step says.
     expect(cronPeriodMinutes('*/5 3 * * *')).toBe(1_440);
   });
@@ -696,9 +698,32 @@ describe('schema-hygiene: the schedule liveness invariant', () => {
 
     expect(stalledCronJobs(rows, now)).toEqual([]);
     expect(describeCronLiveness(rows, now)).toContain(
-      'no run in the retained history (never fired, or older than the prune): ' +
+      'no run in the retained history (never fired, pruned, or recreated): ' +
         'prune-ice-operational-logs'
     );
+  });
+
+  it('fails a job whose run time will not parse', () => {
+    const findings = stalledCronJobs([job({ last_success: 'not-a-date' })], now);
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toContain('will not parse');
+  });
+
+  it('reports a schedule slower than the retained history as not judged', () => {
+    // Two weeks and a quarter hour is longer than the seven days pg_cron keeps,
+    // so this check cannot see the run that would prove the job healthy. Passing
+    // it would be a guess; failing it would be a false alarm.
+    const weekly = job({
+      jobname: 'warm-ice-feed',
+      schedule: '0 4 * * 1',
+      last_run: '2026-11-01T04:00:00Z',
+      last_success: '2026-11-01T04:00:00Z',
+    });
+
+    expect(stalledCronJobs([weekly], now)).toEqual([]);
+    expect(describeCronLiveness([weekly], now)).toContain('not judged');
+    expect(classifyCronJob(weekly, now).state).toBe('not-judged');
   });
 
   it('names a schedule it cannot read rather than passing it silently', () => {
@@ -710,5 +735,35 @@ describe('schema-hygiene: the schedule liveness invariant', () => {
 
   it('says so when no cron jobs were reported', () => {
     expect(describeCronLiveness([], now)).toBe('no cron jobs were reported');
+  });
+
+  it('is wired through the runner, not only to its helpers', async () => {
+    // A daily job whose last success is three days old: the case the
+    // fifteen-minute window cannot see, driven through the same path the
+    // scheduled run uses, so the query fragment, `decide`, `reportAlways` and
+    // the seven-invariant count are all exercised together.
+    stubApi({
+      'LEFT JOIN cron.job_run_details': [
+        {
+          jobname: 'prune-error-reports',
+          schedule: '23 4 * * *',
+          active: true,
+          last_run: new Date().toISOString(),
+          last_success: new Date(Date.now() - 3 * 24 * 3_600_000).toISOString(),
+          last_status: 'succeeded',
+        },
+      ],
+    });
+    const out = captureOutput();
+
+    const exit = await checkSchemaHygiene(env());
+
+    const said = out.all();
+    expect(said).toMatch(/prune-error-reports has not succeeded/);
+    // The report is printed on a red run too: what the check cannot judge must
+    // not vanish behind a finding.
+    expect(said).toMatch(/no scheduled job that has run has stopped succeeding/);
+    out.restore();
+    expect(exit).toBe(1);
   });
 });

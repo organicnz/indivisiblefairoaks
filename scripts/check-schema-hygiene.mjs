@@ -76,11 +76,13 @@
  *      the every-minute jobs and structurally blind to everything slower: an
  *      hourly or daily job reports `0/15m` between runs and the same `0/15m`
  *      after it dies. Comparing each job's last *successful* run with the
- *      interval its own schedule promises holds at every cadence, and it is the
- *      only check here that fails when a schedule silently stops. A job with no
- *      run recorded at all is named in the report rather than failed:
- *      `cron.job` carries no installation timestamp, so "installed a minute
- *      ago" and "never fired" are the same row.
+ *      interval its own schedule promises holds at every cadence inside the
+ *      seven days of history the retention job keeps, and it is the only check
+ *      here that fails when a schedule silently stops. Two states are reported
+ *      rather than judged, because the evidence cannot decide them: a schedule
+ *      whose window is longer than that history, and a job with no retained run
+ *      at all — `cron.job` has no installation timestamp, so "installed a
+ *      minute ago", "pruned before it could fail" and "recreated" are one row.
  *
  * ## What this deliberately does NOT check — read before trusting a green
  *
@@ -93,6 +95,12 @@
  *     usage is a traffic fact, and only the first belongs in a gate.
  *   - **Query performance.** No EXPLAIN runs here. A missing index is a defect;
  *     a slow query may be a plan problem, a stat problem, or a cold catalogue.
+ *   - **A schedule slower than the pruned history, and a recreated job.**
+ *     `cron.job_run_details` keeps seven days, so a weekly job's window — two
+ *     weeks and a quarter hour — is longer than its own evidence. Those are
+ *     reported as not judged, never passed. A job recreated after a restore is
+ *     indistinguishable from one that has never fired, because `cron.job` has no
+ *     creation time; the report names it, which is all the evidence supports.
  *   - **Partitioned tables and indexes on expressions.** The prefix comparison
  *     reads `indkey`, which does not represent expression indexes faithfully, so
  *     those are excluded rather than mis-reported. `indpred IS NULL` does the
@@ -374,8 +382,10 @@ export function cronPeriodMinutes(schedule) {
     .split(/\s+/);
   if (parts.length !== 5) return null;
   const [minute, hour, dayOfMonth, month, dayOfWeek] = parts;
-  // A calendar-pinned expression runs at most weekly or monthly.
-  if (month !== '*') return 31 * 24 * 60;
+  // A calendar-pinned expression runs at most weekly, monthly or yearly. The
+  // longest of those is the safe assumption: a shorter one would fail a healthy
+  // annual job for most of its life.
+  if (month !== '*') return 366 * 24 * 60;
   if (dayOfWeek !== '*') return 7 * 24 * 60;
   if (dayOfMonth !== '*') return 31 * 24 * 60;
   if (hour === '*') {
@@ -391,6 +401,132 @@ export function cronPeriodMinutes(schedule) {
 }
 
 /**
+ * How far back pg_cron keeps its run log.
+ *
+ * `prune-ice-operational-logs` keeps seven days of `cron.job_run_details`
+ * (migration 20261205120000). A schedule whose answer needs a longer window than
+ * that cannot be judged from this table: the evidence is deleted before the
+ * question is askable. The invariant says so instead of passing the job, and this
+ * constant is the one place the two are tied together.
+ */
+const RETAINED_CRON_HISTORY_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * What one job's retained history supports saying.
+ *
+ * One classifier, because the finding and the report must never disagree about
+ * the same row: a job that ran and only failed is a finding, and a report line
+ * that also called it healthy would be a second, wrong answer printed beside the
+ * first.
+ *
+ * The states are deliberately more than pass/fail:
+ *
+ *   ok                   a success inside two periods and a quarter hour
+ *   stalled              it used to succeed and has not inside that window
+ *   never-succeeded      it has run, and every retained run failed
+ *   inactive             somebody turned the schedule off
+ *   never-ran            no retained run at all — see the caveat below
+ *   unreadable-schedule  `cronPeriodMinutes` does not know the shape
+ *   unreadable-timestamp a run row exists but its time will not parse
+ *   not-judged           the answer needs more history than pg_cron keeps
+ *
+ * `never-ran` is not a finding, and that is a limit rather than a policy:
+ * `cron.job` carries no installation timestamp, so a job installed a minute ago,
+ * a job whose evidence was pruned before it could fail, and a job recreated by a
+ * restore are the same row here. The report names it so it cannot be mistaken
+ * for a passing job; the retention invariant owns the one job where a first run
+ * is itself the property.
+ *
+ * @param {Record<string, unknown>} row
+ * @param {number} [now]
+ * @returns {{
+ *   state: string,
+ *   name: string,
+ *   message?: string,
+ *   period?: number,
+ *   schedule?: string,
+ *   lastSuccess?: number | null,
+ * }}
+ */
+export function classifyCronJob(row, now = Date.now()) {
+  const name = String(row.jobname ?? 'unnamed');
+  if (!truthy(row.active)) {
+    return {
+      state: 'inactive',
+      name,
+      message: `cron job ${name} is inactive — the schedule is doing nothing`,
+    };
+  }
+  const lastRun = row.last_run ? Date.parse(String(row.last_run)) : null;
+  if (lastRun === null && row.last_run) {
+    return {
+      state: 'unreadable-timestamp',
+      name,
+      message:
+        `cron job ${name} has a last run time that will not parse ` +
+        `(${String(row.last_run)}) — liveness is unknown`,
+    };
+  }
+  if (lastRun === null) return { state: 'never-ran', name, lastSuccess: null };
+  const lastSuccess = row.last_success ? Date.parse(String(row.last_success)) : null;
+  if (lastSuccess !== null && Number.isNaN(lastSuccess)) {
+    return {
+      state: 'unreadable-timestamp',
+      name,
+      message:
+        `cron job ${name} has a last success time that will not parse ` +
+        `(${String(row.last_success)}) — liveness is unknown`,
+    };
+  }
+  if (lastSuccess === null) {
+    return {
+      state: 'never-succeeded',
+      name,
+      lastSuccess: null,
+      message:
+        `cron job ${name} has run but never succeeded — last run ` +
+        `${String(row.last_status ?? 'unknown')} at ${String(row.last_run)}`,
+    };
+  }
+  const period = cronPeriodMinutes(String(row.schedule ?? ''));
+  if (period === null) {
+    return {
+      state: 'unreadable-schedule',
+      name,
+      schedule: String(row.schedule ?? ''),
+      lastSuccess,
+    };
+  }
+  const limit = (2 * period + 15) * 60_000;
+  if (limit > RETAINED_CRON_HISTORY_MS) {
+    // The run that would prove this job healthy is older than the log. Passing
+    // it would be a guess; failing it would be a false alarm.
+    return { state: 'not-judged', name, period, lastSuccess };
+  }
+  if (now - lastSuccess > limit) {
+    return {
+      state: 'stalled',
+      name,
+      period,
+      lastSuccess,
+      message:
+        `cron job ${name} has not succeeded since ${new Date(lastSuccess).toISOString()} ` +
+        `(${formatAge(now - lastSuccess)}; a ${period}m schedule allows ${formatAge(limit)}) — ` +
+        'scheduled but not running',
+    };
+  }
+  return { state: 'ok', name, period, lastSuccess };
+}
+
+/** The states that are findings. The rest are reported, not passed. */
+const FAILING_CRON_STATES = new Set([
+  'inactive',
+  'stalled',
+  'never-succeeded',
+  'unreadable-timestamp',
+]);
+
+/**
  * Which scheduled jobs have stopped succeeding.
  *
  * `cron.job` says a job is scheduled; only `cron.job_run_details` says it ran.
@@ -403,54 +539,25 @@ export function cronPeriodMinutes(schedule) {
  * against the interval the schedule promises, with two periods and a quarter of
  * an hour of slack: one missed tick is a busy instance, not a stopped job.
  *
- * A job with no run recorded at all is not a finding. `cron.job` carries no
- * installation timestamp, so "installed a minute ago" and "installed last year
- * and never fired" are the same row here — the retention job spent its first
- * hours in exactly that state. It is named in the report instead, so it cannot
- * hide, and the retention invariant owns that job's first run.
- *
  * @param {Record<string, unknown>[]} rows
  * @param {number} [now]
  * @returns {string[]}
  */
 export function stalledCronJobs(rows, now = Date.now()) {
-  const findings = [];
-  for (const row of rows) {
-    const name = String(row.jobname ?? 'unnamed');
-    if (!truthy(row.active)) {
-      findings.push(`cron job ${name} is inactive — the schedule is doing nothing`);
-      continue;
-    }
-    if (!row.last_run) continue; // reported by describeCronLiveness
-    const lastSuccess = row.last_success ? Date.parse(String(row.last_success)) : null;
-    if (lastSuccess === null) {
-      findings.push(
-        `cron job ${name} has run but never succeeded — last run ` +
-          `${String(row.last_status ?? 'unknown')} at ${String(row.last_run)}`
-      );
-      continue;
-    }
-    const period = cronPeriodMinutes(String(row.schedule ?? ''));
-    if (period === null) continue; // reported by describeCronLiveness
-    const limit = (2 * period + 15) * 60_000;
-    if (now - lastSuccess > limit) {
-      findings.push(
-        `cron job ${name} has not succeeded since ${new Date(lastSuccess).toISOString()} ` +
-          `(${formatAge(now - lastSuccess)}; a ${period}m schedule allows ${formatAge(limit)}) — ` +
-          'scheduled but not running'
-      );
-    }
-  }
-  return findings;
+  return rows
+    .map((row) => classifyCronJob(row, now))
+    .filter((job) => FAILING_CRON_STATES.has(job.state))
+    .map((job) => job.message);
 }
 
 /**
- * What the liveness invariant can say when it has nothing to report.
+ * What the liveness invariant can say when it has nothing to fail.
  *
- * The names are the point. A job nobody has seen run is the one state this check
- * cannot judge, and a green line that omitted it would read as "everything is
- * running". The unreadable schedules are named with their expression so the next
- * person can add the shape rather than re-derive why the check skipped it.
+ * The names are the point. `never-ran`, `not-judged` and an unreadable schedule
+ * are the three states this check cannot decide, and a green line that omitted
+ * them would read as "everything is running". The report is printed on a red run
+ * too (`reportAlways`): the jobs it cannot judge must not disappear behind
+ * somebody else's finding.
  *
  * @param {Record<string, unknown>[]} rows
  * @param {number} [now]
@@ -458,40 +565,50 @@ export function stalledCronJobs(rows, now = Date.now()) {
  */
 export function describeCronLiveness(rows, now = Date.now()) {
   if (rows.length === 0) return 'no cron jobs were reported';
-  const neverRan = [];
-  const unreadable = [];
-  let oldest = null;
-  for (const row of rows) {
-    if (!truthy(row.active)) continue;
-    const name = String(row.jobname ?? 'unnamed');
-    if (!row.last_run) {
-      neverRan.push(name);
-      continue;
-    }
-    if (cronPeriodMinutes(String(row.schedule ?? '')) === null) {
-      unreadable.push(`${name} (${String(row.schedule)})`);
-    }
-    if (row.last_success) {
-      const at = Date.parse(String(row.last_success));
-      if (oldest === null || at < oldest.at) oldest = { name, at };
-    }
-  }
+  const jobs = rows.map((row) => classifyCronJob(row, now));
+  const names = (state) =>
+    jobs
+      .filter((job) => job.state === state)
+      .map((job) => job.name)
+      .sort();
+
   const parts = [];
-  if (oldest) parts.push(`oldest success ${formatAge(now - oldest.at)} ago (${oldest.name})`);
+  const timed = jobs.filter((job) => typeof job.lastSuccess === 'number');
+  let oldest = null;
+  for (const job of timed) {
+    if (oldest === null || job.lastSuccess < oldest.lastSuccess) oldest = job;
+  }
+  if (oldest) parts.push(`oldest success ${formatAge(now - oldest.lastSuccess)} ago (${oldest.name})`);
+
+  const neverRan = names('never-ran');
   if (neverRan.length > 0) {
-    // Two causes, and this check cannot tell them apart: a job that has never
-    // fired, and a weekly job whose last run aged out of the retained history.
-    // Naming both is the honest reading; naming only the first would call a
-    // pruned weekly job "never run".
+    // Three causes, and this check cannot tell them apart: never fired, pruned
+    // before it could fail, or recreated. Naming only the first would be a claim
+    // the evidence does not support.
     parts.push(
-      `no run in the retained history (never fired, or older than the prune): ` +
-        neverRan.sort().join(', ')
+      `no run in the retained history (never fired, pruned, or recreated): ${neverRan.join(', ')}`
     );
   }
-  if (unreadable.length > 0) {
-    parts.push(`schedule not readable here: ${unreadable.sort().join(', ')}`);
+
+  const notJudged = jobs
+    .filter((job) => job.state === 'not-judged')
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((job) => `${job.name} (${job.period}m)`);
+  if (notJudged.length > 0) {
+    parts.push(
+      `not judged — the answer needs more than 7 days of history: ${notJudged.join(', ')}`
+    );
   }
-  return parts.length > 0 ? parts.join('; ') : 'every active schedule has succeeded';
+
+  const unreadable = jobs
+    .filter((job) => job.state === 'unreadable-schedule')
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((job) => `${job.name} (${job.schedule})`);
+  if (unreadable.length > 0) {
+    parts.push(`schedule not readable here: ${unreadable.join(', ')}`);
+  }
+
+  return parts.length > 0 ? parts.join('; ') : 'every active schedule has run inside its window';
 }
 
 /**
@@ -829,7 +946,11 @@ const CHECKS = [
       GROUP BY 1, 2, 3
       ORDER BY 1;`,
     decide: stalledCronJobs,
+    // Printed even when this check (or another) is red: the jobs it cannot
+    // judge — never run, unreadable schedule, outside the retained history —
+    // must not disappear behind somebody else's finding.
     report: describeCronLiveness,
+    reportAlways: true,
   },
   {
     name: 'the scheduled jobs run at a measured rate',
@@ -967,7 +1088,7 @@ export async function main(env = Bun.env) {
     }
     const messages = check.decide ? check.decide(rows) : rows.map((row) => check.describe(row));
     for (const message of messages) findings.push({ check: check.name, message });
-    if (check.report && messages.length === 0) {
+    if (check.report && (messages.length === 0 || check.reportAlways)) {
       const line = check.report(rows);
       if (line) notice(`${check.name}: ${line}`);
     }
