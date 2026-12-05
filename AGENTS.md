@@ -1033,6 +1033,21 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   behind them and are limited by whether the address has an account.
 - **RLS role-repair pattern**: after project restore/re-provisioning, policy→role OID references can orphan (`pg_policies` shows `{public}` but matches nobody). Playbook: `DROP POLICY … ; CREATE POLICY … TO authenticated …`. There is no dedicated migration for this — the pattern responds to a re-provisioning event rather than a schema change, so it lives in   `scripts/rls-role-repair.mjs` and not in `migrations/`.
 
+- **The health read is memoized for 20 seconds and the operational logs are
+  pruned.** `/api/health` reads `ice_crawl_health`, whose seven scalar subqueries
+  scan `ice_crawl_ticks` and `ice_scan_runs`. An uptime monitor can poll the
+  anchor far faster than the five-to-fifteen-minute cron can change the answer,
+  so the view's result is memoized per isolate for 20 seconds
+  (`src/lib/ttl-cache.ts`) while the database probe stays live — measured at a
+  **173 ms median** per view read before the change. Two indexes serve the
+  subqueries directly, and `prune-ice-operational-logs` bounds the tables the
+  view scans (30 days of scan runs, 90 of crawl ticks, 7 of pg_cron history).
+  The daily `check-schema-hygiene.mjs` run now owns both halves: it fails if the
+  retention job is missing or inactive, and if any statement reads 200+ blocks
+  (about 1.6 MB) per call across 100+ calls — the shape of an unindexed path
+  spending the Disk IO budget. A missing `pg_stat_statements` is reported as
+  SKIPPED, never as clean.
+
 ### ICE source crawl and evidence images
 - **The approved-source crawler is separate from surge alerts.** It reads
   enabled rows in `ice_crawl_sources`, stores reports in `ice_source_reports`,

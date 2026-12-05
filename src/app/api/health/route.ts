@@ -1,6 +1,7 @@
 import { connection, NextResponse } from 'next/server';
 import { env } from '@/lib/env';
 import { evaluateIceCrawlHealth, type IceCrawlHealthRow } from '@/lib/ice-crawl-health';
+import { createTtlCache } from '@/lib/ttl-cache';
 
 /**
  * Read the crawl health view with the service key. The view is intentionally
@@ -28,6 +29,16 @@ async function readCrawlHealth(): Promise<IceCrawlHealthRow | null> {
 }
 
 /**
+ * The crawl view is seven scalar subqueries over two append-only tables, and an
+ * uptime monitor can poll this anchor far more often than the crawler it reports
+ * on can change — the jobs run every five to fifteen minutes. Twenty seconds
+ * keeps the answer fresh against that cadence while turning a monitor poll into
+ * at most three view executions a minute. The database probe below is not
+ * cached: availability is the part a monitor must see live.
+ */
+const readCrawlHealthCached = createTtlCache(readCrawlHealth, 20_000);
+
+/**
  * Uptime-monitor anchor. Always evaluated at request time (connection()
  * opts out of prerendering under Cache Components) so the response reflects
  * live conditions, not build-time state.
@@ -39,7 +50,7 @@ export async function GET() {
   // Start the crawl-health read alongside the database probe; neither gates
   // the other. Site availability (`status`) stays database-only, while a stale
   // scheduled crawl is reported as `crawl.status: "stale"` plus its alert.
-  const crawlHealthPromise = readCrawlHealth();
+  const crawlHealthPromise = readCrawlHealthCached.get();
   let db: 'up' | 'degraded' | 'down' = 'down';
   try {
     const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/events?select=slug&limit=1`, {

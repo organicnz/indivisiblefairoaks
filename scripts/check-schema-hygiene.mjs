@@ -46,6 +46,24 @@
  *      grants had already been revoked, and was blind to the same privilege on
  *      every table it considered protected.
  *
+ *   5. **The disk-IO retention job is scheduled and active.** Operational logs
+ *      (`ice_scan_runs`, `ice_crawl_ticks`) and pg_cron's own
+ *      `job_run_details` are append-only and every reader wants only the newest
+ *      row. Without retention, each health read scans a table that grew by
+ *      thousands of rows that day — the slow shape of an IO budget being spent.
+ *      A restore or a dashboard edit can drop the job without any migration
+ *      changing, which is why it is checked here rather than assumed.
+ *
+ *   6. **No statement reads an outsized number of blocks per call.** This is
+ *      `pg_stat_statements`, reduced to the one number that identifies an
+ *      unindexed hot path: blocks read per call. It is *per call*, not
+ *      cumulative, so it needs no baseline and does not drift with uptime — the
+ *      property that makes it a gate rather than a dashboard. A statement that
+ *      reads 200+ blocks (about 1.6 MB) on each of 100+ calls is doing work an
+ *      index or a cache would remove. If the extension is not installed the
+ *      invariant is reported as SKIPPED, loudly — a skipped invariant is not a
+ *      passed one, and the notice says so.
+ *
  * ## What this deliberately does NOT check — read before trusting a green
  *
  *   - **`auth` and `storage` schemas.** Their duplicate indexes are real (GoTrue
@@ -232,10 +250,65 @@ export function findUngovernedGrants(rows) {
   return findings;
 }
 
+/** The `pg_stat_statements` query, parameterised by schema for the fallback. */
+const hotStatementsQuery = (relation) => `
+  SELECT queryid::text AS queryid,
+         calls,
+         shared_blks_read,
+         round(shared_blks_read::numeric / greatest(calls, 1)) AS read_per_call,
+         left(regexp_replace(query, '[[:space:]]+', ' ', 'g'), 160) AS query_text
+  FROM ${relation}
+  WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+    AND calls >= 100
+  ORDER BY read_per_call DESC NULLS LAST
+  LIMIT 25;`;
+
 /**
- * The four invariants. Two return only violations and describe a row; two return
+ * Statements whose per-call read volume is large enough to be the reason a disk
+ * budget is draining.
+ *
+ * The thresholds are per call on purpose. Cumulative counters (`seq_tup_read`,
+ * `shared_blks_read`) only ever grow, so a check built on them would go red once
+ * and stay red forever — and a gate that cannot return to green stops being
+ * read. Blocks per call is a property of the statement, not of uptime: 200
+ * blocks is about 1.6 MB, and 100 calls means it is a recurring path rather than
+ * a migration or a one-off admin query.
+ *
+ * @param {Record<string, unknown>[]} rows
+ * @param {{minCalls?: number, blocksPerCall?: number}} [thresholds]
+ * @returns {string[]}
+ */
+export function findHotStatements(rows, { minCalls = 100, blocksPerCall = 200 } = {}) {
+  const findings = [];
+  for (const row of rows) {
+    const calls = Number(row.calls ?? 0);
+    const perCall = Number(row.read_per_call ?? 0);
+    if (!Number.isFinite(calls) || !Number.isFinite(perCall)) continue;
+    if (calls < minCalls || perCall < blocksPerCall) continue;
+    const megabytes = (perCall * 8) / 1024;
+    findings.push(
+      `${String(row.query_text ?? '(no query text)').trim()} — ${calls} calls, ` +
+        `${perCall} blocks (~${megabytes.toFixed(1)} MB) read per call; index or cache it`
+    );
+  }
+  return findings;
+}
+
+/**
+ * A relation that the API cannot see, as opposed to a query that is wrong.
+ *
+ * Only the first may be skipped, and only for an invariant that declares it is
+ * optional. A syntax error or a timeout is a fault in the check and must stop
+ * the run, because a check that swallows its own bugs reports clean.
+ */
+const isUnavailableRelation = (e) =>
+  /does not exist|42P01|permission denied|42501/i.test(String(e?.message ?? e));
+
+/**
+ * The six invariants. Two return only violations and describe a row; two return
  * facts and hand them to `decide`, because their rule is a comparison between
- * rows and belongs somewhere it can be tested without a database.
+ * rows and belongs somewhere it can be tested without a database. The IO pair
+ * decides in JS for the same reason.
  *
  * Keeping them as separate queries rather than one UNION is deliberate: a
  * failure should name the invariant, because "index hygiene is red" is a
@@ -316,6 +389,32 @@ const CHECKS = [
       ORDER BY 1, 2, 3;`,
     decide: findUngovernedGrants,
   },
+  {
+    name: 'the disk-IO retention job is scheduled and active',
+    // Unbounded operational tables are a slow failure: every health read scans a
+    // table that grew again overnight. The retention job bounds them, and it can
+    // disappear through a restore or a dashboard edit with no migration changing.
+    query: `SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'prune-ice-operational-logs';`,
+    decide: (rows) =>
+      rows.some((row) => truthy(row.active))
+        ? []
+        : [
+            'cron job prune-ice-operational-logs is missing or inactive — ' +
+              'ice_scan_runs, ice_crawl_ticks and cron.job_run_details grow without bound, ' +
+              'and every health read scans them',
+          ],
+  },
+  {
+    name: 'no statement reads an outsized number of blocks per call',
+    query: hotStatementsQuery('pg_stat_statements'),
+    // Supabase installs the extension in `extensions`; `search_path` decides
+    // whether the unqualified name resolves. Trying both is not a fallback for
+    // a wrong query — it is the same query against the two places the view can
+    // live.
+    queryAlternates: [hotStatementsQuery('extensions.pg_stat_statements')],
+    optionalWhenMissing: true,
+    decide: findHotStatements,
+  },
 ];
 
 /**
@@ -348,13 +447,31 @@ export async function main(env = Bun.env) {
 
   /** @type {{check: string, message: string}[]} */
   const findings = [];
+  let skipped = 0;
 
   for (const check of CHECKS) {
     let rows;
-    try {
-      rows = await api(check.query, creds);
-    } catch (e) {
-      error(`Could not evaluate "${check.name}": ${String(e?.message ?? e).slice(0, 300)}`);
+    let lastError;
+    for (const query of [check.query, ...(check.queryAlternates ?? [])]) {
+      try {
+        rows = await api(query, creds);
+        lastError = undefined;
+        break;
+      } catch (e) {
+        lastError = e;
+        // Only an unavailable relation moves on to the alternate; a syntax error
+        // or a timeout must stop the run.
+        if (!isUnavailableRelation(e)) break;
+      }
+    }
+    if (lastError) {
+      const detail = String(lastError?.message ?? lastError).slice(0, 300);
+      if (check.optionalWhenMissing && isUnavailableRelation(lastError)) {
+        skipped += 1;
+        notice(`${check.name}: SKIPPED — ${detail}`);
+        continue;
+      }
+      error(`Could not evaluate "${check.name}": ${detail}`);
       error('The check did not run. This is NOT evidence about the schema.');
       return 1;
     }
@@ -362,16 +479,24 @@ export async function main(env = Bun.env) {
     for (const message of messages) findings.push({ check: check.name, message });
   }
 
+  const evaluated = CHECKS.length - skipped;
+
   if (findings.length > 0) {
     for (const f of findings) error(`${f.check}: ${f.message}`);
     error(
-      `${findings.length} schema hygiene finding(s). Each is a question, not a verdict — ` +
-        'read the definitions before dropping or revoking anything.'
+      `${findings.length} schema hygiene finding(s) across ${evaluated} of ${CHECKS.length} ` +
+        'invariants. Each is a question, not a verdict — read the definitions before dropping ' +
+        'or revoking anything.'
     );
     return 1;
   }
 
-  notice(`Schema hygiene clean across ${CHECKS.length} invariants on project ${ref}.`);
+  notice(
+    `Schema hygiene clean across ${evaluated} of ${CHECKS.length} invariants on project ${ref}.` +
+      (skipped > 0
+        ? ` ${skipped} skipped (see the notices above) — a skipped invariant is not a passed one.`
+        : '')
+  );
   return 0;
 }
 

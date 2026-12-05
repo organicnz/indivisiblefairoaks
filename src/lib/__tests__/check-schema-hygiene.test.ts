@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   main as checkSchemaHygiene,
+  findHotStatements,
   findRedundantIndexes,
   findUngovernedGrants,
 } from '../../../scripts/check-schema-hygiene.mjs';
@@ -56,6 +57,14 @@ function captureOutput() {
  * to happen.
  */
 function stubApi(rowsByFragment: Record<string, unknown[]>, bootOk = true) {
+  const withDefaults: Record<string, unknown[]> = {
+    // The retention job exists on a healthy project. A test that wants it missing
+    // passes an empty array for this fragment explicitly.
+    'prune-ice-operational-logs': [
+      { jobname: 'prune-ice-operational-logs', schedule: '23 4 * * *', active: true },
+    ],
+    ...rowsByFragment,
+  };
   vi.stubGlobal(
     'fetch',
     vi.fn().mockImplementation(async (_url: string, init: { body: string }) => {
@@ -63,7 +72,7 @@ function stubApi(rowsByFragment: Record<string, unknown[]>, bootOk = true) {
       const { query } = JSON.parse(init.body) as { query: string };
       if (query.includes('AS ok'))
         return { ok: true, text: async () => JSON.stringify([{ ok: 1 }]) };
-      for (const [fragment, rows] of Object.entries(rowsByFragment)) {
+      for (const [fragment, rows] of Object.entries(withDefaults)) {
         if (query.includes(fragment)) return { ok: true, text: async () => JSON.stringify(rows) };
       }
       return { ok: true, text: async () => '[]' };
@@ -263,6 +272,117 @@ describe('check-schema-hygiene: what it must never claim', () => {
           return { ok: true, text: async () => JSON.stringify([{ ok: 1 }]) };
         if (query.includes('contype'))
           return { ok: false, status: 400, text: async () => 'bad sql' };
+        return { ok: true, text: async () => '[]' };
+      })
+    );
+    const out = captureOutput();
+
+    const exit = await checkSchemaHygiene(env());
+
+    expect(out.all()).toMatch(/did not run/);
+    expect(out.all()).not.toMatch(/Schema hygiene clean/);
+    out.restore();
+    expect(exit).toBe(1);
+  });
+});
+
+describe('check-schema-hygiene: disk IO', () => {
+  it('flags a statement that reads a lot of blocks on every call', () => {
+    // The injury this check exists for: a health view whose subqueries scanned
+    // and sorted two tables on every monitor poll. 900 blocks is ~7 MB per call
+    // at 1,500 calls — visible here long before it is visible in a budget email.
+    const findings = findHotStatements([
+      { calls: 1500, read_per_call: 900, query_text: 'select * from ice_crawl_health' },
+    ]);
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatch(/ice_crawl_health/);
+    expect(findings[0]).toMatch(/1500 calls/);
+    expect(findings[0]).toMatch(/7\.0 MB/);
+  });
+
+  it('ignores cheap statements and one-off queries', () => {
+    const findings = findHotStatements([
+      { calls: 50_000, read_per_call: 2, query_text: 'select 1' },
+      { calls: 3, read_per_call: 9_000, query_text: 'analyze public.ice_scan_runs' },
+    ]);
+
+    expect(findings).toEqual([]);
+  });
+
+  it('honours the thresholds it is given', () => {
+    const rows = [{ calls: 120, read_per_call: 210, query_text: 'select * from t' }];
+    expect(findHotStatements(rows)).toHaveLength(1);
+    expect(findHotStatements(rows, { minCalls: 1_000 })).toEqual([]);
+    expect(findHotStatements(rows, { blocksPerCall: 1_000 })).toEqual([]);
+  });
+
+  it('fails when the retention job is missing', async () => {
+    stubApi({ 'prune-ice-operational-logs': [] });
+    const out = captureOutput();
+
+    const exit = await checkSchemaHygiene(env());
+
+    expect(out.all()).toMatch(/prune-ice-operational-logs is missing or inactive/);
+    out.restore();
+    expect(exit).toBe(1);
+  });
+
+  it('reports an absent pg_stat_statements as SKIPPED, not as clean', async () => {
+    // A skipped invariant must be visible and must not read as a pass. The exit
+    // code stays 0 because the schema itself has no finding — the notice carries
+    // the distinction.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url: string, init: { body: string }) => {
+        const { query } = JSON.parse(init.body) as { query: string };
+        if (query.includes('AS ok'))
+          return { ok: true, text: async () => JSON.stringify([{ ok: 1 }]) };
+        if (query.includes('pg_stat_statements'))
+          return {
+            ok: false,
+            status: 400,
+            text: async () => 'relation "pg_stat_statements" does not exist',
+          };
+        if (query.includes('prune-ice-operational-logs'))
+          return {
+            ok: true,
+            text: async () =>
+              JSON.stringify([
+                { jobname: 'prune-ice-operational-logs', schedule: '23 4 * * *', active: true },
+              ]),
+          };
+        return { ok: true, text: async () => '[]' };
+      })
+    );
+    const out = captureOutput();
+
+    const exit = await checkSchemaHygiene(env());
+
+    const said = out.all();
+    expect(said).toMatch(/SKIPPED/);
+    expect(said).toMatch(/clean across 5 of 6 invariants/);
+    expect(said).toMatch(/a skipped invariant is not a passed one/);
+    out.restore();
+    expect(exit).toBe(0);
+  });
+
+  it('does not skip a hot-statement query that failed for another reason', async () => {
+    // The distinction that matters: a missing extension is a known absence; a
+    // timeout or a syntax error is a broken check, and swallowing it would make
+    // the gate report clean while measuring nothing.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url: string, init: { body: string }) => {
+        const { query } = JSON.parse(init.body) as { query: string };
+        if (query.includes('AS ok'))
+          return { ok: true, text: async () => JSON.stringify([{ ok: 1 }]) };
+        if (query.includes('pg_stat_statements'))
+          return {
+            ok: false,
+            status: 400,
+            text: async () => 'canceling statement due to statement timeout',
+          };
         return { ok: true, text: async () => '[]' };
       })
     );
