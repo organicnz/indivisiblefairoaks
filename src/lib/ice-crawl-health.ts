@@ -572,3 +572,42 @@ export function planOperationalAlerts(
 
   return { raise, resolve: observed.filter((fingerprint) => !raised.has(fingerprint)) };
 }
+
+/** The narrow slice of PostgREST the alert lifecycle needs. */
+export type OperationalAlertWriter = (
+  path: string,
+  init: { method: string; headers: Record<string, string>; body: string }
+) => Promise<unknown>;
+
+/**
+ * Apply one plan: upsert every raised condition in place, then close every
+ * observed-and-clear one.
+ *
+ * This lives beside `planOperationalAlerts` so the decision and the write are
+ * the same module and can be tested together. The writer is a parameter, which
+ * is what lets a test assert the exact rows a run would touch without a server
+ * or a second code path. The PATCH is scoped to `resolved_at=is.null`, so
+ * re-running it is harmless and it can never rewrite history.
+ */
+export async function applyOperationalAlertPlan(
+  plan: OperationalAlertPlan,
+  write: OperationalAlertWriter,
+  nowIso: string
+): Promise<void> {
+  for (const alert of plan.raise) {
+    // Stable fingerprint: one row per condition, refreshed in place.
+    await write('ice_operational_alerts?on_conflict=fingerprint', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ ...alert, last_seen_at: nowIso, resolved_at: null }),
+    });
+  }
+
+  for (const fingerprint of plan.resolve) {
+    await write(`ice_operational_alerts?fingerprint=eq.${fingerprint}&resolved_at=is.null`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ resolved_at: nowIso }),
+    });
+  }
+}

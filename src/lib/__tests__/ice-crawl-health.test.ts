@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
+  applyOperationalAlertPlan,
   buildExhaustedDiscoveryAlert,
   buildStaleCrawlAlerts,
   crawlDispatchMissing,
@@ -655,5 +656,76 @@ describe('alert plan symmetry', () => {
 
     expect(raised.length).toBeGreaterThan(1);
     expect(retired).toEqual(raised);
+  });
+});
+
+describe('alert lifecycle through the writer', () => {
+  type Write = {
+    path: string;
+    init: { method: string; headers: Record<string, string>; body: string };
+  };
+
+  function recorder() {
+    const writes: Write[] = [];
+    const write = async (path: string, init: Write['init']) => {
+      writes.push({ path, init });
+    };
+    return { writes, write };
+  }
+
+  it('raises with a POST and closes the same row with a PATCH', async () => {
+    // The whole lifecycle at the wire: >0 upserts the fingerprint with
+    // `resolved_at: null`, 0 patches the open row closed. The watchdog passes
+    // its own `rest` helper as the writer, so this asserts the requests that
+    // run in production rather than a parallel implementation.
+    const healthy = evaluateIceCrawlHealth(healthRow(), NOW);
+    const { writes, write } = recorder();
+
+    await applyOperationalAlertPlan(
+      planOperationalAlerts(healthy, 23),
+      write,
+      '2026-12-05T00:00:00Z'
+    );
+    const opened = writes.find(
+      (entry) =>
+        entry.init.method === 'POST' &&
+        JSON.parse(entry.init.body).fingerprint === 'ice-discoveries-exhausted'
+    );
+    expect(opened?.path).toContain('on_conflict=fingerprint');
+    expect(JSON.parse(opened?.init.body ?? '{}')).toMatchObject({
+      resolved_at: null,
+      last_seen_at: '2026-12-05T00:00:00Z',
+    });
+
+    writes.length = 0;
+    await applyOperationalAlertPlan(
+      planOperationalAlerts(healthy, 0),
+      write,
+      '2026-12-05T00:20:00Z'
+    );
+    const closed = writes.find(
+      (entry) =>
+        entry.init.method === 'PATCH' &&
+        entry.path.includes('fingerprint=eq.ice-discoveries-exhausted')
+    );
+    expect(closed?.path).toContain('resolved_at=is.null');
+    expect(JSON.parse(closed?.init.body ?? '{}')).toEqual({
+      resolved_at: '2026-12-05T00:20:00Z',
+    });
+    // Nothing was re-raised once the backlog cleared.
+    expect(writes.some((entry) => entry.init.method === 'POST')).toBe(false);
+  });
+
+  it('issues no exhausted write when the count could not be read', async () => {
+    const healthy = evaluateIceCrawlHealth(healthRow(), NOW);
+    const { writes, write } = recorder();
+
+    await applyOperationalAlertPlan(
+      planOperationalAlerts(healthy, null),
+      write,
+      '2026-12-05T00:00:00Z'
+    );
+
+    expect(writes.some((entry) => entry.path.includes('ice-discoveries-exhausted'))).toBe(false);
   });
 });

@@ -36,6 +36,7 @@
  * secret is ever printed.
  */
 import {
+  applyOperationalAlertPlan,
   crawlDispatchMissing,
   DISCOVERY_WINDOW_MINUTES,
   describeIceScanFailure,
@@ -299,33 +300,8 @@ if (!skipAlerts) {
   // `planOperationalAlerts`, so a condition cannot be raised by this path and
   // never retired by it, and a failed read cannot retire anything.
   const plan = planOperationalAlerts(crawlEvaluation ?? null, exhaustedDiscoveries);
-  const nowIso = new Date().toISOString();
   try {
-    for (const alert of plan.raise) {
-      // Stable fingerprint: one row per condition, refreshed in place.
-      await rest('ice_operational_alerts?on_conflict=fingerprint', {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify({
-          ...alert,
-          last_seen_at: nowIso,
-          resolved_at: null,
-        }),
-      });
-    }
-
-    for (const fingerprint of plan.resolve) {
-      if (active.has(fingerprint)) continue;
-      await rest(
-        `ice_operational_alerts?fingerprint=eq.${fingerprint}&resolved_at=is.null`,
-        {
-          method: 'PATCH',
-          headers: { Prefer: 'return=minimal' },
-          body: JSON.stringify({ resolved_at: nowIso }),
-        }
-      );
-    }
-
+    await applyOperationalAlertPlan(plan, rest, new Date().toISOString());
     alertsRecorded = true;
     activeAlertFingerprints = plan.raise.map((alert) => alert.fingerprint);
   } catch (error) {
