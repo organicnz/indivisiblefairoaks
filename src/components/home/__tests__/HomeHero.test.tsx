@@ -81,7 +81,9 @@ describe('HomeHero impact metrics', () => {
 
     const html = renderToStaticMarkup(<HomeHero photos={[]} dataPoints={dataPoints} />);
 
-    expect(renderedDataPointNames).not.toEqual(expect.arrayContaining(RETIRED_KEYS));
+    for (const retired of RETIRED_KEYS) {
+      expect(renderedDataPointNames).not.toContain(retired);
+    }
     expect(renderedDataPointNames).toEqual(expect.arrayContaining(KEPT_KEYS));
 
     for (const retired of ['4,200+', 'Postcards Written', ...RETIRED_KEYS]) {
