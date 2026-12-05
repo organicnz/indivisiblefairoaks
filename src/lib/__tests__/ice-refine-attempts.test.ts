@@ -173,6 +173,29 @@ describe('runProviderChain refusals', () => {
     expect(result.attempts).toHaveLength(2);
   });
 
+  it('escalates past an expired cooldown instead of resetting the wait', async () => {
+    const recorded: Array<{ failures: number; seconds: number }> = [];
+    const fetchImpl = async () => refused(429, { error: { message: 'Rate limit reached' } });
+
+    await runProviderChain({
+      messages: [],
+      parse,
+      providers: [providers[0]],
+      // Expired, but it is still the record of the first refusal.
+      cooldowns: [{ ...cooldown('primary', NOW - 1_000), failures: 1 }],
+      now: NOW,
+      fetchImpl,
+      onThrottle: (_provider, _throttle, next) => {
+        recorded.push({
+          failures: next.failures,
+          seconds: Math.round((Date.parse(next.until) - NOW) / 1_000),
+        });
+      },
+    });
+
+    expect(recorded).toEqual([{ failures: 2, seconds: 5 * 60 }]);
+  });
+
   it('records a spent quota as a quota cooldown', async () => {
     const kinds: string[] = [];
     const fetchImpl = async () =>

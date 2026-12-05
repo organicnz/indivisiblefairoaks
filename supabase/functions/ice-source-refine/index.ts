@@ -133,6 +133,13 @@ async function checkRateLimit(client: AnyClient, ip: string): Promise<boolean> {
  * each other's 429 immediately, while the next cron tick reads the same facts
  * from `ice_provider_cooldowns` instead of a process-local cache that a cold
  * isolate would lose.
+ *
+ * Expired rows are loaded too. The gate ignores them (`cooldownActive` is the
+ * only thing that skips a call), but the row is the only record of how many
+ * consecutive refusals a provider has given. Filtering on `until > now()` here
+ * would drop that history the moment a cooldown lapsed, so the next 429 would
+ * start again at the 30-second floor instead of backing off further — the one
+ * moment the escalation exists for.
  */
 type CooldownState = {
   client: AnyClient
@@ -144,7 +151,6 @@ async function loadCooldowns(client: AnyClient): Promise<CooldownState> {
   const { data, error } = await client
     .from('ice_provider_cooldowns')
     .select('provider, failures, kind, reason, until')
-    .gt('until', new Date().toISOString())
   if (error) {
     // Fail open: a missing table (migration not yet applied) or a read blip
     // must not stop the screen. The worst case is the old behaviour.

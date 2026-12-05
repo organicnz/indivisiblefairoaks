@@ -173,6 +173,46 @@ describe('summarizeIceCrawlTick', () => {
   });
 });
 
+describe('evaluateIceCrawlHealth provider throttle', () => {
+  const base = {
+    last_source_crawl_at: new Date(Date.now() - 60_000).toISOString(),
+    last_source_crawl_status: 'ok',
+    last_source_crawl_reports: 0,
+    last_source_crawl_attempt_at: new Date(Date.now() - 60_000).toISOString(),
+    last_discovery_at: new Date(Date.now() - 60_000).toISOString(),
+    last_scan_at: new Date(Date.now() - 60_000).toISOString(),
+    active_alerts: [],
+    active_alert_count: 0,
+    checked_at: new Date().toISOString(),
+  };
+
+  it('reports an active provider cooldown with its kind and reason', () => {
+    const evaluation = evaluateIceCrawlHealth({
+      ...base,
+      provider_throttled_until: new Date(Date.now() + 60_000).toISOString(),
+      provider_throttle_kind: 'quota',
+      provider_throttle_reason: 'provider-429 quota: insufficient balance',
+    });
+
+    expect(evaluation.providers.throttledUntil).not.toBeNull();
+    expect(evaluation.providers.kind).toBe('quota');
+    expect(evaluation.providers.reason).toContain('insufficient balance');
+    // A throttle is not a stale scheduler.
+    expect(evaluation.status).toBe('ok');
+  });
+
+  it('does not report an expired cooldown', () => {
+    const evaluation = evaluateIceCrawlHealth({
+      ...base,
+      provider_throttled_until: new Date(Date.now() - 60_000).toISOString(),
+      provider_throttle_kind: 'quota',
+      provider_throttle_reason: 'expired',
+    });
+
+    expect(evaluation.providers).toEqual({ throttledUntil: null, kind: null, reason: null });
+  });
+});
+
 describe('evaluateIceCrawlHealth', () => {
   it('reports both schedules fresh and the newest successful tick', () => {
     const health = evaluateIceCrawlHealth(healthRow(), NOW);
