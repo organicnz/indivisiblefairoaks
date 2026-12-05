@@ -1055,7 +1055,13 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   PostgREST's own type lookup costs ~7,900 blocks per call and Postgres's
   `information_schema.columns` ~6,500, and neither is a property of this schema.
   Rates divide by the `pg_stat_statements` window, so the gate can return to
-  green. A missing `pg_stat_statements` is reported as SKIPPED, never as clean.
+  green. A missing `pg_stat_statements` is reported as SKIPPED, never as clean,
+  and a clean run still prints the worst statement plus whether `track_wal` is
+  on — a silent green never says whether the budget is being spent. The 1-minute
+  `deliver-admin-audit-outbox` schedule is deliberately untouched: its migration
+  records a one-minute delivery bound as the requirement, and it is roughly 1,440
+  of ~2,300 pg_cron rows a day. Changing it is a delivery-bound decision, not an
+  IO fix.
 
 ### ICE source crawl and evidence images
 - **The approved-source crawler is separate from surge alerts.** It reads

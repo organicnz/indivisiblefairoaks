@@ -299,6 +299,7 @@ describe('check-schema-hygiene: disk IO', () => {
     // that spends a Disk IO budget long before anyone reads a dashboard.
     const findings = findHotStatements([
       {
+        is_public_query: true,
         calls: 1500,
         blocks_per_call: 9_000,
         shared_blks_read: 12,
@@ -317,8 +318,18 @@ describe('check-schema-hygiene: disk IO', () => {
 
   it('ignores cheap statements and one-off queries', () => {
     const findings = findHotStatements([
-      { calls: 50_000, blocks_per_call: 2, query_text: 'WITH x AS (SELECT "public"."events".*)' },
-      { calls: 3, blocks_per_call: 90_000, query_text: 'WITH x AS (SELECT "public"."events".*)' },
+      {
+        is_public_query: true,
+        calls: 50_000,
+        blocks_per_call: 2,
+        query_text: 'WITH x AS (SELECT "public"."events".*)',
+      },
+      {
+        is_public_query: true,
+        calls: 3,
+        blocks_per_call: 90_000,
+        query_text: 'WITH x AS (SELECT "public"."events".*)',
+      },
     ]);
 
     expect(findings).toEqual([]);
@@ -351,16 +362,19 @@ describe('check-schema-hygiene: disk IO', () => {
     // spill a sort every time it runs.
     const rows = [
       {
+        is_public_query: true,
         calls: 5_000,
         dirtied_blocks_per_day: 100_000, // ~781 MB/day
         query_text: 'WITH pgrst_source AS (SELECT "public"."events".*)',
       },
       {
+        is_public_query: true,
         calls: 500,
         temp_blocks_per_day: 10_000, // ~78 MB/day
         query_text: 'WITH pgrst_source AS (SELECT "public"."ice_source_reports".*)',
       },
       {
+        is_public_query: true,
         calls: 900,
         wal_bytes_per_day: 2 * 1_048_576, // 2 MB/day
         query_text: 'WITH pgrst_source AS (SELECT "public"."admin_audit_log".*)',
@@ -374,16 +388,25 @@ describe('check-schema-hygiene: disk IO', () => {
     expect(findings.some((f) => /MB of WAL/.test(f))).toBe(false);
   });
 
-  it('reads the server-side public-query flag when the text is truncated', () => {
+  it('uses the server-side flag as the only authority for the filter', () => {
     // A 120-column SELECT pushes `"public"."` past the 300-character display
-    // cut. The SQL decides the filter on the untruncated text and returns the
-    // flag; the decider must use it rather than re-testing the truncated text.
+    // cut, so the text cannot decide. The row below is exactly what the query
+    // returns: flag true, text truncated before the token. The decider must use
+    // the flag — a text fallback would drop this statement silently.
     const findings = findHotStatements([
       {
         is_public_query: true,
         calls: 150,
         blocks_per_call: 20_000,
         query_text: 'WITH pgrst_source AS (SELECT a.b, a.c, a.d /* … 300 chars of columns … */',
+      },
+      // The inverse: flag false with a token in the text (a fake row for a
+      // catalogue query) is ignored, because the flag is the one authority.
+      {
+        is_public_query: false,
+        calls: 500,
+        blocks_per_call: 20_000,
+        query_text: 'WITH pgrst_source AS (SELECT "public"."events".*)',
       },
     ]);
 
@@ -394,6 +417,7 @@ describe('check-schema-hygiene: disk IO', () => {
   it('honours the thresholds it is given', () => {
     const rows = [
       {
+        is_public_query: true,
         calls: 120,
         blocks_per_call: 8_100,
         query_text: 'WITH pgrst_source AS (SELECT "public"."events".*)',
@@ -516,5 +540,35 @@ describe('check-schema-hygiene: disk IO', () => {
     expect(out.all()).not.toMatch(/Schema hygiene clean/);
     out.restore();
     expect(exit).toBe(1);
+  });
+});
+
+describe('check-schema-hygiene: the IO check reports even when clean', () => {
+  it('prints the worst statement and the track_wal state', async () => {
+    stubApi({
+      'FROM pg_stat_statements': [
+        {
+          is_public_query: true,
+          calls: 8_388,
+          blocks_per_call: 4_669,
+          dirtied_blocks_per_day: 0,
+          temp_blocks_per_day: 0,
+          wal_bytes_per_day: 0,
+          window_days: 10,
+          track_wal: 'off',
+          query_text: 'WITH pgrst_source AS (SELECT "public"."ice_heatmap_cities".*)',
+        },
+      ],
+    });
+    const out = captureOutput();
+
+    const exit = await checkSchemaHygiene(env());
+
+    const said = out.all();
+    expect(said).toMatch(/4669 blocks\/call/);
+    expect(said).toMatch(/0 MB dirtied\/day/);
+    expect(said).toMatch(/track_wal=off \(WAL not measured\)/);
+    out.restore();
+    expect(exit).toBe(0);
   });
 });

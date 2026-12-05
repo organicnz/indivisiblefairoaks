@@ -319,6 +319,8 @@ const hotStatementsQuery = (relation, infoRelation) => `
          round(shared_blks_dirtied::numeric / w.days) AS dirtied_blocks_per_day,
          round(coalesce(wal_bytes, 0)::numeric / w.days) AS wal_bytes_per_day,
          round(w.days) AS window_days,
+         position('"public"."' in query) > 0 AS is_public_query,
+         current_setting('pg_stat_statements.track_wal', true) AS track_wal,
          left(regexp_replace(query, '[[:space:]]+', ' ', 'g'), 300) AS query_text
   FROM ${relation}, stat_window w
   WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
@@ -334,7 +336,7 @@ const hotStatementsQuery = (relation, infoRelation) => `
   LIMIT 25;`;
 
 /**
- * Statements whose per-call read volume is large enough to be the reason a disk
+ * Statements whose per-call and per-day work is large enough to be the reason a disk
  * budget is draining.
  *
  * The metric is **blocks touched** (`shared_blks_hit + shared_blks_read`), not
@@ -380,11 +382,13 @@ export function findHotStatements(
   const megabytes = (blocks) => (blocks * 8) / 1024;
 
   for (const row of rows) {
+    // One authority: the flag the query computed on the untruncated text. The
+    // decider must not re-test the display cut — a 120-column SELECT puts
+    // `"public"."` past it, and a fallback would silently drop exactly the wide
+    // statements this check exists to find.
+    if (row.is_public_query !== true) continue;
     const text = String(row.query_text ?? '');
-    // The query already filters server-side; this keeps the decider honest when
-    // it is handed rows from a test or a different query.
-    const isPublic = row.is_public_query === true || text.includes('"public"."');
-    if (!isPublic) continue;
+    if (!text) continue;
 
     const label = `${text.trim() || '(no query text)'} —`;
     const calls = Number(row.calls ?? 0);
@@ -540,9 +544,15 @@ const CHECKS = [
         (SELECT d.start_time FROM cron.job_run_details d
            JOIN cron.job j ON j.jobid = d.jobid
           WHERE j.jobname = 'prune-ice-operational-logs'
-          ORDER BY d.start_time DESC LIMIT 1) AS last_start,
+              ORDER BY d.start_time DESC LIMIT 1) AS last_start,
         (SELECT min(d.start_time) FROM cron.job_run_details d) AS oldest_run;`,
     decide: retentionFindings,
+    report: (rows) => {
+      const row = rows[0] ?? {};
+      return row.last_status
+        ? `last run ${String(row.last_status)} at ${String(row.last_start)}`
+        : 'no recorded run yet — the first 04:23 run has not happened, so pruning is unconfirmed';
+    },
   },
   {
     name: 'no statement spends an outsized amount of buffer, temp-file or WAL work',
@@ -556,6 +566,25 @@ const CHECKS = [
     ],
     optionalWhenMissing: true,
     decide: findHotStatements,
+    // A green run that prints nothing proves only that nothing tripped, and the
+    // one thing this gate exists to answer — is the budget being spent — needs a
+    // number in the log. `track_wal=off` is the default, and in that state the
+    // WAL branch can never fire; saying so turns a silent blind spot into a
+    // sentence.
+    report: (rows) => {
+      const top = rows[0];
+      if (!top) return 'no statement over a public table was reported — the ranking is empty';
+      const mb = (blocks) => ((Number(blocks ?? 0) * 8) / 1024).toFixed(0);
+      const track = String(top.track_wal ?? '');
+      return (
+        `worst: ${Number(top.blocks_per_call ?? 0)} blocks/call, ` +
+        `${mb(top.dirtied_blocks_per_day)} MB dirtied/day, ` +
+        `${mb(top.temp_blocks_per_day)} MB temp/day, ` +
+        `${(Number(top.wal_bytes_per_day ?? 0) / 1_048_576).toFixed(0)} MB WAL/day ` +
+        `over ${Number(top.window_days ?? 0)} day(s); ` +
+        `track_wal=${track || 'unknown'}${track === 'off' ? ' (WAL not measured)' : ''}`
+      );
+    },
   },
 ];
 
@@ -619,6 +648,10 @@ export async function main(env = Bun.env) {
     }
     const messages = check.decide ? check.decide(rows) : rows.map((row) => check.describe(row));
     for (const message of messages) findings.push({ check: check.name, message });
+    if (check.report && messages.length === 0) {
+      const line = check.report(rows);
+      if (line) notice(`${check.name}: ${line}`);
+    }
   }
 
   const evaluated = CHECKS.length - skipped;
