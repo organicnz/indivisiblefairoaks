@@ -280,6 +280,73 @@ and the run's `errors`, and the watchdog surfaces it. Without it a quota
 rejection, the 25-second provider timeout and an unparseable reply are one
 sentence, and the standing alert cannot be turned into a decision.
 
+### A 429 buys a cooldown, not another nine candidates
+
+The intake used to treat every provider failure the same way: rotate the
+candidate (correct — a provider fault is not the page's fault) and try the next
+one. That is right for a timeout and wrong for a 429, because a 429 says *when*
+trying again is pointless. In the 2026-12 outage both providers were
+rate-limited for hours and every five-minute tick asked them again for nine new
+candidates: eighteen rejected calls per run, thirteen runs an hour, and a run
+recorded as `failed` each time.
+
+A refusal now records a cooldown in `ice_provider_cooldowns`, and the next
+invocation reads it before issuing anything. The state is a table rather than a
+timer because each cron tick is a fresh edge isolate; a process-local timer
+dies with the request that set it.
+
+| Row | Written by | Read by | Meaning |
+|---|---|---|---|
+| `primary`, `fallback` | `ice-source-refine`, where the call is made | `ice-source-refine` | Do not call this provider before `until`. |
+| `all` | `ice-source-refine`, only when the whole chain refused | `ice-scan`, before spending a batch | The batch gate: do not screen any candidate. |
+
+`all` is derived from the active provider rows (the latest expiry, the highest
+failure count) rather than counted separately, so it cannot outlive the
+longest real cooldown. A successful call deletes that provider's row and
+`all`: an answer is proof the provider is usable now.
+
+The wait honours the provider's own `Retry-After` on the first refusal (with a
+30-second floor). From the second consecutive refusal it is 5m, 10m, 20m ...
+capped at 6h, and a refusal whose body names a spent quota
+(`insufficient_quota`, "exceeded your current quota", a 402) starts at 30m
+instead of 30s. The consecutive count is the `failures` column, so the
+escalation also survives a cold isolate.
+
+What a throttled run does, in order:
+
+1. With `all` in the future, `ice-scan` reads the pending batch and defers
+every candidate without a provider call or a database write. They stay
+`pending` — that is what "kept for the next run" means.
+2. Otherwise the batch runs until a candidate reports `provider-429`, `402` or
+`cooling down`. Candidates already in flight (at most `CONCURRENCY`) finish;
+the ones that have not started are deferred without a call.
+3. The run finishes as `deferred` — a fourth completed status beside `ok`,
+`degraded`, `failed` and `skipped`. It is `degraded` instead when some
+candidates were decided before the throttle tripped, and it is `failed` only
+when every attempt was a *non*-throttle outage (a 500, a timeout, an
+unreadable reply). A throttle is never a failure.
+
+`deferred` counts as finished in `ice_scan_health` and `ice_crawl_health`: the
+scheduler is running, and the throttle is a separate fact. Both views expose
+`provider_throttled_until`, `provider_throttle_kind` (`rate-limit` or `quota`)
+and `provider_throttle_reason`; `ice_scan_health` also lists the active rows in
+`provider_cooldowns` and counts `deferred_runs_24h`. The watchdog prints the
+cooldown with its expiry and logs a warning — not a failure — because the owner
+action is "wait, or raise the provider quota", not "the scheduler is down".
+`/api/health` reports the same three fields under `crawl.providers`.
+
+**Pacing or a hard block?** The two are different rows on purpose. A 429 whose
+body is a request window is `rate-limit` and clears on its own. A 429 whose
+body names a spent quota, or a 402, is `quota`: the cooldown starts at 30
+minutes and the watchdog names it, which is the actionable state — no amount of
+waiting inside the hour fixes a plan limit. An account that is hard-blocked
+for auth or billing answers 401/403, which is *not* classified as a throttle
+and still fails the run, so a real block cannot hide behind a deferral.
+
+To intervene after rotating a key or raising a quota, delete the provider's row
+(or `all`); a successful call would clear it anyway, but deleting it skips the
+wait until the next probe.
+
 ## The tick budget is the contract
 
 `/api/ice-crawl/run` has `maxDuration = 60`. The sources-only mode passes a

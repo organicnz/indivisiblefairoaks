@@ -46,6 +46,25 @@ export type IceCrawlHealthRow = {
   active_alerts: IceOperationalAlert[] | null;
   active_alert_count?: number | null;
   checked_at: string | null;
+  // Added with the provider-cooldown migration; optional so a view read from a
+  // database that has not applied it yet is not a parse error.
+  provider_throttled_until?: string | null;
+  provider_throttle_kind?: string | null;
+  provider_throttle_reason?: string | null;
+};
+
+/**
+ * Why the AI screen is not spending calls right now.
+ *
+ * This is deliberately separate from `status`: the crawl can be perfectly
+ * fresh while the screener is deferred, and a throttle is not a stale
+ * scheduler. `/api/health` reports both, so a monitor can tell "the job stopped"
+ * from "the job ran and deliberately did nothing".
+ */
+export type IceProviderThrottle = {
+  throttledUntil: string | null;
+  kind: string | null;
+  reason: string | null;
 };
 
 export type IceCrawlHealthWindows = {
@@ -73,6 +92,7 @@ export type IceCrawlHealthEvaluation = {
   sourceCrawl: IceCrawlSourceHealth;
   discovery: IceCrawlJobHealth;
   alerts: IceOperationalAlert[];
+  providers: IceProviderThrottle;
   checkedAt: string | null;
 };
 
@@ -218,6 +238,7 @@ export function evaluateIceCrawlHealth(
         stale: false,
       },
       alerts: [],
+      providers: { throttledUntil: null, kind: null, reason: null },
       checkedAt: null,
     };
   }
@@ -227,6 +248,16 @@ export function evaluateIceCrawlHealth(
   const discoveryAge = minutesSince(row.last_discovery_at, now);
   const sourceStale = sourceAge === null || sourceAge > sourceWindow;
   const discoveryStale = discoveryAge === null || discoveryAge > discoveryWindow;
+  const throttleUntil = row.provider_throttled_until ?? null;
+  const throttleMs = throttleUntil ? Date.parse(throttleUntil) : Number.NaN;
+  const providers: IceProviderThrottle =
+    Number.isNaN(throttleMs) || throttleMs <= now
+      ? { throttledUntil: null, kind: null, reason: null }
+      : {
+          throttledUntil: throttleUntil,
+          kind: row.provider_throttle_kind ?? null,
+          reason: row.provider_throttle_reason ?? null,
+        };
 
   return {
     status: sourceStale || discoveryStale ? 'stale' : 'ok',
@@ -248,6 +279,7 @@ export function evaluateIceCrawlHealth(
       stale: discoveryStale,
     },
     alerts: Array.isArray(row.active_alerts) ? row.active_alerts : [],
+    providers,
     checkedAt: row.checked_at,
   };
 }

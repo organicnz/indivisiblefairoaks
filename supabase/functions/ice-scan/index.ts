@@ -3,12 +3,9 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { isAttributedSourceDigest } from '../_shared/ice-digest.ts';
 import { discoverNationwideCandidates } from '../_shared/ice-scan-discovery.ts';
-import {
-  fetchCrawlDocument,
-  isPermanentFailure,
-  mapWithConcurrency,
-} from '../_shared/ice-scan-http.ts';
+import { fetchCrawlDocument, isPermanentFailure } from '../_shared/ice-scan-http.ts';
 import { storeEvidenceImages } from '../_shared/ice-scan-images.ts';
+import { drainIntake, summarizeIntake } from '../_shared/ice-intake-batch.ts';
 import { iceScreenFailureAction } from '../_shared/ice-screen-policy.ts';
 import {
   classifyReportKind,
@@ -178,6 +175,8 @@ type IntakeOutcome = {
   images?: number;
   imageErrors?: string[];
   aiUnavailable?: boolean;
+  /** Deferred by the throttle gate rather than by the deadline. */
+  throttled?: boolean;
 };
 
 type PhaseResult = {
@@ -766,6 +765,32 @@ async function processCandidate(
   };
 }
 
+/**
+ * The batch gate written by `ice-source-refine` when its whole provider chain
+ * refused. A read failure is not a reason to stop: the pre-cooldown behaviour
+ * (attempt the batch) is the fallback, and the refine function still holds its
+ * own per-provider gate.
+ */
+async function loadBatchCooldown(
+  client: SupabaseClient<any>,
+): Promise<{ until: string; reason: string } | null> {
+  const { data, error } = await client
+    .from('ice_provider_cooldowns')
+    .select('until, kind, reason')
+    .eq('provider', 'all')
+    .gt('until', new Date().toISOString())
+    .maybeSingle();
+  if (error || !data?.until) return null;
+  const detail = typeof data.reason === 'string' && data.reason ? `: ${data.reason}` : '';
+  return {
+    until: String(data.until),
+    reason: `AI providers are rate-limited until ${data.until}${detail}; candidate kept for the next run`.slice(
+      0,
+      300,
+    ),
+  };
+}
+
 async function runIntake(
   client: SupabaseClient<any>,
   limit: number,
@@ -773,70 +798,74 @@ async function runIntake(
 ): Promise<PhaseResult> {
   const source = await ensureDiscoverySource(client);
   const pending = await listPending(client, limit);
-  const outcomes: IntakeOutcome[] = [];
   const errors: string[] = [];
 
-  await mapWithConcurrency(pending, CONCURRENCY, async (discovery) => {
-    if (Date.now() >= deadline - 6_000) {
-      outcomes.push({
-        id: discovery.id,
-        status: 'deferred',
-        reason: 'run deadline reached before this candidate started',
-      });
-      return;
-    }
-    try {
-      outcomes.push(await processCandidate(client, source, discovery, deadline));
-    } catch (error) {
-      const message = shortError(error);
-      const permanent = isPermanentFailure(message);
+  // One read decides whether this run may spend anything at all. The row is
+  // written by `ice-source-refine` when the whole fallback chain refused, so a
+  // missing table (migration still applying) simply means "not cooling".
+  const cooldown = await loadBatchCooldown(client);
+
+  const batch = await drainIntake(pending, {
+    concurrency: CONCURRENCY,
+    deadline,
+    cooling: Boolean(cooldown),
+    coolingReason: cooldown?.reason,
+    process: async (discovery) => {
       try {
-        if (permanent) {
-          await recordDecision(client, discovery.id, null, 'rejected', `auto: ${message}`);
-          outcomes.push({ id: discovery.id, status: 'rejected', reason: message });
-        } else {
+        return await processCandidate(client, source, discovery, deadline);
+      } catch (error) {
+        const message = shortError(error);
+        const permanent = isPermanentFailure(message);
+        try {
+          if (permanent) {
+            await recordDecision(client, discovery.id, null, 'rejected', `auto: ${message}`);
+            return { id: discovery.id, status: 'rejected', reason: message } as IntakeOutcome;
+          }
           const state = await recordAttempt(client, discovery.id, `auto retry: ${message}`);
-          outcomes.push({
+          return {
             id: discovery.id,
             status: state === 'exhausted' ? 'exhausted' : 'retry',
             reason:
               state === 'exhausted'
                 ? `retry limit reached: ${message}`
                 : message,
+          } as IntakeOutcome;
+        } catch (writeError) {
+          errors.push(`decision write: ${shortError(writeError)}`);
+          return { id: discovery.id, status: 'retry', reason: message } as IntakeOutcome;
+        } finally {
+          log('ice_scan_candidate_error', {
+            discoveryId: discovery.id,
+            permanent,
+            error: message,
           });
         }
-      } catch (writeError) {
-        errors.push(`decision write: ${shortError(writeError)}`);
-        outcomes.push({ id: discovery.id, status: 'retry', reason: message });
       }
-      log('ice_scan_candidate_error', {
-        discoveryId: discovery.id,
-        permanent,
-        error: message,
-      });
-    }
+    },
   });
 
-  const decided = outcomes.filter((outcome) =>
-    ['report', 'duplicate', 'rejected', 'exhausted'].includes(outcome.status),
-  ).length;
-  const aiOutages = outcomes.filter((outcome) => outcome.aiUnavailable).length;
-  const aiFatal = outcomes.length > 0 && decided === 0 && aiOutages === outcomes.length;
-  if (aiFatal) errors.push('AI screen unavailable for the entire batch');
+  const counts = summarizeIntake(batch.outcomes, {
+    throttled: batch.throttled,
+    throttleReason: cooldown?.reason,
+  });
+  if (counts.fatal) errors.push(counts.fatal);
 
   const summary = {
-    processed: outcomes.filter((outcome) => outcome.status !== 'deferred').length,
-    reports: outcomes.filter((outcome) => outcome.status === 'report').length,
+    processed: counts.processed,
+    reports: counts.reports,
     publication: PUBLICATION_STATUS,
-    duplicates: outcomes.filter((outcome) => outcome.status === 'duplicate').length,
-    rejected: outcomes.filter((outcome) => outcome.status === 'rejected').length,
-    retried: outcomes.filter((outcome) => outcome.status === 'retry').length,
-    exhausted: outcomes.filter((outcome) => outcome.status === 'exhausted').length,
-    deferred: outcomes.filter((outcome) => outcome.status === 'deferred').length,
-    images: outcomes.reduce((total, outcome) => total + (outcome.images ?? 0), 0),
+    duplicates: counts.duplicates,
+    rejected: counts.rejected,
+    retried: counts.retried,
+    exhausted: counts.exhausted,
+    deferred: counts.deferred,
+    images: counts.images,
     remaining: await countPending(client),
-    fatal: aiFatal ? 'AI screen unavailable for the entire batch' : null,
-    outcomes: outcomes.map((outcome) => ({
+    fatal: counts.fatal,
+    status: counts.status,
+    throttled: counts.throttled,
+    throttleReason: counts.throttleReason,
+    outcomes: batch.outcomes.map((outcome) => ({
       ...outcome,
       reason: outcome.reason.slice(0, 200),
     })),
@@ -854,6 +883,8 @@ async function runIntake(
     deferred: summary.deferred,
     images: summary.images,
     remaining: summary.remaining,
+    status: summary.status,
+    throttled: summary.throttled,
   });
 
   return summary;
@@ -965,15 +996,23 @@ Deno.serve(async (request) => {
       const skippedAll =
         (mode === 'intake' || Boolean(discovery.skipped)) &&
         (mode === 'discover' || Boolean(intake.skipped));
+      const intakeStatus = typeof intake.status === 'string' ? intake.status : '';
+      // `deferred` is a completed run that did no screening on purpose. It is
+      // only the run's headline when nothing else happened; a run that also
+      // discovered or queued material is `degraded`, because it did work.
       const status = !result.ok
         ? 'failed'
         : skippedAll
           ? 'skipped'
-          : errors.length === 0
-            ? 'ok'
-            : found + queued + processed + reports > 0
+          : intakeStatus === 'deferred' && found + queued === 0
+            ? 'deferred'
+            : intakeStatus === 'deferred' || intakeStatus === 'degraded'
               ? 'degraded'
-              : 'failed';
+              : errors.length === 0
+                ? 'ok'
+                : found + queued + processed + reports > 0
+                  ? 'degraded'
+                  : 'failed';
       const phaseErrors = [
         ...(Array.isArray(discovery.errors) ? discovery.errors : []),
         ...(Array.isArray(intake.errors) ? intake.errors : []),
@@ -981,9 +1020,7 @@ Deno.serve(async (request) => {
         .map((value) => String(value).slice(0, 300))
         .slice(0, 20);
 
-      const finished = await client
-        .from('ice_scan_runs')
-        .update({
+      const runUpdate = {
           status,
           finished_at: new Date().toISOString(),
           duration_ms: Date.now() - startedAt,
@@ -1008,10 +1045,29 @@ Deno.serve(async (request) => {
             publication: PUBLICATION_STATUS,
             exhausted: Number(intake.exhausted ?? 0),
             deferred: Number(intake.deferred ?? 0),
+            throttled: intake.throttled === true,
+            throttleReason:
+              typeof intake.throttleReason === 'string' && intake.throttleReason
+                ? intake.throttleReason.slice(0, 300)
+                : null,
+            intakeStatus: intakeStatus || null,
             skipped: [discovery.skipped, intake.skipped].filter(Boolean),
           },
-        })
+      };
+      let finished = await client
+        .from('ice_scan_runs')
+        .update(runUpdate)
         .eq('id', runId);
+      // `deferred` arrives with the cooldown migration. The functions job and
+      // the migration job run in parallel, so a run can land in the few seconds
+      // between them; record it as `degraded` rather than lose the row to the
+      // old check constraint.
+      if (finished.error && status === 'deferred') {
+        finished = await client
+          .from('ice_scan_runs')
+          .update({ ...runUpdate, status: 'degraded' })
+          .eq('id', runId);
+      }
       if (finished.error) {
         log('ice_scan_run_update_failed', { runId, error: finished.error.message });
       }

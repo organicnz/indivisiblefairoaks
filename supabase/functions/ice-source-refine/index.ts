@@ -18,6 +18,12 @@ import {
   type RefineResult,
 } from './logic.ts'
 import { readTextBody, RequestBodyTooLargeError } from '../_shared/request-body.ts'
+import {
+  cooldownActive,
+  describeProviderCooldowns,
+  type ProviderCooldown,
+} from '../_shared/ice-provider-cooldown.ts'
+import { runProviderChain, type RefineProvider } from '../_shared/ice-refine-attempts.ts'
 
 const APP_URL = Deno.env.get('APP_URL') ?? 'https://indivisiblefairoaks.org'
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
@@ -119,48 +125,89 @@ async function checkRateLimit(client: AnyClient, ip: string): Promise<boolean> {
   return (count ?? 0) <= RATE_MAX
 }
 
-async function callProvider(
-  apiKey: string,
-  endpoint: string,
-  model: string,
-  messages: ReturnType<typeof buildMessages>,
-  zai: boolean
-): Promise<string> {
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${apiKey}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      temperature: 0,
-      max_tokens: 4_096,
-      stream: false,
-      ...(zai ? { thinking: { type: 'disabled' } } : {}),
-    }),
-    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
-  })
-  if (!response.ok) throw new Error(`provider-${response.status}`)
+/**
+ * Provider cooldowns for one request.
+ *
+ * Loaded before the first provider call and mutated as calls fail or succeed.
+ * The map is per-request on purpose: two chunks inside one refine call must see
+ * each other's 429 immediately, while the next cron tick reads the same facts
+ * from `ice_provider_cooldowns` instead of a process-local cache that a cold
+ * isolate would lose.
+ */
+type CooldownState = {
+  client: AnyClient
+  rows: Map<string, ProviderCooldown>
+}
 
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: unknown } }>
+async function loadCooldowns(client: AnyClient): Promise<CooldownState> {
+  const state: CooldownState = { client, rows: new Map() }
+  const { data, error } = await client
+    .from('ice_provider_cooldowns')
+    .select('provider, failures, kind, reason, until')
+    .gt('until', new Date().toISOString())
+  if (error) {
+    // Fail open: a missing table (migration not yet applied) or a read blip
+    // must not stop the screen. The worst case is the old behaviour.
+    console.error('[ice-source-refine] cooldown read failed', error.message)
+    return state
   }
-  const content = data.choices?.[0]?.message?.content
-  if (typeof content !== 'string' || !content.trim()) throw new Error('empty-provider-response')
-  return content.trim()
+  for (const row of (data ?? []) as ProviderCooldown[]) {
+    if (row?.provider) state.rows.set(row.provider, row)
+  }
+  return state
 }
 
-type Provider = {
-  name: string
-  key: string
-  endpoint: string
-  model: string
-  zai: boolean
+async function persistCooldown(state: CooldownState, row: ProviderCooldown) {
+  state.rows.set(row.provider, row)
+  const { error } = await state.client.from('ice_provider_cooldowns').upsert(
+    {
+      provider: row.provider,
+      failures: row.failures,
+      kind: row.kind,
+      reason: row.reason,
+      until: row.until,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'provider' }
+  )
+  if (error) console.error('[ice-source-refine] cooldown write failed', error.message)
 }
 
-function configuredProviders(): Provider[] {
+/** A success anywhere in the chain retires both that provider and the batch gate. */
+async function clearCooldown(state: CooldownState, provider: string) {
+  state.rows.delete(provider)
+  state.rows.delete('all')
+  const { error } = await state.client
+    .from('ice_provider_cooldowns')
+    .delete()
+    .in('provider', [provider, 'all'])
+  if (error) console.error('[ice-source-refine] cooldown clear failed', error.message)
+}
+
+/**
+ * The batch gate is derived, not counted: `all` is exactly the latest expiry
+ * among the providers that are still cooling, so it cannot drift past a
+ * provider that recovered and it cannot outlive the longest real cooldown.
+ */
+async function recordBatchCooldown(state: CooldownState) {
+  const now = Date.now()
+  const active = [...state.rows.values()].filter(
+    (row) => row.provider !== 'all' && cooldownActive(row, now)
+  )
+  if (active.length === 0) return
+  const latest = active.reduce((left, right) =>
+    Date.parse(left.until) >= Date.parse(right.until) ? left : right
+  )
+  await persistCooldown(state, {
+    provider: 'all',
+    failures: Math.max(...active.map((row) => row.failures)),
+    kind: active.some((row) => row.kind === 'quota') ? 'quota' : latest.kind,
+    reason: describeProviderCooldowns(active, now).slice(0, 300),
+    until: latest.until,
+  })
+}
+
+function configuredProviders(): RefineProvider[] {
   return [
     {
       name: 'primary',
@@ -185,29 +232,31 @@ async function callWithFallback<T>(
   // One entry per provider attempt. The caller has to tell a quota rejection
   // from a timeout from an unparseable reply; all three used to become the
   // same sentence, which left a standing outage with nothing to act on.
-  attempts: string[] = []
+  attempts: string[],
+  cooldowns: CooldownState
 ): Promise<T | null> {
-  for (const provider of configuredProviders()) {
-    try {
-      const parsed = parse(
-        await callProvider(
-          provider.key,
-          provider.endpoint,
-          provider.model,
-          messages,
-          provider.zai
-        )
+  const result = await runProviderChain({
+    messages,
+    parse,
+    providers: configuredProviders(),
+    cooldowns: [...cooldowns.rows.values()],
+    timeoutMs: PROVIDER_TIMEOUT_MS,
+    onThrottle: async (provider, throttle, cooldown) => {
+      console.error(
+        `[ice-source-refine] ${provider.name} provider throttled`,
+        `provider-${throttle.status}`,
+        cooldown.kind,
+        cooldown.reason
       )
-      if (parsed) return parsed
-      attempts.push(`${provider.name}: unusable response`)
-      console.error(`[ice-source-refine] ${provider.name} provider returned an unusable response`)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'unknown-error'
-      attempts.push(`${provider.name}: ${message}`)
-      console.error(`[ice-source-refine] ${provider.name} provider failed`, message)
-    }
-  }
-  return null
+      await persistCooldown(cooldowns, cooldown)
+    },
+    onSuccess: async (provider) => {
+      await clearCooldown(cooldowns, provider.name)
+    },
+  })
+  attempts.push(...result.attempts)
+  if (result.throttled) await recordBatchCooldown(cooldowns)
+  return result.value
 }
 
 async function mapWithConcurrency<T, R>(
@@ -234,16 +283,22 @@ async function mapWithConcurrency<T, R>(
 
 async function refineSingle(
   input: RefineInput,
-  attempts: string[]
+  attempts: string[],
+  cooldowns: CooldownState
 ): Promise<RefineResult | null> {
   return callWithFallback(
     buildMessages(input),
     (raw) => parseRefineResponse(raw, input.text, input.mode ?? 'clean', input.sourceTitle),
-    attempts
+    attempts,
+    cooldowns
   )
 }
 
-async function refineChunked(input: RefineInput, attempts: string[]): Promise<RefineResult | null> {
+async function refineChunked(
+  input: RefineInput,
+  attempts: string[],
+  cooldowns: CooldownState
+): Promise<RefineResult | null> {
   const mode = input.mode ?? 'clean'
   const chunks = chunkSourceText(input.text, {
     overlap: mode === 'clean' ? 0 : CHUNK_OVERLAP_CHARS,
@@ -259,9 +314,10 @@ async function refineChunked(input: RefineInput, attempts: string[]): Promise<Re
       (chunk) =>
         callWithFallback(
           buildMessages({ ...input, text: chunk, mode: 'clean' }),
-          (raw) => parseRefineResponse(raw, chunk, 'clean'),
-          attempts
-        )
+                      (raw) => parseRefineResponse(raw, chunk, 'clean'),
+            attempts,
+            cooldowns
+          )
     )
     // A single failed chunk means the endpoint did not read the whole page.
     // Fail instead of caching a clean extract that silently lost its tail.
@@ -284,7 +340,8 @@ async function refineChunked(input: RefineInput, attempts: string[]): Promise<Re
         // The title is part of the prompt context, so a date or count repeated
         // from it is grounded even when that exact text is not in this chunk.
         (raw) => parseChunkNotes(raw, `${input.sourceTitle ?? ''}\n${chunk}`),
-        attempts
+        attempts,
+        cooldowns
       )
   )
   // Do not synthesize from a partial set of chunks. A summary that silently
@@ -299,19 +356,21 @@ async function refineChunked(input: RefineInput, attempts: string[]): Promise<Re
   return callWithFallback(
     buildSynthesisMessages(input, reportNotes),
     (raw) => parseRefineResponse(raw, input.text, 'refine', input.sourceTitle),
-    attempts
+    attempts,
+    cooldowns
   )
 }
 
 async function refine(
   input: RefineInput,
-  attempts: string[]
+  attempts: string[],
+  cooldowns: CooldownState
 ): Promise<{ text: string; isReport: boolean; mode: RefineMode } | null> {
   const mode = input.mode ?? 'clean'
   const result =
     input.text.length <= SINGLE_CALL_CHARS
-      ? await refineSingle(input, attempts)
-      : await refineChunked(input, attempts)
+      ? await refineSingle(input, attempts, cooldowns)
+      : await refineChunked(input, attempts, cooldowns)
   return result ? { ...result, mode } : null
 }
 
@@ -363,7 +422,8 @@ Deno.serve(async (request) => {
   }
 
   const attempts: string[] = []
-  const result = await refine(input, attempts)
+  const cooldowns = await loadCooldowns(client)
+  const result = await refine(input, attempts, cooldowns)
   if (!result) {
     // The caller is the scanner, already authenticated as the service role, so
     // the provider attempt list is not a public disclosure — and without it a

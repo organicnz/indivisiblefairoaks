@@ -214,6 +214,13 @@ if (trigger) {
     if (triggerResult?.discovery?.skipped) {
       warnings.push(`discovery skipped: ${triggerResult.discovery.skipped}`);
     }
+    if (triggerResult?.intake?.status === 'deferred') {
+      warnings.push(
+        `scan trigger deferred the intake: ${
+          triggerResult.intake.throttleReason ?? 'AI providers are rate-limited'
+        }`
+      );
+    }
   } catch (error) {
     // A failed trigger must not blind the watchdog to crawl staleness. The
     // message already names the status and every reason the body gave.
@@ -250,6 +257,26 @@ try {
 
 if (!edgeReadFailed && !health) {
   failures.push('ice_scan_health returned no row (migration missing?)');
+}
+
+// A cooldown is not a failure. The scheduler is running and the intake is
+// deliberately spending nothing, so this is a warning with the expiry in it —
+// the owner action is "wait, or raise the provider's quota". It is still
+// reported: silence would make a deferred pipeline look like a healthy one.
+const providerCooldowns = Array.isArray(health?.provider_cooldowns)
+  ? health.provider_cooldowns
+  : [];
+const throttleUntil = health?.provider_throttled_until ?? null;
+const throttleUntilMs = throttleUntil ? Date.parse(throttleUntil) : Number.NaN;
+const throttleActive = !Number.isNaN(throttleUntilMs) && throttleUntilMs > Date.now();
+if (throttleActive) {
+  warnings.push(
+    `AI providers are rate-limited until ${throttleUntil} (${
+      health?.provider_throttle_kind ?? 'rate-limit'
+    }): ${
+      health?.provider_throttle_reason ?? 'no provider detail'
+    }; candidates are kept and the pipeline resumes automatically`
+  );
 }
 
 // Candidates whose automatic retry budget is spent. They are not failures — the
@@ -394,6 +421,12 @@ if (jsonOutput) {
         cron,
         runs,
         exhaustedDiscoveries,
+        providers: {
+          throttledUntil: throttleActive ? throttleUntil : null,
+          kind: health?.provider_throttle_kind ?? null,
+          reason: health?.provider_throttle_reason ?? null,
+          cooldowns: providerCooldowns,
+        },
         trigger: triggerResult,
         triggerFailure,
         crawl: {
@@ -438,6 +471,13 @@ if (jsonOutput) {
   );
   console.log(`  discovery runs       : ${formatAgeMinutes(lastDiscoveryAge)}`);
   console.log(`  intake               : ${formatAgeMinutes(lastIntakeAge)}`);
+  console.log(
+    `  AI providers        : ${
+      throttleActive
+        ? `throttled until ${throttleUntil} (${health?.provider_throttle_kind ?? 'rate-limit'})`
+        : 'available'
+    }`
+  );
   console.log(`  pending discoveries : ${health?.pending_discoveries ?? '?'}`);
   console.log(`  exhausted candidates: ${exhaustedDiscoveries ?? '?'}`);
   console.log(`  unconfirmed reports : ${health?.unconfirmed_reports ?? '?'}`);

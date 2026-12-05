@@ -96,6 +96,7 @@ export async function GET() {
         sourceCrawl: crawlHealth.sourceCrawl,
         discovery: crawlHealth.discovery,
         alerts: crawlHealth.alerts,
+        providers: crawlHealth.providers,
         checkedAt: crawlHealth.checkedAt,
       },
     },
