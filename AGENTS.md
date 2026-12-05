@@ -1520,7 +1520,10 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   a `run:` block is the defect it exists to catch: pass values through `env:`
   and expand `$NAME`, never splice `${{ … }}` into shell source. Deliberate
   triggers and checkouts are suppressed inline with a reason, on the exact
-  construct. See [`docs/workflow-security.md`](./docs/workflow-security.md).
+  construct. Both workflow security gates use
+  `scripts/pinned-release-binary.mjs` for the download, digest and extraction
+  rule; the pins stay in each gate. See
+  [`docs/workflow-security.md`](./docs/workflow-security.md).
 - **A workflow must resolve, not just parse.** `bun scripts/check-actions-semantics.mjs`
   runs actionlint 1.7.12 over `.github/workflows` in `Lint & Types`, from a
   digest-pinned release with shellcheck disabled. It catches the errors the

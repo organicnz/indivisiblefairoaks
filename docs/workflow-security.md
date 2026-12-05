@@ -49,6 +49,15 @@ version string would otherwise let the gate report a clean audit it never ran.
 The download itself is bounded at 30 seconds and retried three times; a
 persistent failure still fails the step.
 
+Both workflow security gates obtain their analyser through
+`scripts/pinned-release-binary.mjs`. That helper owns platform selection, the
+cache, digest verification, extraction and the version probe; each gate still
+owns its version, asset names and per-platform digests, so a pin bump is
+reviewed beside the rules it affects. The helper's fail-closed paths — unknown
+platform, missing or malformed digest, and a downloaded archive whose bytes do
+not match the pin — are exercised by
+`scripts/__tests__/pinned-release-binary.test.mjs`.
+
 The `Change scope` job treats `scripts/` as runtime, so a change to this gate
 runs the job that exercises it. `ci-gate-wiring.test.ts` pins that contract.
 
@@ -67,11 +76,11 @@ GitHub then rejects the workflow only when it is triggered, which is worst for
 the scheduled and ops workflows that nobody watches.
 
 `scripts/check-actions-semantics.mjs` runs [actionlint](https://github.com/rhysd/actionlint)
-`1.7.12` over every workflow in `Lint & Types`. It follows the zizmor
-provisioning rule exactly: a pinned version, a SHA-256 for each of the four
-platform archives recorded in the script, a fresh extraction per run, and a
-fetch or digest mismatch that fails rather than skips. It is not a marketplace
-action, so a fork PR runs it without a token.
+`1.7.12` over every workflow in `Lint & Types`. It uses the same shared
+provisioner, with its own pinned version and four platform digests recorded in
+the gate: a fresh extraction per run, and a fetch or digest mismatch that fails
+rather than skips. It is not a marketplace action, so a fork PR runs it without
+a token.
 
 The gate runs twice in CI: once over the real workflows, and once with
 `--self-test` against a deliberately broken fixture that names a missing job,
@@ -146,8 +155,11 @@ question.
 1. Pick the release and download all four archives:
    `zizmor-{aarch64,x86_64}-{apple-darwin,unknown-linux-gnu}.tar.gz` from
    `https://github.com/zizmorcore/zizmor/releases`.
-2. `shasum -a 256` each one and replace `ZIZMOR_VERSION`, the four asset names
-   and the four `sha256` values in `scripts/check-workflows-security.mjs`.
+2. `shasum -a 256` each one and replace `ZIZMOR_VERSION`, the four literal
+   zizmor asset names and the four `sha256` values in
+   `scripts/check-workflows-security.mjs`. Only
+   that pin data changes; the download, cache, digest and extraction mechanism
+   lives in `scripts/pinned-release-binary.mjs` and is shared with actionlint.
 3. Run `bun run check:workflows` locally. A new rule will show up as a new
    finding; fix it or suppress it with a reason before shipping the bump.
 4. Push and confirm the `Lint & Types` step passes on the runner. The runner is

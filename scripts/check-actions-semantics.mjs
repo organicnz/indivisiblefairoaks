@@ -21,9 +21,10 @@
  * environment-dependent gate this repository keeps removing.
  *
  * The binary is downloaded from actionlint's own GitHub release and checked
- * against a SHA-256 pinned here, so the gate needs no Python toolchain, no
- * container and no third-party action. Bumping `ACTIONLINT_VERSION` means
- * replacing all four digests in the same commit.
+ * against a SHA-256 pinned here by the shared `pinned-release-binary.mjs`
+ * provisioner, so the gate needs no Python toolchain, no container and no
+ * third-party action. Bumping `ACTIONLINT_VERSION` means replacing all four
+ * digests in the same commit.
  *
  * Only an executable extracted from the digest-verified archive **in this run**
  * is executed. The tarball may be cached and is re-hashed on every use, but the
@@ -43,21 +44,20 @@
  *   bun scripts/check-actions-semantics.mjs path/to/workflow-dir   # test fixture
  */
 
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+
+import { provisionPinnedBinary, resolvePinnedRelease } from './pinned-release-binary.mjs';
 
 const ACTIONLINT_VERSION = '1.7.12';
 const RELEASE_BASE = `https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}`;
-const DOWNLOAD_TIMEOUT_MS = 30_000;
-const DOWNLOAD_ATTEMPTS = 3;
 
 /**
  * Release assets and their SHA-256. actionlint publishes a checksum file with
  * its release, but the digest still lives here: the gate must verify against a
  * value reviewed in this repository, not one fetched beside the artifact.
  */
-const ASSETS = {
+const ASSET_SUFFIXES = {
   'darwin-arm64': {
     suffix: 'darwin_arm64',
     sha256: 'aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f',
@@ -76,20 +76,28 @@ const ASSETS = {
   },
 };
 
+const ASSETS = Object.fromEntries(
+  Object.entries(ASSET_SUFFIXES).map(([name, { suffix, sha256 }]) => [
+    name,
+    { asset: `actionlint_${ACTIONLINT_VERSION}_${suffix}.tar.gz`, sha256 },
+  ])
+);
+
 const platform = `${process.platform}-${process.arch}`;
-const release = ASSETS[platform];
-if (!release) {
-  console.error(
-    `✖  No actionlint ${ACTIONLINT_VERSION} release for ${platform}. ` +
-      'Supported: darwin-arm64, darwin-x64, linux-arm64, linux-x64.'
-  );
+let release;
+try {
+  release = resolvePinnedRelease({
+    tool: 'actionlint',
+    version: ACTIONLINT_VERSION,
+    assets: ASSETS,
+    platform,
+  });
+} catch (error) {
+  console.error(`✖  ${error instanceof Error ? error.message : error}`);
   process.exit(1);
 }
 
-const asset = `actionlint_${ACTIONLINT_VERSION}_${release.suffix}.tar.gz`;
 const repoRoot = join(import.meta.dir, '..');
-const tarballDir = join(tmpdir(), 'actionlint', ACTIONLINT_VERSION);
-const tarballPath = join(tarballDir, asset);
 const args = process.argv.slice(2);
 const selfTest = args.includes('--self-test');
 const requestedDir = args.find((arg) => !arg.startsWith('--'));
@@ -121,88 +129,6 @@ function assertNoConfig() {
   }
 }
 
-async function sha256(path) {
-  const hasher = new Bun.CryptoHasher('sha256');
-  hasher.update(await Bun.file(path).arrayBuffer());
-  return hasher.digest('hex');
-}
-
-async function download() {
-  const url = `${RELEASE_BASE}/${asset}`;
-  for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
-    const partial = `${tarballPath}.part`;
-    try {
-      console.log(
-        `↓  actionlint ${ACTIONLINT_VERSION} (${asset}, attempt ${attempt}/${DOWNLOAD_ATTEMPTS})`
-      );
-      const response = await fetch(url, {
-        redirect: 'follow',
-        signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      await Bun.write(partial, response);
-      renameSync(partial, tarballPath);
-      return;
-    } catch (error) {
-      rmSync(partial, { force: true });
-      if (attempt === DOWNLOAD_ATTEMPTS) throw error;
-      console.log(`… download failed (${error instanceof Error ? error.message : error}); retrying`);
-      await Bun.sleep(attempt * 1000);
-    }
-  }
-}
-
-async function ensureTarball() {
-  mkdirSync(tarballDir, { recursive: true });
-  if (existsSync(tarballPath) && (await sha256(tarballPath)) === release.sha256) {
-    return tarballPath;
-  }
-  // A cached archive that does not match the pin is deleted, not used. The
-  // next download is verified again before anything is extracted from it.
-  rmSync(tarballPath, { force: true });
-  await download();
-
-  const digest = await sha256(tarballPath);
-  if (digest !== release.sha256) {
-    rmSync(tarballPath, { force: true });
-    throw new Error(
-      `actionlint ${ACTIONLINT_VERSION} archive failed its digest check: ` +
-        `expected ${release.sha256}, got ${digest}. Refusing to run it.`
-    );
-  }
-  return tarballPath;
-}
-
-function extract(runRoot) {
-  const result = Bun.spawnSync({
-    cmd: ['tar', '-xzf', tarballPath, '-C', runRoot],
-    stdout: 'inherit',
-    stderr: 'inherit',
-  });
-  if (result.exitCode !== 0) {
-    throw new Error(`tar -xzf ${tarballPath} exited ${result.exitCode}`);
-  }
-  const binary = join(runRoot, 'actionlint');
-  if (!existsSync(binary)) {
-    throw new Error(`The ${asset} archive did not contain an actionlint binary.`);
-  }
-  chmodSync(binary, 0o755);
-
-  const probe = Bun.spawnSync({
-    cmd: [binary, '-version'],
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
-  const version =
-    probe.exitCode === 0 ? (probe.stdout.toString().split('\n')[0] ?? '').trim() : null;
-  if (version !== ACTIONLINT_VERSION) {
-    throw new Error(
-      `Expected actionlint ${ACTIONLINT_VERSION}, but the binary reports ${version ?? 'nothing'}.`
-    );
-  }
-  return binary;
-}
-
 async function workflowPaths() {
   const files = [];
   for await (const file of new Bun.Glob('*.{yml,yaml}').scan({ cwd: workflowDir })) {
@@ -232,19 +158,26 @@ if (!selfTest) {
   }
 }
 
-let runRoot;
-let binary;
+let provisioned;
 try {
-  await ensureTarball();
-  runRoot = mkdtempSync(join(tmpdir(), 'actionlint-run-'));
-  binary = extract(runRoot);
+  provisioned = await provisionPinnedBinary({
+    tool: 'actionlint',
+    version: ACTIONLINT_VERSION,
+    release,
+    platform,
+    releaseBase: RELEASE_BASE,
+    binaryName: 'actionlint',
+    probeArgs: ['-version'],
+    parseVersion: (output) => (output.split('\n')[0] ?? '').trim(),
+    expectedVersion: ACTIONLINT_VERSION,
+  });
 } catch (error) {
-  if (runRoot) rmSync(runRoot, { recursive: true, force: true });
   console.error(
     `✖  Could not provision actionlint: ${error instanceof Error ? error.message : error}`
   );
   process.exit(1);
 }
+const { binary, runRoot } = provisioned;
 
 let exitCode = 1;
 try {
