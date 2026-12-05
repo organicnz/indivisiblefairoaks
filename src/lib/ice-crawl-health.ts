@@ -72,6 +72,7 @@ export type ProviderThrottleRow = {
   kind?: unknown;
   reason?: unknown;
   failures?: unknown;
+  until?: unknown;
 };
 
 /**
@@ -114,33 +115,60 @@ export function providerThrottleAlert(input: {
   throttledUntil?: string | null;
   kind?: string | null;
   reason?: string | null;
+  deferredRuns24h?: number;
   installOnly?: boolean;
   now?: number;
 }): ProviderThrottleAlert {
   const now = input.now ?? Date.now();
-  const until = input.throttledUntil ?? null;
-  const untilMs = until ? Date.parse(until) : Number.NaN;
-  if (!until || Number.isNaN(untilMs) || untilMs <= now) {
-    return { level: 'none', message: '' };
-  }
+  const gateUntil = input.throttledUntil ?? null;
+  const gateMs = gateUntil ? Date.parse(gateUntil) : Number.NaN;
+  const gateActive = Boolean(gateUntil) && !Number.isNaN(gateMs) && gateMs > now;
 
-  const rows = (input.providers ?? []).filter(
-    (row) => row && typeof row.provider === 'string' && row.provider !== 'all'
-  );
+  // The view only returns active rows, but a caller in a test may hand over a
+  // stale one. An unreadable `until` is treated as active: the row exists.
+  const rows = (input.providers ?? []).filter((row) => {
+    if (!row || typeof row.provider !== 'string' || row.provider === 'all') return false;
+    const until = typeof row.until === 'string' ? Date.parse(row.until) : Number.NaN;
+    return Number.isNaN(until) || until > now;
+  });
+
+  if (!gateActive && rows.length === 0) return { level: 'none', message: '' };
+
   const quota = input.kind === 'quota' || rows.some((row) => row.kind === 'quota');
   const failures = Math.max(
     0,
     ...rows.map((row) => (typeof row.failures === 'number' ? row.failures : 0))
   );
   const persistent = failures >= 3;
-  const level: ProviderThrottleAlert['level'] =
-    !input.installOnly && (quota || persistent) ? 'failure' : 'warning';
-
+  const deferred = Math.max(0, Math.floor(input.deferredRuns24h ?? 0));
+  const suffix = deferred > 0 ? ` ${deferred} deferred run(s) in the last 24 hours.` : '';
   const named = rows
-    .map((row) => `${String(row.provider)}: ${sanitizeProviderDetail(String(row.reason ?? ''))}`)
+    .map(
+      (row) =>
+        `${String(row.provider)} until ${String(row.until ?? 'unknown')}: ${sanitizeProviderDetail(
+          String(row.reason ?? '')
+        )}`
+    )
     .filter((line) => !line.endsWith(': '))
     .join('; ');
   const detail = named || sanitizeProviderDetail(input.reason ?? '') || 'no provider detail';
+
+  // A provider cooling while another serves is not a deferred pipeline: the
+  // batch gate is open, so this never marks the crawl degraded and never fails
+  // the watchdog. It is still reported, because an empty provider balance is
+  // the account block the operator has to act on even while the fallback works.
+  if (!gateActive) {
+    const action = quota
+      ? 'recharge the provider account or raise its plan'
+      : 'no action needed; the provider retries when its window clears';
+    return {
+      level: 'warning',
+      message: `AI provider cooling while another serves — ${detail}. The intake is not deferred; ${action}.${suffix}`,
+    };
+  }
+
+  const level: ProviderThrottleAlert['level'] =
+    !input.installOnly && (quota || persistent) ? 'failure' : 'warning';
   const action = quota
     ? 'recharge the provider account or raise its plan'
     : persistent
@@ -149,7 +177,7 @@ export function providerThrottleAlert(input: {
 
   return {
     level,
-    message: `AI providers are throttled until ${until}: ${detail} — ${action}; candidates are kept and the intake resumes automatically.`,
+    message: `AI providers are throttled until ${gateUntil}: ${detail} — ${action}; candidates are kept and the intake resumes automatically.${suffix}`,
   };
 }
 

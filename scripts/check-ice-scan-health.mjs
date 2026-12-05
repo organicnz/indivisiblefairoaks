@@ -276,6 +276,7 @@ const throttleAlert = providerThrottleAlert({
   throttledUntil: throttleUntil,
   kind: health?.provider_throttle_kind ?? null,
   reason: health?.provider_throttle_reason ?? null,
+  deferredRuns24h: Number(health?.deferred_runs_24h ?? 0),
   installOnly,
 });
 if (throttleAlert.level === 'failure') failures.push(throttleAlert.message);
@@ -477,7 +478,9 @@ if (jsonOutput) {
     `  AI providers        : ${
       throttleActive
         ? `throttled until ${throttleUntil} (${health?.provider_throttle_kind ?? 'rate-limit'})`
-        : 'available'
+        : providerCooldowns.length > 0
+          ? `partly throttled (${providerCooldowns.map((row) => row.provider).join(', ')}); another provider is serving`
+          : 'available'
     }`
   );
   console.log(`  pending discoveries : ${health?.pending_discoveries ?? '?'}`);

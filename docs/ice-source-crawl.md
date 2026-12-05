@@ -333,18 +333,25 @@ scheduler is running, and the throttle is a separate fact. Both views expose
 `provider_throttled_until`, `provider_throttle_kind` (`rate-limit` or `quota`)
 and `provider_throttle_reason`; `ice_scan_health` also lists the active rows in
 `provider_cooldowns` and counts `deferred_runs_24h`. `/api/health` reports the
-same fields under `crawl.providers`, and `crawl.status` is `degraded` while a
-cooldown is active — fresh scheduler, deferred screen, not `ok` and not
-`stale`.
+same fields under `crawl.providers`, and `crawl.status` is `degraded` while the
+batch gate is closed — fresh scheduler, deferred screen, not `ok` and not
+`stale`. The gate is the `all` row; `provider_throttled_*` is read from it, not
+from the slowest provider, so a fallback that recovered and is producing
+reports does not leave the pipeline reporting degraded. The per-provider rows
+stay in `ice_scan_health.provider_cooldowns`, which is how a blocked primary
+with a working fallback is still reported.
 
 The watchdog's severity is a tested helper, not an inline condition. A brief
 rate window is a warning (the pipeline resumes by itself); a spent quota, or a
 third consecutive refusal, is a failure that opens the durable issue with the
-owner action. `--install-only` reports either as a warning and exits 0: that
-job verifies the schedule, and a provider quota must not block migrations
-behind it. Provider bodies are sanitized before they reach the issue — the
-organization id Groq names is replaced — while the full text stays in the
-service-only table.
+owner action. A provider cooling while another serves is always a warning,
+never a failure and never `degraded`: the intake is working, but the blocked
+account stays visible. `--install-only` reports every level as a warning and
+exits 0: that job verifies the schedule, and a provider quota must not block
+migrations behind it. Provider bodies are sanitized before they reach the
+issue — the organization id Groq names is replaced — while the full text stays
+in the service-only table, and the line includes `deferred_runs_24h` so a
+long-running deferral has a count attached.
 
 **Pacing or a hard block?** The two are different rows on purpose. A 429 whose
 body is a request window is `rate-limit` and clears on its own. A 429 whose

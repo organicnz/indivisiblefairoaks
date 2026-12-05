@@ -181,6 +181,7 @@ describe('providerThrottleAlert', () => {
     provider: 'primary',
     kind: 'quota',
     failures: 1,
+    until,
     reason:
       'provider-429 quota: {"error":{"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}}',
   };
@@ -188,6 +189,7 @@ describe('providerThrottleAlert', () => {
     provider: 'fallback',
     kind: 'rate-limit',
     failures,
+    until,
     reason: 'provider-429 rate-limit: Rate limit reached for org_01jac55q1ve71b132nyec5t0gg',
   });
 
@@ -236,15 +238,30 @@ describe('providerThrottleAlert', () => {
     expect(alert.level).toBe('warning');
   });
 
-  it('is silent when the cooldown has expired or was never set', () => {
+  it('is silent when neither the gate nor a provider is cooling', () => {
+    expect(providerThrottleAlert({ providers: [], throttledUntil: null }).level).toBe('none');
     expect(
       providerThrottleAlert({
-        providers: [quota],
+        providers: [{ ...quota, until: new Date(Date.now() - 1_000).toISOString() }],
         throttledUntil: until,
         now: Date.now() + 11 * 60_000,
       }).level
     ).toBe('none');
-    expect(providerThrottleAlert({ providers: [quota], throttledUntil: null }).level).toBe('none');
+  });
+
+  it('warns, never fails, when one provider is blocked but another serves', () => {
+    const alert = providerThrottleAlert({
+      providers: [quota],
+      throttledUntil: null,
+      kind: null,
+      deferredRuns24h: 7,
+    });
+
+    expect(alert.level).toBe('warning');
+    expect(alert.message).toContain('another serves');
+    expect(alert.message).toContain('The intake is not deferred');
+    expect(alert.message).toContain('recharge the provider account');
+    expect(alert.message).toContain('7 deferred run(s)');
   });
 
   it('drops the provider organization id from the detail', () => {
