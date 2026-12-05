@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -96,6 +96,50 @@ describe('provisionPinnedBinary', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(existsSync(join(cacheRoot, TOOL, VERSION, ASSET))).toBe(false);
     expect(existsSync(join(cacheRoot, TOOL, VERSION, `${ASSET}.part`))).toBe(false);
+  });
+
+  it('rejects a caller-supplied release entry without a valid digest', async () => {
+    const fetchImpl = vi.fn();
+
+    await expect(
+      provisionPinnedBinary({
+        tool: TOOL,
+        version: VERSION,
+        release: { asset: ASSET },
+        platform: 'linux-x64',
+        cacheRoot: temporaryDirectory('pinned-release-'),
+        releaseBase: 'https://example.invalid/releases',
+        binaryName: 'fixturetool',
+        fetchImpl,
+      })
+    ).rejects.toThrow(/No valid SHA-256 pin/);
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('discards a tampered cached archive before failing closed', async () => {
+    const cacheRoot = temporaryDirectory('pinned-release-');
+    const cached = join(cacheRoot, TOOL, VERSION, ASSET);
+    mkdirSync(join(cacheRoot, TOOL, VERSION), { recursive: true });
+    writeFileSync(cached, 'tampered cache entry');
+    const fetchImpl = vi.fn(async () => new Response('not the pinned archive'));
+
+    await expect(
+      provisionPinnedBinary({
+        tool: TOOL,
+        version: VERSION,
+        assets: { 'linux-x64': { asset: ASSET, sha256: '0'.repeat(64) } },
+        platform: 'linux-x64',
+        cacheRoot,
+        releaseBase: 'https://example.invalid/releases',
+        binaryName: 'fixturetool',
+        fetchImpl,
+      })
+    ).rejects.toThrow(/archive failed its digest check/);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(existsSync(cached)).toBe(false);
+    expect(existsSync(`${cached}.part`)).toBe(false);
   });
 
   it('rejects an unknown platform before making a network request', async () => {

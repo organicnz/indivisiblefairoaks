@@ -94,7 +94,6 @@ async function verifyArchive({ tool, version, archivePath, expectedSha256 }) {
         `expected ${expectedSha256}, got ${digest}. Refusing to run it.`
     );
   }
-  return digest;
 }
 
 async function downloadArchive({ tool, version, asset, url, archivePath, fetchImpl }) {
