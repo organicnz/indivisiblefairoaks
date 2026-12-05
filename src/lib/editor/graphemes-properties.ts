@@ -1,19 +1,11 @@
 /**
  * Unicode 18.0 grapheme cluster properties, in one place.
  *
- * Every table the no-segmenter fallback needs lives here: `Extend` and the
- * code points the runtime's property data predates, `SpacingMark` and its
- * corrections, `Prepend`, `Control` and its reserved ranges, the three `InCB`
- * classes GB9c is defined over, and the Hangul jamo ranges. `graphemes.ts`
- * owns the segmentation algorithm and imports these predicates; it holds no
- * property data.
- *
- * The conformance suite compares the seven classes with the official
- * `GraphemeBreakTest` annotations and with a snapshot generated from
- * `GraphemeBreakProperty.txt` and `DerivedCoreProperties.txt` (see
- * `__tests__/fixtures/README.md`), so a drifted table fails the suite rather
- * than changing segmentation quietly. The Hangul, regional-indicator and
- * pictographic classifications are exercised through the segmentation suite.
+ * The tables, the classifiers over them, the `InCB` rules and the Hangul jamo
+ * ranges. `graphemes.ts` owns the segmentation algorithm and imports these;
+ * it holds no property data. The conformance guards compare the seven classes
+ * with the official fixture and a generated snapshot (see
+ * `__tests__/fixtures/README.md`).
  *
  * Keep this module pure: no DOM, React, or environment variables.
  */
@@ -243,6 +235,19 @@ const MC_NOT_SPACING_MARK: ReadonlyArray<readonly [number, number]> = [
 const SPACING_MARK_LETTERS = new Set([0x0e33, 0x0eb3]);
 
 /**
+ * GCB=Extend (GB9), the class a cluster continues across: `\p{Grapheme_Extend}`
+ * plus the Unicode 18 code points the runtime's property data predates
+ * (`EXTEND_RESERVED`).
+ */
+export function isExtend(value: string): boolean {
+  if (EXTEND.test(value)) return true;
+
+  const codePoint = value.codePointAt(0) as number;
+
+  return EXTEND_RESERVED.some(([start, end]) => codePoint >= start && codePoint <= end);
+}
+
+/**
  * UAX #29 `SpacingMark` (GB9a), exactly.
  *
  * `\p{Mc}` plus the two AM letters, minus the `Other_Grapheme_Extend` code
@@ -258,19 +263,6 @@ export function isSpacingMark(value: string): boolean {
     !isExtend(value) &&
     !MC_NOT_SPACING_MARK.some(([start, end]) => codePoint >= start && codePoint <= end)
   );
-}
-
-/**
- * GCB=Extend (GB9), the class a cluster continues across: `\p{Grapheme_Extend}`
- * plus the Unicode 18 code points the runtime's property data predates
- * (`EXTEND_RESERVED`).
- */
-export function isExtend(value: string): boolean {
-  if (EXTEND.test(value)) return true;
-
-  const codePoint = value.codePointAt(0) as number;
-
-  return EXTEND_RESERVED.some(([start, end]) => codePoint >= start && codePoint <= end);
 }
 
 /**

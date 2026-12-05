@@ -12,8 +12,14 @@
  * in a fixed order, and the input checksums are recorded so a regenerated file
  * either matches the committed one or says exactly why it does not.
  *
+ * The class names and their UCD values come from
+ * `src/lib/editor/grapheme-classes.ts`, the object the conformance guards read,
+ * so the generator and the tests cannot drift.
+ *
  *   bun scripts/generate-grapheme-classes.mjs
  */
+
+import { GRAPHEME_CLASSES } from '../src/lib/editor/grapheme-classes.ts';
 
 const VERSION = '18.0.0';
 const BASE = `https://www.unicode.org/Public/${VERSION}/ucd`;
@@ -79,17 +85,19 @@ const graphemeBreak = fetched.find((source) => source.name === 'GraphemeBreakPro
 const derivedCore = fetched.find((source) => source.name === 'DerivedCoreProperties.txt');
 if (!graphemeBreak || !derivedCore) throw new Error('a source did not resolve');
 
-const classes = {
-  control: parseRanges(graphemeBreak.text, (value) =>
-    ['Control', 'CR', 'LF'].includes(value)
-  ),
-  prepend: parseRanges(graphemeBreak.text, (value) => value === 'Prepend'),
-  extend: parseRanges(graphemeBreak.text, (value) => value === 'Extend'),
-  spacingMark: parseRanges(graphemeBreak.text, (value) => value === 'SpacingMark'),
-  incbConsonant: parseRanges(derivedCore.text, (value) => value === 'InCB; Consonant'),
-  incbLinker: parseRanges(derivedCore.text, (value) => value === 'InCB; Linker'),
-  incbExtend: parseRanges(derivedCore.text, (value) => value === 'InCB; Extend'),
-};
+function rangesFor(definition) {
+  if (definition.source === 'InCB') {
+    return parseRanges(derivedCore.text, (value) =>
+      definition.values.some((expected) => value === `InCB; ${expected}`)
+    );
+  }
+
+  return parseRanges(graphemeBreak.text, (value) => definition.values.includes(value));
+}
+
+const classes = Object.fromEntries(
+  Object.entries(GRAPHEME_CLASSES).map(([name, definition]) => [name, rangesFor(definition)])
+);
 
 const snapshot = {
   version: VERSION,

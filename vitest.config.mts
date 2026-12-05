@@ -126,6 +126,10 @@ export default defineConfig({
         // module boundary. Pure data and predicates; both this file and
         // graphemes.ts hold the 100% floor.
         'src/lib/editor/graphemes-properties.ts',
+        // The seven classes, each with its UCD source and the predicate that
+        // answers the same question at runtime. The guards and the snapshot
+        // generator both read this object; pure data, fully covered.
+        'src/lib/editor/grapheme-classes.ts',
         'src/lib/rate-limit.ts',
         'src/lib/theme.ts',
         'src/lib/visual-edit-document.ts',
@@ -266,6 +270,18 @@ export default defineConfig({
          * a drop below 100% means a table or branch lost its test.
          */
         'src/lib/editor/graphemes-properties.ts': {
+          statements: 100,
+          branches: 100,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * The class-to-predicate map both guards and the snapshot generator
+         * read. A drop below 100% means a class lost its predicate or a guard
+         * stopped exercising it.
+         */
+        'src/lib/editor/grapheme-classes.ts': {
           statements: 100,
           branches: 100,
           functions: 100,

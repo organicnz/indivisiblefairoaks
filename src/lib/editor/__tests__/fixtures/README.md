@@ -34,6 +34,10 @@ It is generated, not hand-written:
 bun scripts/generate-grapheme-classes.mjs
 ```
 
+The class names and the UCD values each one comes from are defined once in
+`src/lib/editor/grapheme-classes.ts`. The generator imports that object rather
+than restating the mapping, and the conformance guards read the same one.
+
 | | |
 |---|---|
 | Inputs | [GraphemeBreakProperty.txt](https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakProperty.txt), [DerivedCoreProperties.txt](https://www.unicode.org/Public/18.0.0/ucd/DerivedCoreProperties.txt) |

@@ -3,67 +3,29 @@
 import { describe, expect, it } from 'vitest';
 import { segmentGraphemes, segmentGraphemesFallback } from '../graphemes';
 import {
-  isConsonant,
-  isControl,
-  isEmojiModifier,
-  isExtend,
-  isIncbExtend,
-  isLinker,
-  isPrepend,
-  isSpacingMark,
-} from '../graphemes-properties';
-import { parseFixture, parseTokenClass } from './grapheme-fixture';
+  FIXTURE_SHA256,
+  FIXTURE_URL,
+  fixtureCases,
+  fixtureSource,
+  sameBoundaries,
+} from './grapheme-oracle';
 
 /**
  * Unicode 18.0 UAX #29 conformance, against the official `GraphemeBreakTest`
  * vendored in `./fixtures` (see the README there for source and checksum).
  *
- * Two contracts are measured:
- *
- * 1. `Intl.Segmenter` and the fallback produce identical cluster boundaries on
- *    every case — not merely the same count. A runtime without a segmenter has
- *    to measure what the server validating the same text measures.
- * 2. Both pass 843 of the 853 cases. Unicode 18.0 relaxed GB9c to
- *    `Linker InCB=Extend* × Consonant`, and the ten cases that depend on the
- *    relaxation are listed in `GB9C_RELAXATION`. Shipping ICU still implements
- *    the pre-18 context-sensitive form, so the fallback follows ICU on purpose:
- *    passing 853/853 would make a client without a segmenter disagree with the
- *    server. When ICU adopts the relaxed rule, that list empties and the
- *    expectations move to 853/853.
- *
- * A third test checks the module's per-code-point classification against the
- * fixture's annotations. It exists because the boundary cases cannot separate
- * every table: `Extend` and `SpacingMark` join identically here, so moving a
- * code point between them would not change a single cluster.
- *
- * A fourth compares every one of the 1,114,112 code points with the property
- * snapshot generated from GraphemeBreakProperty and DerivedCoreProperties
- * (`scripts/generate-grapheme-classes.mjs`). The annotations only reach the 87
- * code points the official cases exercise; the snapshot reaches every table
- * entry, including the Unicode 18 additions and the reserved control ranges no
- * conformance case can contain.
+ * Both `Intl.Segmenter` and the fallback must produce identical boundaries on
+ * every case, and both pass 843 of 853: the ten exceptions in
+ * `GB9C_RELAXATION` are Unicode 18's relaxed GB9c, which shipping ICU does not
+ * implement. The fallback follows ICU on purpose — a client without a
+ * segmenter must measure what the server measures. The annotation and snapshot
+ * guards live in their own suites.
  */
 
 type Exception = {
   line: number;
   points: readonly number[];
   name: string;
-};
-
-type ClassName =
-  | 'control'
-  | 'prepend'
-  | 'extend'
-  | 'spacingMark'
-  | 'incbConsonant'
-  | 'incbLinker'
-  | 'incbExtend';
-
-type ClassSnapshot = {
-  version: string;
-  generator: string;
-  sources: { name: string; url: string; sha256: string }[];
-  classes: Record<ClassName, [string, string][]>;
 };
 
 /**
@@ -97,37 +59,11 @@ const GB9C_RELAXATION: readonly Exception[] = [
   },
 ];
 
-const FIXTURE_URL = new URL('./fixtures/GraphemeBreakTest-18.0.0.txt', import.meta.url);
-const fixtureSource = await Bun.file(FIXTURE_URL).text();
-const fixtureCases = parseFixture(fixtureSource);
-
-const SNAPSHOT_URL = new URL('./fixtures/grapheme-classes-18.0.0.json', import.meta.url);
-const SNAPSHOT_SHA256 = '72f59572c7ed4136a77e441aefe0568f70e6375c425188a0d500de50bbba343c';
-const classSnapshot = (await Bun.file(SNAPSHOT_URL).json()) as ClassSnapshot;
-
-const CLASS_PREDICATES: Record<ClassName, (value: string) => boolean> = {
-  control: isControl,
-  prepend: isPrepend,
-  extend: (value) => isExtend(value) || isEmojiModifier(value),
-  spacingMark: isSpacingMark,
-  incbConsonant: isConsonant,
-  incbLinker: isLinker,
-  incbExtend: isIncbExtend,
-};
-
-const CLASS_NAMES = Object.keys(CLASS_PREDICATES) as ClassName[];
-
-function sameBoundaries(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((cluster, index) => cluster === right[index]);
-}
-
 describe('Unicode 18.0 grapheme conformance', () => {
   it('vendors the official fixture unmodified', async () => {
     const bytes = await Bun.file(FIXTURE_URL).arrayBuffer();
 
-    expect(new Bun.CryptoHasher('sha256').update(bytes).digest('hex')).toBe(
-      'b0cf047ee94485bbdc846de2b902f5f8a815f6b674f9d04223cddadd91c9df31'
-    );
+    expect(new Bun.CryptoHasher('sha256').update(bytes).digest('hex')).toBe(FIXTURE_SHA256);
     expect(fixtureSource).toContain('# GraphemeBreakTest-18.0.0.txt');
     expect(fixtureCases).toHaveLength(853);
     expect(fixtureCases.every((testCase) => testCase.text === testCase.expected.join(''))).toBe(
@@ -218,133 +154,5 @@ describe('Unicode 18.0 grapheme conformance', () => {
     expect(mismatches).toEqual([]);
     expect(intlPass).toBe(843);
     expect(fallbackPass).toBe(843);
-  });
-});
-
-describe('grapheme table conformance', () => {
-  it('classifies every code point the fixture exercises as the fixture says', () => {
-    const annotationByCodePoint = new Map<number, string>();
-
-    for (const fixtureCase of fixtureCases) {
-      fixtureCase.codePoints.forEach((codePoint, index) => {
-        const annotation = fixtureCase.annotations[index];
-        if (annotation !== undefined && !annotationByCodePoint.has(codePoint)) {
-          annotationByCodePoint.set(codePoint, annotation);
-        }
-      });
-    }
-
-    // Pinned so a parser regression cannot pass by finding nothing: the 18.0
-    // file exercises 87 distinct code points across the classes below.
-    expect(annotationByCodePoint.size).toBe(87);
-
-    const predicates = {
-      Consonant: isConsonant,
-      Linker: isLinker,
-      Extend: isIncbExtend,
-    } as const;
-
-    const mismatches: string[] = [];
-    const counts = { control: 0, prepend: 0, extend: 0, spacingMark: 0, incb: 0 };
-
-    for (const [codePoint, annotation] of annotationByCodePoint) {
-      const character = String.fromCodePoint(codePoint);
-      const parsed = parseTokenClass(annotation);
-      const context = `U+${codePoint.toString(16).toUpperCase()} (${annotation})`;
-      const expectClass = (name: string, actual: boolean, expected: boolean): void => {
-        if (actual !== expected) {
-          mismatches.push(`${context}: ${name} is ${actual}, expected ${expected}`);
-        }
-      };
-
-      const expectsControl = parsed.gcb === 'Control' || parsed.gcb === 'CR' || parsed.gcb === 'LF';
-      if (expectsControl) counts.control += 1;
-      if (parsed.gcb === 'Prepend') counts.prepend += 1;
-      if (parsed.gcb === 'Extend') counts.extend += 1;
-      if (parsed.gcb === 'SpacingMark') counts.spacingMark += 1;
-
-      expectClass('Control', isControl(character), expectsControl);
-      expectClass('Prepend', isPrepend(character), parsed.gcb === 'Prepend');
-      // The fixture's `Extend` is GCB=Extend, which includes the emoji
-      // modifiers; `\p{Grapheme_Extend}` does not, so the module joins those
-      // through a second predicate and the guard asserts the union.
-      expectClass(
-        'Extend',
-        isExtend(character) || isEmojiModifier(character),
-        parsed.gcb === 'Extend'
-      );
-      expectClass('SpacingMark', isSpacingMark(character), parsed.gcb === 'SpacingMark');
-
-      if (parsed.incb) {
-        counts.incb += 1;
-        for (const name of ['Consonant', 'Linker', 'Extend'] as const) {
-          expectClass(`InCB=${name}`, predicates[name](character), name === parsed.incb);
-        }
-      }
-      for (const name of parsed.negatedIncb) {
-        expectClass(`InCB=${name}`, predicates[name](character), false);
-      }
-    }
-
-    expect(mismatches).toEqual([]);
-
-    // Every table the fixture can reach is exercised. A zero would mean the
-    // annotation grammar stopped matching and the guard went quiet.
-    expect(counts).toEqual({ control: 3, prepend: 2, extend: 19, spacingMark: 2, incb: 52 });
-  });
-});
-
-describe('unicode property snapshot', () => {
-  it('classifies every code point as Unicode 18 does', async () => {
-    const bytes = await Bun.file(SNAPSHOT_URL).arrayBuffer();
-
-    expect(new Bun.CryptoHasher('sha256').update(bytes).digest('hex')).toBe(SNAPSHOT_SHA256);
-    expect(classSnapshot.version).toBe('18.0.0');
-    expect(classSnapshot.sources.map((source) => source.name)).toEqual([
-      'GraphemeBreakProperty.txt',
-      'DerivedCoreProperties.txt',
-    ]);
-    expect(Object.keys(classSnapshot.classes).sort()).toEqual([...CLASS_NAMES].sort());
-
-    // One bit per class, so 1.1 million comparisons are a typed-array lookup
-    // rather than a range scan per code point.
-    const expected = new Uint8Array(0x110000);
-
-    for (const [index, name] of CLASS_NAMES.entries()) {
-      for (const [start, end] of classSnapshot.classes[name]) {
-        const last = Number.parseInt(end, 16);
-        if (last >= expected.length)
-          throw new Error(`${name} range ${start}..${end} is not Unicode`);
-
-        for (let codePoint = Number.parseInt(start, 16); codePoint <= last; codePoint += 1) {
-          expected[codePoint] = (expected[codePoint] ?? 0) | (1 << index);
-        }
-      }
-    }
-
-    const mismatches: string[] = [];
-    let mismatchCount = 0;
-
-    for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
-      const value = String.fromCodePoint(codePoint);
-      const flags = expected[codePoint] ?? 0;
-
-      for (const [index, name] of CLASS_NAMES.entries()) {
-        const actual = CLASS_PREDICATES[name](value);
-        const wanted = (flags & (1 << index)) !== 0;
-
-        if (actual !== wanted) {
-          mismatchCount += 1;
-          if (mismatches.length < 20) {
-            mismatches.push(
-              `U+${codePoint.toString(16).toUpperCase()}: ${name} is ${actual}, expected ${wanted}`
-            );
-          }
-        }
-      }
-    }
-
-    expect(mismatches).toEqual([]);
-    expect(mismatchCount).toBe(0);
   });
 });

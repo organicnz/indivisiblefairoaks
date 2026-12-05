@@ -11,7 +11,7 @@
  * segment.
  */
 
-export type FixtureCase = {
+type FixtureCase = {
   line: number;
   text: string;
   expected: string[];
@@ -111,9 +111,9 @@ const INCB_TOKENS = {
   ConjunctExtender: 'Extend',
 } as const;
 
-export type IncbValue = (typeof INCB_TOKENS)[keyof typeof INCB_TOKENS];
+type IncbValue = (typeof INCB_TOKENS)[keyof typeof INCB_TOKENS];
 
-export type TokenClass = {
+type TokenClass = {
   gcb: (typeof GCB_TOKENS)[number];
   incb: IncbValue | null;
   negatedIncb: IncbValue[];
@@ -127,9 +127,10 @@ export type TokenClass = {
  * one was checked against GraphemeBreakProperty before this parser was relied
  * on, and the suite's counts fail if that stops being true.
  *
- * Only an `InCB=` negation reaches `negatedIncb`: a negated GCB token such as
- * `mExtend` is part of the expression but is not recorded, because a code
- * point has exactly one GCB class and the positive token already names it.
+ * Only InCB negations reach `negatedIncb`; GCB negations do not. `mExtend`
+ * negates the GCB class and is part of the expression, but it is not recorded,
+ * because a code point has exactly one GCB class and the positive token
+ * already names it.
  */
 export function parseTokenClass(annotation: string): TokenClass {
   const positive = new Set<string>();
