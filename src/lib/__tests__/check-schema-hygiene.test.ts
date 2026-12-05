@@ -345,6 +345,52 @@ describe('check-schema-hygiene: disk IO', () => {
     expect(findings).toEqual([]);
   });
 
+  it('flags per-day write work, temp spills and WAL', () => {
+    // The budget is spent on writes, and none of these are visible in a per-call
+    // block count: a statement can look cheap per call and still dirty a page or
+    // spill a sort every time it runs.
+    const rows = [
+      {
+        calls: 5_000,
+        dirtied_blocks_per_day: 100_000, // ~781 MB/day
+        query_text: 'WITH pgrst_source AS (SELECT "public"."events".*)',
+      },
+      {
+        calls: 500,
+        temp_blocks_per_day: 10_000, // ~78 MB/day
+        query_text: 'WITH pgrst_source AS (SELECT "public"."ice_source_reports".*)',
+      },
+      {
+        calls: 900,
+        wal_bytes_per_day: 2 * 1_048_576, // 2 MB/day
+        query_text: 'WITH pgrst_source AS (SELECT "public"."admin_audit_log".*)',
+      },
+    ];
+
+    const findings = findHotStatements(rows);
+    expect(findings.some((f) => /dirties ~781 MB/.test(f))).toBe(true);
+    expect(findings.some((f) => /spills ~78 MB/.test(f))).toBe(true);
+    // 2 MB/day is far below the WAL threshold: a small write is not a finding.
+    expect(findings.some((f) => /MB of WAL/.test(f))).toBe(false);
+  });
+
+  it('reads the server-side public-query flag when the text is truncated', () => {
+    // A 120-column SELECT pushes `"public"."` past the 300-character display
+    // cut. The SQL decides the filter on the untruncated text and returns the
+    // flag; the decider must use it rather than re-testing the truncated text.
+    const findings = findHotStatements([
+      {
+        is_public_query: true,
+        calls: 150,
+        blocks_per_call: 20_000,
+        query_text: 'WITH pgrst_source AS (SELECT a.b, a.c, a.d /* … 300 chars of columns … */',
+      },
+    ]);
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatch(/20,?000|20000/);
+  });
+
   it('honours the thresholds it is given', () => {
     const rows = [
       {

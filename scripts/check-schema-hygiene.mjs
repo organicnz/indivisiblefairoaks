@@ -54,9 +54,12 @@
  *      A restore or a dashboard edit can drop the job without any migration
  *      changing, which is why it is checked here rather than assumed.
  *
- *   6. **No statement reads an outsized number of blocks per call.** This is
- *      `pg_stat_statements`, reduced to the one number that identifies an
- *      unindexed hot path: blocks touched per call. It is *per call*, not
+ *   6. **No statement spends an outsized amount of buffer, temp-file or WAL
+ *      work.** This is
+ *      `pg_stat_statements`, reduced to the numbers that identify an unindexed
+ *      or write-heavy path: blocks touched per call, and pages dirtied, blocks
+ *      spilled to temp files and WAL bytes per day. The per-call figure is *per
+ *      call*, not
  *      cumulative, so it needs no baseline and does not drift with uptime — the
  *      property that makes it a gate rather than a dashboard. A statement that
  *      touches 8,000+ blocks (about 64 MB) on each of 100+ calls is doing work
@@ -298,16 +301,36 @@ export function retentionFindings(rows) {
 }
 
 /** The `pg_stat_statements` query, parameterised by schema for the fallback. */
-const hotStatementsQuery = (relation) => `
+const hotStatementsQuery = (relation, infoRelation) => `
+  WITH window AS (
+    SELECT greatest(
+      1,
+      extract(epoch FROM now() - coalesce(
+        (SELECT stats_reset FROM ${infoRelation}),
+        pg_postmaster_start_time()
+      )) / 86400
+    ) AS days
+  )
   SELECT queryid::text AS queryid,
          calls,
          shared_blks_read,
          round((shared_blks_hit + shared_blks_read)::numeric / greatest(calls, 1)) AS blocks_per_call,
+         round(temp_blks_written::numeric / w.days) AS temp_blocks_per_day,
+         round(shared_blks_dirtied::numeric / w.days) AS dirtied_blocks_per_day,
+         round(coalesce(wal_bytes, 0)::numeric / w.days) AS wal_bytes_per_day,
+         round(w.days) AS window_days,
          left(regexp_replace(query, '[[:space:]]+', ' ', 'g'), 300) AS query_text
-  FROM ${relation}
+  FROM ${relation}, window w
   WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
     AND calls >= 100
-  ORDER BY blocks_per_call DESC NULLS LAST
+    -- The table is spelled "public"."…" in every PostgREST data query and in
+    -- no catalogue-introspection query. Matched on the untruncated text, in the
+    -- database: a 120-column SELECT puts that token past the display cut.
+    AND position('"public"."' in query) > 0
+  ORDER BY greatest(
+    shared_blks_dirtied + temp_blks_written,
+    (shared_blks_hit + shared_blks_read) / 4
+  ) DESC
   LIMIT 25;`;
 
 /**
@@ -322,15 +345,16 @@ const hotStatementsQuery = (relation) => `
  * `shared_blks_read` would have called that free. The message reports the disk
  * reads separately, because on a cold cache they are what the IO budget pays.
  *
- * The thresholds are per call on purpose. Cumulative counters (`seq_tup_read`,
- * `shared_blks_read`) only ever grow, so a check built on them would go red once
- * and stay red forever — and a gate that cannot return to green stops being
- * read. Blocks per call is a property of the statement, not of uptime: 400
- * blocks is about 64 MB, and 100 calls means it is a recurring path rather than
- * a migration or a one-off admin query. The threshold sits above today's largest
- * legitimate read — the heat-map snapshot at about 4,700 blocks per call, which
- * is 8,599 rows and is already cached — so a clean run means "nothing new is
- * pathological", not "the budget is fine".
+ * The thresholds are per call and per day on purpose. Cumulative counters
+ * (`seq_tup_read`, `shared_blks_read`, `wal_bytes`) only ever grow, so a check
+ * built on them would go red once and stay red forever — and a gate that cannot
+ * return to green stops being read. Dividing by the `pg_stat_statements`
+ * window turns them into rates, which is what a monthly budget is spent in.
+ *
+ * The thresholds sit above today's measured load: the largest legitimate read is
+ * the heat-map snapshot at about 4,700 blocks per call (8,599 rows, already
+ * cached), and nothing spills or dirties anywhere near these numbers. A clean
+ * run means "nothing new is pathological", not "the budget is fine".
  *
  * Only statements that read a project table are considered. PostgREST's own
  * schema-cache queries and Postgres's catalogue introspection cost thousands of
@@ -342,24 +366,64 @@ const hotStatementsQuery = (relation) => `
  * @param {{minCalls?: number, blocksPerCall?: number}} [thresholds]
  * @returns {string[]}
  */
-export function findHotStatements(rows, { minCalls = 100, blocksPerCall = 8_000 } = {}) {
+export function findHotStatements(
+  rows,
+  {
+    minCalls = 100,
+    blocksPerCall = 8_000,
+    tempMbPerDay = 50,
+    dirtiedMbPerDay = 500,
+    walMbPerDay = 500,
+  } = {}
+) {
   const findings = [];
+  const megabytes = (blocks) => (blocks * 8) / 1024;
+
   for (const row of rows) {
     const text = String(row.query_text ?? '');
-    // PostgREST data queries always spell the table as `"public"."…"`; the
-    // introspection ones never do.
-    if (!/"public"\."/.test(text)) continue;
+    // The query already filters server-side; this keeps the decider honest when
+    // it is handed rows from a test or a different query.
+    const isPublic = row.is_public_query === true || text.includes('"public"."');
+    if (!isPublic) continue;
+
+    const label = `${text.trim() || '(no query text)'} —`;
     const calls = Number(row.calls ?? 0);
-    const perCall = Number(row.blocks_per_call ?? 0);
-    if (!Number.isFinite(calls) || !Number.isFinite(perCall)) continue;
-    if (calls < minCalls || perCall < blocksPerCall) continue;
-    const megabytes = (perCall * 8) / 1024;
-    const fromDisk = Number(row.shared_blks_read ?? 0);
-    findings.push(
-      `${String(row.query_text ?? '(no query text)').trim()} — ${calls} calls, ` +
-        `${perCall} blocks (~${megabytes.toFixed(1)} MB) touched per call ` +
-        `(${fromDisk} read from disk in total); index or cache it`
-    );
+
+    if (calls >= minCalls) {
+      const perCall = Number(row.blocks_per_call ?? 0);
+      if (Number.isFinite(perCall) && perCall >= blocksPerCall) {
+        findings.push(
+          `${label} ${calls} calls, ${perCall} blocks (~${megabytes(perCall).toFixed(1)} MB) ` +
+            `touched per call (${Number(row.shared_blks_read ?? 0)} read from disk in total); ` +
+            'index or cache it'
+        );
+      }
+    }
+
+    // The Disk IO budget is spent on writes and on temp files, and neither was
+    // visible in a per-call block count: a statement can look cheap per call and
+    // still write a page every time it runs.
+    const temp = Number(row.temp_blocks_per_day ?? 0);
+    if (temp > 0 && megabytes(temp) >= tempMbPerDay) {
+      findings.push(
+        `${label} spills ~${megabytes(temp).toFixed(0)} MB to temporary files per day; ` +
+          'the sort or hash does not fit in memory'
+      );
+    }
+    const dirtied = Number(row.dirtied_blocks_per_day ?? 0);
+    if (dirtied > 0 && megabytes(dirtied) >= dirtiedMbPerDay) {
+      findings.push(
+        `${label} dirties ~${megabytes(dirtied).toFixed(0)} MB of shared buffers per day; ` +
+          'batch it or stop writing rows that did not change'
+      );
+    }
+    const walBytes = Number(row.wal_bytes_per_day ?? 0);
+    if (walBytes > 0 && walBytes / 1_048_576 >= walMbPerDay) {
+      findings.push(
+        `${label} writes ~${(walBytes / 1_048_576).toFixed(0)} MB of WAL per day; ` +
+          'batch it or stop writing rows that did not change'
+      );
+    }
   }
   return findings;
 }
@@ -482,12 +546,14 @@ const CHECKS = [
   },
   {
     name: 'no statement reads an outsized number of blocks per call',
-    query: hotStatementsQuery('pg_stat_statements'),
+    query: hotStatementsQuery('pg_stat_statements', 'pg_stat_statements_info'),
     // Supabase installs the extension in `extensions`; `search_path` decides
     // whether the unqualified name resolves. Trying both is not a fallback for
     // a wrong query — it is the same query against the two places the view can
     // live.
-    queryAlternates: [hotStatementsQuery('extensions.pg_stat_statements')],
+    queryAlternates: [
+      hotStatementsQuery('extensions.pg_stat_statements', 'extensions.pg_stat_statements_info'),
+    ],
     optionalWhenMissing: true,
     decide: findHotStatements,
   },

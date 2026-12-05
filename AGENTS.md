@@ -1039,19 +1039,23 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   anchor far faster than the five-to-fifteen-minute cron can change the answer,
   so the view's result is memoized per isolate for 20 seconds
   (`src/lib/ttl-cache.ts`) while the database probe stays live — measured at a
-  **173 ms median** per view read before the change. Two indexes serve the
+  **173 ms median** per view read before the change. The memo takes effect on
+  the deployed build; `pg_stat_statements` still shows the unmemoized path while
+  production serves the pre-change commit. Two indexes serve the
   subqueries directly, and `prune-ice-operational-logs` bounds the tables the
   view scans (30 days of scan runs, 90 of crawl ticks, 7 of pg_cron history).
   The daily `check-schema-hygiene.mjs` run owns both halves: it fails if the
   retention job is missing, inactive, failing, not running, or succeeding
   without the history actually shrinking — the effect, not the schedule — and if
   any statement over a `public` table touches 8,000+ blocks (about 64 MB) per
-  call across 100+ calls, counting `shared_blks_hit` as well as reads, because a
-  cached sequential scan is CPU and latency even when it never touches disk. The
-  `public` filter is measured, not stylistic: PostgREST's own type lookup costs
-  ~7,900 blocks per call and Postgres's `information_schema.columns` ~6,500, and
-  neither is a property of this schema. A missing `pg_stat_statements` is
-  reported as SKIPPED, never as clean.
+  call across 100+ calls, or dirties ~500 MB, spills ~50 MB to temp files, or
+  writes ~500 MB of WAL per day — the numbers the Disk IO budget is actually
+  spent in. Hits count: a cached sequential scan is CPU and latency even when it
+  never touches disk. The `public` filter is measured, not stylistic:
+  PostgREST's own type lookup costs ~7,900 blocks per call and Postgres's
+  `information_schema.columns` ~6,500, and neither is a property of this schema.
+  Rates divide by the `pg_stat_statements` window, so the gate can return to
+  green. A missing `pg_stat_statements` is reported as SKIPPED, never as clean.
 
 ### ICE source crawl and evidence images
 - **The approved-source crawler is separate from surge alerts.** It reads
