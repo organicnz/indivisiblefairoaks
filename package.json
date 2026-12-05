@@ -116,7 +116,7 @@
     "bun": "1.4.5"
   },
   "overrides": {
-    "cross-spawn": "7.1.0",
+    "cross-spawn": "7.1.1",
     "nanoid": "3.3.18",
     "postcss": "8.5.31",
     "ws": "8.23.1",
