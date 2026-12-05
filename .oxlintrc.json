@@ -1,11 +1,25 @@
 {
   "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
-  "env": { "browser": true, "node": true, "es2024": true },
+  "env": { "node": true, "es2024": true },
   "globals": { "Bun": "readonly" },
   "overrides": [
     {
       "files": ["scripts/**/*.mjs", "scripts/**/*.js"],
       "rules": { "no-undef": "error" }
+    },
+    {
+      "files": [
+        "scripts/legacy-audit.mjs",
+        "scripts/palette.mjs",
+        "scripts/snap.mjs",
+        "scripts/theme-capture.mjs"
+      ],
+      "globals": {
+        "document": "readonly",
+        "window": "readonly",
+        "getComputedStyle": "readonly",
+        "Node": "readonly"
+      }
     }
   ]
 }

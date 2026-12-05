@@ -753,3 +753,20 @@ describe('stale fingerprint constant', () => {
     ).toEqual([...STALE_ALERT_FINGERPRINTS].sort());
   });
 });
+
+describe('unobserved evaluations', () => {
+  it('does not retire schedule alerts from an unknown evaluation', () => {
+    // `buildStaleCrawlAlerts` raises nothing for `unknown`, so treating it as
+    // observed would close every stale alert on a read that saw nothing. Only
+    // the exhausted count, which was read, may be retired.
+    const unknown = {
+      ...evaluateIceCrawlHealth(healthRow(), NOW),
+      status: 'unknown' as const,
+    };
+
+    expect(planOperationalAlerts(unknown, 0).resolve).toEqual(['ice-discoveries-exhausted']);
+    expect(planOperationalAlerts(unknown, 5).raise.map((alert) => alert.fingerprint)).toEqual([
+      'ice-discoveries-exhausted',
+    ]);
+  });
+});

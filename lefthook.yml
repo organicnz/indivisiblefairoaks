@@ -231,7 +231,10 @@ pre-commit:
     # ── 25. oxlint – React / hooks / Next.js rules ────────────────────────────
     oxlint:
       priority: 22
-      glob: "*.{ts,tsx}"
+      # `.mjs` too: the scripts are not read by tsrs or the unit suite, so this
+      # is the only gate that sees an undefined identifier in one — the class
+      # that shipped `active is not defined` to a scheduled production run.
+      glob: "*.{ts,tsx,mjs,js}"
       run: bun --bun oxlint {staged_files}
 
     # ── 26. TypeScript – type-check without full build ────────────────────────

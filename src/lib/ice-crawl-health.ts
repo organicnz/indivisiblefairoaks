@@ -571,7 +571,11 @@ export function planOperationalAlerts(
   if (exhausted) raise.push(exhausted);
 
   const raised = new Set(raise.map((alert) => alert.fingerprint));
-  const observed: string[] = health ? [...STALE_ALERT_FINGERPRINTS] : [];
+  // An `unknown` evaluation saw nothing — `buildStaleCrawlAlerts` returns no
+  // alerts for it, so treating it as observed would retire every stale alert on
+  // a read that failed. Only a real evaluation counts.
+  const observed: string[] =
+    health && health.status !== 'unknown' ? [...STALE_ALERT_FINGERPRINTS] : [];
   // An unreadable count is not a cleared condition.
   if (exhaustedDiscoveries !== null) observed.push('ice-discoveries-exhausted');
 
