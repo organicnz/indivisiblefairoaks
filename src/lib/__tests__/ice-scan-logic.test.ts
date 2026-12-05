@@ -26,8 +26,47 @@ import {
   providerHealthAfterSuccess,
   providerWindowOpen,
   readableText,
+  refineFailureDetail,
   withinDiscoveryWindow,
 } from '../../../supabase/functions/_shared/ice-scan-logic';
+
+describe('refineFailureDetail', () => {
+  it('names the provider attempts a refused refine reported', () => {
+    const body = JSON.stringify({
+      error: 'Source refinement is temporarily unavailable.',
+      attempts: ['primary: provider-429', 'fallback: provider-500'],
+    });
+
+    expect(refineFailureDetail(body)).toBe(': primary: provider-429, fallback: provider-500');
+  });
+
+  it('keeps at most three attempts and bounds each one', () => {
+    const body = JSON.stringify({
+      attempts: ['a: 1', 'b: 2', 'c: 3', 'd: 4', `e: ${'x'.repeat(400)}`],
+    });
+
+    expect(refineFailureDetail(body)).toBe(': a: 1, b: 2, c: 3');
+  });
+
+  it('parses the whole body rather than a prefix', () => {
+    // A sliced JSON document is not JSON: the detail has to survive a body that
+    // grew past any fixed prefix.
+    const body = JSON.stringify({
+      error: 'x'.repeat(5_000),
+      attempts: ['primary: provider-429'],
+    });
+
+    expect(refineFailureDetail(body)).toBe(': primary: provider-429');
+  });
+
+  it('returns nothing for a body it cannot use', () => {
+    expect(refineFailureDetail('')).toBe('');
+    expect(refineFailureDetail('<html>502 Bad gateway</html>')).toBe('');
+    expect(refineFailureDetail(JSON.stringify({ error: 'no attempts' }))).toBe('');
+    expect(refineFailureDetail(JSON.stringify({ attempts: [1, null, ''] }))).toBe('');
+    expect(refineFailureDetail('x'.repeat(30_000))).toBe('');
+  });
+});
 
 describe('ice scan discovery normalization', () => {
   it('canonicalizes tracking parameters, fragments and the www prefix', () => {

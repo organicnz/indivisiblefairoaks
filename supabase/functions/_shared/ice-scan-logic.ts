@@ -930,3 +930,40 @@ export function shortError(error: unknown, fallback = 'scan failed') {
   const message = error instanceof Error ? error.message : String(error ?? fallback);
   return message.replace(/\s+/g, ' ').trim().slice(0, 300) || fallback;
 }
+
+/** A refusal body larger than this is not one of ours; skip it instead of
+ *  parsing an unbounded payload. */
+const MAX_REFINE_FAILURE_BYTES = 20_000;
+const MAX_REFINE_ATTEMPTS = 3;
+const MAX_REFINE_ATTEMPT_CHARS = 120;
+
+/**
+ * The provider detail out of a refused `ice-source-refine` response.
+ *
+ * That endpoint answers 502 with `{ error, attempts: ['primary: provider-429'] }`
+ * — one entry per provider it tried. Without it a quota rejection, the
+ * 25-second provider timeout and an unparseable reply are one sentence, which
+ * is what left a standing outage with nothing to act on.
+ *
+ * Returns `': primary: provider-429'` (separator included) or an empty string.
+ * The whole body is parsed, never a prefix: a sliced JSON document is not JSON,
+ * so the detail would vanish the moment it grew past the slice — the exact
+ * failure this exists to report.
+ */
+export function refineFailureDetail(text: string): string {
+  if (!text || text.length > MAX_REFINE_FAILURE_BYTES) return '';
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    return '';
+  }
+  if (!payload || typeof payload !== 'object') return '';
+  const attempts = (payload as { attempts?: unknown }).attempts;
+  if (!Array.isArray(attempts)) return '';
+  const shown = attempts
+    .filter((value): value is string => typeof value === 'string' && value.length > 0)
+    .slice(0, MAX_REFINE_ATTEMPTS)
+    .map((value) => value.replace(/\s+/g, ' ').trim().slice(0, MAX_REFINE_ATTEMPT_CHARS));
+  return shown.length > 0 ? `: ${shown.join(', ')}` : '';
+}

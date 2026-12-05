@@ -16,6 +16,7 @@ import {
   extractPublishedAt,
   extractTitle,
   readableText,
+  refineFailureDetail,
   shortError,
   type DiscoveryCandidate,
   type ProviderHealthMap,
@@ -448,13 +449,7 @@ async function refineWithAi(
     // a standing outage with nothing to act on.
     let detail = '';
     try {
-      const payload = JSON.parse((await response.text()).slice(0, 1_000)) as {
-        attempts?: unknown;
-      };
-      const attempts = Array.isArray(payload.attempts)
-        ? payload.attempts.filter((value): value is string => typeof value === 'string')
-        : [];
-      if (attempts.length > 0) detail = `: ${attempts.slice(0, 3).join(', ')}`;
+      detail = refineFailureDetail(await response.text());
     } catch {
       // An unreadable body is itself the answer; the status still reports.
     }

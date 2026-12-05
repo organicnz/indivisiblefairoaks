@@ -414,9 +414,16 @@ export function describeIceScanFailure(status: number, text: string): IceScanFai
   );
   const shown = unique.slice(0, MAX_FAILURE_DETAILS);
   const omitted = unique.length - shown.length;
-  const diagnosis = shown.length
-    ? `${shown.join('; ')}${omitted > 0 ? ` (+${omitted} more)` : ''}`
-    : text.replace(/\s+/g, ' ').trim().slice(0, MAX_FAILURE_DETAIL_CHARS);
+  let diagnosis = '';
+  if (shown.length > 0) {
+    diagnosis = `${shown.join('; ')}${omitted > 0 ? ` (+${omitted} more)` : ''}`;
+  } else if (!answered) {
+    // Only a body that did not parse as the scan's own answer is worth
+    // quoting: `{"ok":true}` on a 500 is noise, not a diagnosis.
+    const raw = text.replace(/\s+/g, ' ').trim();
+    diagnosis =
+      raw.length > MAX_FAILURE_DETAIL_CHARS ? `${raw.slice(0, MAX_FAILURE_DETAIL_CHARS)}…` : raw;
+  }
 
   return {
     message: `ice-scan trigger failed: HTTP ${status}${diagnosis ? ` — ${diagnosis}` : ''}`,

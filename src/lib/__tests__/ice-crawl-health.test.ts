@@ -537,6 +537,18 @@ describe('describeIceScanFailure', () => {
     expect(message.match(/provider-429/g)).toHaveLength(1);
   });
 
+  it('does not quote a body that already parsed as an answer', () => {
+    const { message } = describeIceScanFailure(500, JSON.stringify({ ok: true }));
+
+    expect(message).toBe('ice-scan trigger failed: HTTP 500');
+  });
+
+  it('marks a truncated fallback so a cut message does not look complete', () => {
+    const { message } = describeIceScanFailure(502, 'z'.repeat(400));
+
+    expect(message.endsWith('…')).toBe(true);
+  });
+
   it('does not retry a scan-shaped body whose ok is not a boolean', () => {
     const refused = JSON.stringify({ ok: 'false', errors: ['refused'] });
 
