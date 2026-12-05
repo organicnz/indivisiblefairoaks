@@ -509,7 +509,7 @@ describe('check-schema-hygiene: disk IO', () => {
 
     const said = out.all();
     expect(said).toMatch(/SKIPPED/);
-    expect(said).toMatch(/clean across 7 of 8 invariants/);
+    expect(said).toMatch(/clean across 5 of 6 invariants/);
     expect(said).toMatch(/a skipped invariant is not a passed one/);
     out.restore();
     expect(exit).toBe(0);

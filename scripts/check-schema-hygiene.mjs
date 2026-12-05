@@ -17,7 +17,7 @@
  * why they went unchecked between audits. A property worth checking twice is
  * worth a command.
  *
- * ## What it checks — four invariants, all from `pg_catalog`
+ * ## What it checks — six invariants, all from `pg_catalog`, and two measurements
  *
  *   1. **Every table has RLS enabled.** A table created outside the migration
  *      flow — by a dashboard, a restore, an ad-hoc session — is invisible to
@@ -623,6 +623,9 @@ const CHECKS = [
       GROUP BY 1
       ORDER BY 2 DESC, 1;`,
     decide: () => [],
+    // A measurement, not an invariant: it has no pass/fail, so it must not be
+    // counted as one of the invariants that came back clean.
+    measure: true,
     report: summarizeCronRuns,
   },
   {
@@ -637,6 +640,7 @@ const CHECKS = [
       ORDER BY (n_tup_ins + n_tup_upd + n_tup_del) DESC
       LIMIT 20;`,
     decide: () => [],
+    measure: true,
     report: summarizeTableWrites,
   },
   {
@@ -747,12 +751,18 @@ export async function main(env = Bun.env) {
     }
   }
 
-  const evaluated = CHECKS.length - skipped;
+  // A check that cannot fail is a measurement, not a passing invariant. Counting
+  // it as one would let the green line claim the cron cadence and the write rate
+  // were validated when they were only printed.
+  const invariants = CHECKS.filter((check) => !check.measure).length;
+  const measurements = CHECKS.length - invariants;
+  const evaluated = invariants - skipped;
+  const reported = measurements > 0 ? ` (plus ${measurements} measurements above)` : '';
 
   if (findings.length > 0) {
     for (const f of findings) error(`${f.check}: ${f.message}`);
     error(
-      `${findings.length} schema hygiene finding(s) across ${evaluated} of ${CHECKS.length} ` +
+      `${findings.length} schema hygiene finding(s) across ${evaluated} of ${invariants} ` +
         'invariants. Each is a question, not a verdict — read the definitions before dropping ' +
         'or revoking anything.'
     );
@@ -760,7 +770,8 @@ export async function main(env = Bun.env) {
   }
 
   notice(
-    `Schema hygiene clean across ${evaluated} of ${CHECKS.length} invariants on project ${ref}.` +
+    `Schema hygiene clean across ${evaluated} of ${invariants} invariants on project ${ref}.` +
+      reported +
       (skipped > 0
         ? ` ${skipped} skipped (see the notices above) — a skipped invariant is not a passed one.`
         : '')
