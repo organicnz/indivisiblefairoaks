@@ -155,10 +155,10 @@ question.
    cannot.
 
 actionlint is pinned the same way in `scripts/check-actions-semantics.mjs`:
-replace `ACTIONLINT_VERSION`, the four asset names and the four digests in one
-commit, then run `bun run check:actions`. Its release publishes a checksum file,
-but the digest still belongs in this repository so it is reviewed with the
-bump.
+replace `ACTIONLINT_VERSION` and the four digests in one commit — asset names
+derive from the version and each platform suffix — then run
+`bun run check:actions`. Its release publishes a checksum file, but the digest
+still belongs in this repository so it is reviewed with the bump.
 
 ## The shape gate: workflow hygiene
 
