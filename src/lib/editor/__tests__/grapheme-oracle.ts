@@ -18,7 +18,7 @@ export const fixtureCases = parseFixture(fixtureSource);
 export const SNAPSHOT_URL = new URL('./fixtures/grapheme-classes-18.0.0.json', import.meta.url);
 export const SNAPSHOT_SHA256 = '72f59572c7ed4136a77e441aefe0568f70e6375c425188a0d500de50bbba343c';
 
-export type ClassSnapshot = {
+type ClassSnapshot = {
   version: string;
   generator: string;
   sources: { name: string; url: string; sha256: string }[];
@@ -26,7 +26,3 @@ export type ClassSnapshot = {
 };
 
 export const classSnapshot = (await Bun.file(SNAPSHOT_URL).json()) as ClassSnapshot;
-
-export function sameBoundaries(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((cluster, index) => cluster === right[index]);
-}

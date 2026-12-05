@@ -5,8 +5,8 @@ Two files, both derived from the official Unicode 18.0 data release.
 ## `GraphemeBreakTest-18.0.0.txt`
 
 The official conformance file for UAX #29 grapheme cluster boundaries, vendored
-**verbatim**. The conformance suite reads it directly; nothing transforms or
-regenerates it.
+**verbatim**. The conformance suites read it through `grapheme-oracle.ts`;
+nothing transforms or regenerates it.
 
 | | |
 |---|---|
@@ -51,9 +51,10 @@ The snapshot is transformed data rather than a verbatim copy, and the
 generator is committed so it is byte-regenerable: rerunning it against the
 same inputs reproduces the file exactly. The file is excluded from Biome's
 formatter in `biome.json` because a generated artifact with a pinned checksum
-must not be silently rewritten by a formatter upgrade; the suite asserts the
-checksum above, so a regeneration that changes the data fails until the new
-value is recorded here and in the test.
+must not be silently rewritten by a formatter upgrade;
+`graphemes-snapshot-guard.test.ts` asserts the checksum above, so a
+regeneration that changes the data fails until the new value is recorded here
+and in the test.
 
 ## Refreshing
 
@@ -66,8 +67,9 @@ curl -fsSL https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakTest
 
 To move to a new Unicode release, update `VERSION` in
 `scripts/generate-grapheme-classes.mjs`, add the new conformance file, update
-the URLs and checksums above, update `graphemes-conformance.test.ts` (the pass
-counts, the GB9c exception list, the 87-code-point count, the per-class counts
-and `SNAPSHOT_SHA256` are all version-specific), regenerate the snapshot, and
-delete the old files. Do not hand-edit either file: their value is that they are reproducible
-from the published data.
+the URLs above and in `grapheme-oracle.ts` (both checksums and the snapshot
+version), update `graphemes-conformance.test.ts` (the pass counts and the GB9c
+exception list) and `graphemes-annotation-guard.test.ts` (the 87-code-point
+count and the per-class counts) — every one of those is version-specific —
+regenerate the snapshot, and delete the old files. Do not hand-edit either
+file: their value is that they are reproducible from the published data.

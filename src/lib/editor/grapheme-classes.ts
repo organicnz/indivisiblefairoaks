@@ -28,7 +28,7 @@ export type GraphemeClassName =
   | 'incbLinker'
   | 'incbExtend';
 
-export type GraphemeClassDefinition = {
+type GraphemeClassDefinition = {
   /** Which Unicode file the snapshot generator extracts this class from. */
   readonly source: 'GraphemeBreakProperty' | 'InCB';
   /** The values that file assigns to the class. */

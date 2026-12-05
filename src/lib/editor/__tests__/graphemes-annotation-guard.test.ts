@@ -29,6 +29,11 @@ describe('grapheme annotation guard', () => {
     // file exercises 87 distinct code points across the classes below.
     expect(annotationByCodePoint.size).toBe(87);
 
+    // The fixture's GCB token names the class through the shared mapping, so
+    // a class whose values change moves this expectation with it.
+    const matches = (className: keyof typeof GRAPHEME_CLASSES, gcb: string | undefined): boolean =>
+      (GRAPHEME_CLASSES[className].values as readonly string[]).includes(gcb as string);
+
     const predicates = {
       Consonant: GRAPHEME_CLASSES.incbConsonant.accepts,
       Linker: GRAPHEME_CLASSES.incbLinker.accepts,
@@ -48,21 +53,23 @@ describe('grapheme annotation guard', () => {
         }
       };
 
-      const expectsControl = (GRAPHEME_CLASSES.control.values as readonly string[]).includes(
-        parsed.gcb
-      );
+      const expectsControl = matches('control', parsed.gcb);
+      const expectsPrepend = matches('prepend', parsed.gcb);
+      const expectsExtend = matches('extend', parsed.gcb);
+      const expectsSpacingMark = matches('spacingMark', parsed.gcb);
+
       if (expectsControl) counts.control += 1;
-      if (parsed.gcb === 'Prepend') counts.prepend += 1;
-      if (parsed.gcb === 'Extend') counts.extend += 1;
-      if (parsed.gcb === 'SpacingMark') counts.spacingMark += 1;
+      if (expectsPrepend) counts.prepend += 1;
+      if (expectsExtend) counts.extend += 1;
+      if (expectsSpacingMark) counts.spacingMark += 1;
 
       expectClass('Control', GRAPHEME_CLASSES.control.accepts(character), expectsControl);
-      expectClass('Prepend', GRAPHEME_CLASSES.prepend.accepts(character), parsed.gcb === 'Prepend');
-      expectClass('Extend', GRAPHEME_CLASSES.extend.accepts(character), parsed.gcb === 'Extend');
+      expectClass('Prepend', GRAPHEME_CLASSES.prepend.accepts(character), expectsPrepend);
+      expectClass('Extend', GRAPHEME_CLASSES.extend.accepts(character), expectsExtend);
       expectClass(
         'SpacingMark',
         GRAPHEME_CLASSES.spacingMark.accepts(character),
-        parsed.gcb === 'SpacingMark'
+        expectsSpacingMark
       );
 
       if (parsed.incb) {
