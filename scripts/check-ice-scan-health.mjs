@@ -284,11 +284,14 @@ if (throttleActive && (quotaCooldowns.length > 0 || health?.provider_throttle_ki
     .filter((row) => row.provider !== 'all')
     .map((row) => `${row.provider}: ${row.reason}`)
     .join('; ');
-  failures.push(
-    `AI provider quota is exhausted until ${throttleUntil}: ${
-      named || health?.provider_throttle_reason || 'quota refusal'
-    } — recharge the provider account or raise its plan; candidates are kept and the intake resumes automatically`
-  );
+  const line = `AI provider quota is exhausted until ${throttleUntil}: ${
+    named || health?.provider_throttle_reason || 'quota refusal'
+  } — recharge the provider account or raise its plan; candidates are kept and the intake resumes automatically`;
+  // Install-only verifies the schedule, not the pipeline: a quota the job
+  // cannot fix must not block every migration behind it. The watchdog run is
+  // where this is a failure, and it opens the durable issue.
+  if (installOnly) warnings.push(line);
+  else failures.push(line);
 } else if (throttleActive) {
   warnings.push(
     `AI providers are rate-limited until ${throttleUntil}: ${
