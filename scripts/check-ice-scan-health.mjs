@@ -126,13 +126,6 @@ async function triggerOnce() {
     signal: AbortSignal.timeout(120_000),
   });
   const text = await response.text();
-  let body = null;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    // A gateway error page is not JSON; the diagnosis below still reports the
-    // status and a bounded slice of what arrived.
-  }
   if (!response.ok) {
     // Keep the reason the function gave. This message becomes the durable
     // outage issue, which is the only channel an owner reads.
@@ -142,7 +135,13 @@ async function triggerOnce() {
     error.retryable = failure.retryable;
     throw error;
   }
-  return body ?? { raw: text.slice(0, 300) };
+  // A gateway error page is not JSON; a successful response that will not
+  // parse is reported as the raw text it was.
+  try {
+    return JSON.parse(text) ?? { raw: text.slice(0, 300) };
+  } catch {
+    return { raw: text.slice(0, 300) };
+  }
 }
 
 /** A fresh deployment can answer 404/503 for a few seconds while the gateway
@@ -203,8 +202,8 @@ if (trigger) {
     // A failed trigger must not blind the watchdog to crawl staleness. The
     // message already names the status and every reason the body gave.
     triggerFailure = {
-      status: Number.isFinite(error?.status) ? error.status : null,
-      retryable: typeof error?.retryable === 'boolean' ? error.retryable : null,
+      status: error?.status ?? null,
+      retryable: error?.retryable ?? null,
       message: error instanceof Error ? error.message : String(error),
     };
     failures.push(triggerFailure.message);

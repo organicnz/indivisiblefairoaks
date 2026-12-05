@@ -324,8 +324,11 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function collectFailureText(value: unknown, into: string[]): void {
   if (typeof value !== 'string') return;
+  // Kept whole so two reasons that share a long prefix stay two reasons, and
+  // so the `(+N more)` count is the number of distinct failures rather than
+  // the number of distinct first 200 characters.
   const normalized = value.replace(/\s+/g, ' ').trim();
-  if (normalized) into.push(normalized.slice(0, MAX_FAILURE_DETAIL_CHARS));
+  if (normalized) into.push(normalized);
 }
 
 export type IceScanFailure = {
@@ -362,21 +365,30 @@ export function describeIceScanFailure(status: number, text: string): IceScanFai
     }
   }
 
-  const answered = body !== null && typeof body.ok === 'boolean';
-  const reasons: string[] = [];
+  // The function's answers always carry this shape, including `ok`. Naming the
+  // rest of it matters: a body whose `ok` arrived as anything but a boolean
+  // would otherwise be read as a gateway fault and retried three times, which
+  // is exactly the behaviour this diagnosis exists to stop.
+  const answered =
+    body !== null &&
+    ('ok' in body || 'intake' in body || 'discovery' in body || 'startedAt' in body);
 
+  const reasons: string[] = [];
   if (body) {
     collectFailureText(body.error, reasons);
+
+    // The designated whole-batch cause is collected before the generic list:
+    // with more than MAX_FAILURE_DETAILS reasons the tail is elided, and this
+    // is the one an owner has to read.
+    const intake = asRecord(body.intake);
+    if (intake) collectFailureText(intake.fatal, reasons);
+
     if (Array.isArray(body.errors)) {
       for (const error of body.errors) collectFailureText(error, reasons);
     }
 
-    const intake = asRecord(body.intake);
-    if (intake) {
-      collectFailureText(intake.fatal, reasons);
-      if (Array.isArray(intake.errors)) {
-        for (const error of intake.errors) collectFailureText(error, reasons);
-      }
+    if (intake && Array.isArray(intake.errors)) {
+      for (const error of intake.errors) collectFailureText(error, reasons);
     }
 
     const discovery = asRecord(body.discovery);
@@ -385,7 +397,11 @@ export function describeIceScanFailure(status: number, text: string): IceScanFai
     }
   }
 
-  const unique = [...new Set(reasons)];
+  const unique = [...new Set(reasons)].map((reason) =>
+    reason.length > MAX_FAILURE_DETAIL_CHARS
+      ? `${reason.slice(0, MAX_FAILURE_DETAIL_CHARS)}…`
+      : reason
+  );
   const shown = unique.slice(0, MAX_FAILURE_DETAILS);
   const omitted = unique.length - shown.length;
   const diagnosis = shown.length

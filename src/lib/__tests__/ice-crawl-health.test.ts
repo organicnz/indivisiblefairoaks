@@ -490,4 +490,41 @@ describe('describeIceScanFailure', () => {
     expect(message).toContain('(+6 more)');
     expect(message.length).toBeLessThan(1_000);
   });
+
+  it('keeps the whole-batch cause when generic errors would fill the budget', () => {
+    const body = JSON.stringify({
+      ok: false,
+      errors: ['e1', 'e2', 'e3', 'e4', 'e5'],
+      intake: { fatal: 'THE REAL CAUSE' },
+    });
+
+    const { message } = describeIceScanFailure(500, body);
+
+    expect(message).toContain('THE REAL CAUSE');
+    expect(message).toContain('(+2 more)');
+  });
+
+  it('counts reasons that only differ past the display cut', () => {
+    const base = 'y'.repeat(300);
+    const body = JSON.stringify({
+      ok: false,
+      errors: Array.from({ length: 6 }, (_, index) => `${base} tail ${index}`),
+    });
+
+    const { message } = describeIceScanFailure(500, body);
+
+    // Six distinct reasons, not one shared prefix.
+    expect(message).toContain('(+2 more)');
+    expect(message).toContain('…');
+  });
+
+  it('does not retry a scan-shaped body whose ok is not a boolean', () => {
+    const refused = JSON.stringify({ ok: 'false', errors: ['refused'] });
+
+    expect(describeIceScanFailure(500, refused).retryable).toBe(false);
+    // A gateway's own JSON error is still a gateway error.
+    expect(describeIceScanFailure(502, JSON.stringify({ error: 'Bad gateway' })).retryable).toBe(
+      true
+    );
+  });
 });
