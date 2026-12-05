@@ -518,6 +518,25 @@ describe('describeIceScanFailure', () => {
     expect(message).toContain('…');
   });
 
+  it('carries the provider detail a per-candidate outcome recorded', () => {
+    const body = JSON.stringify({
+      ok: false,
+      errors: ['AI screen unavailable for the entire batch'],
+      intake: {
+        fatal: 'AI screen unavailable for the entire batch',
+        outcomes: [
+          { status: 'retry', reason: 'AI screen unavailable (HTTP 502: primary: provider-429).' },
+          { status: 'retry', reason: 'AI screen unavailable (HTTP 502: primary: provider-429).' },
+        ],
+      },
+    });
+
+    const { message } = describeIceScanFailure(500, body);
+
+    expect(message).toContain('provider-429');
+    expect(message.match(/provider-429/g)).toHaveLength(1);
+  });
+
   it('does not retry a scan-shaped body whose ok is not a boolean', () => {
     const refused = JSON.stringify({ ok: 'false', errors: ['refused'] });
 

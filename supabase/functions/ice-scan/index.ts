@@ -436,14 +436,29 @@ async function refineWithAi(
     signal: AbortSignal.timeout(AI_TIMEOUT_MS),
   });
   if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined);
     // A 400 is about this page; a 401/403/429/5xx is about the service. The
     // caller treats the first as a permanent candidate decision and the rest
     // as an outage that must not spend the candidate's retry budget.
     if (response.status === 400) {
+      await response.body?.cancel().catch(() => undefined);
       throw new Error('AI screen rejected the page (HTTP 400).');
     }
-    throw new Error(`AI screen unavailable (HTTP ${response.status}).`);
+    // Carry the provider detail through. `ice-source-refine` reports which
+    // provider failed and why; rewriting that to "unavailable" is what left
+    // a standing outage with nothing to act on.
+    let detail = '';
+    try {
+      const payload = JSON.parse((await response.text()).slice(0, 1_000)) as {
+        attempts?: unknown;
+      };
+      const attempts = Array.isArray(payload.attempts)
+        ? payload.attempts.filter((value): value is string => typeof value === 'string')
+        : [];
+      if (attempts.length > 0) detail = `: ${attempts.slice(0, 3).join(', ')}`;
+    } catch {
+      // An unreadable body is itself the answer; the status still reports.
+    }
+    throw new Error(`AI screen unavailable (HTTP ${response.status}${detail}).`);
   }
   const payload = (await response.json()) as { isReport?: unknown; text?: unknown };
   if (typeof payload.isReport !== 'boolean') {

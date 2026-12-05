@@ -383,6 +383,16 @@ export function describeIceScanFailure(status: number, text: string): IceScanFai
     const intake = asRecord(body.intake);
     if (intake) collectFailureText(intake.fatal, reasons);
 
+    // The per-candidate reasons are where the provider detail lands (for
+    // example "AI screen unavailable (HTTP 502: primary: provider-429)").
+    // Only the first few: a batch of nine usually repeats one reason.
+    if (intake && Array.isArray(intake.outcomes)) {
+      for (const outcome of intake.outcomes.slice(0, 3)) {
+        const record = asRecord(outcome);
+        if (record) collectFailureText(record.reason, reasons);
+      }
+    }
+
     if (Array.isArray(body.errors)) {
       for (const error of body.errors) collectFailureText(error, reasons);
     }

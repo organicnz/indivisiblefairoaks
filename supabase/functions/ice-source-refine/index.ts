@@ -181,7 +181,11 @@ function configuredProviders(): Provider[] {
 
 async function callWithFallback<T>(
   messages: ReturnType<typeof buildMessages>,
-  parse: (raw: string) => T | null
+  parse: (raw: string) => T | null,
+  // One entry per provider attempt. The caller has to tell a quota rejection
+  // from a timeout from an unparseable reply; all three used to become the
+  // same sentence, which left a standing outage with nothing to act on.
+  attempts: string[] = []
 ): Promise<T | null> {
   for (const provider of configuredProviders()) {
     try {
@@ -195,12 +199,12 @@ async function callWithFallback<T>(
         )
       )
       if (parsed) return parsed
+      attempts.push(`${provider.name}: unusable response`)
       console.error(`[ice-source-refine] ${provider.name} provider returned an unusable response`)
     } catch (error) {
-      console.error(
-        `[ice-source-refine] ${provider.name} provider failed`,
-        error instanceof Error ? error.message : 'unknown-error'
-      )
+      const message = error instanceof Error ? error.message : 'unknown-error'
+      attempts.push(`${provider.name}: ${message}`)
+      console.error(`[ice-source-refine] ${provider.name} provider failed`, message)
     }
   }
   return null
@@ -228,13 +232,18 @@ async function mapWithConcurrency<T, R>(
   return results
 }
 
-async function refineSingle(input: RefineInput): Promise<RefineResult | null> {
-  return callWithFallback(buildMessages(input), (raw) =>
-    parseRefineResponse(raw, input.text, input.mode ?? 'clean', input.sourceTitle)
+async function refineSingle(
+  input: RefineInput,
+  attempts: string[]
+): Promise<RefineResult | null> {
+  return callWithFallback(
+    buildMessages(input),
+    (raw) => parseRefineResponse(raw, input.text, input.mode ?? 'clean', input.sourceTitle),
+    attempts
   )
 }
 
-async function refineChunked(input: RefineInput): Promise<RefineResult | null> {
+async function refineChunked(input: RefineInput, attempts: string[]): Promise<RefineResult | null> {
   const mode = input.mode ?? 'clean'
   const chunks = chunkSourceText(input.text, {
     overlap: mode === 'clean' ? 0 : CHUNK_OVERLAP_CHARS,
@@ -248,8 +257,10 @@ async function refineChunked(input: RefineInput): Promise<RefineResult | null> {
       chunks,
       MAX_PARALLEL_PROVIDER_CALLS,
       (chunk) =>
-        callWithFallback(buildMessages({ ...input, text: chunk, mode: 'clean' }), (raw) =>
-          parseRefineResponse(raw, chunk, 'clean')
+        callWithFallback(
+          buildMessages({ ...input, text: chunk, mode: 'clean' }),
+          (raw) => parseRefineResponse(raw, chunk, 'clean'),
+          attempts
         )
     )
     // A single failed chunk means the endpoint did not read the whole page.
@@ -272,7 +283,8 @@ async function refineChunked(input: RefineInput): Promise<RefineResult | null> {
         buildChunkMessages(input, chunk, index, chunks.length),
         // The title is part of the prompt context, so a date or count repeated
         // from it is grounded even when that exact text is not in this chunk.
-        (raw) => parseChunkNotes(raw, `${input.sourceTitle ?? ''}\n${chunk}`)
+        (raw) => parseChunkNotes(raw, `${input.sourceTitle ?? ''}\n${chunk}`),
+        attempts
       )
   )
   // Do not synthesize from a partial set of chunks. A summary that silently
@@ -284,19 +296,22 @@ async function refineChunked(input: RefineInput): Promise<RefineResult | null> {
     .map((note) => note.notes)
   if (reportNotes.length === 0) return { isReport: false, text: '' }
 
-  return callWithFallback(buildSynthesisMessages(input, reportNotes), (raw) =>
-    parseRefineResponse(raw, input.text, 'refine', input.sourceTitle)
+  return callWithFallback(
+    buildSynthesisMessages(input, reportNotes),
+    (raw) => parseRefineResponse(raw, input.text, 'refine', input.sourceTitle),
+    attempts
   )
 }
 
 async function refine(
-  input: RefineInput
+  input: RefineInput,
+  attempts: string[]
 ): Promise<{ text: string; isReport: boolean; mode: RefineMode } | null> {
   const mode = input.mode ?? 'clean'
   const result =
     input.text.length <= SINGLE_CALL_CHARS
-      ? await refineSingle(input)
-      : await refineChunked(input)
+      ? await refineSingle(input, attempts)
+      : await refineChunked(input, attempts)
   return result ? { ...result, mode } : null
 }
 
@@ -347,9 +362,20 @@ Deno.serve(async (request) => {
     return json({ error: 'Source refinement is temporarily unavailable.' }, 503, responseHeaders)
   }
 
-  const result = await refine(input)
+  const attempts: string[] = []
+  const result = await refine(input, attempts)
   if (!result) {
-    return json({ error: 'Source refinement is temporarily unavailable.' }, 502, responseHeaders)
+    // The caller is the scanner, already authenticated as the service role, so
+    // the provider attempt list is not a public disclosure — and without it a
+    // quota rejection, a timeout and an unparseable reply are one sentence.
+    return json(
+      {
+        error: 'Source refinement is temporarily unavailable.',
+        attempts: [...new Set(attempts)].slice(0, 6),
+      },
+      502,
+      responseHeaders
+    )
   }
 
   return json(

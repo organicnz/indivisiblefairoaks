@@ -273,6 +273,13 @@ line now reads `HTTP 500 — AI screen unavailable for the entire batch`; the
 message it replaced stopped mid-word inside a provider cooldown warning, which
 was the least relevant field in the response.
 
+The chain carries the provider detail: `ice-source-refine` returns one `attempts`
+entry per provider it tried (`primary: provider-429`, `fallback: provider-500`,
+`primary: unusable response`), `ice-scan` puts that into the candidate's reason
+and the run's `errors`, and the watchdog surfaces it. Without it a quota
+rejection, the 25-second provider timeout and an unparseable reply are one
+sentence, and the standing alert cannot be turned into a decision.
+
 ## The tick budget is the contract
 
 `/api/ice-crawl/run` has `maxDuration = 60`. The sources-only mode passes a
