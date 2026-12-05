@@ -1659,19 +1659,27 @@ than a red. The job installs nothing — `bun audit` reads `package.json` and
 `bun.lock`, and the gate script imports only committed files — so auditing a
 compromised package cannot execute it.
 
-**A `tar` advisory arrived after that work and is accepted rather than fixed.**
-GHSA-25mm-r35j-6hgm (`high`) is reachable only through the `vercel` CLI's own
-`@vercel/fun` / `@vercel/container` / `@mapbox/node-pre-gyp` tree, and
-`bun audit --production` still reports a clean shipped tree. The only fix is
-`tar` 8, which is a **new API**, and the installed consumers use version-7
-shapes: `extract({ sync: true })` in `@vercel/container`, a piped `extract()`
-whose `C` shorthand selects the directory and whose return value is a stream in
-`@vercel/fun`, and a piped `extract()` with an `onentry` callback in
-`node-pre-gyp`. Version 8 has a separate `extractSync`, `cwd` instead of `C`,
-and promise-only commands, and it raises `engines.node` to 22. A global
-override would break those paths silently, so the advisory carries its reason in
-`scripts/vulnerabilities-baseline.json` instead — and the gate fails if it ever
-stops applying. Revisit when the CLI's dependencies move to `tar` 8.
+**The `tar` advisories were fixed by moving the whole tree to `tar` 8.1.2.**
+The 19 newly reported IDs, plus the previously accepted
+`GHSA-25mm-r35j-6hgm`, are all cleared by `tar` 8.1.2; most are fixed only in
+the 8 line, one (`GHSA-ph3c-p786-j4rp`) is also fixed in 7.5.24, and no 7.x
+release clears the set. The override is repository-wide, and three Vercel CLI
+consumers need small compatibility patches because they use version-7 shapes:
+`extract({ sync: true })` in `@vercel/container`, a piped `extract()` whose `C`
+shorthand selects the directory and whose return value is a stream in
+`@vercel/fun`, and a piped `extract()` plus callback-based `create()` in
+`@mapbox/node-pre-gyp`. The patches in `patches/` use `extractSync`, `input`,
+and the promise forms, respectively. Bun keys a patch by the exact package
+version, so a future Vercel bump can leave the key stale and silently skip the
+patch. The installed-patch guard in
+`src/lib/__tests__/dependency-patches.test.ts` asserts each exact version,
+patch file and applied marker; a silent drop fails the unit suite instead of
+shipping, which is the signal to refresh or remove the compatibility patch.
+`tar` 8
+raises `engines.node` to 22, but this repository runs Bun and the CLI is
+invoked through `bun --bun`, so no Node toolchain is introduced. The baseline
+entry for the old advisory is deleted — not replaced — so a tar regression
+will fail the ratchet.
 
 **The baseline went from 75 advisories to 19**, and the shape of the work is
 worth recording because it is not the shape you expect:
