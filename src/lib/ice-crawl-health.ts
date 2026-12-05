@@ -533,3 +533,42 @@ export function buildExhaustedDiscoveryAlert(
     details: { count },
   };
 }
+
+/** Every fingerprint this watchdog owns; it both raises and retires these. */
+export type OperationalAlertPlan = {
+  raise: IceCrawlOperationalAlert[];
+  /** Conditions this run observed and found clear. */
+  resolve: string[];
+};
+
+/**
+ * The whole alert lifecycle for one watchdog run: what to raise, and what this
+ * run is entitled to retire.
+ *
+ * Retirement is the half that is easy to get wrong. An alert is closed only
+ * when the condition was **observed** and is absent — not when the read that
+ * would have found it failed. "We could not look" is not "it is clear", and a
+ * count that errored must leave the open row open, or the alert disappears
+ * during exactly the failure it was opened for.
+ *
+ * Both halves live here rather than in the script so the list of fingerprints
+ * has one owner: a condition cannot be raised by one path and never retired by
+ * another.
+ */
+export function planOperationalAlerts(
+  health: IceCrawlHealthEvaluation | null,
+  exhaustedDiscoveries: number | null
+): OperationalAlertPlan {
+  const raise = health ? buildStaleCrawlAlerts(health) : [];
+  const exhausted = buildExhaustedDiscoveryAlert(exhaustedDiscoveries);
+  if (exhausted) raise.push(exhausted);
+
+  const raised = new Set(raise.map((alert) => alert.fingerprint));
+  const observed: string[] = health
+    ? ['stale-source-crawl', 'crawl-dispatch-failed', 'stale-discovery']
+    : [];
+  // An unreadable count is not a cleared condition.
+  if (exhaustedDiscoveries !== null) observed.push('ice-discoveries-exhausted');
+
+  return { raise, resolve: observed.filter((fingerprint) => !raised.has(fingerprint)) };
+}

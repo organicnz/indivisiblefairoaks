@@ -36,13 +36,12 @@
  * secret is ever printed.
  */
 import {
-  buildExhaustedDiscoveryAlert,
-  buildStaleCrawlAlerts,
   crawlDispatchMissing,
   DISCOVERY_WINDOW_MINUTES,
   describeIceScanFailure,
   evaluateIceCrawlHealth,
   formatAgeMinutes,
+  planOperationalAlerts,
   SOURCE_CRAWL_WINDOW_MINUTES,
   stalePipelineOwnerAction,
 } from '../src/lib/ice-crawl-health.ts';
@@ -296,14 +295,13 @@ if (!crawlHealth) {
 }
 
 if (!skipAlerts) {
-  // Stale schedules need an evaluation; the exhausted backlog does not, and it
-  // must still be recorded when crawl health itself is unreadable.
-  const wanted = crawlEvaluation ? buildStaleCrawlAlerts(crawlEvaluation) : [];
-  const exhaustedAlert = buildExhaustedDiscoveryAlert(exhaustedDiscoveries);
-  if (exhaustedAlert) wanted.push(exhaustedAlert);
+  // One plan for raising and retiring. The fingerprints live in
+  // `planOperationalAlerts`, so a condition cannot be raised by this path and
+  // never retired by it, and a failed read cannot retire anything.
+  const plan = planOperationalAlerts(crawlEvaluation ?? null, exhaustedDiscoveries);
   const nowIso = new Date().toISOString();
   try {
-    for (const alert of wanted) {
+    for (const alert of plan.raise) {
       // Stable fingerprint: one row per condition, refreshed in place.
       await rest('ice_operational_alerts?on_conflict=fingerprint', {
         method: 'POST',
@@ -316,14 +314,7 @@ if (!skipAlerts) {
       });
     }
 
-    const active = new Set(wanted.map((alert) => alert.fingerprint));
-    // Resolve only what this run was able to evaluate: an unreadable crawl
-    // health must not clear the stale-schedule alerts it never checked.
-    const resolvable = crawlEvaluation
-      ? ['stale-source-crawl', 'crawl-dispatch-failed', 'stale-discovery']
-      : [];
-    resolvable.push('ice-discoveries-exhausted');
-    for (const fingerprint of resolvable) {
+    for (const fingerprint of plan.resolve) {
       if (active.has(fingerprint)) continue;
       await rest(
         `ice_operational_alerts?fingerprint=eq.${fingerprint}&resolved_at=is.null`,
@@ -336,7 +327,7 @@ if (!skipAlerts) {
     }
 
     alertsRecorded = true;
-    activeAlertFingerprints = [...active];
+    activeAlertFingerprints = plan.raise.map((alert) => alert.fingerprint);
   } catch (error) {
     failures.push(
       `operational alert write failed: ${

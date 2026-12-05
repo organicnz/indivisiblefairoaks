@@ -8,6 +8,7 @@ import {
   evaluateIceCrawlHealth,
   type IceCrawlHealthRow,
   type IceCrawlTickSourceResult,
+  planOperationalAlerts,
   stalePipelineOwnerAction,
   summarizeIceCrawlTick,
 } from '@/lib/ice-crawl-health';
@@ -582,5 +583,77 @@ describe('exhausted discovery alert', () => {
   it('records nothing when every candidate is still retryable', () => {
     expect(buildExhaustedDiscoveryAlert(0)).toBeNull();
     expect(buildExhaustedDiscoveryAlert(null)).toBeNull();
+  });
+});
+
+describe('operational alert plan', () => {
+  const healthy = evaluateIceCrawlHealth(healthRow(), NOW);
+
+  it('raises the exhausted alert while candidates are exhausted', () => {
+    const plan = planOperationalAlerts(healthy, 23);
+
+    expect(plan.raise.map((alert) => alert.fingerprint)).toContain('ice-discoveries-exhausted');
+    expect(plan.resolve).not.toContain('ice-discoveries-exhausted');
+  });
+
+  it('retires it on the next run that observes zero exhausted candidates', () => {
+    // The lifecycle in one place: >0 raises, 0 retires. The script applies
+    // `resolve` as a PATCH on open rows (`resolved_at=is.null`), so this is the
+    // alert closing rather than a second, parallel mechanism.
+    expect(planOperationalAlerts(healthy, 23).raise).toHaveLength(1);
+    const settled = planOperationalAlerts(healthy, 0);
+    expect(settled.raise).toEqual([]);
+    // A healthy evaluation retires every fingerprint it owns, so the exhausted
+    // one is retired along with the stale-schedule alerts rather than by a
+    // separate path.
+    expect(settled.resolve).toContain('ice-discoveries-exhausted');
+  });
+
+  it('does not retire an open alert when the count could not be read', () => {
+    // "Could not look" is not "cleared": a failed count has to leave the row
+    // open, or the alert disappears during the outage that opened it.
+    const plan = planOperationalAlerts(healthy, null);
+
+    expect(plan.raise).toEqual([]);
+    expect(plan.resolve).not.toContain('ice-discoveries-exhausted');
+  });
+
+  it('still raises the exhausted alert when crawl health is unreadable', () => {
+    const plan = planOperationalAlerts(null, 3);
+
+    expect(plan.raise.map((alert) => alert.fingerprint)).toEqual(['ice-discoveries-exhausted']);
+    // And it may not retire the stale-schedule alerts it never checked.
+    expect(plan.resolve).toEqual([]);
+  });
+
+  it('retires only what it could evaluate when crawl health is unreadable', () => {
+    expect(planOperationalAlerts(null, 0).resolve).toEqual(['ice-discoveries-exhausted']);
+  });
+});
+
+describe('alert plan symmetry', () => {
+  it('can retire every fingerprint it can raise', () => {
+    // The guard against a condition that opens an alert nobody can ever close:
+    // enumerate what a fully-stale, exhausted run raises, then assert a clean
+    // run resolves exactly that set. A new alert added without a retirement
+    // path fails here.
+    const stale = evaluateIceCrawlHealth(
+      healthRow({
+        last_source_crawl_at: '2026-11-20T00:00:00Z',
+        last_source_crawl_attempt_at: '2026-11-20T00:00:00Z',
+        last_discovery_at: '2026-11-20T00:00:00Z',
+        last_scan_at: '2026-11-20T00:00:00Z',
+      }),
+      NOW
+    );
+    const raised = planOperationalAlerts(stale, 4)
+      .raise.map((alert) => alert.fingerprint)
+      .sort();
+    const retired = planOperationalAlerts(evaluateIceCrawlHealth(healthRow(), NOW), 0)
+      .resolve.slice()
+      .sort();
+
+    expect(raised.length).toBeGreaterThan(1);
+    expect(retired).toEqual(raised);
   });
 });
