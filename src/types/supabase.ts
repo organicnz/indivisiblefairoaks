@@ -1123,6 +1123,15 @@ export type Database = {
         ComputedFields: never
         Relationships: []
       }
+      ice_provider_gate: {
+        Row: {
+          kind: string | null
+          reason: string | null
+          until: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
       ice_scan_health: {
         Row: {
           checked_at: string | null

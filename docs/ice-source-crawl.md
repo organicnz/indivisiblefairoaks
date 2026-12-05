@@ -331,7 +331,9 @@ unreadable reply). A throttle is never a failure.
 `deferred` counts as finished in `ice_scan_health` and `ice_crawl_health`: the
 scheduler is running, and the throttle is a separate fact. Both views expose
 `provider_throttled_until`, `provider_throttle_kind` (`rate-limit` or `quota`)
-and `provider_throttle_reason`; `ice_scan_health` also lists the active rows in
+and `provider_throttle_reason`; both select them from `ice_provider_gate`, the
+one place the active `provider = 'all'` row is resolved, so the two views
+cannot disagree. `ice_scan_health` also lists the active rows in
 `provider_cooldowns` and counts `deferred_runs_24h`. `/api/health` reports the
 gate under `crawl.providers` and every active row under `providers.cooling`,
 so a blocked primary stays actionable while the fallback serves; `crawl.status`
@@ -344,10 +346,13 @@ with a working fallback is still reported.
 
 The watchdog's severity is a tested helper, not an inline condition. A brief
 rate window is a warning (the pipeline resumes by itself); a spent quota, or a
-third consecutive refusal, is a failure that opens the durable issue with the
-owner action. A provider cooling while another serves is always a warning,
-never a failure and never `degraded`: the intake is working, but the blocked
-account stays visible. `--install-only` reports every level as a warning and
+third consecutive refusal, with the gate closed is a failure that opens the
+durable issue with the owner action. A provider cooling while another serves
+is an **owner action**, never a failure and never `degraded`: the intake is
+working, so the watchdog exits 0, but a spent balance does not fix itself — it
+raises a durable `provider-quota-blocked` alert (severity `critical`, shown by
+`/api/health` and retired only by a run that observes no owner action). A
+provider-only rate window stays a warning. `--install-only` reports every level as a warning and
 exits 0: that job verifies the schedule, and a provider quota must not block
 migrations behind it. Provider bodies are sanitized before they reach the
 issue — the organization id Groq names is replaced — while the full text stays

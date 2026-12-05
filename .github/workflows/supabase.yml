@@ -713,6 +713,15 @@ jobs:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: bun scripts/check-ice-scan-health.mjs --install-only
 
+      # The gate is one view. This reads the deployed database, not the
+      # migration text, so a view edited in only one place fails the deploy
+      # instead of leaving `/api/health` and the watchdog with different answers.
+      - name: Check the ICE health views agree on the gate
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: bun scripts/check-ice-health-views.mjs
+
   # ── 6. Post-deploy verification (fail loudly if a function is missing) ─────
   verify:
     name: Verify live edge functions

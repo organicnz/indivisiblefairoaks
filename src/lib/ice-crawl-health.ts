@@ -131,15 +131,19 @@ export function sanitizeProviderDetail(value: string): string {
  * - `none` — no cooldown is active.
  * - `warning` — a rate-limit window, or a single refusal. The pipeline resumes
  *   by itself; silence would hide a deferred pipeline, but it is not an issue.
- * - `failure` — a spent quota (waiting does not fix it) or three consecutive
- *   refusals (this is not a brief window). Both need somebody to act, so they
- *   open the durable issue.
+ * - `owner-action` — a provider is out of quota while another one serves. The
+ *   intake is working, so this is not a failure and `crawl.status` stays `ok`,
+ *   but a spent balance does not fix itself. The watchdog records it as a
+ *   durable operational alert, which is the channel that survives the log.
+ * - `failure` — a closed gate on a spent quota (waiting does not fix it) or
+ *   three consecutive refusals (this is not a brief window). Both defer the
+ *   intake, so they open the durable outage issue.
  *
  * `--install-only` never fails on either: that job verifies the schedule, and a
  * provider quota must not block migrations behind it.
  */
 export type ProviderThrottleAlert = {
-  level: 'none' | 'warning' | 'failure';
+  level: 'none' | 'warning' | 'owner-action' | 'failure';
   message: string;
 };
 
@@ -188,15 +192,16 @@ export function providerThrottleAlert(input: {
 
   // A provider cooling while another serves is not a deferred pipeline: the
   // batch gate is open, so this never marks the crawl degraded and never fails
-  // the watchdog. It is still reported, because an empty provider balance is
-  // the account block the operator has to act on even while the fallback works.
+  // the watchdog. A spent quota is still an owner action — an empty balance
+  // does not fix itself — and it is recorded as a durable alert rather than
+  // left as a printed line. A brief rate window stays a warning.
   if (!gateActive) {
     const action = quota
-      ? 'recharge the provider account or raise its plan'
-      : 'no action needed; the provider retries when its window clears';
+      ? 'Owner action: recharge the provider account or raise its plan'
+      : 'No action needed; the provider retries when its window clears';
     return {
-      level: 'warning',
-      message: `AI provider cooling while another serves — ${detail}. The intake is not deferred; ${action}.${suffix}`,
+      level: quota && !input.installOnly ? 'owner-action' : 'warning',
+      message: `AI provider cooling while another serves — ${detail}. The intake is not deferred. ${action}.${suffix}`,
     };
   }
 
@@ -252,6 +257,29 @@ export type IceCrawlOperationalAlert = {
   message: string;
   details: Record<string, unknown>;
 };
+
+/** The durable alert for a provider that is out of quota while another serves. */
+export const PROVIDER_QUOTA_ALERT_FINGERPRINT = 'provider-quota-blocked';
+
+/**
+ * Turn an owner-action classification into the alert row the watchdog writes.
+ *
+ * The message is the classifier's own, not a second copy: the printed line and
+ * the durable row cannot drift apart. Severity is `critical` because a spent
+ * balance needs a human even though the pipeline is not deferred.
+ */
+export function buildProviderQuotaAlert(
+  alert: ProviderThrottleAlert | null
+): IceCrawlOperationalAlert | null {
+  if (alert?.level !== 'owner-action') return null;
+  return {
+    fingerprint: PROVIDER_QUOTA_ALERT_FINGERPRINT,
+    kind: PROVIDER_QUOTA_ALERT_FINGERPRINT,
+    severity: 'critical',
+    message: alert.message,
+    details: {},
+  };
+}
 
 /** Every stale-schedule fingerprint this watchdog owns. */
 export const STALE_ALERT_FINGERPRINTS = [
@@ -745,11 +773,14 @@ export type OperationalAlertPlan = {
  */
 export function planOperationalAlerts(
   health: IceCrawlHealthEvaluation | null,
-  exhaustedDiscoveries: number | null
+  exhaustedDiscoveries: number | null,
+  providerQuota?: { alert: ProviderThrottleAlert | null; observed: boolean } | null
 ): OperationalAlertPlan {
   const raise = health ? buildStaleCrawlAlerts(health) : [];
   const exhausted = buildExhaustedDiscoveryAlert(exhaustedDiscoveries);
   if (exhausted) raise.push(exhausted);
+  const quota = buildProviderQuotaAlert(providerQuota?.alert ?? null);
+  if (quota) raise.push(quota);
 
   const raised = new Set(raise.map((alert) => alert.fingerprint));
   // An `unknown` evaluation saw nothing — `buildStaleCrawlAlerts` returns no
@@ -759,6 +790,9 @@ export function planOperationalAlerts(
     health && health.status !== 'unknown' ? [...STALE_ALERT_FINGERPRINTS] : [];
   // An unreadable count is not a cleared condition.
   if (exhaustedDiscoveries !== null) observed.push('ice-discoveries-exhausted');
+  // Only a successful read of the cooldown rows can retire the quota alert; a
+  // failed health read must leave it open, like every other observed condition.
+  if (providerQuota?.observed) observed.push(PROVIDER_QUOTA_ALERT_FINGERPRINT);
 
   return { raise, resolve: observed.filter((fingerprint) => !raised.has(fingerprint)) };
 }

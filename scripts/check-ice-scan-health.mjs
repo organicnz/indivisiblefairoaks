@@ -189,6 +189,9 @@ function staleFailure(label, job) {
 
 const failures = [];
 const warnings = [];
+// Owner actions do not fail the run: the pipeline is serving. They are durable
+// `ice_operational_alerts` rows, which is what survives past this log.
+const ownerActions = [];
 /** Stale approved-source schedules. Under --install-only the owner action
  *  reports these instead, so they are not also printed as terse duplicates. */
 const stale = [];
@@ -266,11 +269,12 @@ const providerCooldowns = Array.isArray(health?.provider_cooldowns)
 const throttleUntil = health?.provider_throttled_until ?? null;
 const throttleUntilMs = throttleUntil ? Date.parse(throttleUntil) : Number.NaN;
 const throttleActive = !Number.isNaN(throttleUntilMs) && throttleUntilMs > Date.now();
-// The severity lives in `providerThrottleAlert` so it is tested: a spent quota
-// and a persistent rate-limit are failures with an owner action, a brief window
-// is a warning, and install-only never fails (it verifies the schedule, not the
+// The severity lives in `providerThrottleAlert` so it is tested: a closed gate
+// on a spent quota or a persistent rate-limit is a failure, a provider-only
+// quota block is an owner action (the intake still works), a brief window is a
+// warning, and install-only never fails (it verifies the schedule, not the
 // pipeline). Every level is still reported: silence would make a deferred
-// pipeline look like a healthy one.
+// pipeline look like a healthy one, and a spent balance invisible.
 const throttleAlert = providerThrottleAlert({
   providers: providerCooldowns,
   throttledUntil: throttleUntil,
@@ -280,6 +284,7 @@ const throttleAlert = providerThrottleAlert({
   installOnly,
 });
 if (throttleAlert.level === 'failure') failures.push(throttleAlert.message);
+else if (throttleAlert.level === 'owner-action') ownerActions.push(throttleAlert.message);
 else if (throttleAlert.level === 'warning') warnings.push(throttleAlert.message);
 
 // Candidates whose automatic retry budget is spent. They are not failures — the
@@ -337,7 +342,12 @@ if (!skipAlerts) {
   // One plan for raising and retiring. The fingerprints live in
   // `planOperationalAlerts`, so a condition cannot be raised by this path and
   // never retired by it, and a failed read cannot retire anything.
-  const plan = planOperationalAlerts(crawlEvaluation ?? null, exhaustedDiscoveries);
+  const plan = planOperationalAlerts(crawlEvaluation ?? null, exhaustedDiscoveries, {
+    alert: throttleAlert,
+    // A failed health read cannot retire the quota alert; only an observed one
+    // can, the same rule the stale and exhausted alerts follow.
+    observed: Boolean(health),
+  });
   try {
     await applyOperationalAlertPlan(plan, rest, new Date().toISOString());
     alertsRecorded = true;
@@ -420,6 +430,7 @@ if (jsonOutput) {
         ok: failures.length === 0,
         failures,
         warnings,
+        ownerActions,
         health,
         cron,
         runs,
@@ -523,6 +534,7 @@ if (jsonOutput) {
     );
   }
   for (const warning of warnings) console.log(`  warn: ${warning}`);
+  for (const action of ownerActions) console.log(`  action: ${action}`);
   for (const failure of failures) console.error(`  FAIL: ${failure}`);
 }
 

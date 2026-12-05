@@ -275,7 +275,17 @@ describe('providerThrottleAlert', () => {
     ).toBe('none');
   });
 
-  it('warns, never fails, when one provider is blocked but another serves', () => {
+  it('maps gate-closed quota, provider-only quota, and no cooldown to failure, owner action, and none', () => {
+    expect(
+      providerThrottleAlert({ providers: [quota], throttledUntil: until, kind: 'quota' }).level
+    ).toBe('failure');
+    expect(providerThrottleAlert({ providers: [quota], throttledUntil: null }).level).toBe(
+      'owner-action'
+    );
+    expect(providerThrottleAlert({ providers: [], throttledUntil: null }).level).toBe('none');
+  });
+
+  it('is an owner action, never a failure, when one provider is blocked but another serves', () => {
     const alert = providerThrottleAlert({
       providers: [quota],
       throttledUntil: null,
@@ -283,11 +293,28 @@ describe('providerThrottleAlert', () => {
       deferredRuns24h: 7,
     });
 
-    expect(alert.level).toBe('warning');
+    expect(alert.level).toBe('owner-action');
     expect(alert.message).toContain('another serves');
     expect(alert.message).toContain('The intake is not deferred');
-    expect(alert.message).toContain('recharge the provider account');
+    expect(alert.message).toContain('Owner action: recharge the provider account');
     expect(alert.message).toContain('7 deferred run(s)');
+  });
+
+  it('keeps a provider-only rate window a warning', () => {
+    const alert = providerThrottleAlert({ providers: [rate(1)], throttledUntil: null });
+
+    expect(alert.level).toBe('warning');
+    expect(alert.message).toContain('No action needed');
+  });
+
+  it('never turns a provider-only quota into an owner action for install-only', () => {
+    const alert = providerThrottleAlert({
+      providers: [quota],
+      throttledUntil: null,
+      installOnly: true,
+    });
+
+    expect(alert.level).toBe('warning');
   });
 
   it('drops the provider organization id from the detail', () => {
@@ -760,6 +787,45 @@ describe('exhausted discovery alert', () => {
 
 describe('operational alert plan', () => {
   const healthy = evaluateIceCrawlHealth(healthRow(), NOW);
+
+  it('records a provider-only quota as a durable owner action and retires it when observed clear', () => {
+    const ownerAction = providerThrottleAlert({
+      providers: [
+        {
+          provider: 'primary',
+          kind: 'quota',
+          failures: 1,
+          until: new Date(NOW + 10 * 60_000).toISOString(),
+          reason: 'provider-429 quota: insufficient balance',
+        },
+      ],
+      throttledUntil: null,
+      now: NOW,
+    });
+    expect(ownerAction.level).toBe('owner-action');
+
+    const raised = planOperationalAlerts(healthy, 0, { alert: ownerAction, observed: true });
+    const row = raised.raise.find((alert) => alert.fingerprint === 'provider-quota-blocked');
+    expect(row?.severity).toBe('critical');
+    // One wording, shared with the printed line: the durable row is not a copy.
+    expect(row?.message).toBe(ownerAction.message);
+    // Repeated runs refresh the same fingerprint rather than appending rows.
+    expect(
+      planOperationalAlerts(healthy, 0, { alert: ownerAction, observed: true }).raise.filter(
+        (alert) => alert.fingerprint === 'provider-quota-blocked'
+      )
+    ).toHaveLength(1);
+
+    const clear = planOperationalAlerts(healthy, 0, {
+      alert: { level: 'none', message: '' },
+      observed: true,
+    });
+    expect(clear.resolve).toContain('provider-quota-blocked');
+
+    // A failed cooldown read is not "clear": the row stays open.
+    const unread = planOperationalAlerts(healthy, 0, { alert: ownerAction, observed: false });
+    expect(unread.resolve).not.toContain('provider-quota-blocked');
+  });
 
   it('raises the exhausted alert while candidates are exhausted', () => {
     const plan = planOperationalAlerts(healthy, 23);
