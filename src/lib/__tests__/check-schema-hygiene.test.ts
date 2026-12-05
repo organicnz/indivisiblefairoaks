@@ -2,10 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   main as checkSchemaHygiene,
+  cronPeriodMinutes,
+  describeCronLiveness,
   findHotStatements,
   findRedundantIndexes,
   findUngovernedGrants,
   retentionFindings,
+  stalledCronJobs,
   summarizeCronRuns,
   summarizeTableWrites,
 } from '../../../scripts/check-schema-hygiene.mjs';
@@ -509,7 +512,7 @@ describe('check-schema-hygiene: disk IO', () => {
 
     const said = out.all();
     expect(said).toMatch(/SKIPPED/);
-    expect(said).toMatch(/clean across 5 of 6 invariants/);
+    expect(said).toMatch(/clean across 6 of 7 invariants/);
     expect(said).toMatch(/a skipped invariant is not a passed one/);
     out.restore();
     expect(exit).toBe(0);
@@ -599,5 +602,103 @@ describe('schema-hygiene: the write measurement lines', () => {
     ]);
     expect(line).toMatch(/^writes since the statistics reset — mobilize_sync_runs 1 ins/);
     expect(line).toMatch(/events 0 ins \/ 2 upd \/ 0 del \(7 rows\)/);
+  });
+});
+
+describe('schema-hygiene: the schedule liveness invariant', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const job = (over: Record<string, unknown> = {}) => ({
+    jobname: 'deliver-admin-audit-outbox',
+    schedule: '*/5 * * * *',
+    active: true,
+    last_run: '2026-12-05T11:58:00Z',
+    last_success: '2026-12-05T11:58:00Z',
+    last_status: 'succeeded',
+    ...over,
+  });
+
+  it('reads the interval a schedule promises', () => {
+    expect(cronPeriodMinutes('* * * * *')).toBe(1);
+    expect(cronPeriodMinutes('*/5 * * * *')).toBe(5);
+    expect(cronPeriodMinutes('*/15 * * * *')).toBe(15);
+    expect(cronPeriodMinutes('0 * * * *')).toBe(60);
+    expect(cronPeriodMinutes('23 4 * * *')).toBe(1_440);
+    expect(cronPeriodMinutes('0 4 * * 1')).toBe(7 * 1_440);
+    expect(cronPeriodMinutes('0 4 1 * *')).toBe(31 * 1_440);
+    // A pinned hour is a daily job whatever its minute step says.
+    expect(cronPeriodMinutes('*/5 3 * * *')).toBe(1_440);
+  });
+
+  it('refuses a schedule it cannot read instead of guessing', () => {
+    expect(cronPeriodMinutes('0,30 * * * *')).toBeNull();
+    expect(cronPeriodMinutes('1-5 * * * *')).toBeNull();
+    expect(cronPeriodMinutes('@daily')).toBeNull();
+    expect(cronPeriodMinutes('* * * *')).toBeNull();
+  });
+
+  it('fails a fast job that stopped succeeding', () => {
+    const findings = stalledCronJobs(
+      [job({ last_success: '2026-12-05T10:00:00Z', last_run: '2026-12-05T11:58:00Z' })],
+      now
+    );
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toContain('deliver-admin-audit-outbox');
+    expect(findings[0]).toContain('scheduled but not running');
+  });
+
+  it('gives a daily job two periods of slack, and still catches it dead', () => {
+    const daily = job({
+      jobname: 'prune-error-reports',
+      schedule: '23 4 * * *',
+      last_run: '2026-12-04T04:23:00Z',
+      last_success: '2026-12-04T04:23:00Z',
+    });
+
+    // One period plus slack is a job between runs, not an outage.
+    expect(stalledCronJobs([daily], Date.parse('2026-12-05T11:24:00Z'))).toEqual([]);
+    // Three days is exactly the failure the fifteen-minute window cannot see:
+    // the rate line reports the same `0/15m` for a healthy daily job.
+    expect(stalledCronJobs([daily], Date.parse('2026-12-07T05:00:00Z'))).toHaveLength(1);
+  });
+
+  it('fails a job whose runs all fail', () => {
+    const findings = stalledCronJobs([job({ last_success: null, last_status: 'failed' })], now);
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toContain('never succeeded');
+    expect(findings[0]).toContain('failed');
+  });
+
+  it('fails a job somebody deactivated', () => {
+    expect(stalledCronJobs([job({ active: false })], now)).toHaveLength(1);
+  });
+
+  it('names a job that has never run instead of passing it', () => {
+    const rows = [
+      job({
+        jobname: 'prune-ice-operational-logs',
+        schedule: '23 4 * * *',
+        last_run: null,
+        last_success: null,
+        last_status: null,
+      }),
+    ];
+
+    expect(stalledCronJobs(rows, now)).toEqual([]);
+    expect(describeCronLiveness(rows, now)).toContain(
+      'no run recorded yet: prune-ice-operational-logs'
+    );
+  });
+
+  it('names a schedule it cannot read rather than passing it silently', () => {
+    const rows = [job({ schedule: '0,30 * * * *' })];
+
+    expect(stalledCronJobs(rows, now)).toEqual([]);
+    expect(describeCronLiveness(rows, now)).toContain('0,30 * * * *');
+  });
+
+  it('says so when no cron jobs were reported', () => {
+    expect(describeCronLiveness([], now)).toBe('no cron jobs were reported');
   });
 });

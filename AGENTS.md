@@ -1046,8 +1046,12 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   view scans (30 days of scan runs, 90 of crawl ticks, 7 of pg_cron history).
   The daily `check-schema-hygiene.mjs` run owns both halves: it fails if the
   retention job is missing, inactive, failing, not running, or succeeding
-  without the history actually shrinking — the effect, not the schedule — and if
-  any statement over a `public` table touches 8,000+ blocks (about 64 MB) per
+  without the history actually shrinking — the effect, not the schedule. It
+  also fails when an active job that has run before has not succeeded inside two
+  of its own schedule periods plus a quarter of an hour: that comparison is the
+  only way a daily job can be caught at all, because a fixed fifteen-minute
+  window reads the same `0/15m` for a healthy daily job and a dead one. And it
+  fails if any statement over a `public` table touches 8,000+ blocks (about 64 MB) per
   call across 100+ calls, or dirties ~500 MB, spills ~50 MB to temp files, or
   writes ~500 MB of WAL per day — the numbers the Disk IO budget is actually
   spent in. Hits count: a cached sequential scan is CPU and latency even when it

@@ -113,7 +113,7 @@ jobs:
                     .join('\n')
                 : '(the check produced no output)';
               const body = [
-                'The scheduled `check-schema-hygiene.mjs` run failed. That usually means the hosted catalogue drifted — a table without RLS, a duplicate or unused index, an unindexed foreign key, or a public privilege — but it can also be a configuration fault, such as a missing or unreadable token.',
+                'The scheduled `check-schema-hygiene.mjs` run failed. That usually means the hosted catalogue drifted — a table without RLS, a duplicate or unused index, an unindexed foreign key, or a public privilege — or that a scheduled job has stopped running, which the last-success check now owns. It can also be a configuration fault, such as a missing or unreadable token.',
                 '',
                 `**Run:** ${runUrl}`,
                 '',

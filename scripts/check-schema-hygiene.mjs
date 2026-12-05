@@ -17,7 +17,7 @@
  * why they went unchecked between audits. A property worth checking twice is
  * worth a command.
  *
- * ## What it checks — six invariants, all from `pg_catalog`, and two measurements
+ * ## What it checks — seven invariants, all from `pg_catalog`, and two measurements
  *
  *   1. **Every table has RLS enabled.** A table created outside the migration
  *      flow — by a dashboard, a restore, an ad-hoc session — is invisible to
@@ -70,6 +70,17 @@
  *      call by themselves and are not a property of this schema. If the extension is not installed the
  *      invariant is reported as SKIPPED, loudly — a skipped invariant is not a
  *      passed one, and the notice says so.
+ *
+ *   7. **No scheduled job that has run has stopped succeeding.** The rate
+ *      measurement below reads fifteen minutes, which is the right window for
+ *      the every-minute jobs and structurally blind to everything slower: an
+ *      hourly or daily job reports `0/15m` between runs and the same `0/15m`
+ *      after it dies. Comparing each job's last *successful* run with the
+ *      interval its own schedule promises holds at every cadence, and it is the
+ *      only check here that fails when a schedule silently stops. A job with no
+ *      run recorded at all is named in the report rather than failed:
+ *      `cron.job` carries no installation timestamp, so "installed a minute
+ *      ago" and "never fired" are the same row.
  *
  * ## What this deliberately does NOT check — read before trusting a green
  *
@@ -301,6 +312,164 @@ export function retentionFindings(rows) {
 }
 
 /**
+ * The interval of an every-N-minutes cron field, or `null` when the field is not
+ * one. Written out because a star-slash inside this comment would end it.
+ */
+function stepMinutes(field) {
+  const match = /^\*\/(\d+)$/.exec(field);
+  if (!match) return null;
+  const minutes = Number(match[1]);
+  return Number.isFinite(minutes) && minutes > 0 ? minutes : null;
+}
+
+/** An age a person can read, rounded once: `45m`, `3h10m`, `2d4h`. */
+function formatAge(ms) {
+  const minutes = Math.max(0, Math.round(ms / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours < 48) return rest === 0 ? `${hours}h` : `${hours}h${rest}m`;
+  const days = Math.floor(hours / 24);
+  const remainder = hours % 24;
+  return remainder === 0 ? `${days}d` : `${days}d${remainder}h`;
+}
+
+/**
+ * The interval a cron expression promises, in minutes — or `null` when this
+ * gate cannot read it.
+ *
+ * The gate needs an order of magnitude, not a scheduler. The question it has to
+ * answer is how long "has not succeeded" can be before it means something, and
+ * an expression pinned to a day or a month can only be rarer than one pinned to
+ * an hour. Assuming the *longer* interval is the safe direction: it gives the
+ * job more slack, so the check can under-report but cannot invent a failure.
+ *
+ * `null` is a real answer and is reported as one. The installed schedules are a
+ * handful of simple shapes; a parser that guessed at the rest would move the
+ * blind spot rather than close it, and this gate exists because a check that
+ * cannot fail is worse than no check.
+ *
+ * @param {string} schedule
+ * @returns {number | null} minutes
+ */
+export function cronPeriodMinutes(schedule) {
+  const parts = String(schedule ?? '')
+    .trim()
+    .split(/\s+/);
+  if (parts.length !== 5) return null;
+  const [minute, hour, dayOfMonth, month, dayOfWeek] = parts;
+  // A calendar-pinned expression runs at most weekly or monthly.
+  if (month !== '*') return 31 * 24 * 60;
+  if (dayOfWeek !== '*') return 7 * 24 * 60;
+  if (dayOfMonth !== '*') return 31 * 24 * 60;
+  if (hour === '*') {
+    if (minute === '*') return 1;
+    const step = stepMinutes(minute);
+    if (step !== null) return step;
+    return /^\d+$/.test(minute) ? 60 : null;
+  }
+  const hourStep = stepMinutes(hour);
+  if (hourStep !== null) return /^\d+$/.test(minute) ? hourStep * 60 : null;
+  if (/^\d+$/.test(hour)) return 24 * 60;
+  return null;
+}
+
+/**
+ * Which scheduled jobs have stopped succeeding.
+ *
+ * `cron.job` says a job is scheduled; only `cron.job_run_details` says it ran.
+ * The rate line reads a fifteen-minute window, which is the right window for the
+ * every-minute jobs and structurally blind to everything slower: an hourly or
+ * daily job shows `0/15m` between runs and `0/15m` after it dies, so the one
+ * number that would tell them apart is the one the window throws away.
+ *
+ * The comparison that works at every cadence is the last *successful* run
+ * against the interval the schedule promises, with two periods and a quarter of
+ * an hour of slack: one missed tick is a busy instance, not a stopped job.
+ *
+ * A job with no run recorded at all is not a finding. `cron.job` carries no
+ * installation timestamp, so "installed a minute ago" and "installed last year
+ * and never fired" are the same row here — the retention job spent its first
+ * hours in exactly that state. It is named in the report instead, so it cannot
+ * hide, and the retention invariant owns that job's first run.
+ *
+ * @param {Record<string, unknown>[]} rows
+ * @param {number} [now]
+ * @returns {string[]}
+ */
+export function stalledCronJobs(rows, now = Date.now()) {
+  const findings = [];
+  for (const row of rows) {
+    const name = String(row.jobname ?? 'unnamed');
+    if (!truthy(row.active)) {
+      findings.push(`cron job ${name} is inactive — the schedule is doing nothing`);
+      continue;
+    }
+    if (!row.last_run) continue; // reported by describeCronLiveness
+    const lastSuccess = row.last_success ? Date.parse(String(row.last_success)) : null;
+    if (lastSuccess === null) {
+      findings.push(
+        `cron job ${name} has run but never succeeded — last run ` +
+          `${String(row.last_status ?? 'unknown')} at ${String(row.last_run)}`
+      );
+      continue;
+    }
+    const period = cronPeriodMinutes(String(row.schedule ?? ''));
+    if (period === null) continue; // reported by describeCronLiveness
+    const limit = (2 * period + 15) * 60_000;
+    if (now - lastSuccess > limit) {
+      findings.push(
+        `cron job ${name} has not succeeded since ${new Date(lastSuccess).toISOString()} ` +
+          `(${formatAge(now - lastSuccess)}; a ${period}m schedule allows ${formatAge(limit)}) — ` +
+          'scheduled but not running'
+      );
+    }
+  }
+  return findings;
+}
+
+/**
+ * What the liveness invariant can say when it has nothing to report.
+ *
+ * The names are the point. A job nobody has seen run is the one state this check
+ * cannot judge, and a green line that omitted it would read as "everything is
+ * running". The unreadable schedules are named with their expression so the next
+ * person can add the shape rather than re-derive why the check skipped it.
+ *
+ * @param {Record<string, unknown>[]} rows
+ * @param {number} [now]
+ * @returns {string}
+ */
+export function describeCronLiveness(rows, now = Date.now()) {
+  if (rows.length === 0) return 'no cron jobs were reported';
+  const neverRan = [];
+  const unreadable = [];
+  let oldest = null;
+  for (const row of rows) {
+    if (!truthy(row.active)) continue;
+    const name = String(row.jobname ?? 'unnamed');
+    if (!row.last_run) {
+      neverRan.push(name);
+      continue;
+    }
+    if (cronPeriodMinutes(String(row.schedule ?? '')) === null) {
+      unreadable.push(`${name} (${String(row.schedule)})`);
+    }
+    if (row.last_success) {
+      const at = Date.parse(String(row.last_success));
+      if (oldest === null || at < oldest.at) oldest = { name, at };
+    }
+  }
+  const parts = [];
+  if (oldest) parts.push(`oldest success ${formatAge(now - oldest.at)} ago (${oldest.name})`);
+  if (neverRan.length > 0) parts.push(`no run recorded yet: ${neverRan.sort().join(', ')}`);
+  if (unreadable.length > 0) {
+    parts.push(`schedule not readable here: ${unreadable.sort().join(', ')}`);
+  }
+  return parts.length > 0 ? parts.join('; ') : 'every active schedule has succeeded';
+}
+
+/**
  * What the scheduled jobs actually did in the last fifteen minutes.
  *
  * A cron entry is a promise; `cron.job_run_details` is the record. The
@@ -498,10 +667,11 @@ const isUnavailableRelation = (e) =>
   /does not exist|42P01|permission denied|42501/i.test(String(e?.message ?? e));
 
 /**
- * Six invariants and two measurements. Two of the invariants return only
- * violations and describe a row; two return facts and hand them to `decide`,
- * because their rule is a comparison between rows and belongs somewhere it can
- * be tested without a database. The IO pair decides in JS for the same reason.
+ * Seven invariants and two measurements. Some return only violations and
+ * describe a row; the rest return facts and hand them to `decide`, because
+ * their rule is a comparison between rows and belongs somewhere it can be
+ * tested without a database. The IO and liveness checks decide in JS for the
+ * same reason.
  *
  * The two measurements cannot fail — they print the cron run rate and the table
  * write counters — and `measure: true` keeps them out of the invariant count, so
@@ -613,6 +783,28 @@ const CHECKS = [
         : 'no recorded run yet — the schedule has not executed; any pruning so far came from ' +
             'an install-time run of the same statement';
     },
+  },
+  {
+    name: 'no scheduled job that has run has stopped succeeding',
+    // The rate measurement below answers a different question. Fifteen minutes
+    // is the right window for the every-minute jobs and structurally blind to
+    // everything slower: an hourly or daily job shows the same `0/15m` between
+    // runs and after it dies. The last success against the schedule's own
+    // interval holds at every cadence, which makes this the one check that
+    // fails when a schedule silently stops.
+    query: `
+      SELECT j.jobname,
+             j.schedule,
+             j.active,
+             max(d.start_time) AS last_run,
+             max(d.start_time) FILTER (WHERE d.status = 'succeeded') AS last_success,
+             (array_agg(d.status ORDER BY d.start_time DESC))[1] AS last_status
+      FROM cron.job j
+      LEFT JOIN cron.job_run_details d ON d.jobid = j.jobid
+      GROUP BY 1, 2, 3
+      ORDER BY 1;`,
+    decide: stalledCronJobs,
+    report: describeCronLiveness,
   },
   {
     name: 'the scheduled jobs run at a measured rate',
