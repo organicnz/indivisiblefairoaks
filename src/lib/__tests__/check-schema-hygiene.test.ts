@@ -12,6 +12,7 @@ import {
   stalledCronJobs,
   summarizeCronRuns,
   summarizeTableWrites,
+  unjudgedCronJobs,
 } from '../../../scripts/check-schema-hygiene.mjs';
 
 /**
@@ -703,11 +704,52 @@ describe('schema-hygiene: the schedule liveness invariant', () => {
     );
   });
 
-  it('fails a job whose run time will not parse', () => {
+  it('fails a job whose success time will not parse', () => {
     const findings = stalledCronJobs([job({ last_success: 'not-a-date' })], now);
 
     expect(findings).toHaveLength(1);
-    expect(findings[0]).toContain('will not parse');
+    expect(findings[0]).toContain('last success time that will not parse');
+  });
+
+  it('fails a job whose run time will not parse', () => {
+    // `Date.parse` returns NaN for a bad string, and NaN compares false with
+    // every number, so this read as healthy until it was tested.
+    const findings = stalledCronJobs([job({ last_run: 'bogus' })], now);
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toContain('last run time that will not parse');
+  });
+
+  it('counts a job it could not judge on the green line', async () => {
+    // The invariant is clean, but one schedule has no retained run. A line that
+    // said only `7 of 7` would claim a validation this run did not perform.
+    stubApi({
+      'LEFT JOIN cron.job_run_details': [
+        {
+          jobname: 'deliver-admin-audit-outbox',
+          schedule: '*/5 * * * *',
+          active: true,
+          last_run: new Date().toISOString(),
+          last_success: new Date().toISOString(),
+          last_status: 'succeeded',
+        },
+        {
+          jobname: 'prune-ice-operational-logs',
+          schedule: '23 4 * * *',
+          active: true,
+          last_run: null,
+          last_success: null,
+          last_status: null,
+        },
+      ],
+    });
+    const out = captureOutput();
+
+    const exit = await checkSchemaHygiene(env());
+
+    expect(out.all()).toMatch(/1 schedule\(s\) were not judged/);
+    out.restore();
+    expect(exit).toBe(0);
   });
 
   it('reports a schedule slower than the retained history as not judged', () => {
@@ -724,6 +766,16 @@ describe('schema-hygiene: the schedule liveness invariant', () => {
     expect(stalledCronJobs([weekly], now)).toEqual([]);
     expect(describeCronLiveness([weekly], now)).toContain('not judged');
     expect(classifyCronJob(weekly, now).state).toBe('not-judged');
+  });
+
+  it('names the jobs it could not judge', () => {
+    const rows = [
+      job(),
+      job({ jobname: 'prune-ice-operational-logs', last_run: null, last_success: null }),
+      job({ jobname: 'weekly', schedule: '0 4 * * 1' }),
+    ];
+
+    expect(unjudgedCronJobs(rows, now)).toEqual(['prune-ice-operational-logs', 'weekly']);
   });
 
   it('names a schedule it cannot read rather than passing it silently', () => {
@@ -762,7 +814,7 @@ describe('schema-hygiene: the schedule liveness invariant', () => {
     expect(said).toMatch(/prune-error-reports has not succeeded/);
     // The report is printed on a red run too: what the check cannot judge must
     // not vanish behind a finding.
-    expect(said).toMatch(/no scheduled job that has run has stopped succeeding/);
+    expect(said).toMatch(/no scheduled job is inactive or has stopped succeeding/);
     out.restore();
     expect(exit).toBe(1);
   });

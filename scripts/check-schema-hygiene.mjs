@@ -71,7 +71,7 @@
  *      invariant is reported as SKIPPED, loudly — a skipped invariant is not a
  *      passed one, and the notice says so.
  *
- *   7. **No scheduled job that has run has stopped succeeding.** The rate
+ *   7. **No scheduled job is inactive or has stopped succeeding.** The rate
  *      measurement below reads fifteen minutes, which is the right window for
  *      the every-minute jobs and structurally blind to everything slower: an
  *      hourly or daily job reports `0/15m` between runs and the same `0/15m`
@@ -457,28 +457,21 @@ export function classifyCronJob(row, now = Date.now()) {
       message: `cron job ${name} is inactive — the schedule is doing nothing`,
     };
   }
-  const lastRun = row.last_run ? Date.parse(String(row.last_run)) : null;
-  if (lastRun === null && row.last_run) {
-    return {
-      state: 'unreadable-timestamp',
-      name,
-      message:
-        `cron job ${name} has a last run time that will not parse ` +
-        `(${String(row.last_run)}) — liveness is unknown`,
-    };
+  const unreadable = (field, value) => ({
+    state: 'unreadable-timestamp',
+    name,
+    message:
+      `cron job ${name} has a ${field} time that will not parse ` +
+      `(${String(value)}) — liveness is unknown`,
+  });
+  const lastRun = parseRunTime(row.last_run);
+  if (lastRun.present && lastRun.at === null) return unreadable('last run', row.last_run);
+  if (!lastRun.present) return { state: 'never-ran', name, lastSuccess: null };
+  const lastSuccess = parseRunTime(row.last_success);
+  if (lastSuccess.present && lastSuccess.at === null) {
+    return unreadable('last success', row.last_success);
   }
-  if (lastRun === null) return { state: 'never-ran', name, lastSuccess: null };
-  const lastSuccess = row.last_success ? Date.parse(String(row.last_success)) : null;
-  if (lastSuccess !== null && Number.isNaN(lastSuccess)) {
-    return {
-      state: 'unreadable-timestamp',
-      name,
-      message:
-        `cron job ${name} has a last success time that will not parse ` +
-        `(${String(row.last_success)}) — liveness is unknown`,
-    };
-  }
-  if (lastSuccess === null) {
+  if (!lastSuccess.present) {
     return {
       state: 'never-succeeded',
       name,
@@ -494,28 +487,61 @@ export function classifyCronJob(row, now = Date.now()) {
       state: 'unreadable-schedule',
       name,
       schedule: String(row.schedule ?? ''),
-      lastSuccess,
+      lastSuccess: lastSuccess.at,
     };
   }
   const limit = (2 * period + 15) * 60_000;
   if (limit > RETAINED_CRON_HISTORY_MS) {
     // The run that would prove this job healthy is older than the log. Passing
     // it would be a guess; failing it would be a false alarm.
-    return { state: 'not-judged', name, period, lastSuccess };
+    return { state: 'not-judged', name, period, lastSuccess: lastSuccess.at };
   }
-  if (now - lastSuccess > limit) {
+  if (now - lastSuccess.at > limit) {
     return {
       state: 'stalled',
       name,
       period,
-      lastSuccess,
+      lastSuccess: lastSuccess.at,
       message:
-        `cron job ${name} has not succeeded since ${new Date(lastSuccess).toISOString()} ` +
-        `(${formatAge(now - lastSuccess)}; a ${period}m schedule allows ${formatAge(limit)}) — ` +
-        'scheduled but not running',
+        `cron job ${name} has not succeeded since ${new Date(lastSuccess.at).toISOString()} ` +
+        `(${formatAge(now - lastSuccess.at)}; a ${period}m schedule allows ` +
+        `${formatAge(limit)}) — scheduled but not running`,
     };
   }
-  return { state: 'ok', name, period, lastSuccess };
+  return { state: 'ok', name, period, lastSuccess: lastSuccess.at };
+}
+
+/**
+ * A timestamp from a run row: absent, parsed, or present-and-unreadable.
+ *
+ * `Date.parse` returns `NaN` for a string it cannot read, and `NaN` compares
+ * false with every number — so a bad timestamp in the run log would pass a
+ * `> limit` test as healthy. Null is a separate state: "the column is null" and
+ * "the column says something impossible" are not the same fact.
+ */
+function parseRunTime(value) {
+  if (!value) return { present: false, at: null };
+  const at = Date.parse(String(value));
+  return { present: true, at: Number.isNaN(at) ? null : at };
+}
+
+/**
+ * The jobs whose liveness this check could not decide, by name.
+ *
+ * These are not failures, but a green line that counted them as validated would
+ * claim more than the evidence supports. The runner prints the count beside the
+ * invariants that came back clean.
+ *
+ * @param {Record<string, unknown>[]} rows
+ * @param {number} [now]
+ * @returns {string[]}
+ */
+export function unjudgedCronJobs(rows, now = Date.now()) {
+  return rows
+    .map((row) => classifyCronJob(row, now))
+    .filter((job) => ['never-ran', 'not-judged', 'unreadable-schedule'].includes(job.state))
+    .map((job) => job.name)
+    .sort();
 }
 
 /** The states that are findings. The rest are reported, not passed. */
@@ -566,12 +592,6 @@ export function stalledCronJobs(rows, now = Date.now()) {
 export function describeCronLiveness(rows, now = Date.now()) {
   if (rows.length === 0) return 'no cron jobs were reported';
   const jobs = rows.map((row) => classifyCronJob(row, now));
-  const names = (state) =>
-    jobs
-      .filter((job) => job.state === state)
-      .map((job) => job.name)
-      .sort();
-
   const parts = [];
   const timed = jobs.filter((job) => typeof job.lastSuccess === 'number');
   let oldest = null;
@@ -580,7 +600,10 @@ export function describeCronLiveness(rows, now = Date.now()) {
   }
   if (oldest) parts.push(`oldest success ${formatAge(now - oldest.lastSuccess)} ago (${oldest.name})`);
 
-  const neverRan = names('never-ran');
+  const neverRan = jobs
+    .filter((job) => job.state === 'never-ran')
+    .map((job) => job.name)
+    .sort();
   if (neverRan.length > 0) {
     // Three causes, and this check cannot tell them apart: never fired, pruned
     // before it could fail, or recreated. Naming only the first would be a claim
@@ -596,7 +619,8 @@ export function describeCronLiveness(rows, now = Date.now()) {
     .map((job) => `${job.name} (${job.period}m)`);
   if (notJudged.length > 0) {
     parts.push(
-      `not judged — the answer needs more than 7 days of history: ${notJudged.join(', ')}`
+      `not judged — the answer needs more than ${RETAINED_CRON_HISTORY_MS / 86_400_000} days ` +
+        `of history: ${notJudged.join(', ')}`
     );
   }
 
@@ -927,7 +951,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'no scheduled job that has run has stopped succeeding',
+    name: 'no scheduled job is inactive or has stopped succeeding',
     // The rate measurement below answers a different question. Fifteen minutes
     // is the right window for the every-minute jobs and structurally blind to
     // everything slower: an hourly or daily job shows the same `0/15m` between
@@ -951,6 +975,7 @@ const CHECKS = [
     // must not disappear behind somebody else's finding.
     report: describeCronLiveness,
     reportAlways: true,
+    partial: unjudgedCronJobs,
   },
   {
     name: 'the scheduled jobs run at a measured rate',
@@ -1058,6 +1083,8 @@ export async function main(env = Bun.env) {
 
   /** @type {{check: string, message: string}[]} */
   const findings = [];
+  /** Rows an invariant could not decide. Named by the check's own `partial`. */
+  const unjudged = [];
   let skipped = 0;
 
   for (const check of CHECKS) {
@@ -1088,6 +1115,7 @@ export async function main(env = Bun.env) {
     }
     const messages = check.decide ? check.decide(rows) : rows.map((row) => check.describe(row));
     for (const message of messages) findings.push({ check: check.name, message });
+    if (check.partial) unjudged.push(...check.partial(rows));
     if (check.report && (messages.length === 0 || check.reportAlways)) {
       const line = check.report(rows);
       if (line) notice(`${check.name}: ${line}`);
@@ -1101,13 +1129,20 @@ export async function main(env = Bun.env) {
   const measurements = CHECKS.length - invariants;
   const evaluated = invariants - skipped;
   const reported = measurements > 0 ? ` (plus ${measurements} measurements above)` : '';
+  // A clean invariant that could not decide some of its rows is not the same as
+  // one that decided them all. The count belongs on the green line, not only in
+  // the check's own notice, or the summary claims more than the run earned.
+  const partially =
+    unjudged.length > 0
+      ? ` ${unjudged.length} schedule(s) were not judged (see the notice above).`
+      : '';
 
   if (findings.length > 0) {
     for (const f of findings) error(`${f.check}: ${f.message}`);
     error(
       `${findings.length} schema hygiene finding(s) across ${evaluated} of ${invariants} ` +
         'invariants. Each is a question, not a verdict — read the definitions before dropping ' +
-        'or revoking anything.'
+        `or revoking anything.${partially}`
     );
     return 1;
   }
@@ -1115,6 +1150,7 @@ export async function main(env = Bun.env) {
   notice(
     `Schema hygiene clean across ${evaluated} of ${invariants} invariants on project ${ref}.` +
       reported +
+      partially +
       (skipped > 0
         ? ` ${skipped} skipped (see the notices above) — a skipped invariant is not a passed one.`
         : '')
