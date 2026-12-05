@@ -1102,6 +1102,9 @@ export type Database = {
           last_source_crawl_attempt_at: string | null
           last_source_crawl_reports: number | null
           last_source_crawl_status: string | null
+          provider_throttle_kind: string | null
+          provider_throttle_reason: string | null
+          provider_throttled_until: string | null
         }
         ComputedFields: never
         Relationships: []
@@ -1123,13 +1126,19 @@ export type Database = {
       ice_scan_health: {
         Row: {
           checked_at: string | null
+          deferred_runs_24h: number | null
           evidence_images: number | null
+          last_deferred_at: string | null
           last_discovery_at: string | null
           last_failed_at: string | null
           last_finished_at: string | null
           last_image_at: string | null
           last_intake_at: string | null
           pending_discoveries: number | null
+          provider_cooldowns: Json | null
+          provider_throttle_kind: string | null
+          provider_throttle_reason: string | null
+          provider_throttled_until: string | null
           unconfirmed_reports: number | null
         }
         ComputedFields: never
