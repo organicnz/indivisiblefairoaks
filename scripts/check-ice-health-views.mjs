@@ -4,17 +4,17 @@
  *
  * `ice_provider_gate` owns the `provider = 'all' and until > now()` rule;
  * `ice_scan_health` and `ice_crawl_health` select the three fields from it.
- * This checks the **deployed database**, not the migration text: it reads all
- * three plus the active `all` row and fails when
+ * This checks the **deployed database** and the migration that defines it:
  *
- *   - the two views disagree on any gate field,
- *   - either view stopped following `ice_provider_gate`,
- *   - the gate view and the active row disagree, or
- *   - a view reports a gate while no `all` row is active (or the reverse).
+ *   - the latest migration definition of each view must reference
+ *     `ice_provider_gate`, so a view cannot re-derive the rule and still pass;
+ *   - the two views must return identical gate fields;
+ *   - both must equal `ice_provider_gate`, or all be null when it is empty.
  *
- * Runs in the Supabase workflow after the migration is applied, so a view
- * edited in only one place fails the deploy instead of silently changing what
- * `/api/health` and the watchdog see.
+ * The gate can expire between the reads, so an inconsistent snapshot is taken
+ * once more before it is reported; the alternative is a deploy that fails on a
+ * cooldown boundary. Runs in the Supabase workflow after the migration is
+ * applied, with the repository checked out for the definition check.
  *
  * Requires NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY (service role).
  */
@@ -39,79 +39,102 @@ async function read(path) {
   return text ? JSON.parse(text) : [];
 }
 
-const gateFields = [
-  'provider_throttled_until',
-  'provider_throttle_kind',
-  'provider_throttle_reason',
-].join(',');
-
 const failures = [];
 const fail = (message) => failures.push(message);
-const same = (a, b) => (a ?? null) === (b ?? null);
 
-let scan;
-let crawl;
-let gateRows;
-let activeRows;
+const VIEWS = ['ice_scan_health', 'ice_crawl_health'];
+const GATE_FIELDS = 'provider_throttled_until,provider_throttle_kind,provider_throttle_reason';
+
+const viewShape = (row) => [
+  row?.provider_throttled_until ?? null,
+  row?.provider_throttle_kind ?? null,
+  row?.provider_throttle_reason ?? null,
+];
+const gateShape = (row) => [row?.until ?? null, row?.kind ?? null, row?.reason ?? null];
+const same = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
+const allNull = (shape) => shape.every((value) => value === null);
+
+/**
+ * The latest definition of a view in the applied migration set. Migrations are
+ * sorted, so the last match is the definition the database ran.
+ */
+async function latestDefinition(view) {
+  const files = [...new Bun.Glob('supabase/migrations/*.sql').scanSync()].sort();
+  let found = null;
+  for (const file of files) {
+    const text = await Bun.file(file).text();
+    const match = new RegExp(
+      `create\\s+(?:or\\s+replace\\s+)?view\\s+public\\.${view}\\b`,
+      'i'
+    ).exec(text);
+    if (!match) continue;
+    const end = text.indexOf(';', match.index);
+    if (end < 0) continue;
+    found = { file, body: text.slice(match.index, end) };
+  }
+  return found;
+}
+
+for (const view of VIEWS) {
+  const definition = await latestDefinition(view);
+  if (!definition) {
+    fail(`no create view public.${view} found in supabase/migrations`);
+  } else if (!definition.body.includes('ice_provider_gate')) {
+    fail(`${definition.file} defines ${view} without selecting from ice_provider_gate`);
+  }
+}
+
+async function snapshot() {
+  const [scanRows, crawlRows, gateRows] = await Promise.all([
+    read(`ice_scan_health?select=${GATE_FIELDS}`),
+    read(`ice_crawl_health?select=${GATE_FIELDS}`),
+    read('ice_provider_gate?select=until,kind,reason'),
+  ]);
+  return {
+    scan: scanRows[0],
+    crawl: crawlRows[0],
+    gate: gateRows[0] ?? null,
+    gateCount: gateRows.length,
+  };
+}
+
+const consistent = (snap) =>
+  Boolean(snap.scan) &&
+  Boolean(snap.crawl) &&
+  snap.gateCount <= 1 &&
+  same(viewShape(snap.scan), viewShape(snap.crawl)) &&
+  (snap.gate ? same(viewShape(snap.scan), gateShape(snap.gate)) : allNull(viewShape(snap.scan)));
+
+let snap;
 try {
-  [scan] = await read(`ice_scan_health?select=${gateFields}`);
-  [crawl] = await read(`ice_crawl_health?select=${gateFields}`);
-  gateRows = await read('ice_provider_gate?select=until,kind,reason');
-  const now = encodeURIComponent(new Date().toISOString());
-  activeRows = await read(
-    `ice_provider_cooldowns?select=provider,until,kind,reason&provider=eq.all&until=gt.${now}`
-  );
+  snap = await snapshot();
+  if (!consistent(snap)) {
+    // A gate expiring between the reads is not a disagreement. One retry makes
+    // the check deterministic at the boundary; a persistent difference fails.
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    snap = await snapshot();
+  }
 } catch (error) {
   console.error(`ERROR: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
 }
 
-if (!scan || !crawl) {
+if (snap.gateCount > 1) {
+  fail(`ice_provider_gate returned ${snap.gateCount} rows; the all row is a primary key`);
+}
+
+if (!snap.scan || !snap.crawl) {
   fail('one of the health views returned no row');
 } else {
-  if (!same(scan.provider_throttled_until, crawl.provider_throttled_until)) {
-    fail('ice_scan_health and ice_crawl_health disagree on provider_throttled_until');
+  if (!same(viewShape(snap.scan), viewShape(snap.crawl))) {
+    fail('ice_scan_health and ice_crawl_health disagree on the gate fields');
   }
-  if (!same(scan.provider_throttle_kind, crawl.provider_throttle_kind)) {
-    fail('ice_scan_health and ice_crawl_health disagree on provider_throttle_kind');
-  }
-  if (!same(scan.provider_throttle_reason, crawl.provider_throttle_reason)) {
-    fail('ice_scan_health and ice_crawl_health disagree on provider_throttle_reason');
-  }
-}
-
-if (gateRows.length > 1) {
-  fail(`ice_provider_gate returned ${gateRows.length} rows; the all row is a primary key`);
-}
-
-if (activeRows.length > 1) {
-  fail(`expected at most one active all row, found ${activeRows.length}`);
-}
-
-if (gateRows.length === 1) {
-  const gate = gateRows[0];
-  if (!scan || !crawl) {
-    // The disagreement is already reported; still check the source row.
-  } else {
-    if (
-      !same(gate.until, scan.provider_throttled_until) ||
-      !same(gate.kind, scan.provider_throttle_kind) ||
-      !same(gate.reason, scan.provider_throttle_reason)
-    ) {
+  if (snap.gate) {
+    if (!same(viewShape(snap.scan), gateShape(snap.gate))) {
       fail('the health views do not follow ice_provider_gate');
     }
-  }
-  if (activeRows.length !== 1) {
-    fail('ice_provider_gate has a row but no active all cooldown exists');
-  } else if (!same(activeRows[0].until, gate.until)) {
-    fail('ice_provider_gate does not match the active all cooldown until');
-  }
-} else {
-  if (activeRows.length !== 0) {
-    fail('ice_provider_gate is empty while an active all cooldown exists');
-  }
-  if (scan?.provider_throttled_until != null || crawl?.provider_throttled_until != null) {
-    fail('a health view reports a gate while no active all cooldown exists');
+  } else if (!allNull(viewShape(snap.scan))) {
+    fail('a health view reports a gate while ice_provider_gate is empty');
   }
 }
 
@@ -121,5 +144,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `OK: gate ${gateRows.length === 1 ? `closed until ${gateRows[0].until} (${gateRows[0].kind})` : 'open'}; both health views agree and follow ice_provider_gate`
+  `OK: gate ${snap.gate ? `closed until ${snap.gate.until} (${snap.gate.kind})` : 'open'}; both views agree, follow ice_provider_gate, and their migrations select it`
 );

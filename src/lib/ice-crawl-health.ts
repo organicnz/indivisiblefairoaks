@@ -126,7 +126,7 @@ export function sanitizeProviderDetail(value: string): string {
 /**
  * What the watchdog should say about an active provider cooldown.
  *
- * Three levels, because three different things are true:
+ * Four levels, because four different things are true:
  *
  * - `none` — no cooldown is active.
  * - `warning` — a rate-limit window, or a single refusal. The pipeline resumes
@@ -279,6 +279,20 @@ export function buildProviderQuotaAlert(
     message: alert.message,
     details: {},
   };
+}
+
+/**
+ * The watchdog's exit code, which the workflow maps to a notification channel.
+ *
+ * 0 = healthy, 1 = pipeline failure, 2 = the pipeline serves but a provider
+ * account needs its owner (a spent quota). Keeping 2 separate is what lets the
+ * job stay green and still open the owner-action issue: a failure would insist
+ * the pipeline is down, and 0 would let the healthy resolver close the issue
+ * while the balance is still empty.
+ */
+export function watchdogExitCode(failures: number, ownerActions: number): 0 | 1 | 2 {
+  if (failures > 0) return 1;
+  return ownerActions > 0 ? 2 : 0;
 }
 
 /** Every stale-schedule fingerprint this watchdog owns. */

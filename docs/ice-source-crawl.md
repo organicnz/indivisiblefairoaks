@@ -333,7 +333,9 @@ scheduler is running, and the throttle is a separate fact. Both views expose
 `provider_throttled_until`, `provider_throttle_kind` (`rate-limit` or `quota`)
 and `provider_throttle_reason`; both select them from `ice_provider_gate`, the
 one place the active `provider = 'all'` row is resolved, so the two views
-cannot disagree. `ice_scan_health` also lists the active rows in
+cannot disagree. The gate view is a read model: service_role has `SELECT` only,
+so the `Insert`/`Update` fields the type generator emits for an updatable view
+are not a write surface. `ice_scan_health` also lists the active rows in
 `provider_cooldowns` and counts `deferred_runs_24h`. `/api/health` reports the
 gate under `crawl.providers` and every active row under `providers.cooling`,
 so a blocked primary stays actionable while the fallback serves; `crawl.status`
@@ -351,8 +353,11 @@ durable issue with the owner action. A provider cooling while another serves
 is an **owner action**, never a failure and never `degraded`: the intake is
 working, so the watchdog exits 0, but a spent balance does not fix itself — it
 raises a durable `provider-quota-blocked` alert (severity `critical`, shown by
-`/api/health` and retired only by a run that observes no owner action). A
-provider-only rate window stays a warning. `--install-only` reports every level as a warning and
+`/api/health` and retired only by a run that observes no owner action) **and**
+opens the `ICE provider quota needs owner action` issue. The watchdog exits 2
+for this state, which is what lets the workflow open the issue without marking
+the job or the pipeline red; exit 0 closes it. A provider-only rate window
+stays a warning. `--install-only` reports every level as a warning and
 exits 0: that job verifies the schedule, and a provider quota must not block
 migrations behind it. Provider bodies are sanitized before they reach the
 issue — the organization id Groq names is replaced — while the full text stays

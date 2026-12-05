@@ -32,8 +32,10 @@
  *
  * Requires NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY (service role).
  * Exit 0 = healthy (or, with --install-only, installed); exit 1 = stale,
- * missing schedule, failed run, failed trigger or failed alert write. No
- * secret is ever printed.
+ * missing schedule, failed run, failed trigger or failed alert write; exit
+ * 2 = pipeline healthy but a provider account needs its owner (the workflow
+ * opens the provider-quota issue and keeps the job green). No secret is ever
+ * printed.
  */
 import {
   applyOperationalAlertPlan,
@@ -46,6 +48,7 @@ import {
   providerThrottleAlert,
   SOURCE_CRAWL_WINDOW_MINUTES,
   stalePipelineOwnerAction,
+  watchdogExitCode,
 } from '../src/lib/ice-crawl-health.ts';
 
 const supabaseUrl = (Bun.env.NEXT_PUBLIC_SUPABASE_URL ?? Bun.env.SUPABASE_URL ?? '')
@@ -538,4 +541,4 @@ if (jsonOutput) {
   for (const failure of failures) console.error(`  FAIL: ${failure}`);
 }
 
-process.exit(failures.length === 0 ? 0 : 1);
+process.exit(watchdogExitCode(failures.length, ownerActions.length));

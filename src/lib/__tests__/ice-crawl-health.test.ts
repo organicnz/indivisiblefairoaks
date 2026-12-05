@@ -10,12 +10,14 @@ import {
   evaluateIceCrawlHealth,
   type IceCrawlHealthRow,
   type IceCrawlTickSourceResult,
+  PROVIDER_QUOTA_ALERT_FINGERPRINT,
   planOperationalAlerts,
   providerThrottleAlert,
   STALE_ALERT_FINGERPRINTS,
   sanitizeProviderDetail,
   stalePipelineOwnerAction,
   summarizeIceCrawlTick,
+  watchdogExitCode,
 } from '@/lib/ice-crawl-health';
 import {
   type IceCrawlStore,
@@ -805,14 +807,16 @@ describe('operational alert plan', () => {
     expect(ownerAction.level).toBe('owner-action');
 
     const raised = planOperationalAlerts(healthy, 0, { alert: ownerAction, observed: true });
-    const row = raised.raise.find((alert) => alert.fingerprint === 'provider-quota-blocked');
+    const row = raised.raise.find(
+      (alert) => alert.fingerprint === PROVIDER_QUOTA_ALERT_FINGERPRINT
+    );
     expect(row?.severity).toBe('critical');
     // One wording, shared with the printed line: the durable row is not a copy.
     expect(row?.message).toBe(ownerAction.message);
     // Repeated runs refresh the same fingerprint rather than appending rows.
     expect(
       planOperationalAlerts(healthy, 0, { alert: ownerAction, observed: true }).raise.filter(
-        (alert) => alert.fingerprint === 'provider-quota-blocked'
+        (alert) => alert.fingerprint === PROVIDER_QUOTA_ALERT_FINGERPRINT
       )
     ).toHaveLength(1);
 
@@ -820,11 +824,19 @@ describe('operational alert plan', () => {
       alert: { level: 'none', message: '' },
       observed: true,
     });
-    expect(clear.resolve).toContain('provider-quota-blocked');
+    expect(clear.resolve).toContain(PROVIDER_QUOTA_ALERT_FINGERPRINT);
 
     // A failed cooldown read is not "clear": the row stays open.
     const unread = planOperationalAlerts(healthy, 0, { alert: ownerAction, observed: false });
-    expect(unread.resolve).not.toContain('provider-quota-blocked');
+    expect(unread.resolve).not.toContain(PROVIDER_QUOTA_ALERT_FINGERPRINT);
+  });
+
+  it('maps failures, owner actions, and health to 1, 2, and 0', () => {
+    expect(watchdogExitCode(0, 0)).toBe(0);
+    expect(watchdogExitCode(1, 0)).toBe(1);
+    expect(watchdogExitCode(0, 1)).toBe(2);
+    // A real outage owns the exit code; the owner-action issue is secondary.
+    expect(watchdogExitCode(1, 1)).toBe(1);
   });
 
   it('raises the exhausted alert while candidates are exhausted', () => {
@@ -884,10 +896,29 @@ describe('alert plan symmetry', () => {
       }),
       NOW
     );
-    const raised = planOperationalAlerts(stale, 4)
+    // The provider-quota alert is part of the same lifecycle: an owner-action
+    // run raises it, and a run that observes no owner action retires it. The
+    // symmetry guard covers it too, so a new alert cannot escape retirement by
+    // being added outside the stale-schedule list.
+    const ownerAction = providerThrottleAlert({
+      providers: [
+        {
+          provider: 'primary',
+          kind: 'quota',
+          failures: 1,
+          until: new Date(NOW + 60_000).toISOString(),
+        },
+      ],
+      throttledUntil: null,
+      now: NOW,
+    });
+    const raised = planOperationalAlerts(stale, 4, { alert: ownerAction, observed: true })
       .raise.map((alert) => alert.fingerprint)
       .sort();
-    const retired = planOperationalAlerts(evaluateIceCrawlHealth(healthRow(), NOW), 0)
+    const retired = planOperationalAlerts(evaluateIceCrawlHealth(healthRow(), NOW), 0, {
+      alert: { level: 'none', message: '' },
+      observed: true,
+    })
       .resolve.slice()
       .sort();
 

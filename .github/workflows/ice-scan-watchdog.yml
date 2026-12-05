@@ -17,6 +17,11 @@ name: ICE scan watchdog
 # it on the first passing run — the same unprompted channel `runner-health.yml`
 # uses. Without it, a two-day crawl dispatch outage sat behind a green-looking
 # pg_cron ledger and an unread red run.
+#
+# A spent provider balance while the gate is open is not a pipeline failure:
+# the watchdog exits 2, the job stays green and a separate `ICE provider quota
+# needs owner action` issue opens. Counting it as healthy would let the resolver
+# close the outage issue and hide the account block.
 
 on:
   schedule:
@@ -67,7 +72,7 @@ jobs:
       # Make the outage reachable. ~72 red runs a day are not an alert on their
       # own; one long-lived issue, updated in place, is the unprompted channel.
       - name: Raise or update the pipeline-outage issue
-        if: always() && steps.health.outputs.status != '0'
+        if: always() && steps.health.outputs.status == '1'
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
@@ -99,6 +104,40 @@ jobs:
           fi
           gh issue comment "$EXISTING" --repo "${GITHUB_REPOSITORY}" --body "$BODY"
 
+      # Exit 2 is the pipeline serving with a spent provider balance. It must
+      # not fail the job (nothing is deferred) and it must not exit 0 (the
+      # healthy resolver would close the pipeline issue and the owner would
+      # never see the empty balance). It gets its own durable issue instead.
+      - name: Raise or update the provider-quota owner-action issue
+        if: always() && steps.health.outputs.status == '2'
+        env:
+          GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TITLE="ICE provider quota needs owner action"
+          LOG="${RUNNER_TEMP}/ice-health.log"
+          DETAILS=$(head -c 3500 "$LOG" 2>/dev/null || echo "no output was captured")
+          BODY=$(printf 'The ICE intake is serving, but a provider account needs its owner.\n\n```text\n%s\n```\n\nRun: %s/%s/actions/runs/%s\n\nThe durable `provider-quota-blocked` alert is also shown by `/api/health`. This issue closes on the first watchdog run with no owner action.\n' \
+            "$DETAILS" "${GITHUB_SERVER_URL}" "${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}")
+          EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
+            --search "${TITLE} in:title" --json number --jq '.[0].number // empty')
+          if [[ -z "$EXISTING" ]]; then
+            echo "Opening a new provider-quota issue"
+            gh issue create --repo "${GITHUB_REPOSITORY}" --title "$TITLE" --body "$BODY"
+            exit 0
+          fi
+          UPDATED=$(gh issue view "$EXISTING" --repo "${GITHUB_REPOSITORY}" --json updatedAt --jq .updatedAt)
+          if ! UPDATED_EPOCH=$(date -u -d "$UPDATED" +%s 2>/dev/null); then
+            echo "::warning::Could not parse issue #${EXISTING} updatedAt '${UPDATED}'; skipping the repeat comment."
+            exit 0
+          fi
+          AGE_HOURS=$(( ($(date -u +%s) - UPDATED_EPOCH) / 3600 ))
+          if [[ "$AGE_HOURS" -lt 6 ]]; then
+            echo "Issue #${EXISTING} was updated ${AGE_HOURS}h ago; not commenting again yet."
+            exit 0
+          fi
+          gh issue comment "$EXISTING" --repo "${GITHUB_REPOSITORY}" --body "$BODY"
+
       - name: Resolve the pipeline-outage issue when healthy
         if: always() && steps.health.outputs.status == '0'
         env:
@@ -111,8 +150,20 @@ jobs:
           gh issue close "$EXISTING" --repo "${GITHUB_REPOSITORY}" \
             --comment "Watchdog passed at $(date -u +%Y-%m-%dT%H:%M:%SZ). Closing the pipeline outage."
 
+      - name: Resolve the provider-quota issue when healthy
+        if: always() && steps.health.outputs.status == '0'
+        env:
+          GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
+            --search "ICE provider quota needs owner action in:title" --json number --jq '.[0].number // empty')
+          [[ -z "$EXISTING" ]] && exit 0
+          gh issue close "$EXISTING" --repo "${GITHUB_REPOSITORY}" \
+            --comment "No provider owner action at $(date -u +%Y-%m-%dT%H:%M:%SZ). Closing the quota issue."
+
       - name: Fail the job when the pipeline is unhealthy
-        if: always() && steps.health.outputs.status != '0'
+        if: always() && steps.health.outputs.status == '1'
         run: |
           echo "::error::The ICE pipeline failed its watchdog check; see the open 'ICE pipeline unhealthy' issue for the captured output."
           exit 1
