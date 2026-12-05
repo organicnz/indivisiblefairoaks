@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildStaleCrawlAlerts,
   crawlDispatchMissing,
+  describeIceScanFailure,
   evaluateIceCrawlHealth,
   type IceCrawlHealthRow,
   type IceCrawlTickSourceResult,
@@ -390,5 +391,103 @@ describe('recordIceCrawlTick', () => {
     ]);
     expect(updates).toHaveLength(1);
     expect(updates[0].fingerprints).toEqual(['crawl-dispatch-failed']);
+  });
+});
+
+describe('describeIceScanFailure', () => {
+  // The body the scanner actually returned on 2026-12-05 for a refused run:
+  // discovery succeeded, intake rotated every candidate, and the run was
+  // failed because the model provider was down for the whole batch. The old
+  // watchdog kept only the first 300 characters, which reached into a provider
+  // cooldown warning and stopped before `errors`.
+  const wholeBatchOutage = JSON.stringify({
+    ok: false,
+    mode: 'both',
+    limit: 6,
+    startedAt: '2026-12-05T02:02:55.297Z',
+    discovery: {
+      found: 89,
+      queued: 0,
+      providers: ['bing-news', 'site-search', 'rss', 'mastodon'],
+      fallbacks: [
+        {
+          feed: 'immigrant-defense-project',
+          label: 'Immigrant Defense Project',
+          reason: 'Immigrant Defense Project RSS: backing off for 15 minutes',
+        },
+      ],
+      errors: [],
+    },
+    intake: {
+      processed: 6,
+      reports: 0,
+      images: 0,
+      remaining: 39,
+      fatal: 'AI screen unavailable for the entire batch',
+      errors: [],
+      outcomes: [],
+    },
+    errors: ['AI screen unavailable for the entire batch'],
+  });
+
+  it('names the reason the refused run gives instead of a severed body', () => {
+    const { message, retryable } = describeIceScanFailure(500, wholeBatchOutage);
+
+    expect(message).toContain('HTTP 500');
+    expect(message).toContain('AI screen unavailable for the entire batch');
+    // The least relevant field in the response must not be what survives.
+    expect(message).not.toContain('bing-news');
+    expect(retryable).toBe(false);
+  });
+
+  it('does not repeat a reason the body states twice', () => {
+    const { message } = describeIceScanFailure(500, wholeBatchOutage);
+
+    expect(message.match(/AI screen unavailable/g)).toHaveLength(1);
+  });
+
+  it('keeps a phase-level error alongside the top-level one', () => {
+    const body = JSON.stringify({
+      ok: false,
+      errors: ['scan failed'],
+      discovery: { errors: ['discovery insert: invalid input syntax for type json'] },
+      intake: { errors: ['pending discovery read failed: timeout'] },
+    });
+
+    const { message } = describeIceScanFailure(500, body);
+
+    expect(message).toContain('scan failed');
+    expect(message).toContain('discovery insert: invalid input syntax for type json');
+    expect(message).toContain('pending discovery read failed: timeout');
+  });
+
+  it('treats a gateway error page as retryable and still reports what arrived', () => {
+    const { message, retryable } = describeIceScanFailure(
+      502,
+      '<html><body><h1>502 Bad gateway</h1></body></html>'
+    );
+
+    expect(retryable).toBe(true);
+    expect(message).toContain('HTTP 502');
+    expect(message).toContain('502 Bad gateway');
+  });
+
+  it('retries an empty response, which never reached the function', () => {
+    const { message, retryable } = describeIceScanFailure(503, '');
+
+    expect(retryable).toBe(true);
+    expect(message).toBe('ice-scan trigger failed: HTTP 503');
+  });
+
+  it('bounds a body with many long reasons and counts the rest', () => {
+    const body = JSON.stringify({
+      ok: false,
+      errors: Array.from({ length: 10 }, (_, index) => `reason ${index}: ${'x'.repeat(500)}`),
+    });
+
+    const { message } = describeIceScanFailure(500, body);
+
+    expect(message).toContain('(+6 more)');
+    expect(message.length).toBeLessThan(1_000);
   });
 });

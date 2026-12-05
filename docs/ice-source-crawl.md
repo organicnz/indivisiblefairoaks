@@ -262,6 +262,17 @@ captured failing lines and the run URL, and closes it on the first passing run.
 A repeat failure comments at most once every six hours, so a long outage stays
 visible without a comment every twenty minutes.
 
+**The trigger is retried only when the function did not answer.** A refused run
+is a response, not a transport failure: `ice-scan` returns `ok: false` with
+`errors`, `intake.fatal` and the per-phase `errors` already in the body. The
+watchdog parses those into the failing line instead of pasting a truncated
+prefix — retrying an answer would record two more runs and spend two more
+batches of model calls on a condition that will not change in five seconds, and
+the alert an owner reads would still not say what failed. The 2026-12 outage
+line now reads `HTTP 500 — AI screen unavailable for the entire batch`; the
+message it replaced stopped mid-word inside a provider cooldown warning, which
+was the least relevant field in the response.
+
 ## The tick budget is the contract
 
 `/api/ice-crawl/run` has `maxDuration = 60`. The sources-only mode passes a

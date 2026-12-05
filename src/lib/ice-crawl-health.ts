@@ -314,6 +314,90 @@ export function stalePipelineOwnerAction(health: IceCrawlHealthEvaluation): stri
   return actions;
 }
 
+const MAX_FAILURE_DETAIL_CHARS = 200;
+const MAX_FAILURE_DETAILS = 4;
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function collectFailureText(value: unknown, into: string[]): void {
+  if (typeof value !== 'string') return;
+  const normalized = value.replace(/\s+/g, ' ').trim();
+  if (normalized) into.push(normalized.slice(0, MAX_FAILURE_DETAIL_CHARS));
+}
+
+export type IceScanFailure = {
+  /** One line naming the status and every distinct reason the body gave. */
+  message: string;
+  /** True only when the function never answered — a gateway or transport fault. */
+  retryable: boolean;
+};
+
+/**
+ * Turn a non-2xx `ice-scan` response into a diagnosis, and say whether it is
+ * worth retrying.
+ *
+ * The scan refuses a run with `ok: false` and a body that already names why:
+ * `errors`, `intake.fatal` and the per-phase `errors`. The watchdog used to
+ * paste a 300-character prefix of that body into the durable outage issue, so
+ * the field that explained the outage sat past the cut while a provider
+ * cooldown warning — the least relevant field in the response — survived it.
+ * The alert is the only channel an owner reads, so parse it instead.
+ *
+ * `retryable` is the other half of the answer. A body carrying `ok` means the
+ * function ran and refused; retrying it records another run and spends another
+ * batch of model calls on a condition that will not change in five seconds.
+ * Only a response that never reached the function — a gateway 404/502 while a
+ * deployment propagates — is worth another attempt.
+ */
+export function describeIceScanFailure(status: number, text: string): IceScanFailure {
+  let body: Record<string, unknown> | null = null;
+  if (text.trim()) {
+    try {
+      body = asRecord(JSON.parse(text));
+    } catch {
+      body = null;
+    }
+  }
+
+  const answered = body !== null && typeof body.ok === 'boolean';
+  const reasons: string[] = [];
+
+  if (body) {
+    collectFailureText(body.error, reasons);
+    if (Array.isArray(body.errors)) {
+      for (const error of body.errors) collectFailureText(error, reasons);
+    }
+
+    const intake = asRecord(body.intake);
+    if (intake) {
+      collectFailureText(intake.fatal, reasons);
+      if (Array.isArray(intake.errors)) {
+        for (const error of intake.errors) collectFailureText(error, reasons);
+      }
+    }
+
+    const discovery = asRecord(body.discovery);
+    if (discovery && Array.isArray(discovery.errors)) {
+      for (const error of discovery.errors) collectFailureText(error, reasons);
+    }
+  }
+
+  const unique = [...new Set(reasons)];
+  const shown = unique.slice(0, MAX_FAILURE_DETAILS);
+  const omitted = unique.length - shown.length;
+  const diagnosis = shown.length
+    ? `${shown.join('; ')}${omitted > 0 ? ` (+${omitted} more)` : ''}`
+    : text.replace(/\s+/g, ' ').trim().slice(0, MAX_FAILURE_DETAIL_CHARS);
+
+  return {
+    message: `ice-scan trigger failed: HTTP ${status}${diagnosis ? ` — ${diagnosis}` : ''}`,
+    retryable: !answered,
+  };
+}
+
 /** One clear, fingerprint-stable alert per stale schedule. */
 export function buildStaleCrawlAlerts(
   health: IceCrawlHealthEvaluation

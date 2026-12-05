@@ -39,6 +39,7 @@ import {
   buildStaleCrawlAlerts,
   crawlDispatchMissing,
   DISCOVERY_WINDOW_MINUTES,
+  describeIceScanFailure,
   evaluateIceCrawlHealth,
   formatAgeMinutes,
   SOURCE_CRAWL_WINDOW_MINUTES,
@@ -129,12 +130,17 @@ async function triggerOnce() {
   try {
     body = JSON.parse(text);
   } catch {
-    // The status and a bounded body are enough to diagnose a gateway error.
+    // A gateway error page is not JSON; the diagnosis below still reports the
+    // status and a bounded slice of what arrived.
   }
   if (!response.ok) {
-    throw new Error(
-      `ice-scan trigger failed: HTTP ${response.status}${text ? ` ${text.slice(0, 300)}` : ''}`
-    );
+    // Keep the reason the function gave. This message becomes the durable
+    // outage issue, which is the only channel an owner reads.
+    const failure = describeIceScanFailure(response.status, text);
+    const error = new Error(failure.message);
+    error.status = response.status;
+    error.retryable = failure.retryable;
+    throw error;
   }
   return body ?? { raw: text.slice(0, 300) };
 }
@@ -148,6 +154,10 @@ async function triggerScan() {
       return await triggerOnce();
     } catch (error) {
       lastError = error;
+      // A response the function produced is an answer, not a startup gap.
+      // Retrying it would record another run and spend another batch of model
+      // calls on a condition that will not change in five seconds.
+      if (error?.retryable === false) break;
       if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 5_000));
     }
   }
@@ -173,6 +183,7 @@ let runs = [];
 let crawlHealth = null;
 let crawlHealthError = null;
 let triggerResult = null;
+let triggerFailure = null;
 let alertsRecorded = false;
 let activeAlertFingerprints = [];
 
@@ -189,8 +200,14 @@ if (trigger) {
       warnings.push(`discovery skipped: ${triggerResult.discovery.skipped}`);
     }
   } catch (error) {
-    // A failed trigger must not blind the watchdog to crawl staleness.
-    failures.push(`scan trigger failed: ${error instanceof Error ? error.message : String(error)}`);
+    // A failed trigger must not blind the watchdog to crawl staleness. The
+    // message already names the status and every reason the body gave.
+    triggerFailure = {
+      status: Number.isFinite(error?.status) ? error.status : null,
+      retryable: typeof error?.retryable === 'boolean' ? error.retryable : null,
+      message: error instanceof Error ? error.message : String(error),
+    };
+    failures.push(triggerFailure.message);
   }
 }
 
@@ -365,6 +382,7 @@ if (jsonOutput) {
         cron,
         runs,
         trigger: triggerResult,
+        triggerFailure,
         crawl: {
           health: crawlHealth,
           evaluation: crawlEvaluation,
