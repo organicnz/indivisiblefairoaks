@@ -636,6 +636,15 @@ describe('schema-hygiene: the schedule liveness invariant', () => {
     expect(cronPeriodMinutes('* * * *')).toBeNull();
   });
 
+  it('reads a ranged step by its longest gap, not by its step', () => {
+    // The installed intake schedule: 2, 7, …, 57 then 2 past the hour, so every
+    // gap is five minutes.
+    expect(cronPeriodMinutes('2-59/5 * * * *')).toBe(5);
+    // The same shape that stops short of the hour waits much longer across the
+    // boundary, and must not be judged as a five-minute job.
+    expect(cronPeriodMinutes('0-30/5 * * * *')).toBe(30);
+  });
+
   it('fails a fast job that stopped succeeding', () => {
     const findings = stalledCronJobs(
       [job({ last_success: '2026-12-05T10:00:00Z', last_run: '2026-12-05T11:58:00Z' })],
@@ -687,7 +696,8 @@ describe('schema-hygiene: the schedule liveness invariant', () => {
 
     expect(stalledCronJobs(rows, now)).toEqual([]);
     expect(describeCronLiveness(rows, now)).toContain(
-      'no run recorded yet: prune-ice-operational-logs'
+      'no run in the retained history (never fired, or older than the prune): ' +
+        'prune-ice-operational-logs'
     );
   });
 

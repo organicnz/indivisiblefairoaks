@@ -312,14 +312,29 @@ export function retentionFindings(rows) {
 }
 
 /**
- * The interval of an every-N-minutes cron field, or `null` when the field is not
- * one. Written out because a star-slash inside this comment would end it.
+ * The longest gap, in minutes, of a minute field that repeats on a step — or
+ * `null` when the field is not one. Written out because a star-slash inside this
+ * comment would end it.
+ *
+ * The range form needs the wrap, not just the step. `2-59/5` fires at 2, 7, …,
+ * 57 and then at 2 past the next hour, so its gaps are all five minutes; but
+ * `0-30/5` fires at 0, 5, …, 30 and then waits until 0 past the next hour, so
+ * its longest gap is thirty. The step alone would call that a five-minute job
+ * and fail it on a healthy night.
  */
 function stepMinutes(field) {
-  const match = /^\*\/(\d+)$/.exec(field);
-  if (!match) return null;
-  const minutes = Number(match[1]);
-  return Number.isFinite(minutes) && minutes > 0 ? minutes : null;
+  const every = /^\*\/(\d+)$/.exec(field);
+  if (every) {
+    const minutes = Number(every[1]);
+    return Number.isFinite(minutes) && minutes > 0 ? minutes : null;
+  }
+  const range = /^(\d+)-(\d+)\/(\d+)$/.exec(field);
+  if (!range) return null;
+  const start = Number(range[1]);
+  const end = Number(range[2]);
+  const step = Number(range[3]);
+  if (!(step > 0) || end < start || end > 59) return null;
+  return Math.max(step, 60 - end + start);
 }
 
 /** An age a person can read, rounded once: `45m`, `3h10m`, `2d4h`. */
@@ -331,7 +346,8 @@ function formatAge(ms) {
   if (hours < 48) return rest === 0 ? `${hours}h` : `${hours}h${rest}m`;
   const days = Math.floor(hours / 24);
   const remainder = hours % 24;
-  return remainder === 0 ? `${days}d` : `${days}d${remainder}h`;
+  if (remainder === 0) return rest === 0 ? `${days}d` : `${days}d${rest}m`;
+  return rest === 0 ? `${days}d${remainder}h` : `${days}d${remainder}h${rest}m`;
 }
 
 /**
@@ -462,7 +478,16 @@ export function describeCronLiveness(rows, now = Date.now()) {
   }
   const parts = [];
   if (oldest) parts.push(`oldest success ${formatAge(now - oldest.at)} ago (${oldest.name})`);
-  if (neverRan.length > 0) parts.push(`no run recorded yet: ${neverRan.sort().join(', ')}`);
+  if (neverRan.length > 0) {
+    // Two causes, and this check cannot tell them apart: a job that has never
+    // fired, and a weekly job whose last run aged out of the retained history.
+    // Naming both is the honest reading; naming only the first would call a
+    // pruned weekly job "never run".
+    parts.push(
+      `no run in the retained history (never fired, or older than the prune): ` +
+        neverRan.sort().join(', ')
+    );
+  }
   if (unreadable.length > 0) {
     parts.push(`schedule not readable here: ${unreadable.sort().join(', ')}`);
   }
