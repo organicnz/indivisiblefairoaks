@@ -356,9 +356,10 @@ raises a durable `provider-quota-blocked` alert (severity `critical`, shown by
 `/api/health` and retired only by a run that observes no owner action) **and**
 opens the `ICE provider quota needs owner action` issue. The watchdog exits 2
 for this state, which is what lets the workflow open the issue without marking
-the job or the pipeline red. A later run that observes no owner action closes
-it, even if that run fails for an unrelated reason. A provider-only rate window
-stays a warning. `--install-only` reports every level as a warning and
+the job or the pipeline red. A later run that reads the cooldown rows and
+observes no owner action closes it, even if that run fails for an unrelated
+reason; a failed read never closes it. A provider-only rate window stays a
+warning. `--install-only` reports every level as a warning and
 exits 0: that job verifies the schedule, and a provider quota must not block
 migrations behind it. Provider bodies are sanitized before they reach the
 issue — the organization id Groq names is replaced — while the full text stays

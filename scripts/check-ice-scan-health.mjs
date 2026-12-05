@@ -270,6 +270,11 @@ if (!edgeReadFailed && !health) {
   failures.push('ice_scan_health returned no row (migration missing?)');
 }
 
+// Whether the cooldown rows were actually read. The workflow may close the
+// provider-quota issue only on an observed clear: a refused connection reports
+// zero owner actions because nothing was read, which is not "the quota is gone".
+const cooldownsObserved = !edgeReadFailed && Boolean(health);
+
 const providerCooldowns = Array.isArray(health?.provider_cooldowns)
   ? health.provider_cooldowns
   : [];
@@ -556,6 +561,7 @@ if (summaryFile) {
         failures: failures.length,
         warnings: warnings.length,
         ownerActions: ownerActions.length,
+        observed: cooldownsObserved,
       })
     );
   } catch (error) {

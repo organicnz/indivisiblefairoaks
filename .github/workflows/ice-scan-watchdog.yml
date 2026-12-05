@@ -74,6 +74,8 @@ jobs:
           if [[ -f "$SUMMARY" ]]; then
             OWNER=$(jq -r '.ownerActions // empty' "$SUMMARY" 2>/dev/null)
             if [[ -n "$OWNER" ]]; then echo "owner_actions=${OWNER}" >> "$GITHUB_OUTPUT"; fi
+            OBSERVED=$(jq -r 'if .observed == true then "1" else "0" end' "$SUMMARY" 2>/dev/null)
+            echo "observed=${OBSERVED}" >> "$GITHUB_OUTPUT"
           fi
 
       # Make the outage reachable. ~72 red runs a day are not an alert on their
@@ -158,7 +160,7 @@ jobs:
             --comment "Watchdog passed at $(date -u +%Y-%m-%dT%H:%M:%SZ). Closing the pipeline outage."
 
       - name: Resolve the provider-quota issue when no owner action is observed
-        if: always() && steps.health.outputs.owner_actions == '0'
+        if: always() && steps.health.outputs.owner_actions == '0' && steps.health.outputs.observed == '1'
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
