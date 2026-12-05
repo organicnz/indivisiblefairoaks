@@ -163,4 +163,50 @@ test.describe('header layout', () => {
 
     expect(broken).toEqual([]);
   });
+
+  test('keeps the public width tiers at desktop and mobile', async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1920, height: 1080 });
+
+    const shellWidth = async (path: string, selector: string) => {
+      await gotoRoute(page, path);
+      await page.waitForTimeout(250);
+      return page
+        .locator(selector)
+        .first()
+        .evaluate((element) => Math.round(element.getBoundingClientRect().width));
+    };
+
+    expect(await shellWidth('/', 'header .site-shell')).toBe(1600);
+    expect(await shellWidth('/about', 'main .site-shell--reading')).toBe(1152);
+
+    await gotoRoute(page, '/faqs');
+    await page.waitForTimeout(250);
+    const prose = await page
+      .locator('.site-shell--prose')
+      .first()
+      .evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const styles = getComputedStyle(element);
+        return {
+          width: Math.round(rect.width),
+          content: Math.round(
+            rect.width -
+              Number.parseFloat(styles.paddingLeft) -
+              Number.parseFloat(styles.paddingRight)
+          ),
+        };
+      });
+
+    expect(prose).toEqual({ width: 992, content: 896 });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoRoute(page, '/');
+    await page.waitForTimeout(250);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      )
+    ).toBeLessThanOrEqual(1);
+  });
 });

@@ -43,6 +43,15 @@ commit instead of cancelling it; pull-request runs keep the branch-scoped group
 and still cancel their predecessors. Deployments are separate workflows and are
 never affected.
 
+**The gate is branch-explicit.** `ci.yml` runs on pushes and pull requests for
+`main` and `ice-alerts-community-first`. The feature branch and every PR
+targeting `main` force the full scope, including docs-only changes: a branch or
+PR gate that silently skips the heavy jobs based on the changed-file list is a
+gate that can report green while measuring a subset. On `main` pushes, the
+docs-only skip remains for changes that cannot affect runtime behavior; every
+required check is produced before a PR can merge. `Vercel Deployment` is still
+main-only; a feature-branch push is not a production deploy.
+
 ## Historical: the self-hosted fleet
 
 The sections below describe the fleet as it was before the switch. They are not
@@ -1194,9 +1203,9 @@ queue long.
 | workflow hygiene | `bun scripts/check-workflow-hygiene.mjs` — job timeouts, token scope, cron overlap |
 | unit + coverage | `bun run test:coverage` — full suite, per-file thresholds |
 | types | `bun --bun tsrs --noEmit` |
-| production build | `NEXT_E2E_BUILD=true bun run build` |
+| e2e build (pre-push) | `NEXT_E2E_BUILD=true bun run build` — the production build is `bun run build` without the flag |
 | peer deps | `bun scripts/check-peer-deps.mjs --all` |
-| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 136 specs (136 + no running tests) |
+| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 146 specs (145 + no running tests) |
 
 A merge is only as trustworthy as the last full local run, so run all of them
 before merging anything that CI would otherwise have gated.

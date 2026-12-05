@@ -62,10 +62,14 @@ import type { IceCrawlSource, IceCrawlSummary, IceSourceReportKind } from '@/lib
 import {
   cleanSourceTextFallback,
   isLikelySourceReport,
-  refineSourceTextWithAi,
-  shouldRefineSourceText,
+  refineSourceReportWithAi,
 } from '@/lib/ice-source-refine';
+import { needsSourceReportDigest } from '@/lib/ice-source-report-policy';
 import { US_STATE_CODES } from '@/lib/rapid-city-match';
+import {
+  FEDERAL_SOURCE_BLOCK_MESSAGE,
+  isFederalNewsroomUrl,
+} from '../../supabase/functions/_shared/ice-source-policy';
 
 const USER_AGENT =
   'IndivisibleFairOaks-ReportCrawler/1.0 (+https://indivisiblefairoaks.org; source-attributed report archive)';
@@ -79,6 +83,30 @@ const FETCH_RETRY_BASE_MS = 500;
 const FETCH_RETRY_MAX_MS = 4_000;
 const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const AI_TIMEOUT_MS = 30_000;
+// A digest is prepared at admission so the reading panel never calls the model.
+// It runs inside the same bounded tick as page extraction, so it gets a shorter
+// ceiling and a per-page cap; a skipped digest leaves the card without a body
+// rather than risking the crawl's function window.
+const DIGEST_TIMEOUT_MS = 20_000;
+const MIN_DIGEST_TIMEOUT_MS = 5_000;
+const MAX_DIGESTS_PER_PAGE = 4;
+// A manual/admin crawl has no per-tick slice, so it needs its own wall-clock
+// bound. The server action's function window is 60s; 45s leaves room for the
+// page fetch, extraction, one digest, and the result write.
+const MANUAL_CRAWL_BUDGET_MS = 45_000;
+
+/**
+ * Fit a digest into the remaining source slice instead of requiring the full
+ * 20-second ceiling. A two-source 35-second tick gives each source 17.5s, which
+ * used to fail the old `>= 22s` gate and store a body-less card. The last 2s is
+ * reserved for the row write.
+ */
+export function digestTimeoutFor(deadline?: number): number | null {
+  if (deadline === undefined) return DIGEST_TIMEOUT_MS;
+  const remaining = deadline - Date.now();
+  if (remaining < MIN_DIGEST_TIMEOUT_MS + 2_000) return null;
+  return Math.min(DIGEST_TIMEOUT_MS, remaining - 2_000);
+}
 // Monthly feeds can be several megabytes. A 2 MB cap silently skipped an
 // entire source page once its archive grew, so keep a bounded but realistic
 // ceiling and let the stored-text cap handle oversized HTML.
@@ -247,6 +275,7 @@ export function isPrivateAddress(value: string) {
 
 async function assertPublicUrl(raw: string) {
   const url = new URL(raw);
+  if (isFederalNewsroomUrl(url)) throw new SourceFetchFailure(FEDERAL_SOURCE_BLOCK_MESSAGE);
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error('Only public http(s) URLs are supported.');
   }
@@ -973,45 +1002,55 @@ async function publishReports(
   const retrievedAt = new Date().toISOString();
   const seen = new Set<string>();
   const rows: Parameters<typeof insertIceSourceReports>[1] = [];
+  let digestAttempts = 0;
 
   for (const report of reports) {
     let text = normalizeText(report.text).slice(0, MAX_STORED_SOURCE_CHARS);
-    if (text.length < 20) continue;
-    let rowMethod = method;
+    const sourceUrl = safeSourceUrl(report.sourceUrl, pageUrl);
 
     // HTML and whole-page fallback records can contain navigation and the
-    // publisher's feedback survey. The refinement endpoint names the source
-    // lines that belong to the report; the deterministic cleaner is used when
-    // the endpoint or its provider is unavailable.
+    // publisher's feedback survey. Strip that deterministically. The digest
+    // below is the only model call on this path, so a short source slice is
+    // spent on the body rather than on a separate clean pass.
     if (method === 'html' || method === 'fallback') {
-      const rawText = text;
       text = cleanSourceTextFallback(text);
-      const refinementFitsBudget =
-        deadline === undefined || deadline - Date.now() >= AI_TIMEOUT_MS + 2_000;
-      if (refinementFitsBudget && shouldRefineSourceText(method, rawText)) {
-        const refined = await refineSourceTextWithAi({
-          text,
-          sourceUrl: report.sourceUrl,
-          sourceTitle: report.sourceTitle ?? report.title,
-        });
-        if (refined) {
-          if (!refined.isReport) continue;
-          text = normalizeText(refined.text).slice(0, MAX_STORED_SOURCE_CHARS);
-          rowMethod = 'ai';
-        } else if (!isLikelySourceReport(`${report.title}\n${text}`)) {
-          // The endpoint is unavailable and this is not a report. Do not
-          // republish navigation or a generic agency page just because it
-          // mentions ICE somewhere.
-          continue;
-        }
-      }
     }
-
     if (text.length < 20) continue;
-    const sourceUrl = safeSourceUrl(report.sourceUrl, pageUrl);
+
     const dedupeKey = await sha256(`${source.id}|${sourceUrl}|${text}`);
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
+
+    // An approved short-alert feed is rendered as published, and a long entry
+    // from it is shown as a labeled excerpt. A full article, or any feed from an
+    // unreviewed publisher, needs a validated paraphrase before its text can be
+    // shown. Materialize it here, at admission, so opening the page never spends
+    // AI budget.
+    const wantsDigest = needsSourceReportDigest(method, sourceUrl);
+    const digestTimeoutMs = digestTimeoutFor(deadline);
+    let digest: string | null = null;
+    if (wantsDigest && digestTimeoutMs !== null && digestAttempts < MAX_DIGESTS_PER_PAGE) {
+      digestAttempts += 1;
+      const refined = await refineSourceReportWithAi(
+        {
+          text,
+          sourceUrl,
+          sourceTitle: report.sourceTitle ?? report.title,
+        },
+        { timeoutMs: digestTimeoutMs }
+      );
+      if (refined) {
+        if (!refined.isReport) continue;
+        digest = refined.text;
+      } else if (!isLikelySourceReport(`${report.title}\n${text}`)) {
+        // The endpoint was unavailable and this is not a report. Do not
+        // republish navigation or a generic agency page just because it
+        // mentions ICE somewhere.
+        continue;
+      }
+    } else if (wantsDigest && !isLikelySourceReport(`${report.title}\n${text}`)) {
+      continue;
+    }
 
     rows.push({
       source_id: source.id,
@@ -1026,9 +1065,11 @@ async function publishReports(
       city: report.city,
       state_code: report.stateCode,
       kind: report.kind,
-      extraction_method: rowMethod,
+      extraction_method: method,
       dedupe_key: dedupeKey,
       published_at: report.publishedAt ?? retrievedAt,
+      refined_text: digest,
+      refined_at: digest ? retrievedAt : null,
     });
   }
 
@@ -1106,6 +1147,7 @@ export async function crawlIceSource(
   cities: readonly CityPoint[] = [],
   options: CrawlIceSourceOptions = {}
 ): Promise<IceCrawlSummary> {
+  if (isFederalNewsroomUrl(source.url)) throw new Error(FEDERAL_SOURCE_BLOCK_MESSAGE);
   const store = getIceCrawlStore();
   if (!store) throw new Error('Crawler storage is not configured.');
 
@@ -1436,6 +1478,11 @@ export async function crawlIceSource(
       }
     }
 
+    if (isFederalNewsroomUrl(page.finalUrl)) continue;
+    reports = reports.filter(
+      (report) => !isFederalNewsroomUrl(safeSourceUrl(report.sourceUrl, page.finalUrl))
+    );
+
     let pageId: string;
     try {
       const storedPage = await upsertIceCrawlPage(store, source.id, {
@@ -1632,7 +1679,7 @@ export async function crawlIceSourceById(id: string) {
   const source = await getIceCrawlSource(store, id);
   if (!source) throw new Error('Source not found.');
   const cities = await loadCrawlCities(store);
-  return crawlIceSource(source, cities);
+  return crawlIceSource(source, cities, { deadline: Date.now() + MANUAL_CRAWL_BUDGET_MS });
 }
 
 /**
@@ -1658,7 +1705,9 @@ export async function crawlAllIceSources(options: { limit?: number; timeBudgetMs
   const startedAt = Date.now();
   const store = getIceCrawlStore();
   if (!store) throw new Error('Crawler storage is not configured.');
-  const allSources = (await listIceCrawlSources(store)).filter((source) => source.enabled);
+  const allSources = (await listIceCrawlSources(store)).filter(
+    (source) => source.enabled && !isFederalNewsroomUrl(source.url)
+  );
   const sources = selectCrawlRotation(allSources, options.limit);
   const cities = await loadCrawlCities(store);
   const totalBudget = options.timeBudgetMs && options.timeBudgetMs > 0 ? options.timeBudgetMs : 0;

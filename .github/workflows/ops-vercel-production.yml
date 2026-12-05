@@ -31,7 +31,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BUN_VERSION: "canary"
+  BUN_VERSION: "1.4.5"
 
 jobs:
   deploy:

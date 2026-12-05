@@ -1,9 +1,4 @@
-import {
-  HeartHandshake,
-  MessageSquareText,
-  Phone,
-  Radio,
-} from 'lucide-react';
+import { HeartHandshake, MessageSquareText, Phone, Radio } from 'lucide-react';
 import { ReportSightingButton } from '@/components/ice-alerts/ReportSightingDialog';
 import { SurgeAlertsButton } from '@/components/ice-alerts/SurgeAlertsDialog';
 import { DataPoint } from '@/components/ui/DataPoint';
@@ -38,14 +33,10 @@ function RapidActions() {
   );
 }
 
-export function IceAlertsTopBar({
-  dataPoints,
-}: {
-  dataPoints: Record<string, string>;
-}) {
+export function IceAlertsTopBar({ dataPoints }: { dataPoints: Record<string, string> }) {
   return (
     <header className="border-b border-border pt-(--header-clearance)">
-      <div className="mx-auto max-w-7xl px-4 py-2.5 sm:px-6 lg:px-8">
+      <div className="site-shell py-2.5">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
           <a
             href="/ice-alerts"
@@ -79,7 +70,7 @@ export function IceAlertsTopBar({
                 initialData={dataPoints}
                 className="mt-0.5 block font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-muted-foreground sm:text-[9px]"
               >
-                Community + official / city-level only / not 911
+                Community reports / city-level only / not 911
               </DataPoint>
             </span>
           </a>

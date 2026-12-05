@@ -77,11 +77,12 @@ export async function POST(req: Request) {
 
   try {
     // 35 seconds leaves room for the page in flight, its extraction and the
-    // summary write inside the 60-second function ceiling. The rest of the
-    // source's queue is persisted for the next tick.
+    // summary write inside the 60-second function ceiling. The full run also
+    // gets a wall-clock bound: discovery can consume most of the route budget,
+    // and a page of long reports must not turn its digest calls into a 504.
     const results = await crawlAllIceSources({
       limit,
-      timeBudgetMs: sourcesOnly ? 35_000 : undefined,
+      timeBudgetMs: sourcesOnly ? 35_000 : Math.max(8_000, 50_000 - (Date.now() - startedAt)),
     });
     return json({
       ok: true,

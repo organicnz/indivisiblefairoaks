@@ -153,7 +153,7 @@ async function ContentBody({ params }: { params: Promise<{ slug: string }> }) {
   const jsonLd = [breadcrumbJsonLd, articleJsonLd].filter(Boolean);
 
   return (
-    <div className="civic-page relative min-h-screen bg-background px-4 pb-16 pt-(--header-clearance) text-foreground transition-colors duration-300 sm:px-6 lg:px-8">
+    <div className="civic-page relative min-h-screen bg-background pb-16 pt-(--header-clearance) text-foreground transition-colors duration-300">
       {jsonLd.length > 0 && (
         <script
           type="application/ld+json"
@@ -161,7 +161,7 @@ async function ContentBody({ params }: { params: Promise<{ slug: string }> }) {
           dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
         />
       )}
-      <div className="relative z-10 max-w-4xl mx-auto">
+      <div className="site-shell site-shell--prose relative z-10">
         <ContentPageHeader
           title={content.title}
           type={content.type}

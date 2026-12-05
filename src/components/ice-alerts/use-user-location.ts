@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isUsPoint } from '@/lib/geo/us-boundary';
 import { APPROXIMATE_TIMEOUT_MS, GEO_ENDPOINT, GEOLOCATION_TIMEOUT_MS } from './constants';
 import type { ApproximateGeoResponse, UserLocation, UserLocationStatus } from './types';
@@ -28,8 +28,9 @@ type UseUserLocationOptions = {
 /**
  * Approximate (edge IP) and precise (browser) location for the city circle map.
  *
- * The map starts nationwide and never blocks on this: a slow edge function is
- * aborted after `APPROXIMATE_TIMEOUT_MS` so the national view stays usable.
+ * The map starts on the visitor's approximate area when one is available and
+ * otherwise on the national view; it never blocks on this. A slow edge function
+ * is aborted after `APPROXIMATE_TIMEOUT_MS` so the national view stays usable.
  */
 export function useUserLocation({ shouldFocusUser }: UseUserLocationOptions) {
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);

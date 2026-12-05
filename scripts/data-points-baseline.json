@@ -1,7 +1,14 @@
 {
-  "$comment": "Accepted data-points findings. Each entry records that a human reviewed the mismatch and chose a disposition: \"pending wiring\" (a seeded key whose screen wire-up is still to come), \"no matching UI\" (the string the seed names no longer exists) or \"superseded\" (a later key carries the copy). `acceptedUnread` and `acceptedUnseededReads` are keyed by data-point key; `acceptedMismatches` is keyed by `<key> @ <file> (<shape>)` with shape inline, jsx or map. The gate fails when a finding is not listed here AND when a listed entry is no longer a finding, so a fix must delete its own excuse. Regenerate with: bun scripts/check-data-points.mjs --update-baseline",
-  "updated": "2026-11-23",
+  "$comment": "Accepted data-points findings. Each entry records that a human reviewed the mismatch and chose a disposition: \"pending wiring\" (a seeded key whose screen wire-up is still to come), \"no matching UI\" (the string the seed names no longer exists), \"superseded\" (a later key carries the copy) or \"retired\" (the screen was removed; the historical seed row is retained). `acceptedUnread` and `acceptedUnseededReads` are keyed by data-point key; `acceptedMismatches` is keyed by `<key> @ <file> (<shape>)` with shape inline, jsx or map. The gate fails when a finding is not listed here AND when a listed entry is no longer a finding, so a fix must delete its own excuse. Regenerate with: bun scripts/check-data-points.mjs --update-baseline",
+  "updated": "2026-12-03",
   "acceptedUnread": {
+    "ice.feed.official.badge": "retired — public reads and the data-points API filter this whole official-lane family",
+    "ice.feed.official.link": "retired — public reads and the data-points API filter this whole official-lane family",
+    "ice.feed.empty.official.title": "retired — public reads and the data-points API filter this whole official-lane family",
+    "ice.feed.empty.official.body": "retired — public reads and the data-points API filter this whole official-lane family",
+    "ice.rapid.sources.official.body": "retired — public reads and the data-points API filter this whole official-lane family",
+    "ice.rapid.sources.official.link": "retired — public reads and the data-points API filter this whole official-lane family",
+
     "about.join.body": "retired — the About join paragraph was removed in the phase 1 feedback pass; the row is kept but nothing renders it",
     "home.hero.btn_choir": "retired — the third hero CTA was removed in the phase 1 feedback pass",
     "account.admin.customer": "no matching UI — the account page no longer has orders or admin order panels",
@@ -190,6 +197,8 @@
     "home.gallery.filter.unity": "no matching UI — the compact home gallery no longer renders filters",
     "home.gallery.filter.witty": "no matching UI — the compact home gallery no longer renders filters",
     "home.gallery.intro": "no matching UI — the compact home gallery uses its section headline and photo captions",
+    "home.impact.postcards": "retired — issue #205 removed the postcard count from the homepage impact band; the historical seed row is retained",
+    "home.impact.postcards_label": "retired — issue #205 removed the postcard count from the homepage impact band; the historical seed row is retained",
     "home.gathering.eyebrow": "superseded — the gathering card reads home.gathering.badge",
     "news.empty.title": "no matching UI — the empty state renders news.empty.desc only",
     "product.cta.enquire": "no matching UI — obsolete ecommerce/store artifact decommissioned (#158)",
@@ -282,6 +291,10 @@
   },
   "acceptedUnseededReads": {},
   "acceptedMismatches": {
+    "ice.header.descriptor @ src/components/ice-alerts/IceAlertsTopBar.tsx (jsx)": "superseded by the forward copy update in 20261201120000",
+    "ice.feed.eyebrow @ src/components/ice-alerts/RapidAlertFeed.tsx (jsx)": "superseded by the forward copy update in 20261201120000",
+    "ice.feed.footer @ src/components/ice-alerts/RapidAlertFeed.tsx (jsx)": "superseded by the forward copy update in 20261201120000",
+
     "about.foodbank.body @ src/components/about/AboutFoodDriveSection.tsx (jsx)": "superseded by 20261123120000 — the fallback carries the shipped Carmichael Food Pantry and Opening Doors copy",
     "about.join.headline @ src/components/about/AboutJoinSection.tsx (jsx)": "superseded by 20261123120000 — the heading is now Ready to get involved?",
     "about.who.p2 @ src/components/about/AboutWhoSection.tsx (jsx)": "superseded by 20261123120000 — the fallback drops the removed postcards sentence",

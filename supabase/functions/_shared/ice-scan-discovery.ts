@@ -16,6 +16,11 @@
  */
 
 import {
+  compareCommunityPublishers,
+  ICE_COMMUNITY_PUBLISHERS,
+  isCommunityPublisherUrl,
+} from './ice-community-publishers.ts';
+import {
   BING_NEWS_ENDPOINT,
   DISCOVERY_MAX_RECORDS,
   NATIONWIDE_DISCOVERY_QUERY,
@@ -32,6 +37,7 @@ import {
   providerCoolingDown,
   providerHealthAfterFailure,
   providerHealthAfterSuccess,
+  providerWindowOpen,
   regionalQueryForTick,
   shortError,
   withinDiscoveryWindow,
@@ -46,6 +52,21 @@ const FEED_TIMEOUT_MS = 12_000;
 const BING_TIMEOUT_MS = 12_000;
 const SITE_SEARCH_TIMEOUT_MS = 12_000;
 const SOCIAL_TIMEOUT_MS = 10_000;
+
+// A provider may only start when its own request timeout, plus a small
+// resolution/margin allowance, still fits before the shared deadline. Without
+// the full window a feed could start with 8 seconds left and then run its
+// 12-second request into the next phase.
+const START_WINDOW_MARGIN_MS = 2_000;
+// GDELT's queries are sequential and separated by 5.5 seconds, so the second
+// one is already past the middle of the window. Keep its original eight-second
+// floor rather than a 22-second one that would drop the rotating regional query
+// from every run.
+const GDELT_START_WINDOW_MS = 8_000;
+const FEED_START_WINDOW_MS = FEED_TIMEOUT_MS + START_WINDOW_MARGIN_MS;
+const BING_START_WINDOW_MS = BING_TIMEOUT_MS + START_WINDOW_MARGIN_MS;
+const SITE_SEARCH_START_WINDOW_MS = SITE_SEARCH_TIMEOUT_MS + START_WINDOW_MARGIN_MS;
+const SOCIAL_START_WINDOW_MS = SOCIAL_TIMEOUT_MS + START_WINDOW_MARGIN_MS;
 
 type BingQuery = { query: string; language?: string };
 
@@ -70,7 +91,8 @@ type NewsFeed = {
   domains?: readonly string[];
 };
 
-const NEWS_FEEDS: NewsFeed[] = [
+export const NEWS_FEEDS: NewsFeed[] = [
+  ...ICE_COMMUNITY_PUBLISHERS,
   { id: 'npr', label: 'NPR', url: 'https://feeds.npr.org/1001/rss.xml' },
   { id: 'fox-news', label: 'Fox News', url: 'https://moxie.foxnews.com/google-publisher/us.xml' },
   { id: 'nbc-news', label: 'NBC News', url: 'https://feeds.nbcnews.com/nbcnews/public/news' },
@@ -121,12 +143,6 @@ const NEWS_FEEDS: NewsFeed[] = [
     url: 'https://www.pressdemocrat.com/feed/',
     domains: ['pressdemocrat.com'],
   },
-  {
-    id: 'capradio',
-    label: 'CapRadio',
-    url: 'https://www.capradio.org/feed/',
-    domains: ['capradio.org'],
-  },
 ];
 
 const MASTODON_INSTANCES = ['mastodon.social', 'hachyderm.io'] as const;
@@ -172,10 +188,11 @@ const emptyResult = (): ProviderResult => ({
 
 async function fetchText(
   url: string,
-  options: { timeoutMs: number; maxBytes?: number; accept?: string },
+  options: { timeoutMs: number; deadline?: number; maxBytes?: number; accept?: string },
 ) {
   const response = await fetchRawPage(url, {
     timeoutMs: options.timeoutMs,
+    deadline: options.deadline,
     maxBytes: options.maxBytes ?? 6_000_000,
     accept:
       options.accept ?? 'application/rss+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.5',
@@ -215,7 +232,7 @@ async function discoverGdelt(
       warnings.push(coolingMessage(entry.key, state));
       continue;
     }
-    if (deadline !== undefined && deadline - Date.now() < 8_000) {
+    if (!providerWindowOpen(deadline, Date.now(), GDELT_START_WINDOW_MS)) {
       warnings.push(`${entry.key}: skipped because the discovery deadline is close`);
       break;
     }
@@ -224,6 +241,7 @@ async function discoverGdelt(
     try {
       const body = await fetchText(buildGdeltDiscoveryUrl(entry.query), {
         timeoutMs: GDELT_TIMEOUT_MS,
+        deadline,
         accept: 'application/json',
       });
       if (/please limit requests|too many requests/i.test(body.slice(0, 300))) {
@@ -261,7 +279,10 @@ async function discoverGdelt(
   };
 }
 
-async function discoverBing(providerHealth: ProviderHealthMap): Promise<ProviderResult> {
+async function discoverBing(
+  providerHealth: ProviderHealthMap,
+  deadline?: number,
+): Promise<ProviderResult> {
   const key = 'bing-news';
   const now = Date.now();
   const state = providerHealth[key];
@@ -273,9 +294,16 @@ async function discoverBing(providerHealth: ProviderHealthMap): Promise<Provider
   }
 
   const results = await mapWithConcurrency(BING_QUERIES, 4, async (entry): Promise<ProviderResult> => {
+    if (!providerWindowOpen(deadline, Date.now(), BING_START_WINDOW_MS)) {
+      return {
+        ...emptyResult(),
+        warnings: [`Bing News "${entry.query}": skipped because the discovery deadline is close`],
+      };
+    }
     try {
       const body = await fetchText(buildBingNewsUrl(entry.query, entry.language), {
         timeoutMs: BING_TIMEOUT_MS,
+        deadline,
         accept: 'application/rss+xml, application/xml, text/xml',
       });
       return {
@@ -308,7 +336,7 @@ async function discoverBing(providerHealth: ProviderHealthMap): Promise<Provider
     candidates: results.flatMap((result) => result.candidates),
     errors,
     providers: successful ? ['bing-news'] : [],
-    warnings: [],
+    warnings: results.flatMap((result) => result.warnings),
     fallbacks: [],
   };
 }
@@ -317,6 +345,8 @@ async function siteSearchFallback(
   feed: NewsFeed,
   providerHealth: ProviderHealthMap,
   now: number,
+  timeoutMs: number,
+  deadline?: number,
 ): Promise<{ ok: true; candidates: DiscoveryCandidate[] } | { ok: false; error: string }> {
   if (!feed.domains?.length) return { ok: false, error: 'no site-scoped fallback configured' };
 
@@ -336,7 +366,8 @@ async function siteSearchFallback(
   try {
     const query = buildSiteScopedSearchQuery(feed.domains[0]);
     const body = await fetchText(buildBingNewsUrl(query), {
-      timeoutMs: SITE_SEARCH_TIMEOUT_MS,
+      timeoutMs,
+      deadline,
       accept: 'application/rss+xml, application/xml, text/xml',
     });
     const candidates = parseSiteScopedBingPayload(
@@ -358,68 +389,110 @@ async function siteSearchFallback(
   }
 }
 
-async function discoverFeeds(providerHealth: ProviderHealthMap): Promise<ProviderResult> {
-  const results = await mapWithConcurrency(NEWS_FEEDS, 5, async (feed): Promise<ProviderResult> => {
-    const now = Date.now();
-    const directKey = `rss:${feed.id}`;
-    const directState = providerHealth[directKey];
-
-    let directFailure: string | null = null;
-    if (providerCoolingDown(directState, now)) {
-      directFailure = coolingMessage(`${feed.label} RSS`, directState);
-    } else {
-      try {
-        const body = await fetchText(feed.url, {
-          timeoutMs: FEED_TIMEOUT_MS,
-          maxBytes: 8_000_000,
-          accept: 'application/rss+xml, application/xml, text/xml',
-        });
-        providerHealth[directKey] = providerHealthAfterSuccess(directState, now);
-        return {
-          candidates: parseNewsFeedPayload(body, feed),
-          errors: [],
-          providers: ['rss'],
-          warnings: [],
-          fallbacks: [],
-        };
-      } catch (error) {
-        const message = shortError(error);
-        providerHealth[directKey] = providerHealthAfterFailure(
-          directState,
-          message,
-          now,
-          failureKind(message),
-        );
-        directFailure = `${feed.label} RSS: ${message}`;
-      }
-    }
-
-    const fallback = await siteSearchFallback(feed, providerHealth, now);
-    if (fallback.ok) {
-      return {
-        candidates: fallback.candidates,
-        errors: [],
-        providers: ['site-search'],
-        warnings: [`${feed.label}: ${directFailure}; site-scoped search covered the feed`],
-        fallbacks: [
-          {
-            feed: feed.id,
-            label: feed.label,
-            reason: directFailure,
-            found: fallback.candidates.length,
-          },
-        ],
-      };
-    }
-
-    return {
-      candidates: [],
-      errors: [`${directFailure}; site search: ${fallback.error}`],
-      providers: [],
-      warnings: [],
-      fallbacks: [],
-    };
+/**
+ * Feeds that succeeded least recently go first. A feed skipped because the
+ * deadline closed has no new success timestamp, so it moves to the front of
+ * the next run instead of being starved at the tail forever.
+ */
+export function orderFeedsByStaleness(providerHealth: ProviderHealthMap): NewsFeed[] {
+  return [...NEWS_FEEDS].sort((left, right) => {
+    const leftAt = providerHealth[`rss:${left.id}`]?.last_success_at ?? '';
+    const rightAt = providerHealth[`rss:${right.id}`]?.last_success_at ?? '';
+    return leftAt.localeCompare(rightAt);
   });
+}
+
+export async function discoverNewsFeeds(
+  providerHealth: ProviderHealthMap,
+  deadline?: number,
+): Promise<ProviderResult> {
+  const results = await mapWithConcurrency(
+    orderFeedsByStaleness(providerHealth),
+    5,
+    async (feed): Promise<ProviderResult> => {
+      if (!providerWindowOpen(deadline, Date.now(), FEED_START_WINDOW_MS)) {
+        return {
+          ...emptyResult(),
+          warnings: [`${feed.label}: skipped because the discovery deadline is close`],
+        };
+      }
+      const now = Date.now();
+      const directKey = `rss:${feed.id}`;
+      const directState = providerHealth[directKey];
+
+      let directFailure: string | null = null;
+      if (providerCoolingDown(directState, now)) {
+        directFailure = coolingMessage(`${feed.label} RSS`, directState);
+      } else {
+        try {
+          const body = await fetchText(feed.url, {
+            timeoutMs: FEED_TIMEOUT_MS,
+            deadline,
+            maxBytes: 8_000_000,
+            accept: 'application/rss+xml, application/xml, text/xml',
+          });
+          providerHealth[directKey] = providerHealthAfterSuccess(directState, now);
+          return {
+            candidates: parseNewsFeedPayload(body, feed),
+            errors: [],
+            providers: ['rss'],
+            warnings: [],
+            fallbacks: [],
+          };
+        } catch (error) {
+          const message = shortError(error);
+          providerHealth[directKey] = providerHealthAfterFailure(
+            directState,
+            message,
+            now,
+            failureKind(message),
+          );
+          directFailure = `${feed.label} RSS: ${message}`;
+        }
+      }
+
+      if (!providerWindowOpen(deadline, Date.now(), SITE_SEARCH_START_WINDOW_MS)) {
+        return {
+          ...emptyResult(),
+          warnings: [
+            `${feed.label}: ${directFailure}; site-scoped search skipped because the discovery deadline is close`,
+          ],
+        };
+      }
+
+      const fallback = await siteSearchFallback(
+        feed,
+        providerHealth,
+        Date.now(),
+        SITE_SEARCH_TIMEOUT_MS,
+        deadline,
+      );
+      if (fallback.ok) {
+        return {
+          candidates: fallback.candidates,
+          errors: [],
+          providers: ['site-search'],
+          warnings: [`${feed.label}: ${directFailure}; site-scoped search covered the feed`],
+          fallbacks: [
+            {
+              feed: feed.id,
+              label: feed.label,
+              reason: directFailure,
+              found: fallback.candidates.length,
+            },
+          ],
+        };
+      }
+
+      return {
+        candidates: [],
+        errors: [`${directFailure}; site search: ${fallback.error}`],
+        providers: [],
+        warnings: [],
+        fallbacks: [],
+      };
+    },
+  );
 
   return {
     candidates: results.flatMap((result) => result.candidates),
@@ -430,15 +503,24 @@ async function discoverFeeds(providerHealth: ProviderHealthMap): Promise<Provide
   };
 }
 
-async function discoverMastodon(): Promise<ProviderResult> {
+async function discoverMastodon(deadline?: number): Promise<ProviderResult> {
   const requests = MASTODON_INSTANCES.flatMap((instance) =>
     MASTODON_TAGS.map((tag) => ({ instance, tag })),
   );
   const results = await mapWithConcurrency(requests, 5, async (entry): Promise<ProviderResult> => {
+    if (!providerWindowOpen(deadline, Date.now(), SOCIAL_START_WINDOW_MS)) {
+      return {
+        ...emptyResult(),
+        warnings: [
+          `Mastodon ${entry.instance} #${entry.tag}: skipped because the discovery deadline is close`,
+        ],
+      };
+    }
     const url = `https://${entry.instance}/api/v1/timelines/tag/${encodeURIComponent(entry.tag)}?limit=40`;
     try {
       const body = await fetchText(url, {
         timeoutMs: SOCIAL_TIMEOUT_MS,
+        deadline,
         maxBytes: 2_000_000,
         accept: 'application/json',
       });
@@ -460,7 +542,7 @@ async function discoverMastodon(): Promise<ProviderResult> {
     candidates: results.flatMap((result) => result.candidates),
     errors: results.flatMap((result) => result.errors),
     providers: successful ? ['mastodon'] : [],
-    warnings: [],
+    warnings: results.flatMap((result) => result.warnings),
     fallbacks: [],
   };
 }
@@ -477,19 +559,21 @@ export async function discoverNationwideCandidates(
   const providerHealth: ProviderHealthMap = { ...(options.providerHealth ?? {}) };
   const [gdelt, bing, feeds, social] = await Promise.all([
     discoverGdelt(options.deadline, providerHealth),
-    discoverBing(providerHealth),
-    discoverFeeds(providerHealth),
-    discoverMastodon(),
+    discoverBing(providerHealth, options.deadline),
+    discoverNewsFeeds(providerHealth, options.deadline),
+    discoverMastodon(options.deadline),
   ]);
 
   const now = Date.now();
   const merged = dedupeCandidates([
+    ...feeds.candidates.filter(({ url }) => isCommunityPublisherUrl(url)),
     ...gdelt.candidates,
     ...bing.candidates,
-    ...feeds.candidates,
+    ...feeds.candidates.filter(({ url }) => !isCommunityPublisherUrl(url)),
     ...social.candidates,
   ])
     .filter((candidate) => withinDiscoveryWindow(candidate, now))
+    .sort((a, b) => compareCommunityPublishers(a.url, b.url))
     .slice(0, DISCOVERY_MAX_RECORDS);
 
   return {

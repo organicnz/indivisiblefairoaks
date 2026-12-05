@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
+import type { IceSourceReportInput } from '@/lib/ice-crawl-store';
 import {
+  type IceCrawlStore,
   insertIceCrawlDiscoveries,
   insertIceSourceReports,
-  type IceCrawlStore,
 } from '@/lib/ice-crawl-store';
-import type { IceSourceReportInput } from '@/lib/ice-crawl-store';
 
 function fakeUpsertStore() {
   const upsert = vi.fn((rows: unknown[]) => ({
@@ -21,12 +21,10 @@ function fakeUpsertStore() {
 }
 
 function fakeRpcStore() {
-  const rpc = vi.fn(
-    async (_name: string, args: { p_rows: unknown[] }) => ({
-      data: args.p_rows.length,
-      error: null,
-    })
-  );
+  const rpc = vi.fn(async (_name: string, args: { p_rows: unknown[] }) => ({
+    data: args.p_rows.length,
+    error: null,
+  }));
   const store = { rpc } as unknown as IceCrawlStore;
   return { store, rpc };
 }
@@ -69,15 +67,40 @@ describe('ICE crawl store dedupe', () => {
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc.mock.calls[0]?.[1]).toEqual({
       p_rows: [
-      {
-        url: 'https://example.com/ice/arrests',
-        title: 'ICE arrests 12 in California - CBS News',
-        publisher: 'CBS News',
-        published_at: '2026-11-18T12:00:00.000Z',
-        discovery_query: 'bing:ICE arrests',
-        story_key: 'ice arrests 12 in california|2026-11-18',
-      },
+        {
+          url: 'https://example.com/ice/arrests',
+          title: 'ICE arrests 12 in California - CBS News',
+          publisher: 'CBS News',
+          published_at: '2026-11-18T12:00:00.000Z',
+          discovery_query: 'bing:ICE arrests',
+          story_key: 'ice arrests 12 in california|2026-11-18',
+        },
       ],
+    });
+  });
+
+  it('drops a federal discovery candidate before it reaches the queue', async () => {
+    const { store, rpc } = fakeRpcStore();
+    const inserted = await insertIceCrawlDiscoveries(store, [
+      {
+        url: 'https://www.ice.gov/news/releases/example',
+        title: 'Federal release',
+        publisher: 'ICE',
+        published_at: '2026-11-18T12:00:00.000Z',
+        discovery_query: 'rss:ice',
+      },
+      {
+        url: 'https://example.com/local-ice-report',
+        title: 'Local ICE report',
+        publisher: 'Local News',
+        published_at: '2026-11-18T12:00:00.000Z',
+        discovery_query: 'rss:local',
+      },
+    ]);
+
+    expect(inserted).toBe(1);
+    expect(rpc.mock.calls[0]?.[1]).toEqual({
+      p_rows: [expect.objectContaining({ url: 'https://example.com/local-ice-report' })],
     });
   });
 

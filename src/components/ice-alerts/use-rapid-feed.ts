@@ -77,12 +77,9 @@ function isRapidFeed(value: unknown): value is RapidFeed {
   return (
     typeof candidate.generatedAt === 'string' &&
     Array.isArray(candidate.alerts) &&
-    Array.isArray(candidate.officialReleases) &&
     (candidate.publicCases === undefined || Array.isArray(candidate.publicCases)) &&
     typeof candidate.community === 'object' &&
-    candidate.community !== null &&
-    typeof candidate.official === 'object' &&
-    candidate.official !== null
+    candidate.community !== null
   );
 }
 

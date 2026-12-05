@@ -1,5 +1,6 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { projectPublicDataPoints } from '../_shared/ice-source-policy.ts'
 
 // ---------------------------------------------------------------------------
 // Data Points Edge Function — Supabase Single Source of Truth API
@@ -117,18 +118,16 @@ Deno.serve(async (req: Request) => {
         )
       }
 
-      const rows = (data ?? []) as DataPointRow[]
-      const dataPoints: Record<string, string> = {}
-      for (const row of rows) {
-        dataPoints[row.key] = row.value
-      }
+      // A direct anon-key caller reaches this endpoint without the Next API's
+      // projection. Apply the shared retire policy at the source boundary.
+      const projected = projectPublicDataPoints((data ?? []) as DataPointRow[])
 
       return new Response(
         JSON.stringify({
           success: true,
-          count: rows.length,
-          dataPoints,
-          rows,
+          count: projected.rows.length,
+          dataPoints: projected.dataPoints,
+          rows: projected.rows,
           ts: new Date().toISOString(),
         }),
         {

@@ -5,15 +5,71 @@ import { SurgeAlertsButton } from './SurgeAlertsDialog';
 const TEXT_ALERTS_HREF = 'sms:8773222299?body=JOIN';
 const TEXT_REPORT_HREF = 'sms:8773222299?body=REPORT';
 const SIGNAL_GROUPS_HREF = 'https://stopice.net/signal/';
+const SACRAMENTO_RESOURCES = [
+  {
+    name: 'NorCal Resist',
+    href: 'https://www.norcalresist.org/migra-watch.html',
+    description: 'Sacramento-area rapid response and referrals for families affected by ICE.',
+  },
+  {
+    name: 'Sacramento FUEL Network',
+    href: 'https://www.sacfuelnetwork.org/',
+    description: 'Find immigration legal services and family preparedness support.',
+  },
+] as const;
 
-export function RapidAlertChannels() {
+const NATIONAL_RESOURCES = [
+  {
+    name: 'Immigration Advocates Network',
+    href: 'https://www.immigrationadvocates.org/legaldirectory/',
+    description: 'Search by ZIP code for free or low-cost nonprofit immigration legal help.',
+  },
+  {
+    name: 'Local Indivisible groups',
+    href: 'https://indivisible.org/get-involved/find-a-group/',
+    description: 'Find a nearby chapter and connect with local organizers.',
+  },
+  {
+    name: 'No Kings',
+    href: 'https://www.nokings.org/',
+    description: 'Find resources for nonviolent action and connect with the national network.',
+  },
+] as const;
+
+export function RapidAlertChannels({
+  showSacramentoFirst = true,
+}: {
+  showSacramentoFirst?: boolean;
+}) {
+  const resources = showSacramentoFirst
+    ? [...SACRAMENTO_RESOURCES, ...NATIONAL_RESOURCES]
+    : [...NATIONAL_RESOURCES, ...SACRAMENTO_RESOURCES];
   return (
     <section
       id="alert-channels"
       aria-labelledby="ice-alert-channels-title"
-      className="mx-auto max-w-7xl scroll-mt-28 px-4 pb-14 sm:px-6 lg:px-8 lg:pb-20"
+      className="site-shell scroll-mt-28 pb-14 lg:pb-20"
     >
       <div className="border-t border-foreground/20 pt-8">
+        <div className="mb-10">
+          <h2 className="font-display text-3xl font-semibold tracking-tight">
+            Community resources
+          </h2>
+          <ul className="mt-4 grid gap-px border border-border bg-border sm:grid-cols-2">
+            {resources.map(({ name, href, description }) => (
+              <li key={name} className="bg-surface-card p-4 sm:p-5">
+                <a
+                  href={href}
+                  className="inline-flex min-h-11 items-center gap-2 font-display text-lg font-semibold underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  {name}
+                  <ExternalLink className="size-3" aria-hidden="true" />
+                </a>
+                <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
         <div className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr] lg:gap-10">
           <div>
             <p className="civic-section-index">
@@ -143,4 +199,4 @@ export function RapidAlertChannels() {
   );
 }
 
-export { TEXT_ALERTS_HREF, TEXT_REPORT_HREF, SIGNAL_GROUPS_HREF };
+export { SIGNAL_GROUPS_HREF, TEXT_ALERTS_HREF, TEXT_REPORT_HREF };

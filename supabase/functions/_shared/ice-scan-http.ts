@@ -18,6 +18,7 @@
  */
 
 import { isIpLiteral, isPrivateAddress } from './ice-scan-logic.ts';
+import { FEDERAL_SOURCE_BLOCK_MESSAGE, isFederalNewsroomUrl } from './ice-source-policy.ts';
 
 const USER_AGENT =
   'IndivisibleFairOaks-ReportCrawler/1.0 (+https://indivisiblefairoaks.org; nationwide source discovery)';
@@ -40,10 +41,38 @@ export type FetchedDocument = {
 
 export type FetchOptions = {
   timeoutMs?: number;
+  /**
+   * Absolute epoch milliseconds the whole fetch must finish by, including DNS,
+   * every redirect hop, and the body read. `timeoutMs` alone is per hop.
+   */
+  deadline?: number;
   maxBytes?: number;
   maxRedirects?: number;
   accept?: string;
 };
+
+const MIN_FETCH_WINDOW_MS = 50;
+
+function remainingMs(deadline: number | undefined, now = Date.now()) {
+  return deadline === undefined ? Number.POSITIVE_INFINITY : deadline - now;
+}
+
+/**
+ * The largest timeout that still fits before an absolute deadline. A request
+ * is never started with less than the floor: a five-millisecond fetch cannot
+ * finish, and starting one would turn a budget decision into a transport error.
+ */
+function timeoutWithinDeadline(
+  deadline: number | undefined,
+  timeoutMs: number,
+  now = Date.now(),
+) {
+  const remaining = remainingMs(deadline, now);
+  if (remaining < MIN_FETCH_WINDOW_MS) {
+    throw new Error('The source did not finish before its fetch deadline.');
+  }
+  return Math.min(timeoutMs, remaining);
+}
 
 export type RobotsRules = {
   disallow: string[];
@@ -56,7 +85,7 @@ export type RobotsRules = {
  * refuses; both resolvers return the same JSON answer shape. A failed DoH
  * lookup is a refused request, not a fallback to an unchecked hostname.
  */
-async function resolveViaDoh(host: string) {
+async function resolveViaDoh(host: string, deadline?: number) {
   const resolvers = [
     'https://cloudflare-dns.com/dns-query',
     'https://dns.google/resolve',
@@ -67,7 +96,7 @@ async function resolveViaDoh(host: string) {
         `${endpoint}?name=${encodeURIComponent(host)}&type=${type}`,
         {
           headers: { accept: 'application/dns-json' },
-          signal: AbortSignal.timeout(4_000),
+          signal: AbortSignal.timeout(timeoutWithinDeadline(deadline, 4_000)),
         },
       );
       if (!response.ok) return [];
@@ -88,19 +117,38 @@ async function resolveViaDoh(host: string) {
   return [];
 }
 
-async function resolveHost(host: string) {
+async function resolveHost(host: string, deadline?: number) {
   const cached = dnsCache.get(host);
   if (cached && cached.expiresAt > Date.now()) return cached.addresses;
 
+  // Reach the Edge runtime's resolver through `globalThis` rather than the bare
+  // `Deno` name. The Next test suite imports this module to exercise the scan's
+  // budget guard, and that program does not include Deno's ambient types.
+  const denoResolveDns = (
+    globalThis as unknown as {
+      Deno?: { resolveDns?: (name: string, type: 'A' | 'AAAA') => Promise<string[]> };
+    }
+  ).Deno?.resolveDns;
+
   let addresses: string[] = [];
-  if (typeof Deno.resolveDns === 'function') {
-    const results = await Promise.allSettled([
-      Deno.resolveDns(host, 'A'),
-      Deno.resolveDns(host, 'AAAA'),
+  if (typeof denoResolveDns === 'function') {
+    const dnsTimeoutMs = timeoutWithinDeadline(deadline, 4_000);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), dnsTimeoutMs);
+    });
+    const results = await Promise.race([
+      Promise.allSettled([denoResolveDns(host, 'A'), denoResolveDns(host, 'AAAA')]),
+      timedOut,
     ]);
-    addresses = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
+    if (timer) clearTimeout(timer);
+    if (results) {
+      addresses = results.flatMap((result) =>
+        result.status === 'fulfilled' ? result.value : [],
+      );
+    }
   }
-  if (addresses.length === 0) addresses = await resolveViaDoh(host);
+  if (addresses.length === 0) addresses = await resolveViaDoh(host, deadline);
   if (addresses.length === 0) {
     throw new Error('The source did not resolve to a public address.');
   }
@@ -113,13 +161,14 @@ async function resolveHost(host: string) {
 }
 
 /** Assert that a URL is safe to fetch; returns the parsed URL on success. */
-export async function assertPublicUrl(raw: string) {
+export async function assertPublicUrl(raw: string, deadline?: number) {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
     throw new Error('Only public http(s) URLs are supported.');
   }
+  if (isFederalNewsroomUrl(url)) throw new Error(FEDERAL_SOURCE_BLOCK_MESSAGE);
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error('Only public http(s) URLs are supported.');
   }
@@ -149,7 +198,7 @@ export async function assertPublicUrl(raw: string) {
     return url;
   }
 
-  const addresses = await resolveHost(host);
+  const addresses = await resolveHost(host, deadline);
   if (addresses.some((address) => isPrivateAddress(address))) {
     throw new Error('The source resolves to a private network address.');
   }
@@ -175,12 +224,15 @@ export async function fetchRawPage(rawUrl: string, options: FetchOptions = {}): 
   const maxBytes = options.maxBytes ?? 8_000_000;
   const timeoutMs = options.timeoutMs ?? 12_000;
   const maxRedirects = options.maxRedirects ?? 3;
-  let current = await assertPublicUrl(rawUrl);
+  const deadline = options.deadline;
+  let current = await assertPublicUrl(rawUrl, deadline);
 
   for (let redirect = 0; redirect <= maxRedirects; redirect += 1) {
     const response = await fetch(current, {
       redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
+      // The signal stays attached to the body read, so DNS, headers and the
+      // body all share one absolute deadline rather than one budget per hop.
+      signal: AbortSignal.timeout(timeoutWithinDeadline(deadline, timeoutMs)),
       headers: {
         accept: options.accept ?? DEFAULT_ACCEPT,
         'user-agent': USER_AGENT,
@@ -192,7 +244,7 @@ export async function fetchRawPage(rawUrl: string, options: FetchOptions = {}): 
       if (!location) {
         throw new Error(`Source redirected without a location (HTTP ${response.status}).`);
       }
-      current = await assertPublicUrl(new URL(location, current).toString());
+      current = await assertPublicUrl(new URL(location, current).toString(), deadline);
       continue;
     }
 
@@ -259,23 +311,35 @@ export function parseRobots(content: string): RobotsRules {
   return { disallow, sitemaps };
 }
 
-export async function readRobots(target: URL, timeoutMs = 4_000): Promise<RobotsRules> {
+export async function readRobots(
+  target: URL,
+  timeoutMs = 4_000,
+  deadline?: number,
+): Promise<RobotsRules> {
   const origin = target.origin;
   const cached = robotsCache.get(origin);
   if (cached && cached.expiresAt > Date.now()) return cached.rules;
 
   let rules: RobotsRules = { disallow: [], sitemaps: [] };
+  let cacheable = true;
   try {
     const response = await fetchRawPage(`${origin}/robots.txt`, {
       maxBytes: 120_000,
       timeoutMs,
+      deadline,
     });
     rules = parseRobots(response.text);
   } catch {
     // A missing or unreachable robots.txt is treated as no restrictions; the
-    // SSRF and byte guards still apply to the page itself.
+    // SSRF and byte guards still apply to the page itself. A deadline failure
+    // is not cached: it says nothing about the publisher's rules and would
+    // otherwise let the next run skip robots.txt for ten minutes.
+    cacheable =
+      deadline === undefined || Date.now() < deadline - MIN_FETCH_WINDOW_MS;
   }
-  robotsCache.set(origin, { rules, expiresAt: Date.now() + 10 * 60 * 1_000 });
+  if (cacheable) {
+    robotsCache.set(origin, { rules, expiresAt: Date.now() + 10 * 60 * 1_000 });
+  }
   return rules;
 }
 
@@ -285,13 +349,19 @@ export function robotsAllows(rules: RobotsRules, target: URL) {
 
 /** Fetch an article page under the crawler's SSRF and robots rules. */
 export async function fetchCrawlDocument(rawUrl: string, options: FetchOptions = {}) {
-  const target = await assertPublicUrl(rawUrl);
-  const robots = await readRobots(target, Math.min(options.timeoutMs ?? 8_000, 4_000));
+  const deadline = options.deadline;
+  const target = await assertPublicUrl(rawUrl, deadline);
+  const robots = await readRobots(
+    target,
+    Math.min(options.timeoutMs ?? 8_000, 4_000),
+    deadline,
+  );
   if (!robotsAllows(robots, target)) {
     throw new Error(`Blocked by robots.txt: ${target.toString()}`);
   }
   return fetchRawPage(target.toString(), {
     timeoutMs: options.timeoutMs ?? 8_000,
+    deadline,
     maxBytes: options.maxBytes ?? 5_000_000,
     maxRedirects: options.maxRedirects ?? 2,
   });
@@ -303,6 +373,7 @@ export async function fetchCrawlDocument(rawUrl: string, options: FetchOptions =
  * provider outages stay retryable.
  */
 export function isPermanentFailure(message: string) {
+  if (message === FEDERAL_SOURCE_BLOCK_MESSAGE) return true;
   if (
     /robots\.txt|Only public|embedded credentials|standard public web ports|private network|larger than the crawler limit|redirected too many times/i.test(
       message,

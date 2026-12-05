@@ -96,7 +96,7 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
         }
       />
 
-      <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8">
+      <div className="site-shell site-shell--reading py-12">
         <Link
           href="/newsletters"
           className="inline-flex min-h-10 items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-primary-on-dark"

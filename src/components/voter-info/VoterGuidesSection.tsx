@@ -347,7 +347,7 @@ export function VoterGuidesSection({
                 initialData={dataPoints}
                 name="voter.guide1.desc"
                 as="p"
-                className="text-xs text-muted-foreground dark:text-ink-on-dark leading-relaxed"
+                className="site-measure text-xs text-muted-foreground dark:text-ink-on-dark leading-relaxed"
               >
                 A complete directory of elected officials serving Fair Oaks, Carmichael, and
                 Sacramento County at the local, county, state, and federal levels, including contact
@@ -405,7 +405,7 @@ export function VoterGuidesSection({
                 initialData={dataPoints}
                 name="voter.guide2.desc"
                 as="p"
-                className="text-xs text-muted-foreground dark:text-ink-on-dark leading-relaxed"
+                className="site-measure text-xs text-muted-foreground dark:text-ink-on-dark leading-relaxed"
               >
                 California youth age 16 and 17 can pre-register online now. When you turn 18, you
                 will automatically be registered to cast your ballot in all elections. Spread the
@@ -443,7 +443,7 @@ export function VoterGuidesSection({
                 initialData={dataPoints}
                 name="voter.guide3.desc"
                 as="p"
-                className="text-xs text-muted-foreground dark:text-ink-on-dark leading-relaxed"
+                className="site-measure text-xs text-muted-foreground dark:text-ink-on-dark leading-relaxed"
               >
                 In California, under Proposition 17, your right to vote is automatically restored
                 immediately upon release from prison. If you are on parole, probation, or in county
@@ -491,7 +491,7 @@ export function VoterGuidesSection({
                 initialData={dataPoints}
                 name="voter.guide4.desc"
                 as="p"
-                className="text-xs text-muted-foreground dark:text-ink-on-dark leading-relaxed"
+                className="site-measure text-xs text-muted-foreground dark:text-ink-on-dark leading-relaxed"
               >
                 You do not need a permanent home to vote. California law allows unhoused individuals
                 to list cross-streets, a park, or a shelter as their residential description, and

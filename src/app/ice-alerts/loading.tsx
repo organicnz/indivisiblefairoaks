@@ -9,7 +9,7 @@ export default function IceAlertsLoading() {
   return (
     <div className="civic-page min-h-screen w-full bg-background text-foreground" aria-busy="true">
       <div className="border-b border-border pt-(--header-clearance)">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-2.5 px-4 py-2.5 sm:px-6 lg:px-8">
+        <div className="site-shell flex flex-wrap items-center gap-x-5 gap-y-2.5 py-2.5">
           <div className="size-8 shrink-0 animate-pulse bg-surface-muted motion-reduce:animate-none" />
           <div className="space-y-2">
             <div className="h-5 w-40 animate-pulse bg-surface-muted motion-reduce:animate-none" />
@@ -19,7 +19,7 @@ export default function IceAlertsLoading() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-7xl px-4 pb-6 pt-2 sm:px-6 sm:pb-8 lg:px-8">
+      <div className="site-shell pb-6 pt-2 sm:pb-8">
         <div className="mt-3 grid items-start gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(23rem,0.82fr)]">
           <div className="h-[clamp(22rem,58vh,38rem)] animate-pulse border border-border bg-surface-muted motion-reduce:animate-none" />
           <div className="min-w-0 space-y-3">

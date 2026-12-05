@@ -20,7 +20,7 @@ export async function Footer() {
         <span className="h-full w-[31%] bg-primary" />
         <span className="h-full flex-1 bg-accent-gold" />
       </div>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
+      <div className="site-shell py-12 md:py-16">
         <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 xl:grid-cols-4 lg:gap-12">
           {/* Brand & Mission Column */}
           <div>

@@ -1,15 +1,10 @@
-import {
-  CalendarClock,
-  LockKeyhole,
-  MapPin,
-  ShieldCheck,
-} from 'lucide-react';
+import { CalendarClock, LockKeyhole, MapPin, ShieldCheck } from 'lucide-react';
 import type { Metadata } from 'next';
+import { CopyRegion } from '@/components/cms/CopyRegion';
 import { IceReportForm } from '@/components/ice-alerts/IceReportForm';
 import { IntakeFormPanel } from '@/components/ice-alerts/intake/IntakeFormPanel';
 import { IntakeHeader } from '@/components/ice-alerts/intake/IntakeHeader';
 import { IntakeSteps } from '@/components/ice-alerts/intake/IntakeSteps';
-import { CopyRegion } from '@/components/cms/CopyRegion';
 import { pageMetadata } from '@/lib/metadata';
 
 export const metadata: Metadata = pageMetadata({
@@ -67,7 +62,7 @@ export default function IceReportPage() {
         emergencyLabel="National text and online reporting"
       />
 
-      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(18rem,0.55fr)] lg:gap-12 lg:px-8 lg:py-10">
+      <div className="site-shell grid gap-8 py-8 sm:py-10 lg:grid-cols-[minmax(0,1.45fr)_minmax(18rem,0.55fr)] lg:gap-12">
         <IntakeFormPanel
           eyebrow="Private report"
           titleId="ice-report-form-title"

@@ -161,15 +161,20 @@ A green result means "history is coherent", not "this migration is safe".
 
 ---
 
-## 3. `build` is a fixture, not a gate
+## 3. Two builds: the shipping gate and E2E's fixture
 
-`ci.yml`'s `build-e2e` header now says in capitals: **do not add this to branch
-protection.** Vercel builds the same tree on far more compute and a compile
-failure there already blocks the deploy. The `build-e2e-build` /
-`build-e2e-test` pair exists so `e2e` has an artifact, and it is the most
-memory-hungry path in the pipeline — the one the container's 1024 MiB ceiling
-kills first. On the critical path of every PR it would be the least reliable
-job there.
+`ci.yml` now has **`Production build`** (`build`), which compiles the normal
+production artifact on every push and PR to the enforced branches. It is a
+required check, because a green gate has to prove the artifact a deploy serves
+compiles before merge. It uses the normal build flags; Vercel's own build is
+still the deployment path and is observed separately.
+
+`ci.yml`'s `build-e2e` header still says in capitals: **do not add this to
+branch protection.** The `build-e2e-build` / `build-e2e-test` pair exists so
+`e2e` has an artifact, and it is the most memory-hungry path in the pipeline —
+the one the container's 1024 MiB ceiling kills first. On the critical path of
+every PR it would be the least reliable job there. It is not the same build as
+`Production build`: it sets `NEXT_E2E_BUILD` and its local fixtures.
 
 **It is not redundant with Vercel's build.** E2E compiles with the e2e flags that
 make sending impossible (`isE2EMode()` requires `NEXT_E2E_BUILD` **and**
@@ -260,17 +265,22 @@ merges.
 The trigger is no longer fleet health. The self-hosted fleet has zero
 registered runners and every delivery job is GitHub-hosted (see
 `docs/ci-runners.md`), so the condition that can actually be met is the
-required checks green on a `main` run.
+required checks green on a `main` run. Every PR targeting `main` now forces
+the full gate, so a docs-only PR still produces every required check instead
+of skipping one and blocking its own merge.
 
 ### When those checks are green on `main`, enable with exactly:
 
 - `Lint & Types` (`ci.yml` → `lint`)
 - `Dependency vulnerabilities` (`ci.yml` → `security`)
 - `Tests & Coverage` (`ci.yml` → `test`)
+- `Production build` (`ci.yml` → `build`)
 - `Schema checks (PR)` (`ci.yml` → `schema-pr-checks`)
-- `Migration History` (`schema-check-trusted.yml` → `schema`)
+- `Schema checks (PR, trusted)` (`schema-check-trusted.yml` → `schema-pr`)
 
-**Not** `Next.js Build` — see §3.
+**Not** `Build + E2E` — see §3. **Not** `Migration History` — it is a
+`workflow_run` after a successful `Supabase` run on `main`, so a PR cannot
+produce it; it remains the post-merge history check.
 
 `Dependency vulnerabilities` is listed by name because it left `lint` in
 `6563e114`. It consults a live advisory database, so it can red a run with no
@@ -279,11 +289,13 @@ skipped the build and every e2e shard. A required check is required by its own
 name, so requiring `Lint & Types` alone would leave the advisory gate
 non-blocking — a control that reports success while measuring nothing.
 
-### Why `Migration History` needed `Supabase` to be able to pass
+### Why `Migration History` is not a PR required check
 
-`Migration History` is a `workflow_run` on a **successful** `Supabase` run, so
-every failure there leaves it unrun — absent, not failed. Two of those failures
-were not delivery defects and could not be fixed from the repository:
+`Migration History` is a `workflow_run` on a **successful** `Supabase` run on
+`main`, so it cannot report on a PR; the PR-blocking half is `Schema checks
+(PR, trusted)`. Every failure of that post-merge run leaves it unrun — absent,
+not failed. Two of those failures were not delivery defects and could not be
+fixed from the repository:
 
 - **Stale generated types.** The comparison is against the live schema, and a
   runner cannot push the fix. The `types` job now writes the freshly generated
@@ -309,7 +321,9 @@ were not delivery defects and could not be fixed from the repository:
 
 ## 7. What we must not do
 
-- Run `next build` to mirror or pre-validate Vercel's build.
+- Treat `Production build` as a deploy. It compiles the shipping artifact as
+  a merge gate; Vercel still builds and deploys its own copy. Do not add a
+  Vercel deploy step to CI.
 - Poll or wait for Vercel's deploy from a job that gates anything.
 - Deploy via the Vercel CLI. Removed once already, for duplicate previews,
   doubled upload consumption and free-tier rate limiting — the `vercel-deploy`
@@ -325,12 +339,14 @@ were not delivery defects and could not be fixed from the repository:
 ```
 PR          →  ci.yml         [ours]  lint · typecheck · unit+coverage   ← REQUIRED
                               →  security   advisory ratchet             ← REQUIRED
+                              →  production build                        ← REQUIRED
                               →  schema-pr-checks (token-free)           ← REQUIRED
-           →  schema-check-trusted.yml [ours]  Migration History      ← REQUIRED
-           →  build · e2e                             ← fixture, not a gate
+           →  schema-check-trusted.yml [ours]  Schema checks (PR, trusted) ← REQUIRED
+           →  build-e2e                              ← fixture, not a gate
 
 merge main  →  Vercel         [theirs] compile + deploy                   ← untouched
            →  supabase.yml   [ours]  edge fns · migrate · verify
+           →  schema-check-trusted.yml  Migration History  ← post-merge, not required
 
 schedule    →  ops [ours]  secret-audit · walle         ← GitHub-hosted, non-gating
            →  runner-health (+issue)                    ← self-hosted, fleet-only

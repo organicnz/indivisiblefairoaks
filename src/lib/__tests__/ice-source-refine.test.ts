@@ -135,16 +135,6 @@ describe('source text refinement', () => {
     ).toBe(false);
   });
 
-  it('asks the AI endpoint for every HTML page and whole-page fallback', async () => {
-    const { shouldRefineSourceText } = await import('@/lib/ice-source-refine');
-    expect(shouldRefineSourceText('fallback', 'short')).toBe(true);
-    expect(shouldRefineSourceText('feed', DHS_PAGE)).toBe(false);
-    expect(shouldRefineSourceText('ai', DHS_PAGE)).toBe(false);
-    expect(shouldRefineSourceText('html', DHS_PAGE)).toBe(true);
-    expect(shouldRefineSourceText('html', 'A short clean article body.')).toBe(true);
-    expect(shouldRefineSourceText('html', 'x'.repeat(4_001))).toBe(true);
-  });
-
   it('calls the Supabase endpoint and only accepts grounded refined text', async () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://project.supabase.co');
     vi.stubEnv('SUPABASE_SECRET_KEY', 'service-key');

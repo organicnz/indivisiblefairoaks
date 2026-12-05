@@ -86,14 +86,11 @@ function newestIso(alerts: RapidAlert[]) {
  * Detect current community-report clusters.
  *
  * These are report-volume signals, not a claim that enforcement is confirmed or
- * ongoing. Official releases are context and never enter this calculation.
+ * ongoing. Federal newsroom releases are excluded from the feed and never enter
+ * this calculation.
  */
 export function computeRapidSurges(alerts: RapidAlert[], now = Date.now()): RapidSurge[] {
-  const cityWindow = recentAlerts(
-    alerts,
-    now,
-    RAPID_SURGE_WINDOWS_MINUTES.city
-  );
+  const cityWindow = recentAlerts(alerts, now, RAPID_SURGE_WINDOWS_MINUTES.city);
   const cityGroups = new Map<string, RapidAlert[]>();
   for (const alert of cityWindow) {
     const key = `${normalizedCity(alert.city)}|${alert.stateCode}`;
@@ -123,11 +120,7 @@ export function computeRapidSurges(alerts: RapidAlert[], now = Date.now()): Rapi
     });
   }
 
-  const stateWindow = recentAlerts(
-    alerts,
-    now,
-    RAPID_SURGE_WINDOWS_MINUTES.state
-  );
+  const stateWindow = recentAlerts(alerts, now, RAPID_SURGE_WINDOWS_MINUTES.state);
   const stateGroups = new Map<string, RapidAlert[]>();
   for (const alert of stateWindow) {
     const group = stateGroups.get(alert.stateCode) ?? [];
@@ -153,16 +146,9 @@ export function computeRapidSurges(alerts: RapidAlert[], now = Date.now()): Rapi
     });
   }
 
-  const nationalWindow = recentAlerts(
-    alerts,
-    now,
-    RAPID_SURGE_WINDOWS_MINUTES.national
-  );
+  const nationalWindow = recentAlerts(alerts, now, RAPID_SURGE_WINDOWS_MINUTES.national);
   const nationalStates = new Set(nationalWindow.map((alert) => alert.stateCode));
-  if (
-    nationalWindow.length >= RAPID_SURGE_THRESHOLDS.national &&
-    nationalStates.size >= 3
-  ) {
+  if (nationalWindow.length >= RAPID_SURGE_THRESHOLDS.national && nationalStates.size >= 3) {
     surges.push({
       key: `national:${column}`,
       scope: 'national',
@@ -200,10 +186,7 @@ export function computeRapidSurges(alerts: RapidAlert[], now = Date.now()): Rapi
  * gets state and national surges. A city subscriber gets their city, their
  * state, and national surges.
  */
-export function surgeMatchesAudience(
-  surge: RapidSurge,
-  audience: RapidSurgeAudience
-) {
+export function surgeMatchesAudience(surge: RapidSurge, audience: RapidSurgeAudience) {
   if (surge.scope === 'national') return true;
 
   const stateCode = audience.stateCode?.trim().toUpperCase();

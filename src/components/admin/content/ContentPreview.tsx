@@ -2,7 +2,9 @@
 
 import * as Dialog from '@radix-ui/react-dialog';
 import { useState } from 'react';
-import { sanitizeWPContent } from '@/lib/sanitize';
+import { ContentBackLink } from '@/components/content/ContentBackLink';
+import { ContentPageHeader } from '@/components/content/ContentPageHeader';
+import { ContentSurface } from '@/components/content/ContentSurface';
 
 interface ContentPreviewProps {
   title: string;
@@ -45,8 +47,6 @@ export function ContentPreview({
   createdAt,
   onClose,
 }: ContentPreviewProps) {
-  const cleanBody = sanitizeWPContent(body);
-
   // `next/image` is deliberately not used here. This renders inside a portal
   // over a document that is not ours to route, and the public page's own 16/9
   // frame is reproduced with a plain box so the two agree on reserved space —
@@ -86,26 +86,13 @@ export function ContentPreview({
             </Dialog.Close>
           </div>
 
-          <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
-            <div className="mb-12 flex flex-col">
-              <h1 className="mb-4 font-display text-4xl font-semibold leading-tight tracking-[-0.03em] text-foreground md:text-5xl">
-                {title || 'Untitled page'}
-              </h1>
-              <div className="h-2 w-24 bg-primary" />
-              {type === 'post' && createdAt && (
-                <time
-                  dateTime={createdAt}
-                  className="mt-6 text-xs font-black uppercase tracking-[0.2em] text-muted-foreground"
-                >
-                  Published{' '}
-                  {new Date(createdAt).toLocaleDateString('en-US', {
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric',
-                  })}
-                </time>
-              )}
-            </div>
+          <div className="site-shell site-shell--prose py-12">
+            <ContentPageHeader
+              title={title || 'Untitled page'}
+              type={type}
+              createdAt={createdAt}
+              dataPoints={{}}
+            />
 
             {showHero && (
               <div className="mb-12 aspect-[16/9] w-full overflow-hidden rounded-3xl bg-surface-muted shadow-lg">
@@ -119,24 +106,9 @@ export function ContentPreview({
               </div>
             )}
 
-            <div
-              className="cw prose prose-slate prose-lg max-w-none
-                prose-headings:text-foreground prose-headings:font-display prose-headings:font-semibold
-                prose-p:text-muted-foreground prose-p:leading-relaxed
-                prose-a:text-primary dark:text-primary-on-dark prose-a:font-bold prose-a:no-underline hover:prose-a:underline
-                prose-strong:text-foreground prose-strong:font-black
-                prose-img:rounded-3xl prose-img:shadow-lg"
-              // biome-ignore lint/security/noDangerouslySetInnerHtml: cleanBody is produced by sanitizeWPContent, the same security boundary the public page renders through
-              dangerouslySetInnerHTML={{ __html: cleanBody }}
-            />
+            <ContentSurface html={body} visualEditRoot={false} />
 
-            {type === 'post' && (
-              <div className="mt-20 flex items-center justify-between border-t border-border pt-10">
-                <span className="text-sm font-black uppercase tracking-widest text-foreground">
-                  &larr; Back to Home
-                </span>
-              </div>
-            )}
+            {type === 'post' && <ContentBackLink dataPoints={{}} />}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

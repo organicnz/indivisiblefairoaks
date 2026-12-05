@@ -1,4 +1,4 @@
-import { ArrowLeft, ExternalLink, Phone, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ExternalLink, type LucideIcon, Phone } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { CopyRegion } from '@/components/cms/CopyRegion';
 
@@ -38,7 +38,7 @@ export function IntakeHeader({
 }: IntakeHeaderProps) {
   return (
     <header className="border-b border-border pt-(--header-clearance)">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+      <div className="site-shell flex flex-wrap items-center justify-between gap-3 py-3">
         <a
           href={backHref}
           className="inline-flex min-h-8 items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -49,7 +49,7 @@ export function IntakeHeader({
         <span className="civic-stamp">{stamp}</span>
       </div>
 
-      <div className="mx-auto grid max-w-7xl gap-8 px-4 pb-8 pt-5 sm:px-6 sm:pb-10 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-end lg:px-8">
+      <div className="site-shell grid gap-8 pb-8 pt-5 sm:pb-10 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-end">
         <div className="min-w-0">
           <div className="flex items-center gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center border border-primary/30 bg-primary/10">

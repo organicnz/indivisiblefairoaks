@@ -58,7 +58,7 @@ export function NeighboringChaptersSection() {
         ))}
       </div>
 
-      <p className="mt-5 text-sm leading-relaxed text-muted-foreground dark:text-ink-on-dark">
+      <p className="site-measure mt-5 text-sm leading-relaxed text-muted-foreground dark:text-ink-on-dark">
         Know a neighboring chapter with a public newsletter?{' '}
         <a
           href="mailto:contact@indivisiblefairoaks.org?subject=Neighboring%20chapter%20newsletter"

@@ -4,7 +4,21 @@
  */
 import { filterUpcomingEvents } from '@/lib/civic-events';
 import { fetchWithTimeout } from '@/lib/service-fetch';
+import { projectPublicDataPoints } from '../../../supabase/functions/_shared/ice-source-policy';
 import type { CoalitionLinkRow, DataPointRow, FAQRow, PartnerRow } from './civic';
+
+/**
+ * The browser can reach the hosted edge function directly, bypassing the Next
+ * API. Project its rows here too rather than trusting the response map, so a
+ * stale edge deployment cannot put retired copy back into a client widget.
+ */
+function projectPublicResponse(json: unknown): {
+  dataPoints: Record<string, string>;
+  rows: DataPointRow[];
+} {
+  const rows = (json as { rows?: unknown } | null)?.rows;
+  return projectPublicDataPoints(Array.isArray(rows) ? (rows as DataPointRow[]) : []);
+}
 
 export async function getTickerEvents(): Promise<
   { label: string; detail: string; href: string; badge: string }[]
@@ -118,10 +132,7 @@ export async function getDataPoints(
         if (edgeRes.ok) {
           const json = await edgeRes.json();
           if (json?.dataPoints) {
-            return {
-              dataPoints: json.dataPoints || {},
-              rows: Array.isArray(json.rows) ? json.rows : [],
-            };
+            return projectPublicResponse(json);
           }
         }
       } catch {
@@ -132,11 +143,7 @@ export async function getDataPoints(
     const url = group ? `/api/data-points?group=${encodeURIComponent(group)}` : '/api/data-points';
     const res = await fetchWithTimeout(url);
     if (res.ok) {
-      const json = await res.json();
-      return {
-        dataPoints: json.dataPoints || {},
-        rows: Array.isArray(json.rows) ? json.rows : [],
-      };
+      return projectPublicResponse(await res.json());
     }
   } catch (err) {
     if (process.env.NODE_ENV !== 'test') {

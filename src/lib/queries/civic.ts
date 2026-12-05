@@ -11,6 +11,7 @@ import {
   selectUpcomingMeetingEvent,
 } from '@/lib/civic-events';
 import { createPublicClient } from '@/lib/supabase-server';
+import { projectPublicDataPoints } from '../../../supabase/functions/_shared/ice-source-policy';
 
 // New civic tables predate the next `types:generate` run, so reads go through
 // an untyped client and are narrowed to the row interfaces below.
@@ -327,12 +328,7 @@ export async function getDataPoints(group?: string): Promise<Record<string, stri
       query = query.eq('group_name', group);
     }
     const { data } = await query.abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
-    const rows = (data ?? []) as DataPointRow[];
-    const map: Record<string, string> = {};
-    for (const r of rows) {
-      map[r.key] = r.value;
-    }
-    return map;
+    return projectPublicDataPoints((data ?? []) as DataPointRow[]).dataPoints;
   } catch {
     return {};
   }
@@ -351,11 +347,8 @@ export async function getDataPointsForKeys(
       .select('key, value')
       .in('key', [...keys].sort())
       .abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
-    const map: Record<string, string> = {};
-    for (const row of (data ?? []) as Pick<DataPointRow, 'key' | 'value'>[]) {
-      map[row.key] = row.value;
-    }
-    return map;
+    return projectPublicDataPoints((data ?? []) as Pick<DataPointRow, 'key' | 'value'>[])
+      .dataPoints;
   } catch {
     return {};
   }
@@ -374,29 +367,9 @@ export async function getDataPointsForGroups(
       .select('key, value')
       .in('group_name', [...groups].sort())
       .abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
-    const map: Record<string, string> = {};
-    for (const row of (data ?? []) as Pick<DataPointRow, 'key' | 'value'>[]) {
-      map[row.key] = row.value;
-    }
-    return map;
+    return projectPublicDataPoints((data ?? []) as Pick<DataPointRow, 'key' | 'value'>[])
+      .dataPoints;
   } catch {
     return {};
-  }
-}
-
-export async function getDataPointRows(group?: string): Promise<DataPointRow[]> {
-  'use cache';
-  cacheLife('hours');
-  cacheTag('data-points');
-  try {
-    const supabase = publicClient();
-    let query = supabase.from('data_points').select('key, value, group_name, label');
-    if (group) {
-      query = query.eq('group_name', group);
-    }
-    const { data } = await query.abortSignal(AbortSignal.timeout(DATA_POINTS_QUERY_TIMEOUT_MS));
-    return (data ?? []) as DataPointRow[];
-  } catch {
-    return [];
   }
 }

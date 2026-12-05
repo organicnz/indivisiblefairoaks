@@ -89,7 +89,7 @@ export default async function ArchivePage() {
         lastCaptured={lastCaptured}
       />
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div className="site-shell site-shell--reading py-12">
         {/*
           The 2026 voter guides sit outside the legacy branch on purpose. They are
           the moved content Erin asked for, and an empty or failed legacy capture

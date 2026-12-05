@@ -10,8 +10,11 @@ export function HomeGathering({
   dataPoints: Record<string, string>;
 }) {
   return (
-    <section aria-labelledby="next-gathering-title" className="border-b border-border bg-background py-8 md:py-10">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <section
+      aria-labelledby="next-gathering-title"
+      className="border-b border-border bg-background py-8 md:py-10"
+    >
+      <div className="site-shell">
         <div className="grid overflow-hidden border border-border border-l-4 border-l-accent bg-surface-card md:grid-cols-[minmax(0,1fr)_15rem]">
           <div className="min-w-0 px-5 py-5 md:px-7 md:py-6">
             <div className="civic-stamp border-accent text-accent">
@@ -28,7 +31,11 @@ export function HomeGathering({
             </h2>
             <div className="mt-3 space-y-2 text-sm leading-snug text-muted-foreground">
               <div className="flex items-start gap-1.5">
-                <CalendarDays size={14} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+                <CalendarDays
+                  size={14}
+                  className="mt-0.5 shrink-0 text-accent"
+                  aria-hidden="true"
+                />
                 <span className="min-w-0 break-words">{card.dateLine}</span>
               </div>
               <div className="flex items-start gap-1.5">
@@ -37,7 +44,7 @@ export function HomeGathering({
               </div>
             </div>
             {card.isScheduled ? (
-              <p className="mt-4 flex items-start gap-1.5 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
+              <p className="site-measure mt-4 flex items-start gap-1.5 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
                 <Soup size={13} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
                 <span>
                   <strong className="text-foreground">
@@ -52,8 +59,12 @@ export function HomeGathering({
                 </span>
               </p>
             ) : (
-              <p className="mt-4 flex items-start gap-1.5 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
-                <CalendarDays size={13} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+              <p className="site-measure mt-4 flex items-start gap-1.5 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
+                <CalendarDays
+                  size={13}
+                  className="mt-0.5 shrink-0 text-accent"
+                  aria-hidden="true"
+                />
                 <span>
                   No future chapter meeting is scheduled yet.{' '}
                   <a

@@ -22,6 +22,7 @@ import {
   WALLE_SNAPSHOT_SOURCES,
   type EventDateScope,
 } from '../_shared/walle-freshness.ts'
+import { projectPublicDataPoints } from '../_shared/ice-source-policy.ts'
 import { readTextBody, RequestBodyTooLargeError } from '../_shared/request-body.ts'
 
 const MAX_MESSAGE = 600
@@ -51,6 +52,13 @@ type Source = {
   scheduleFact?: boolean
 }
 type SnapshotRow = { source_key: string; payload: unknown[]; refreshed_at: string }
+type DataPointDbRow = {
+  key: string
+  value: string
+  group_name?: string
+  label?: string
+  updated_at?: string
+}
 type Retrieval = {
   sources: Source[]
   now: Date
@@ -101,13 +109,16 @@ function cleanText(value: unknown, max = 2_500): string {
  * Copy regions render data-point placeholders at request time. Retrieval must
  * see the same current value, not the static layout snapshot left in the row.
  */
-function hydrateDataPointValues(html: string, values: ReadonlyMap<string, string>): string {
+function hydrateDataPointValues(
+  html: string,
+  values: Readonly<Record<string, string>>
+): string {
   if (!html) return html
   return html.replace(
     /(<([a-zA-Z0-9]+)\b[^>]*\bdata-data-point=(["'])([^"']+)\3[^>]*>)([\s\S]*?)(<\/\2>)/gi,
     (match, openTag, _tagName, _quote, key, _currentContent, closeTag) => {
-      const value = values.get(String(key))
-      if (value !== undefined && value.trim() !== '') {
+      const value = cleanText(values[String(key)], 2_000)
+      if (value !== '') {
         return `${openTag}${value}${closeTag}`
       }
       // The stored body is a fallback snapshot. Never let retrieval quote its
@@ -278,18 +289,18 @@ async function retrieve(message: string): Promise<Retrieval> {
     newslettersResult.error ? 'newsletters' : '',
     galleryResult.error ? 'gallery' : '',
   ].filter(Boolean)
-  const dataPointRows = (dataPointsResult.data ?? []) as Record<string, unknown>[]
+  const dataPointRows = (dataPointsResult.data ?? []) as DataPointDbRow[]
   // Hydration is not retrieval: a copy region may legitimately render a key
   // outside the public-source allowlist. The page is already exposing that
   // value, so the live one is what WALL-E must mirror instead of the stored
-  // layout snapshot. The allowlist still gates standalone data-point sources.
-  const dataPointValues = new Map<string, string>()
-  for (const row of dataPointRows) {
-    const key = cleanText(row.key, 120)
-    const value = cleanText(row.value, 2_000)
-    if (key && value) dataPointValues.set(key, value)
-  }
-  const publicDataPoints = dataPointRows.filter((row) => isPublicDataPointKey(row.key))
+  // layout snapshot. The shared projection owns the retired-lane policy for
+  // both the hydration map and the public candidates; the allowlist still
+  // gates standalone data-point sources.
+  const projectedDataPoints = projectPublicDataPoints(dataPointRows)
+  const dataPointValues = projectedDataPoints.dataPoints
+  const publicDataPoints = projectedDataPoints.rows.filter((row) =>
+    isPublicDataPointKey(row.key)
+  )
   const allCurrentEvents = eventTableOk
     ? selectCurrentEvents(
         (eventsResult.data ?? []) as Record<string, unknown>[],
@@ -543,7 +554,12 @@ async function retrieve(message: string): Promise<Retrieval> {
   for (const snapshot of (snapshots ?? []) as SnapshotRow[]) {
     if (!snapshotIsFresh(snapshot.refreshed_at, now)) continue
     if (snapshot.source_key === 'events') continue
-    for (const raw of Array.isArray(snapshot.payload) ? snapshot.payload : []) {
+    const snapshotPayload = Array.isArray(snapshot.payload) ? snapshot.payload : []
+    const snapshotRows =
+      snapshot.source_key === 'data_points'
+        ? projectPublicDataPoints(snapshotPayload as DataPointDbRow[]).rows
+        : snapshotPayload
+    for (const raw of snapshotRows) {
       if (!raw || typeof raw !== 'object') continue
       const row = raw as Record<string, unknown>
       if (snapshot.source_key === 'data_points' && !isPublicDataPointKey(row.key)) continue

@@ -24,6 +24,7 @@ import {
   providerCoolingDown,
   providerHealthAfterFailure,
   providerHealthAfterSuccess,
+  providerWindowOpen,
   readableText,
   withinDiscoveryWindow,
 } from '../../../supabase/functions/_shared/ice-scan-logic';
@@ -42,6 +43,15 @@ describe('ice scan discovery normalization', () => {
     expect(canonicalizeDiscoveryUrl('https://user:pass@example.com/ice')).toBeNull();
     expect(canonicalizeDiscoveryUrl('https://news.google.com/rss/articles/x')).toBeNull();
     expect(canonicalizeDiscoveryUrl('https://example.com/report.pdf')).toBeNull();
+  });
+
+  it('excludes federal publisher domains and keeps independent domain lookalikes', () => {
+    for (const host of ['ice.gov', 'news.dhs.gov.', 'www.justice.gov', 'cbp.gov']) {
+      expect(canonicalizeDiscoveryUrl(`https://${host}/report`)).toBeNull();
+    }
+    expect(canonicalizeDiscoveryUrl('https://ice.gov.example/report')).toBe(
+      'https://ice.gov.example/report'
+    );
   });
 
   it('collapses syndicated copies with the same headline and day', () => {
@@ -208,6 +218,17 @@ describe('ice scan provider parsing', () => {
       publisher: 'The Mercury News',
       discovery_query: 'site-search:mercury-news',
     });
+  });
+
+  it('skips a provider that cannot finish its own request window', () => {
+    const now = Date.parse('2026-12-02T12:00:00.000Z');
+    expect(providerWindowOpen(undefined, now)).toBe(true);
+    expect(providerWindowOpen(now + 20_000, now)).toBe(true);
+    expect(providerWindowOpen(now + 14_000, now, 14_000)).toBe(true);
+    expect(providerWindowOpen(now + 13_999, now, 14_000)).toBe(false);
+    // The default floor is the original eight-second guard.
+    expect(providerWindowOpen(now + 8_000, now)).toBe(true);
+    expect(providerWindowOpen(now + 7_999, now)).toBe(false);
   });
 
   it('backs off blocked publishers longer than transient failures', () => {

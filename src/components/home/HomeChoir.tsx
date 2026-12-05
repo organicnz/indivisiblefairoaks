@@ -12,7 +12,7 @@ export function HomeChoir({ dataPoints }: { dataPoints: Record<string, string> }
         aria-hidden="true"
         className="paper-grid pointer-events-none absolute inset-y-0 right-0 w-1/2 opacity-40 [mask-image:linear-gradient(to_left,black,transparent)]"
       />
-      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="relative site-shell">
         <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
           <div className="min-w-0 space-y-6 lg:col-span-7">
             <div className="civic-kicker">

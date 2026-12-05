@@ -22,6 +22,10 @@ import {
 } from '@/lib/ice-crawl-store';
 import type { IceCrawlSource } from '@/lib/ice-crawl-types';
 import { triagePendingDiscoveries } from '@/lib/ice-discovery-triage';
+import {
+  FEDERAL_SOURCE_BLOCK_MESSAGE,
+  isFederalNewsroomUrl,
+} from '../../../supabase/functions/_shared/ice-source-policy';
 
 const sourceSchema = z.object({
   url: z
@@ -115,6 +119,7 @@ export async function addIceCrawlSourceAction(input: unknown): Promise<IceCrawlA
     return fail('Enter a valid public URL.');
   }
 
+  if (isFederalNewsroomUrl(parsed.data.url)) return fail(FEDERAL_SOURCE_BLOCK_MESSAGE);
   const normalizedUrl = canonicalizeDiscoveryUrl(parsed.data.url);
   if (!normalizedUrl) {
     return fail('Use a public https source URL.');
@@ -266,6 +271,7 @@ export async function approveIceCrawlDiscoveryAction(
     return discoveryFail('Could not load that discovery candidate.');
   }
   if (!discovery) return discoveryFail('That discovery candidate no longer exists.');
+  if (isFederalNewsroomUrl(discovery.url)) return discoveryFail(FEDERAL_SOURCE_BLOCK_MESSAGE);
   if (discovery.status === 'approved') {
     return { success: true, message: 'That candidate was already approved.' };
   }
@@ -423,7 +429,10 @@ export async function setIceCrawlSourceEnabledAction(
   const store = storeFrom(session);
   try {
     await updateIceCrawlSource(store, parsed.data.id, { enabled: parsed.data.enabled });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === FEDERAL_SOURCE_BLOCK_MESSAGE) {
+      return fail(FEDERAL_SOURCE_BLOCK_MESSAGE);
+    }
     return fail('Could not update the source.');
   }
 

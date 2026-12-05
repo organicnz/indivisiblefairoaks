@@ -14,7 +14,7 @@ export function HomeSupportCta({ dataPoints }: { dataPoints: Record<string, stri
         strokeWidth={0.45}
         className="pointer-events-none absolute -bottom-20 -right-12 hidden size-80 text-white/[0.06] md:block print:hidden"
       />
-      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="relative site-shell">
         <div className="grid gap-10 lg:grid-cols-12 lg:items-end lg:gap-12">
           <div className="lg:col-span-8">
             <DataPoint
@@ -40,8 +40,8 @@ export function HomeSupportCta({ dataPoints }: { dataPoints: Record<string, stri
               className="mt-6 max-w-2xl text-base leading-relaxed text-white"
             >
               Every dollar contributed to our chapter directly supports community meeting spaces,
-              protest banners, sound equipment for the Resistance Choir, voter registration printing,
-              and neighborhood outreach.
+              protest banners, sound equipment for the Resistance Choir, voter registration
+              printing, and neighborhood outreach.
             </DataPoint>
           </div>
           <div className="flex flex-col gap-3 border-t border-white/20 pt-6 lg:col-span-4 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">

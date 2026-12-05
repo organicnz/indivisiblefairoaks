@@ -498,6 +498,7 @@ async function processCandidate(
 
   const page = await fetchCrawlDocument(discovery.url, {
     timeoutMs: 8_000,
+    deadline,
     maxBytes: 5_000_000,
     maxRedirects: 2,
   });

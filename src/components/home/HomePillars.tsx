@@ -48,7 +48,7 @@ const PILLARS: Pillar[] = [
 export function HomePillars({ dataPoints }: { dataPoints: Record<string, string> }) {
   return (
     <section className="civic-section bg-surface-muted text-foreground">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="site-shell">
         <div className="grid gap-12 lg:grid-cols-12 lg:gap-10">
           <div className="self-start lg:sticky lg:top-28 lg:col-span-4">
             <CopyRegion id="home-pillars">

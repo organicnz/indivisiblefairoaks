@@ -18,7 +18,7 @@ export function IceHistoricalHeader({
   const iceMeta = meta;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-8 pt-6 sm:px-6 sm:pb-10 sm:pt-8 lg:px-8">
+    <div className="site-shell pb-8 pt-6 sm:pb-10 sm:pt-8">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="flex items-center gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center border border-accent/40 bg-accent/10">
@@ -58,8 +58,8 @@ export function IceHistoricalHeader({
             {formatDateLabel(iceMeta.periodStart)} through {formatDateLabel(iceMeta.periodEnd)}. No
             newer ICE release was available when this page was checked on{' '}
             {formatDateLabel(iceMeta.releaseCheckedAt)}. This is a historical dataset, not a live
-            alert service. The map starts nationwide and can center on your approximate or precise
-            area; it does not store your location.
+            alert service. The map starts on your approximate area when one is available and can
+            center on your precise area; it does not store your location.
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">

@@ -47,6 +47,7 @@ import {
   parseIceDiscoveryAutoPublish,
 } from '@/lib/ice-discovery-publication';
 import { InvalidSourceDigestError, refineSourceTextWithAi } from '@/lib/ice-source-refine';
+import { FEDERAL_SOURCE_BLOCK_MESSAGE } from '../../supabase/functions/_shared/ice-source-policy';
 
 export const DISCOVERY_INTAKE_MAX_PER_RUN = 8;
 // One bounded attempt per candidate; a retry is a fresh scheduled run.
@@ -103,6 +104,7 @@ export function discoveryRelevance(title: string, text: string) {
 }
 
 export function isPermanentDiscoveryFailure(message: string) {
+  if (message === FEDERAL_SOURCE_BLOCK_MESSAGE) return true;
   if (/robots\.txt|Only public|embedded credentials|standard public web ports/i.test(message)) {
     return true;
   }
@@ -474,7 +476,7 @@ export async function promoteDiscoveryReportById(store: IceCrawlStore, id: strin
     extracted.map((entry) => entry.text).sort((a, b) => b.length - a.length)[0] ||
     readableText(page.text);
   if (fullText.trim().length < 20) throw new Error('No readable full text on the source page.');
-  const promoted = await promoteDiscoveryReport(store, id, fullText);
+  const promoted = await promoteDiscoveryReport(store, id, fullText, report.summary);
   if (!promoted) throw new Error('The report changed before it could be promoted.');
   return { title: report.title, sourceUrl: report.source_url };
 }

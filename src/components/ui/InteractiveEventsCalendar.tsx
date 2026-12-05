@@ -255,9 +255,9 @@ export function InteractiveEventsCalendar({
       />
 
       {/* Events Grid */}
-      <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         {filteredEvents.length === 0 ? (
-          <div className="border-y border-border bg-surface-card p-12 text-center text-muted-foreground">
+          <div className="border-y border-border bg-surface-card p-12 text-center text-muted-foreground xl:col-span-2">
             <DataPoint as="span" name="events.empty.desc" initialData={dataPoints}>
               No events found matching your criteria. Try selecting &ldquo;All Actions&rdquo; or
               clearing the search query.

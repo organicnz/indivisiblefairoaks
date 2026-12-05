@@ -3,11 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isAlertActive } from '@/components/ice-alerts/rapid-alert-utils';
 import type { RapidFeedBase } from '@/components/ice-alerts/rapid-types';
 import type { CityPoint } from '@/components/ice-alerts/types';
-import {
-  parseCommunityTimestamp,
-  parseIceNewsroomRss,
-  parseStopIceCommunityFeed,
-} from '@/lib/ice-rapid-feed';
+import { parseCommunityTimestamp, parseStopIceCommunityFeed } from '@/lib/ice-rapid-feed';
 
 vi.mock('@/lib/queries/ice-heatmap', () => ({
   getIceHeatmapSnapshot: vi.fn(),
@@ -70,24 +66,6 @@ const COMMUNITY_XML = `<?xml version="1.0" encoding="utf-16" ?>
   </report_data>
 </stopice_data>`;
 
-const OFFICIAL_XML = `<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0"><channel>
-  <item>
-    <title><![CDATA[ICE Los Angeles arrests someone &amp; releases a statement]]></title>
-    <link>https://www.ice.gov/news/releases/ice-los-angeles-example</link>
-    <description><![CDATA[<p>On Nov. 10, ICE officers in Los Angeles <strong>arrested</strong> a person.</p>]]></description>
-    <guid isPermaLink="false">70572</guid>
-    <pubDate>Mon, 09 Nov 2026 15:57:26 -0500</pubDate>
-  </item>
-  <item>
-    <title>Untrusted external link</title>
-    <link>https://example.com/not-ice</link>
-    <description>Not official.</description>
-    <guid>bad</guid>
-    <pubDate>Mon, 09 Nov 2026 15:57:26 -0500</pubDate>
-  </item>
-</channel></rss>`;
-
 const PERSISTED_FEED: RapidFeedBase = {
   generatedAt: '2026-11-15T04:00:00.000Z',
   community: {
@@ -98,15 +76,6 @@ const PERSISTED_FEED: RapidFeedBase = {
     latestAt: '2026-11-15T03:00:00.000Z',
     itemCount: 1,
     note: 'Cached community snapshot.',
-  },
-  official: {
-    status: 'ok',
-    sourceName: 'ICE Newsroom',
-    sourceUrl: 'https://www.ice.gov/newsroom',
-    checkedAt: '2026-11-15T04:00:00.000Z',
-    latestAt: '2026-11-09T20:57:26.000Z',
-    itemCount: 1,
-    note: 'Cached official snapshot.',
   },
   alerts: [
     {
@@ -126,16 +95,6 @@ const PERSISTED_FEED: RapidFeedBase = {
       expiresAt: '2026-11-15T07:00:00.000Z',
       description: 'Reporters described ICE activity in the area.',
       summary: 'Cached sighting in Santa Ana, CA.',
-    },
-  ],
-  officialReleases: [
-    {
-      id: 'ice-cached',
-      sourceName: 'ICE Newsroom',
-      sourceUrl: 'https://www.ice.gov/news/releases/example',
-      title: 'Enforcement arrest release',
-      summary: 'Cached official release.',
-      publishedAt: '2026-11-09T20:57:26.000Z',
     },
   ],
 };
@@ -252,21 +211,6 @@ describe('parseStopIceCommunityFeed', () => {
   });
 });
 
-describe('parseIceNewsroomRss', () => {
-  it('classifies official releases without republishing names or case details', () => {
-    const result = parseIceNewsroomRss(OFFICIAL_XML);
-
-    expect(result.releases).toHaveLength(1);
-    const release = result.releases[0];
-    expect(release.title).toBe('Enforcement arrest release');
-    expect(release.summary).not.toContain('Los Angeles');
-    expect(release.summary).not.toContain('arrested a person');
-    expect(release.summary).not.toContain('<strong>');
-    expect(release.sourceUrl).toMatch(/^https:\/\/www\.ice\.gov\//);
-    expect(release.publishedAt).toBe('2026-11-09T20:57:26.000Z');
-  });
-});
-
 describe('getRapidFeed', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   let cacheModule: typeof import('@/lib/queries/ice-rapid-cache');
@@ -290,9 +234,6 @@ describe('getRapidFeed', () => {
           headers: communityLastModified ? { 'last-modified': communityLastModified } : {},
         });
       }
-      if (url === 'https://www.ice.gov/rss/ice-breaking-news') {
-        return new Response(OFFICIAL_XML, { status: 200 });
-      }
       throw new Error(`Unexpected fetch: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -303,14 +244,13 @@ describe('getRapidFeed', () => {
     vi.useRealTimers();
   });
 
-  it('loads the monthly export directly and overlaps both source requests', async () => {
+  it('loads the monthly export without fetching the federal newsroom', async () => {
     const { getRapidFeed } = await import('@/lib/ice-rapid-feed');
     const feed = await getRapidFeed();
 
     expect(feed.alerts).toHaveLength(2);
-    expect(feed.officialReleases).toHaveLength(1);
     expect(feed.community.sourceUrl).toMatch(/stopicenet_nov_2026_complete\.xml$/);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContain(
       'https://stopice.net/?data=1'
     );
@@ -356,7 +296,7 @@ describe('getRapidFeed', () => {
     const [first, second] = await Promise.all([getRapidFeed(), getRapidFeed()]);
 
     expect(first).toBe(second);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('reports a live build with a cache age of zero', async () => {
@@ -381,7 +321,7 @@ describe('getRapidFeed', () => {
     expect(result.meta.ageSeconds).toBe(10);
     expect(result.meta.cacheAgeSeconds).toBe(10);
     expect(result.meta.refreshRecommended).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('reports a durable cache hit with the snapshot and cache ages', async () => {
@@ -393,7 +333,7 @@ describe('getRapidFeed', () => {
     const { getRapidFeedResult } = await import('@/lib/ice-rapid-feed');
     const result = await getRapidFeedResult();
 
-    expect(result.feed).toBe(PERSISTED_FEED);
+    expect(result.feed.alerts).toEqual(PERSISTED_FEED.alerts);
     expect(result.meta.source).toBe('durable');
     expect(result.meta.ageSeconds).toBe(7_200);
     expect(result.meta.cacheAgeSeconds).toBe(300);
@@ -416,7 +356,6 @@ describe('getRapidFeed', () => {
     expect(result.meta.cacheAgeSeconds).toBe(960);
     expect(result.meta.refreshRecommended).toBe(true);
     expect(result.feed.community.status).toBe('stale');
-    expect(result.feed.official.status).toBe('stale');
     expect(result.feed.community.note).toContain('while a fresh snapshot is built');
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -430,7 +369,7 @@ describe('getRapidFeed', () => {
     const { getRapidFeed } = await import('@/lib/ice-rapid-feed');
     const feed = await getRapidFeed();
 
-    expect(feed).toBe(PERSISTED_FEED);
+    expect(feed.alerts).toEqual(PERSISTED_FEED.alerts);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -445,7 +384,7 @@ describe('getRapidFeed', () => {
     const { getRapidFeed } = await import('@/lib/ice-rapid-feed');
     const feed = await getRapidFeed();
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(feed.alerts[0]?.description).toContain('Reporters described');
   });
 
@@ -459,10 +398,10 @@ describe('getRapidFeed', () => {
     const feed = await getRapidFeed({ fresh: true });
 
     expect(feed.alerts).toHaveLength(2);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to the last good snapshot when both sources fail', async () => {
+  it('falls back to the last good snapshot when the community source fails', async () => {
     vi.useRealTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     vi.mocked(cacheModule.readPersistedRapidFeed).mockResolvedValue({
@@ -475,9 +414,7 @@ describe('getRapidFeed', () => {
     const feed = await getRapidFeed({ fresh: true });
 
     expect(feed.alerts).toEqual(PERSISTED_FEED.alerts);
-    expect(feed.officialReleases).toEqual(PERSISTED_FEED.officialReleases);
     expect(feed.community.status).toBe('stale');
-    expect(feed.official.status).toBe('stale');
     expect(feed.community.note).toContain('last successful snapshot');
     expect(cacheModule.persistRapidFeed).not.toHaveBeenCalled();
     warn.mockRestore();

@@ -2,10 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  RAPID_FEED_CACHE_KEY,
-  useRapidFeed,
-} from '@/components/ice-alerts/use-rapid-feed';
+import { RAPID_FEED_CACHE_KEY, useRapidFeed } from '@/components/ice-alerts/use-rapid-feed';
 
 const fetchWithTimeout = vi.hoisted(() => vi.fn());
 
@@ -32,17 +29,7 @@ const FEED = {
     itemCount: 1,
     note: 'ok',
   },
-  official: {
-    status: 'ok',
-    sourceName: 'ICE Newsroom',
-    sourceUrl: 'https://www.ice.gov/newsroom',
-    checkedAt: '2026-11-15T06:00:00.000Z',
-    latestAt: '2026-11-09T20:57:26.000Z',
-    itemCount: 0,
-    note: 'ok',
-  },
   alerts: [],
-  officialReleases: [],
   publicCases: [],
 };
 
@@ -108,9 +95,7 @@ describe('useRapidFeed', () => {
     fetchWithTimeout.mockResolvedValueOnce(response({ error: 'unavailable' }, 400));
 
     await act(async () => {
-      container.querySelector('button')?.dispatchEvent(
-        new MouseEvent('click', { bubbles: true })
-      );
+      container.querySelector('button')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -122,6 +107,27 @@ describe('useRapidFeed', () => {
       'Feed returned 400'
     );
     expect(container.querySelector('[data-testid="cache"]')?.textContent).toBe('live');
+  });
+
+  it('accepts a community-only snapshot after the official lane is removed', async () => {
+    const communityOnly = {
+      generatedAt: FEED.generatedAt,
+      community: FEED.community,
+      alerts: FEED.alerts,
+      publicCases: FEED.publicCases,
+    };
+    fetchWithTimeout.mockResolvedValueOnce(response(communityOnly));
+
+    await act(async () => {
+      root.render(<Probe />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(container.querySelector('[data-testid="status"]')?.textContent).toBe('ready');
+    expect(container.querySelector('[data-testid="feed"]')?.textContent).toBe(FEED.generatedAt);
+    expect(container.querySelector('[data-testid="error"]')?.textContent).toBe('');
   });
 
   it('restores a recent cached snapshot when the live feed fails', async () => {

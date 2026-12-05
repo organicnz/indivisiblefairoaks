@@ -10,6 +10,7 @@
  * enforcement, detention or checkpoint account. Candidates and reports remain
  * in Supabase; this module never stores publisher text in a second place.
  */
+import { isFederalNewsroomUrl } from './ice-source-policy.ts';
 
 export const DISCOVERY_LABEL = 'nationwide-ice';
 export const DISCOVERY_MAX_RECORDS = 500;
@@ -84,6 +85,23 @@ export function providerCoolingDown(
   if (!state?.next_attempt_at) return false;
   const next = Date.parse(state.next_attempt_at);
   return !Number.isNaN(next) && next > now;
+}
+
+/** The least remaining provider time worth starting one more network request. */
+export const PROVIDER_MIN_WINDOW_MS = 8_000;
+
+/**
+ * GDELT and the direct feeds share one discovery deadline. A provider that
+ * starts with less than this window left cannot finish inside the scan budget,
+ * so it is skipped and reported instead of pushing the run past its ceiling.
+ * One helper keeps the two providers from disagreeing about the boundary.
+ */
+export function providerWindowOpen(
+  deadline: number | undefined,
+  now = Date.now(),
+  minimumMs = PROVIDER_MIN_WINDOW_MS,
+) {
+  return deadline === undefined || deadline - now >= minimumMs;
 }
 
 export function providerHealthAfterFailure(
@@ -492,6 +510,7 @@ export function canonicalizeDiscoveryUrl(raw: string): string | null {
     const url = new URL(raw);
     if (url.protocol !== 'https:' || url.username || url.password) return null;
     if (url.port && url.port !== '443') return null;
+    if (isFederalNewsroomUrl(url)) return null;
     const host = url.hostname.toLowerCase().replace(/\.$/, '');
     if (BLOCKED_HOSTS.some((blocked) => host === blocked || host.endsWith(`.${blocked}`))) {
       return null;

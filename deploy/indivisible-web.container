@@ -1,0 +1,65 @@
+# Indivisible Fair Oaks-Carmichael — rootless Podman Quadlet.
+#
+# Install to ~/.config/containers/systemd/, then:
+#   systemctl --user daemon-reload
+#   systemctl --user start indivisible-web.service
+#
+# Do not `enable` this unit: Quadlet-generated units reject it. The
+# [Install] section makes the generator link it into default.target for boot.
+#
+# The image is built from the repository root with Containerfile. The app
+# listens on 3000 inside the container; 3001 on the host is loopback-only for
+# local health/debug. The Cloudflare Tunnel container reaches it at
+# http://indivisible-web:3000 on the shared Podman network.
+#
+# The runtime env is the same 600-mode .env.local used by the build. It is read
+# by systemd (which strips quotes) and passed to the container; it is not
+# copied into the image.
+
+[Unit]
+Description=Indivisible Fair Oaks-Carmichael (Podman)
+After=network-online.target
+Wants=network-online.target
+Requires=indivisible-network.service
+After=indivisible-network.service
+
+[Container]
+# The live image is pinned by digest in 50-image.conf (installed as a
+# Quadlet drop-in); this fixed tag is the build/fallback reference.
+Image=localhost/indivisible-web:953f86b1
+ContainerName=indivisible-web
+Network=indivisible.network
+PublishPort=127.0.0.1:3001:3000
+EnvironmentFile=/home/organic/dev/indivisiblefairoaks/.env.local
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOSTNAME=0.0.0.0
+User=1001
+ReadOnly=true
+Tmpfs=/tmp:rw,size=64m,mode=1777,nosuid,nodev,noexec
+Tmpfs=/app/.next/cache:rw,size=256m,mode=1777,nosuid,nodev,noexec
+Tmpfs=/app/.next/server/route-cache:rw,size=128m,mode=1777,nosuid,nodev,noexec
+NoNewPrivileges=true
+DropCapability=ALL
+PidsLimit=100
+# The healthcheck stays lane-aware so a host-only rollback to an image that
+# serves the retired official lane is visibly unhealthy within one interval,
+# even when no Supabase delivery workflow was triggered. The full DB/cache
+# invariant gate remains `bun scripts/check-ice-invariant.mjs`.
+HealthCmd=bun -e 'const health = await fetch("http://127.0.0.1:3000/api/health"); if (!health.ok) process.exit(1); const feed = await fetch("http://127.0.0.1:3000/api/ice-rapid"); if (!feed.ok) process.exit(1); const payload = await feed.json(); if (Object.hasOwn(payload, "official") || Object.hasOwn(payload, "officialReleases")) process.exit(1)'
+HealthInterval=60s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=60s
+LogDriver=json-file
+LogOpt=max-size=10m
+LogOpt=max-file=3
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+MemoryMax=2G
+MemoryMin=256M
+
+[Install]
+WantedBy=default.target

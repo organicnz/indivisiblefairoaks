@@ -7,8 +7,7 @@
 > [`.agents/skills/ice-crawl-and-evidence/SKILL.md`](../.agents/skills/ice-crawl-and-evidence/SKILL.md).
 
 This is not the surge-alert pipeline. Surges are computed from the community
-feed in [`docs/ice-alert-notifications.md`](./ice-alert-notifications.md);
-official releases are context and never create a surge. The reunification
+feed in [`docs/ice-alert-notifications.md`](./ice-alert-notifications.md). The reunification
 bucket is separate and has its own policy in
 [`docs/ice-reunification.md`](./ice-reunification.md).
 
@@ -20,9 +19,219 @@ records page-level provenance in `ice_crawl_pages` and captures a publisher's
 social-preview image into the private `ice-evidence` bucket with a row in
 `ice_crawl_page_images`.
 
+The app crawler and scheduled `ice-scan` Edge Function exclude ICE, DHS, DOJ,
+and CBP domains and their subdomains. The migration disables existing federal
+sources, rejects pending federal candidates, and makes their reports private.
+The rapid feed clears its retired federal lane even when reading a legacy cache.
+Deploy the migration, Edge Function, and app in the same rollout. After the
+next scheduled refresh, check the rapid response, public reports and exports,
+and crawler history. Clear any shared HTTP caches that still serve old payloads.
+
+The public store also applies an anchored, case-insensitive `source_url`
+exclusion regex to the archive, counts, city summaries, summary reads, and
+Near-me place list. It matches only when the URL's host is a federal domain, so
+an independent story whose path or query merely contains `ice.gov` survives.
+The same policy regex resolves federal `ice_crawl_pages` (`url` or `final_url`)
+and `ice_crawl_sources` (`url`) ids; public report reads filter rows linked to
+those ids before counting, listing, summarizing, or building places.
+This is defense in depth for an app-first deploy; it does not replace the
+migration, which also clears stale drafts/cache state and makes the database
+constraints authoritative.
+
+Source-report bodies are materialized at admission. Full articles and
+unreviewed feeds require a validated AI digest stored on the row; approved
+short-alert feeds keep the publisher's own summary (or a labeled excerpt).
+Public display keeps the incident location the source published — the exact
+street address or intersection when present, otherwise the street name or
+city/state approximation — and redacts phone numbers and email addresses.
+Headlines are not generalized by address, and there is no on-demand refine
+route or read-time model call.
+
 The persisted queue is `ice_crawl_frontier`; the run history is
 `ice_crawl_ticks`. Nationwide discovery is separate: it queues candidates for
-admin confirmation and does not publish an unapproved source.
+admin confirmation and does not publish an unapproved source. The app and Edge
+discovery feeds share a list of community publishers, and the scheduled Edge
+scan prioritizes their relevant candidates before the per-run cap.
+
+For a database that still contains federal publisher rows from before the
+migration, the one-off cleanup is deliberately explicit:
+
+```bash
+bun run ice:cleanup:federal                 # read-only plan
+bun run ice:cleanup:federal -- --apply --confirm <project-ref>
+```
+
+The command hard-deletes federal publisher sources, their pages, reports,
+frontier rows, image-index rows, and federal-URL discoveries after writing a
+compressed, mode-0600 backup under `scratch/`. The backup is the full database
+cascade plus the rapid-cache and copy rows; evidence bytes stay in the private
+bucket and are not deleted. It also clears the retired rapid-feed lane, scrubs
+the three active "Community + official" labels, and deletes the four retired
+official-section labels. It preserves the exact `Nationwide web discovery`
+sentinel and independent draft candidates, so the discovery queue and
+community coverage are not collateral damage. Run it once against the affected
+environment, then deploy the migration so the constraints own future writes.
+The serving app must be on the official-lane-free commit before or immediately
+after the cleanup; an older app can repopulate the 18-item rapid cache.
+
+### Curated community publishers
+
+The app crawler and the scheduled Edge discovery job share
+[`supabase/functions/_shared/ice-community-publishers.ts`](../supabase/functions/_shared/ice-community-publishers.ts).
+A candidate from one of these publishers is ranked ahead of an equally relevant
+national outlet, but it still has to pass the normal relevance, enforcement,
+and publication checks. Regional coverage is the point:
+
+| Publisher | Coverage | Feed checked |
+|---|---|---|
+| CapRadio | Sacramento and California | `https://feeds.feedburner.com/CapitalPublicRadioLatestNewsRSS` |
+| Documented | New York City and immigrant communities | `https://documentedny.com/feed/` |
+| Mission Local | San Francisco | `https://missionlocal.org/feed/` |
+| Immigrant Defense Project | National immigrant-rights and legal analysis | `https://www.immigrantdefenseproject.org/feed/` |
+| Borderless Magazine | Midwest immigrant and border reporting | `https://borderlessmag.org/feed/` |
+| Enlace Latino NC | North Carolina, Spanish-language | `https://enlacelatinonc.org/feed/` |
+| El Paso Matters | El Paso and the Texas border | `https://elpasomatters.org/feed/` |
+| The Border Chronicle | Border and Arizona coverage | `https://theborderchronicle.com/feed/` |
+| The Texas Tribune | Texas statewide | `https://www.texastribune.org/feeds/main/` |
+| Arizona Mirror | Arizona | `https://azmirror.com/feed/` |
+| Nevada Current | Nevada | `https://nevadacurrent.com/feed/` |
+| Colorado Newsline | Colorado | `https://coloradonewsline.com/feed/` |
+| Minnesota Reformer | Minnesota | `https://minnesotareformer.com/feed/` |
+| Georgia Recorder | Georgia | `https://georgiarecorder.com/feed/` |
+| Florida Phoenix | Florida | `https://floridaphoenix.com/feed/` |
+| New Jersey Monitor | New Jersey | `https://newjerseymonitor.com/feed/` |
+| Feet in 2 Worlds | National immigrant-led reporting | `https://fi2w.org/feed/` |
+
+Sixteen of the seventeen feeds returned valid RSS in the 2026-12-02 source
+check with the crawler's configured user agent. Immigrant Defense Project
+returns a Cloudflare `cf-mitigated: challenge` to that agent (a browser-style
+agent receives the feed), so its direct fetch cools down and the existing
+site-scoped Bing search covers the publisher; its report URLs still rank as
+curated. Borderless Magazine returns 403 to a default HTTP client but 200 to
+the crawler user agent, so keep the fetch headers aligned with `fetchRawPage`.
+Fronteras Desk, NIJC, RAICES, Spotlight PA, and palabra were not added because
+their candidate feed URLs did not return usable RSS (404 or 403). The CapRadio
+Feedburner URL is the verified feed; its direct site feed returned 404 and is
+intentionally not registered twice. The explicit Edge feed list adds California
+and national outlets; it must not duplicate a publisher that is already in the
+shared list.
+
+Every discovery provider is deadline-aware. A direct feed, its site search, and
+Bing only start when a 12-second request plus a two-second resolution margin
+still fits before the shared deadline; Mastodon uses the same rule with its
+10-second timeout. GDELT keeps its original eight-second floor because its two
+queries run sequentially with a 5.5-second gap, so the second query is already
+past the middle of the window. The site-scoped fallback is separately gated, so
+a feed that starts with 14 seconds left cannot run a 12-second fetch and then a
+second 12-second fallback past the deadline. Each provider passes that deadline
+into `fetchRawPage`, which applies it to DNS resolution, every redirect hop, and
+the body read; the per-hop `timeoutMs` can no longer compound into four times
+the budget. The intake page fetch and its robots lookup receive the same
+deadline; a robots request that fails at the deadline is not cached, so a later
+run still reads the publisher's rules. Feeds are ordered by least-recent success, so a feed skipped at the
+tail moves to the front of the next run instead of starving. All four providers
+call `providerWindowOpen` from
+[`supabase/functions/_shared/ice-scan-logic.ts`](../supabase/functions/_shared/ice-scan-logic.ts).
+
+### Location-aware web-report preview
+
+The ICE Alerts web-report preview uses coarse CDN city and state headers to
+rank published reports. It queries the visitor's city (when available), the
+state, and the nationwide archive, then applies
+`rankWebReports` from [`src/lib/ice-source-report-ranking.ts`](../src/lib/ice-source-report-ranking.ts):
+city reports first, state reports next, nationwide reports last. Duplicate ids
+are removed across those queries. `localCount` includes city and state rows, so
+the page can say whether anything local exists before it offers the statewide
+archive link. The nationwide preview remains available when location or local
+coverage is missing; headers are never required.
+
+The source of the coarse location is explicit:
+
+- Vercel supplies `x-vercel-ip-city`, `x-vercel-ip-country-region`, and
+  `x-vercel-ip-country`.
+- Cloudflare supplies `cf-ipcity`, `cf-region-code`, and `cf-ipcountry` only
+  after the zone's **Add visitor location headers** managed transform is
+  enabled. The transform also adds `cf-iplatitude` and `cf-iplongitude` for the
+  map's approximate-centering route.
+
+The provider is selected from the deployment runtime (`VERCEL=1` on Vercel,
+otherwise Cloudflare), not from a request header. A client can send
+`x-vercel-ip-*` to any origin; treating that as the discriminator would let a
+Cloudflare request forge a Vercel location. The endpoint is presentational: it
+centers a map and ranks a preview, and must never be used as an authorization
+or identity signal.
+
+The transform is a zone setting, not repository code. See Cloudflare's
+[managed transform reference](https://developers.cloudflare.com/rules/transform/managed-transforms/reference/)
+for the field names, and verify it after an app deployment instead of assuming
+it:
+
+```bash
+curl -fsS https://test.indivisiblefairoaks.org/api/geo | jq .
+# expect source: "cloudflare-ip" and a coarse lat/lng when the transform is on
+# source absent, or only country available: the page falls back to nationwide
+```
+
+On 2026-12-02 the test host returned `{"available":false,"reason":"unavailable"}`,
+so the transform was not supplying the headers and both the map and the report
+preview used their nationwide fallback.
+
+### Enabling the visitor-location headers
+
+This is a **zone-level Cloudflare Managed Transform**, not repository or tunnel
+configuration. The app deploy cannot turn it on: the repository has no
+Cloudflare zone API token, GitHub Actions has no `CLOUDFLARE_*` secret, and the
+backend stores only `TUNNEL_TOKEN` for `cloudflared`. Enabling it is a Cloudflare
+account action.
+
+Dashboard: open the `indivisiblefairoaks.org` zone, then **Rules → Settings →
+Managed Transforms**, and enable **Add visitor location headers**. The toggle is
+zone-wide and applies to inbound requests for the apex and every subdomain.
+
+API: use a scoped token with **Managed headers Write** and **Account Rulesets
+Read**, and confirm the transform is present before changing it:
+
+```bash
+ZONE_ID='<indivisiblefairoaks.org zone id>'
+curl -fsS "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/managed_headers" \
+  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+  | jq '.result.managed_request_headers[] | select(.id == "add_visitor_location_headers")'
+
+curl -fsS -X PATCH "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/managed_headers" \
+  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"managed_request_headers":[{"id":"add_visitor_location_headers","enabled":true}]}' \
+  | jq '.result.managed_request_headers[] | select(.id == "add_visitor_location_headers")'
+```
+
+Once enabled, the next request without browser caching should return
+`available: true`, `precision: "approximate"`, `source: "cloudflare-ip"`, a
+rounded latitude/longitude, and a city/region label. Visitors in the U.S. then
+land on **Near me** with the map centered on their approximate area and no
+coordinates serialized into the URL; the existing outside-U.S. and
+header-missing fallbacks remain unchanged. Re-run the `curl` above after
+changing the toggle instead of assuming the headers arrived.
+
+If the `GET` above already shows `enabled: true` but `/api/geo` is still
+unavailable, check `has_conflict` in that same response and the exact hostname
+before blaming the tunnel. A conflicting Managed Transform, a hostname-scoped
+Transform Rule, or a Worker that removes or replaces `cf-*` is an edge delivery
+failure. If none applies, inspect the tunnel configuration version and
+cloudflared logs; the tunnel forwards request headers and does not synthesize
+visitor location. Diagnose that path with a temporary header-presence check
+(never log header values) rather than adding a product fallback.
+
+The transform emits more than the five fields this app reads: it also adds
+`cf-ipcontinent`, `cf-region`, `cf-metro-code`, `cf-postal-code`, and
+`cf-timezone` to requests at the origin. The app reads only city, country,
+region code, latitude, and longitude; the additional headers are never read or
+stored by this application, but a zone-wide privacy review should account for
+them.
+
+If only `cf-ipcountry` is present, the report preview cannot resolve a city or
+state and intentionally falls back to nationwide coverage. Enabling the
+transform is safe for this host because the app consumes the values only for
+coarse ranking and never stores them with a report.
 
 The scheduled entry point is `POST /api/ice-crawl/run?mode=sources&limit=2`,
 seeded by [`scripts/seed-ice-alert-cron.mjs`](../scripts/seed-ice-alert-cron.mjs)
@@ -94,7 +303,9 @@ when a source throws. If the route fails before a rotation exists, the route
 writes a `failed` tick before returning its 503, so pg_cron's HTTP enqueue
 status is not the only evidence.
 
-## DOJ press releases and the resumable cursor
+## Historical DOJ press-release crawler and resumable cursor
+
+DOJ is excluded by the federal newsroom policy. The cursor details below document the retained implementation.
 
 ### Why the API, not the site
 
@@ -452,6 +663,23 @@ exhaustion does not advance the cursor; a page-12 cursor expands into pages
 metadata. There is no automated test for bucket deletion — that is why the
 runbook's exact-path re-check is mandatory.
 
+The source-policy and ranking checks are focused and fast:
+
+```bash
+bun --bun vitest run \
+  src/lib/__tests__/ice-federal-source-policy.test.ts \
+  src/lib/__tests__/ice-community-publishers.test.ts \
+  src/lib/__tests__/ice-source-report-ranking.test.ts \
+  src/lib/__tests__/ice-rapid-feed.test.ts \
+  src/lib/__tests__/ice-scan-logic.test.ts
+```
+
+They cover federal subdomains, redirects, feed items, community publisher
+matching, stable local ranking, and the legacy federal-lane cache clear. The migration's SQL guards should also be exercised on a throwaway PostgreSQL
+database before the hosted rollout: enable/insert/publish attempts against a
+federal source or report must fail, independent published reports must survive,
+and the federal lane in `ice_rapid_feed_cache` must be empty.
+
 ## File map
 
 | File | Owns |
@@ -460,6 +688,10 @@ runbook's exact-path re-check is mandatory.
 | `src/lib/ice-crawl-justice.ts` | DOJ API URL/page metadata, relevance filter, 12-page window |
 | `src/lib/ice-crawl-images.ts` | Evidence download, WebP encoding, object path, row/object coupling |
 | `src/lib/ice-crawl-store.ts` | `ice_crawl_*` persistence and the frontier queue |
+| `src/lib/ice-source-report-ranking.ts` | City → state → nationwide report ranking |
+| `src/lib/geo/visitor-place.ts` | Vercel/Cloudflare coarse visitor place headers |
+| `supabase/functions/_shared/ice-source-policy.ts` | Federal newsroom policy shared by app and Edge |
+| `supabase/functions/_shared/ice-community-publishers.ts` | Curated regional publisher list |
 | `src/app/api/ice-crawl/run/route.ts` | Cron auth, 35-second budget, `mode=sources`, `limit` |
 | `scripts/seed-ice-alert-cron.mjs` | `*/10` source-crawl schedule and vault-backed URL/secret |
 | `supabase/migrations/*ice_crawl*` | Frontier, image index, and watchdog schema |

@@ -25,7 +25,7 @@ export function GalleryFilters({
   return (
     <>
       <section className="border-b border-border bg-surface-muted/60">
-        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <div className="site-shell py-8">
           <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-y border-foreground/15 py-4">
             <p className="font-display text-2xl font-semibold text-foreground">
               {photos.length} photograph{photos.length === 1 ? '' : 's'}{' '}
@@ -74,10 +74,7 @@ export function GalleryFilters({
               aria-label="Filter photographs by collection"
               className="flex flex-wrap items-center justify-start gap-2"
             >
-              <Filter
-                size={15}
-                className="mr-1 hidden text-muted-foreground sm:inline-block"
-              />
+              <Filter size={15} className="mr-1 hidden text-muted-foreground sm:inline-block" />
               {categories.map((category) => {
                 const count =
                   category === 'All'

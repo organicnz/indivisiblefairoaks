@@ -1,5 +1,6 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { projectPublicDataPoints } from '../_shared/ice-source-policy.ts'
 import {
   currentEventOrFilter,
   isPublicDataPointKey,
@@ -64,9 +65,10 @@ async function readPublicDataPoints(client: SupabaseClient<any>): Promise<unknow
     .order('key', { ascending: true })
     .limit(MAX_ROWS)
   if (error) throw new Error(`data_points:${error.message}`)
-  return (data ?? []).filter(
-    (row) => isPublicDataPointKey((row as Record<string, unknown>).key)
+  const projected = projectPublicDataPoints(
+    (data ?? []) as Array<{ key: string; value: string }>
   )
+  return projected.rows.filter((row) => isPublicDataPointKey(row.key))
 }
 
 async function readFaqs(client: SupabaseClient<any>): Promise<unknown[]> {

@@ -154,12 +154,16 @@ function mixedStatusRapidFeedFixture() {
   };
 }
 
-async function mockRapidFeed(page: import('@playwright/test').Page, body = rapidFeedFixture()) {
+async function mockRapidFeed(
+  page: import('@playwright/test').Page,
+  body = rapidFeedFixture(),
+  geo: Record<string, unknown> = { available: false, reason: 'unavailable' }
+) {
   await page.route('**/api/geo', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ available: false, reason: 'unavailable' }),
+      body: JSON.stringify(geo),
     })
   );
   await page.route('**/api/ice-rapid', (route) =>
@@ -578,6 +582,42 @@ test.describe('ICE arrest city map', () => {
     await expect.poll(() => new URL(page.url()).searchParams.has('lat')).toBe(false);
     await expect.poll(() => new URL(page.url()).searchParams.has('pin')).toBe(false);
   });
+
+  test('reads Cloudflare location headers and ignores forged Vercel headers on the geo route', async ({
+    request,
+  }) => {
+    const response = await request.get('/api/geo', {
+      headers: {
+        'cf-ipcountry': 'US',
+        'cf-region-code': 'CA',
+        'cf-ipcity': 'Sacramento',
+        'cf-iplatitude': '38.5816',
+        'cf-iplongitude': '-121.4944',
+      },
+    });
+
+    expect(response.status()).toBe(200);
+    await expect(response).toBeOK();
+    expect(await response.json()).toMatchObject({
+      available: true,
+      source: 'cloudflare-ip',
+      label: 'Sacramento, CA',
+      precision: 'approximate',
+    });
+
+    const spoofed = await request.get('/api/geo', {
+      headers: {
+        'x-vercel-ip-country': 'US',
+        'x-vercel-ip-country-region': 'CA',
+        'x-vercel-ip-city': 'Sacramento',
+        'x-vercel-ip-latitude': '38.5816',
+        'x-vercel-ip-longitude': '-121.4944',
+      },
+    });
+
+    expect(spoofed.status()).toBe(200);
+    expect(await spoofed.json()).toEqual({ available: false, reason: 'unavailable' });
+  });
 });
 
 test.describe('ICE Alert national rapid-response dashboard', () => {
@@ -602,10 +642,10 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     await expect(livePins.first()).toBeVisible({ timeout: 15_000 });
     await expect(livePins).toHaveCount(2);
     await expect(page.locator('.ice-rapid-marker__count').first()).toHaveText('2');
-    await expect(page.locator('#ice-community-panel article')).toHaveCount(3);
+    await expect(page.locator('#ice-alert-feed article')).toHaveCount(3);
 
     const santaAna = page
-      .locator('#ice-community-panel')
+      .locator('#ice-alert-feed')
       .getByRole('button', { name: /Santa Ana, CA/ })
       .first();
     await santaAna.click();
@@ -615,6 +655,186 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     await expect(panel.getByText(/City centroid, not a street address/)).toBeVisible();
     await expect(panel.getByText(/identities are not republished/)).toBeVisible();
     await expect.poll(() => new URL(page.url()).searchParams.get('alert')).toBe('test-santa-ana-1');
+  });
+
+  test('opens on Near me by default and remembers an explicit U.S. overview choice', async ({
+    page,
+  }) => {
+    await mockRapidFeed(page, rapidFeedFixture(), {
+      available: true,
+      lat: 38.5816,
+      lng: -121.4944,
+      label: 'Sacramento, CA',
+      precision: 'approximate',
+      source: 'vercel-ip',
+    });
+    await page.goto('/ice-alerts');
+
+    const panel = page.locator('#ice-rapid-map-panel');
+    const coverage = panel.getByRole('group', { name: 'Map coverage' });
+    const nearMe = coverage.getByRole('button', { name: 'Near me' });
+    const overview = coverage.getByRole('button', { name: 'U.S. overview' });
+
+    await expect(panel.getByRole('heading', { level: 2, name: 'Your area' })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(nearMe).toHaveAttribute('aria-pressed', 'true');
+    await expect(overview).toHaveAttribute('aria-pressed', 'false');
+    const autoFocused = new URL(page.url());
+    expect(autoFocused.searchParams.get('lat')).toBeNull();
+    expect(autoFocused.searchParams.get('lng')).toBeNull();
+
+    // Watch the URL through the overview transition; a local viewport must
+    // never briefly reach the shareable query string.
+    await page.evaluate(() => {
+      const target = window as unknown as { __iceUrlSamples?: string[] };
+      target.__iceUrlSamples = [];
+      const timer = window.setInterval(() => {
+        target.__iceUrlSamples?.push(window.location.search);
+      }, 10);
+      window.setTimeout(() => window.clearInterval(timer), 700);
+    });
+
+    await overview.click();
+    await expect(panel.getByRole('heading', { level: 2, name: 'U.S. overview' })).toBeVisible();
+    await expect(overview).toHaveAttribute('aria-pressed', 'true');
+    await expect(overview).toHaveClass(/bg-primary/);
+    await page.waitForTimeout(700);
+    const urlSamples = await page.evaluate(
+      () => (window as unknown as { __iceUrlSamples?: string[] }).__iceUrlSamples ?? []
+    );
+    for (const search of urlSamples) {
+      const params = new URLSearchParams(search);
+      expect(params.has('lat')).toBe(false);
+      expect(params.has('lng')).toBe(false);
+      expect(params.has('z')).toBe(false);
+    }
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('ice-rapid-map-coverage-v1')))
+      .toBe('overview');
+
+    // A fresh, state-free entry keeps the explicit overview choice.
+    await page.goto('/ice-alerts');
+    await expect(panel.getByRole('heading', { level: 2, name: 'U.S. overview' })).toBeVisible();
+    await expect(overview).toHaveAttribute('aria-pressed', 'true');
+
+    await nearMe.click();
+    await expect(panel.getByRole('heading', { level: 2, name: 'Your area' })).toBeVisible();
+    await expect(nearMe).toHaveAttribute('aria-pressed', 'true');
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('ice-rapid-map-coverage-v1')))
+      .toBe('near-me');
+
+    await page.goto('/ice-alerts');
+    await expect(panel.getByRole('heading', { level: 2, name: 'Your area' })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(nearMe).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('keeps an explicit U.S. overview when location arrives late', async ({ page }) => {
+    let releaseLocation!: () => void;
+    const locationGate = new Promise<void>((resolve) => {
+      releaseLocation = resolve;
+    });
+    await page.route('**/api/ice-rapid', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(rapidFeedFixture()),
+      })
+    );
+    await page.route('**/api/geo', async (route) => {
+      await locationGate;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          available: true,
+          lat: 38.5816,
+          lng: -121.4944,
+          label: 'Sacramento, CA',
+          precision: 'approximate',
+          source: 'vercel-ip',
+        }),
+      });
+    });
+    await page.goto('/ice-alerts');
+
+    const panel = page.locator('#ice-rapid-map-panel');
+    const coverage = panel.getByRole('group', { name: 'Map coverage' });
+    const overview = coverage.getByRole('button', { name: 'U.S. overview' });
+    const locating = coverage.getByRole('button', { name: 'Locating' });
+
+    await expect(locating).toHaveAttribute('aria-pressed', 'true');
+    await expect(locating).toHaveClass(/bg-primary/);
+    await expect(overview).toHaveAttribute('aria-pressed', 'false');
+    await expect(overview).not.toHaveClass(/bg-primary/);
+
+    await overview.click();
+    await expect(overview).toHaveAttribute('aria-pressed', 'true');
+    await expect(overview).toHaveClass(/bg-primary/);
+
+    releaseLocation();
+    await expect(panel.getByRole('heading', { level: 2, name: 'U.S. overview' })).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(panel.getByRole('heading', { level: 2, name: 'U.S. overview' })).toBeVisible();
+    await expect(coverage.getByRole('button', { name: 'Near me' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+  });
+
+  test('does not override a shared viewport with the default Near me view', async ({ page }) => {
+    await mockRapidFeed(page, rapidFeedFixture(), {
+      available: true,
+      lat: 38.5816,
+      lng: -121.4944,
+      label: 'Sacramento, CA',
+      precision: 'approximate',
+      source: 'vercel-ip',
+    });
+    await page.goto('/ice-alerts?lat=39&lng=-98&z=7');
+
+    const panel = page.locator('#ice-rapid-map-panel');
+    const overview = panel
+      .getByRole('group', { name: 'Map coverage' })
+      .getByRole('button', { name: 'U.S. overview' });
+
+    await expect(panel.getByRole('heading', { level: 2, name: 'Custom U.S. view' })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(overview).toHaveAttribute('aria-pressed', 'false');
+    await page.waitForTimeout(500);
+    await expect(panel.getByRole('heading', { level: 2, name: 'Custom U.S. view' })).toBeVisible();
+  });
+
+  test('can request device location when no approximate area is available', async ({
+    page,
+    context,
+  }) => {
+    await context.setGeolocation({ latitude: 38.5816, longitude: -121.4944 });
+    await mockRapidFeed(page); // /api/geo stays unavailable
+    await page.goto('/ice-alerts');
+
+    const panel = page.locator('#ice-rapid-map-panel');
+    const nearMe = panel
+      .getByRole('group', { name: 'Map coverage' })
+      .getByRole('button', { name: 'Near me' });
+
+    await expect(panel.getByRole('heading', { level: 2, name: 'U.S. overview' })).toBeVisible();
+    await expect(nearMe).toBeEnabled();
+
+    await context.grantPermissions(['geolocation']);
+    await nearMe.click();
+
+    await expect(panel.getByRole('heading', { level: 2, name: 'Your area' })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(nearMe).toHaveAttribute('aria-pressed', 'true');
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('ice-rapid-map-coverage-v1')))
+      .toBe('near-me');
   });
 
   test('opens an on-map popup for a report pin', async ({ page }) => {
@@ -718,7 +938,9 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     );
   });
 
-  test('keeps official releases separate from community pins', async ({ page }) => {
+  test('shows community reports when an older feed still carries federal releases', async ({
+    page,
+  }) => {
     await mockRapidFeed(page);
     await page.goto('/ice-alerts');
 
@@ -727,15 +949,99 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
         .locator('section[aria-labelledby="ice-live-rail-title"]')
         .getByText('3 active', { exact: true })
     ).toBeVisible();
-    await page.getByRole('tab', { name: /Official/ }).click();
-
-    const officialPanel = page.locator('#ice-official-panel');
-    await expect(officialPanel.getByText('Official ICE release')).toBeVisible();
-    await expect(officialPanel.getByText('ICE publishes an official release')).toBeVisible();
-    await expect(
-      officialPanel.getByRole('link', { name: /Read the official release/ })
-    ).toHaveAttribute('href', 'https://www.ice.gov/news/releases/example');
+    await expect(page.getByRole('tab', { name: /Official/ })).toHaveCount(0);
+    await expect(page.getByText('ICE publishes an official release')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'ICE newsroom', exact: true })).toHaveCount(0);
     await expect(page.locator('.ice-rapid-marker')).toHaveCount(2);
+  });
+
+  test('prioritizes community resources for the visitor’s approximate location', async ({
+    page,
+  }) => {
+    await mockRapidFeed(page);
+    await page.route('**/api/geo', (route) =>
+      route.fulfill({
+        json: {
+          available: true,
+          lat: 41.88,
+          lng: -87.63,
+          label: 'Chicago, IL',
+          precision: 'approximate',
+          source: 'cloudflare-ip',
+        },
+      })
+    );
+    await page.goto('/ice-alerts');
+
+    const resources = page.locator('#alert-channels ul');
+    await expect(resources.getByRole('link').first()).toHaveText('Immigration Advocates Network');
+    await expect(resources.getByRole('link', { name: 'NorCal Resist' })).toBeVisible();
+  });
+
+  test('ranks the web-report preview by the visitor’s coarse location', async ({ page }) => {
+    await mockRapidFeed(page);
+    await page.setExtraHTTPHeaders({
+      'cf-ipcountry': 'US',
+      'cf-region-code': 'CA',
+      'cf-ipcity': 'Sacramento',
+    });
+    await page.goto('/ice-alerts');
+
+    await expect(
+      page.getByText('Showing CA reports first based on your approximate location.')
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Browse CA reports' })).toBeVisible();
+    await expect(page.locator('#web-reports article').first()).toHaveAttribute('data-place', /CA$/);
+    await expect(page.locator('#web-reports article').first()).toContainText(
+      'A report used by the browser suite. ICE agents were seen at 123 Main St, Sacramento, CA.'
+    );
+    const firstCard = page.locator('#web-reports article').first();
+    await expect(firstCard.locator('[data-incident-location]')).toHaveAttribute(
+      'data-incident-location',
+      'exact'
+    );
+    await expect(firstCard).toContainText('Exact location');
+    await expect(firstCard).toContainText('123 Main St');
+    await expect(firstCard).not.toContainText('[street address withheld]');
+    await expect(firstCard).not.toContainText('916-555-1212');
+    await expect(firstCard).not.toContainText('916–555–1212');
+    await expect(firstCard).not.toContainText('tipline@example.org');
+    await expect(firstCard).toContainText('[phone number withheld]');
+    await expect(firstCard).toContainText('[email withheld]');
+
+    const secondCard = page.locator('#web-reports article').nth(1);
+    await expect(secondCard.locator('[data-incident-location]')).toHaveAttribute(
+      'data-incident-location',
+      'street'
+    );
+    await expect(secondCard).toContainText('Street location');
+    await expect(secondCard).toContainText('Main Street');
+    await expect(page.getByText('Read AI-refined summary')).toHaveCount(0);
+  });
+
+  test('has no on-demand refine control on the archive page', async ({ page }) => {
+    await page.goto('/ice-alerts/web-reports');
+
+    // The archive page reads the live store rather than the deterministic
+    // fixture, so its bodies are covered by the HTTP smoke check. The removed
+    // on-demand control must be absent whether the archive has rows or not.
+    await expect(page.getByText('Read AI-refined summary')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Read AI-refined summary/i })).toHaveCount(0);
+  });
+
+  test('archive cards keep the contact boundary', async ({ page }) => {
+    await page.goto('/ice-alerts/web-reports');
+
+    const cards = page.locator('article[data-place]');
+    await expect(cards.first()).toBeVisible();
+    const first = cards.first();
+    await expect(first).toContainText('[phone number withheld]');
+    await expect(first).toContainText('[email withheld]');
+
+    const mainText = await page.locator('main').textContent();
+    expect(mainText).not.toContain('916-555-1212');
+    expect(mainText).not.toContain('916–555–1212');
+    expect(mainText).not.toContain('tipline@example.org');
   });
 
   test('labels older reports instead of presenting them as active', async ({ page }) => {
@@ -762,7 +1068,7 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
     await expect(page.getByText('No active community reports in the last 4 hours.')).toBeVisible();
     await expect(page.locator('.ice-rapid-marker.is-live')).toHaveCount(0);
     await expect(page.locator('.ice-rapid-marker').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('#ice-community-panel').getByText('Earlier').first()).toBeVisible();
+    await expect(page.locator('#ice-alert-feed').getByText('Earlier').first()).toBeVisible();
   });
 
   test('keeps the map usable and offers the historical view when the feed fails', async ({

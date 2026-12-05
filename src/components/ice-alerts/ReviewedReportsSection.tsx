@@ -2,10 +2,7 @@ import { ArrowRight, ShieldCheck } from 'lucide-react';
 import { connection } from 'next/server';
 import { CopyRegion } from '@/components/cms/CopyRegion';
 import { getIceReportStore, getPublishedIceReports } from '@/lib/ice-report-intake';
-import {
-  iceReportKindLabel,
-  type IceReportPublicRow,
-} from '@/lib/ice-report-shared';
+import { type IceReportPublicRow, iceReportKindLabel } from '@/lib/ice-report-shared';
 import { formatRelativeTime } from './rapid-alert-utils';
 
 async function readReviewedReports() {
@@ -31,7 +28,7 @@ export async function ReviewedReportsSection() {
     <section
       id="reviewed-reports"
       aria-labelledby="ice-reviewed-reports-title"
-      className="mx-auto max-w-7xl scroll-mt-28 px-4 pb-14 sm:px-6 lg:px-8 lg:pb-20"
+      className="site-shell scroll-mt-28 pb-14 lg:pb-20"
     >
       <div className="border-t border-foreground/20 pt-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -89,13 +86,7 @@ export async function ReviewedReportsSection() {
   );
 }
 
-function ReviewedReportCard({
-  report,
-  now,
-}: {
-  report: IceReportPublicRow;
-  now: number;
-}) {
+function ReviewedReportCard({ report, now }: { report: IceReportPublicRow; now: number }) {
   return (
     <article className="bg-surface-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center gap-2">

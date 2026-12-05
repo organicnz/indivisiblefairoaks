@@ -1,16 +1,16 @@
 import type { RapidFilters } from './rapid-alert-utils';
 import type { MapView, MapViewport } from './types';
 
-export type RapidAlertSource = 'community' | 'official';
+export type RapidAlertSource = 'community';
 
 /**
  * These statuses describe the source's own label, not an independent
  * verification by this site. "source-confirmed" means the community network
  * published the report as confirmed.
  */
-export type RapidAlertStatus = 'source-confirmed' | 'sighting' | 'official';
+export type RapidAlertStatus = 'source-confirmed' | 'sighting';
 
-export type RapidAlertKind = 'enforcement' | 'detention' | 'checkpoint' | 'official';
+export type RapidAlertKind = 'enforcement' | 'detention' | 'checkpoint';
 
 export type RapidAlert = {
   id: string;
@@ -33,15 +33,6 @@ export type RapidAlert = {
   summary: string;
 };
 
-export type OfficialRelease = {
-  id: string;
-  sourceName: string;
-  sourceUrl: string;
-  title: string;
-  summary: string;
-  publishedAt: string;
-};
-
 export type RapidFeedStatus = 'ok' | 'stale' | 'unavailable';
 
 export type RapidFeedSource = {
@@ -57,9 +48,7 @@ export type RapidFeedSource = {
 export type RapidFeedBase = {
   generatedAt: string;
   community: RapidFeedSource;
-  official: RapidFeedSource;
   alerts: RapidAlert[];
-  officialReleases: OfficialRelease[];
 };
 
 export type RapidFeed = RapidFeedBase & {
@@ -71,7 +60,7 @@ export type PublicCase = {
   city: string;
   stateCode: string;
   place: string;
-  kind: Exclude<RapidAlertKind, 'official'>;
+  kind: RapidAlertKind;
   observedAt: string;
   summary: string;
   lat: number;

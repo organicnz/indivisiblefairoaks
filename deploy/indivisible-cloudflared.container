@@ -1,0 +1,43 @@
+# Indivisible Fair Oaks — rootless Podman cloudflared connector.
+#
+# The token is not in this unit. It lives in
+# /home/organic/.config/indivisible/cloudflared.env as TUNNEL_TOKEN=... with
+# mode 600. The tunnel is remotely managed and maps only
+# test.indivisiblefairoaks.org to http://indivisible-web:3000.
+#
+# Install to ~/.config/containers/systemd/, then:
+#   systemctl --user daemon-reload
+#   systemctl --user start indivisible-cloudflared.service
+#
+# Do not `enable` this unit: Quadlet-generated units reject it. The
+# [Install] section makes the generator link it into default.target for boot.
+
+[Unit]
+Description=Cloudflare Tunnel for Indivisible Fair Oaks (Podman)
+After=network-online.target indivisible-web.service
+Wants=network-online.target
+Requires=indivisible-network.service indivisible-web.service
+After=indivisible-network.service indivisible-web.service
+
+[Container]
+Image=docker.io/cloudflare/cloudflared@sha256:e2fa661d7fabf0c0d57cf4ae602aec0b92551b7acd8d11bd286e82212ce29182
+ContainerName=indivisible-cloudflared
+Network=indivisible.network
+EnvironmentFile=/home/organic/.config/indivisible/cloudflared.env
+Exec=tunnel --no-autoupdate --metrics 0.0.0.0:20241 run
+PublishPort=127.0.0.1:20241:20241
+ReadOnly=true
+Tmpfs=/tmp:rw,size=16m,mode=1777,nosuid,nodev,noexec
+NoNewPrivileges=true
+DropCapability=ALL
+LogDriver=json-file
+LogOpt=max-size=10m
+LogOpt=max-file=3
+
+[Service]
+Restart=always
+TimeoutStartSec=60
+MemoryMax=256M
+
+[Install]
+WantedBy=default.target

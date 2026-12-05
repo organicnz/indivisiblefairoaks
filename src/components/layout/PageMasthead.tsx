@@ -69,7 +69,7 @@ export function PageMasthead({
         §
       </span>
       <div
-        className={`relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 ${
+        className={`relative site-shell ${
           compact ? 'py-10 md:py-12 lg:py-14' : 'py-12 md:py-16 lg:py-20'
         }`}
       >
@@ -115,7 +115,7 @@ export function PageMasthead({
         </div>
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-0 left-4 h-0.5 w-16 bg-accent sm:left-6 lg:left-8"
+          className="site-masthead-rule pointer-events-none absolute bottom-0 h-0.5 w-16 bg-accent print:hidden"
         />
       </div>
     </section>

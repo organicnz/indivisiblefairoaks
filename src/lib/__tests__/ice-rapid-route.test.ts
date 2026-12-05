@@ -39,15 +39,6 @@ const FEED = {
     itemCount: 1,
     note: 'ok',
   },
-  official: {
-    status: 'ok',
-    sourceName: 'ICE Newsroom',
-    sourceUrl: 'https://www.ice.gov/newsroom',
-    checkedAt: '2026-11-15T06:00:00.000Z',
-    latestAt: '2026-11-09T20:57:26.000Z',
-    itemCount: 1,
-    note: 'ok',
-  },
   alerts: [
     {
       id: 'one',
@@ -67,7 +58,6 @@ const FEED = {
       summary: 'A city-level report.',
     },
   ],
-  officialReleases: [],
 };
 
 beforeEach(() => {
@@ -119,7 +109,7 @@ describe('GET /api/ice-rapid', () => {
   it('answers 503 without poisoning the edge cache when every source is unavailable', async () => {
     usable.mockReturnValue(false);
     getRapidFeedResult.mockResolvedValue({
-      feed: { ...FEED, alerts: [], officialReleases: [] },
+      feed: { ...FEED, alerts: [] },
       meta: {
         source: 'live',
         ageSeconds: 0,

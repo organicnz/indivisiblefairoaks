@@ -5,9 +5,13 @@ on:
     # `mainDeploy` was here for years and has no remote ref — a branch that
     # cannot exist can never match, so the trigger silently did nothing. Removed
     # 2026-10-06 rather than left to imply a second delivery path.
-    branches: [main]
+    #
+    # The active feature branch is explicit. The local pre-push hook already
+    # runs the full gate, but a hook can be skipped or missing on a fresh
+    # checkout; Actions is the enforcement that does not depend on the machine.
+    branches: [main, ice-alerts-community-first]
   pull_request:
-    branches: [main]
+    branches: [main, ice-alerts-community-first]
 
 # ── Runners: GitHub-hosted, with one ARM64 job ─────────────────────────────
 # CI runs on GitHub-hosted runners. The self-hosted fleet this workflow used
@@ -141,28 +145,18 @@ env:
   NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
   NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
-  # The Bun **canary** channel, not a pinned version.
+  # The released Bun the lockfile was resolved with. A canary channel was
+  # mutable: during one release upload, setup-bun's canary download returned
+  # 404 and two e2e shards failed before running a test. setup-bun resolves a
+  # strict version to the immutable `bun-v1.4.5` tag. Keep this equal to
+  # `.mise.toml`, `package.json` engines, the Containerfile and every other
+  # workflow; `scripts/check-bun-version.mjs` fails on drift.
   #
-  # Two reasons, and they point the same way.
-  #
-  # First, the pin was wrong: `bun-v1.4.4` has never existed as a GitHub
-  # release, and `oven-sh/setup-bun` resolves a strict-semver version to
-  # `bun-v<version>` directly. `BUN_VERSION: "1.4.4"` was therefore a 404 on
-  # every job — a CI step that could not have installed Bun at all.
-  #
-  # Second, a canary version number is not monotonic against the stable
-  # releases: Bun cuts canaries from the release branch, so a canary can carry
-  # a *lower* number than the stable release that superseded it. Pinning a
-  # canary version would be false precision. The channel is the unit that
-  # means "the latest canary", and `setup-bun` resolves `canary` from the
-  # `refs/tags/canary` tag.
-  #
-  # Production still runs a **stable** Bun: `vercel.json` sets
-  # `"bunVersion": "1.4.x"`, and Vercel's Bun runtime accepts only `"1.4.x"`
-  # and `"1.x"`. A canary cannot be deployed there. The toolchain runs canary;
-  # production runs stable; the dependency graph is pinned either way by
-  # `bun.lock`.
-  BUN_VERSION: "canary"
+  # Vercel production still runs the Bun 1.4 line: `vercel.json` sets
+  # `"bunVersion": "1.4.x"`, the only values Vercel accepts (`1.4.x`/`1.x`).
+  # CI and the self-hosted image use the exact release; `bun.lock` pins the
+  # dependency graph in both places.
+  BUN_VERSION: "1.4.5"
 
 jobs:
   # ── 0. Change scope ──────────────────────────────────────────────────────
@@ -193,6 +187,12 @@ jobs:
           # value can become syntax. The gate in `scripts/check-workflows-security.mjs`
           # keeps a future attacker-controlled `${{ … }}` out of a `run:` block.
           BASE_REF: ${{ github.base_ref }}
+          # A docs-only change may skip the heavy jobs on `main` pushes, but the
+          # active feature branch and every PR targeting `main` get the complete
+          # gate. A branch or PR whose gate is conditional on which files
+          # changed is a gate that reports green while measuring a subset; a
+          # required check that never reports blocks a merge instead.
+          FORCE_FULL_GATE: ${{ github.ref == 'refs/heads/ice-alerts-community-first' || github.base_ref == 'ice-alerts-community-first' || github.base_ref == 'main' }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch --no-tags origin "$BASE_REF" 2>/dev/null || true
@@ -232,7 +232,7 @@ jobs:
           # that invokes it; omitting the directory let the commit that changed
           # a gate skip its own test. The old `scripts/mock-notify-contact.mjs`
           # special case is subsumed by the directory.
-          if echo "$FILES" | grep -qE '^(src/|e2e/|public/|supabase/|scripts/|playwright\.config\.ts|next\.config\.ts|middleware\.ts|proxy\.ts|vitest\.config\.mts|package\.json|bun\.lock|\.github/workflows/)'; then
+          if [ "$FORCE_FULL_GATE" = "true" ] || echo "$FILES" | grep -qE '^(src/|e2e/|public/|supabase/|scripts/|playwright\.config\.ts|next\.config\.ts|middleware\.ts|proxy\.ts|vitest\.config\.mts|package\.json|bun\.lock|\.github/workflows/)'; then
             echo "runtime=true" >> "$GITHUB_OUTPUT"
           else
             echo "runtime=false" >> "$GITHUB_OUTPUT"
@@ -332,11 +332,16 @@ jobs:
       # all. `--bun` forces Bun's runtime and makes the two identical. See
       # AGENTS.md, "The runtime is Bun".
 
+      # Call the package sub-scripts, not a second copy of the command. The
+      # scope is the same one `bun run lint:check` uses, and it is declared
+      # once in package.json. `scripts/` contains the gates themselves;
+      # linting only `src/` let a broken or stylistic script change pass the
+      # gate it was supposed to be checked by.
       - name: Biome lint
-        run: bun --bun biome lint ./src
+        run: bun run lint:biome
 
       - name: Oxlint
-        run: bun --bun oxlint ./src
+        run: bun run lint:oxlint
 
       # There is no type-check cache here any more, and there is nothing to
       # restore one from.
@@ -410,6 +415,21 @@ jobs:
       - name: Cache tag wiring
         run: bun scripts/check-cache-tag-wiring.mjs
 
+      # The local full gate ran both of these, but CI did not. A gate that only
+      # exists on a laptop stops being true on the runner. They are static and
+      # token-free, so they also run on fork PRs.
+      - name: Documentation claims
+        run: bun scripts/check-doc-claims.mjs
+
+      - name: CI environment contract
+        run: bun scripts/check-ci-env.mjs
+
+      # A mutable canary channel let a release-upload 404 fail shards before
+      # they ran a test. Every Bun consumer is pinned to one released version;
+      # this static guard fails on drift or a reintroduced `canary`.
+      - name: Bun version pin
+        run: bun scripts/check-bun-version.mjs
+
   # ── 1b. Dependency vulnerabilities ──────────────────────────────────────────
   # Its own job, not a step in `Lint & Types`. This gate depends on a live
   # advisory database, so it can go red with no code change at all — and while
@@ -432,10 +452,12 @@ jobs:
   # (verified — `--production` reports `{}` in a directory containing only
   # those two files), so this job executes nothing from the dependency tree.
   #
-  # `--strict` is NOT used: an advisory database that cannot be reached is
-  # reported as UNKNOWN, not as clean and not as a failure, because a network
-  # outage is not a defect in this repository. The output says UNKNOWN either
-  # way.
+  # `--strict` is used: a green job that could not read the advisory database
+  # would be measuring nothing, which is the fake control this repository
+  # keeps deleting. UNKNOWN is distinguishable from a finding in the run
+  # history (exit 2 vs exit 1). Local non-CI callers keep the permissive
+  # default because a network-dependent pre-commit hook is a hook that gets
+  # bypassed.
   security:
     name: Dependency vulnerabilities
     runs-on: ubuntu-latest
@@ -453,7 +475,7 @@ jobs:
           no-cache: true
 
       - name: Dependency vulnerabilities
-        run: bun scripts/check-vulnerabilities.mjs
+        run: bun scripts/check-vulnerabilities.mjs --strict
 
   # ── 2. Unit Tests + Coverage ─────────────────────────────────────────────────
   test:
@@ -499,7 +521,52 @@ jobs:
       - name: Run tests with coverage
         run: bun --bun vitest run --coverage
 
-  # ── 3. Token-free schema checks (PR tree) ──────────────────────────────────
+  # ── 3. Production build ────────────────────────────────────────────────────
+  # The build job below sets NEXT_E2E_BUILD, which enables test hooks and local
+  # fixtures. That is the right bundle for Playwright, not the artifact a deploy
+  # serves. This job compiles the normal production output on every push and PR
+  # to the enforced branches, so the shipping build is proven before merge.
+  # The Sentry plugin skips source-map upload when no token is supplied; no
+  # secret is needed for a compile-only check.
+  build:
+    name: Production build
+    runs-on: ubuntu-latest
+    needs: [changes, lint, test]
+    if: needs.changes.outputs.runtime == 'true'
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          no-cache: true
+
+      - name: Cache bun dependencies
+        if: "runner.environment == 'github-hosted'"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      # The production component imports one reader. The E2E fixture must not
+      # be reachable from that graph, not merely unused at runtime: a stray
+      # chunk or source map is a test-only artifact shipped to production.
+      - name: Assert no E2E fixture in the production bundle
+        run: bun scripts/check-e2e-fixture-bundle.mjs production
+
+  # ── 4. Token-free schema checks (PR tree) ──────────────────────────────────
   # The hosted checks and the trusted merged-migration reconciliation live in
   # `schema-check-trusted.yml`, which can receive secrets for a fork PR without
   # executing PR code. This job keeps the checks that need the PR's source tree
@@ -598,7 +665,7 @@ jobs:
       - name: Check Supabase CLI pin is single-sourced
         run: bun scripts/check-supabase-cli-pin.mjs
 
-  # ── 4. Build + E2E — E2E's fixture, NOT a merge gate ──────────────────────
+  # ── 5. Build + E2E — E2E's fixture, NOT a merge gate ──────────────────────
   # DO NOT add this to branch protection's required checks.
   #
   # The build and the browser suite are deliberately separate jobs. They were
@@ -671,6 +738,12 @@ jobs:
           # uploads maps under the release its production twin uses.
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: bun run build
+
+      # The other half of the boundary: if the Turbopack alias stops applying,
+      # the browser suite would silently test the live reader and cannot keep
+      # the deterministic location-ranking assertion.
+      - name: Assert the E2E fixture is in the E2E bundle
+        run: bun scripts/check-e2e-fixture-bundle.mjs e2e
 
       - name: Package the e2e build
         run: |
@@ -895,8 +968,9 @@ jobs:
     runs-on: ubuntu-latest
     # Deliberately NOT `needs: [build]`. This observes Vercel's deploy, which
     # has its own lifecycle; waiting on our build only gave it a reason to be
-    # stale. Push-only, because a pull request has not shipped anything.
-    if: github.event_name == 'push'
+    # stale. Push-only, because a pull request has not shipped anything, and
+    # main-only because a feature-branch push is not a production deploy.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # A build we do not control, so the ceiling must exceed a slow one. The old
     # 5-minute cap was the wrong shape for a ~3-4 minute deploy that runs longer
     # under load: it killed the job instead of reporting a state.

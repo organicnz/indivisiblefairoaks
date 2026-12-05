@@ -1,0 +1,12 @@
+# Dedicated rootless Podman network for the Indivisible web and tunnel
+# containers. Install to ~/.config/containers/systemd/ and start with
+# `systemctl --user start indivisible-network.service`.
+
+[Unit]
+Description=Indivisible Fair Oaks web network
+
+[Network]
+Label=app=indivisible-web
+
+[Install]
+WantedBy=default.target

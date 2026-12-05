@@ -43,7 +43,7 @@ export default async function EventsPage() {
     <div className="civic-page w-full min-h-screen bg-background pb-20 text-foreground pt-(--header-clearance)">
       <EventsMasthead dataPoints={dataPoints} />
 
-      <div className="mx-auto max-w-5xl space-y-12 px-4 py-16 sm:px-6 lg:px-8">
+      <div className="site-shell space-y-12 py-16">
         <EventsUpcomingSection dataPoints={dataPoints} initialEvents={initialEvents} />
         <ChoirStreetSpotlight dataPoints={dataPoints} />
         <EventsTrainingsSection dataPoints={dataPoints} />

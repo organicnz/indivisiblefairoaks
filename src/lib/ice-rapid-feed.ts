@@ -2,7 +2,6 @@ import { FUTURE_ALERT_TOLERANCE_MS } from '@/components/ice-alerts/rapid-alert-u
 import { communityDescription } from '@/components/ice-alerts/rapid-community-description';
 import { communityMemo } from '@/components/ice-alerts/rapid-community-memo';
 import type {
-  OfficialRelease,
   RapidAlert,
   RapidAlertKind,
   RapidAlertStatus,
@@ -22,9 +21,6 @@ import { createCityMatcher, extractStateCode } from './rapid-city-match';
 const STOPICE_HOME = 'https://stopice.net/';
 const STOPICE_DATA_INDEX = 'https://stopice.net/?data=1';
 const STOPICE_SOURCE_NAME = 'Stop ICE Alerts Network';
-const ICE_NEWSROOM_RSS = 'https://www.ice.gov/rss/ice-breaking-news';
-const ICE_SOURCE_NAME = 'ICE Newsroom';
-const ICE_SOURCE_URL = 'https://www.ice.gov/newsroom';
 const FETCH_TIMEOUT_MS = 8_000;
 // Bound all community-export discovery and download attempts. The direct
 // monthly file is normally the only request; this deadline prevents a moved
@@ -33,7 +29,6 @@ const COMMUNITY_BUDGET_MS = 14_000;
 const INDEX_TIMEOUT_MS = 6_000;
 const FETCH_RETRY_DELAY_MS = 250;
 const MAX_COMMUNITY_BYTES = 4_000_000;
-const MAX_OFFICIAL_BYTES = 1_000_000;
 const ACTIVE_WINDOW_MS = 4 * 60 * 60 * 1000;
 /*
  * Stop ICE compiles its public export nightly. Freshness therefore belongs to
@@ -44,7 +39,6 @@ const ACTIVE_WINDOW_MS = 4 * 60 * 60 * 1000;
  */
 const COMMUNITY_EXPORT_MAX_AGE_MS = 30 * 60 * 60 * 1000;
 const COMMUNITY_REPORT_FALLBACK_MAX_AGE_MS = 6 * 60 * 60 * 1000;
-const OFFICIAL_FRESH_MS = 14 * 24 * 60 * 60 * 1000;
 const MEMORY_CACHE_MS = 60_000;
 // A snapshot younger than this is preferable to a cold upstream build on a new
 // serverless instance. The upstream community export is nightly, so a quarter
@@ -87,11 +81,6 @@ type CommunityParseResult = {
   latestAt: string | null;
   scanned: number;
   skipped: number;
-};
-
-type OfficialParseResult = {
-  releases: OfficialRelease[];
-  latestAt: string | null;
 };
 
 export type RapidFeedOrigin = 'memory' | 'durable' | 'live';
@@ -147,12 +136,6 @@ function decodeXml(value: string) {
 function readTag(block: string, tag: string) {
   const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i'));
   return match ? decodeXml(match[1]) : '';
-}
-
-function stripHtml(value: string) {
-  return decodeXml(value.replace(/<[^>]*>/g, ' '))
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 function safeSourceUrl(value: string) {
@@ -314,77 +297,6 @@ export function parseStopIceCommunityFeed(
     latestAt,
     scanned: blocks.length,
     skipped: skipped + Math.max(0, alerts.length - limited.length),
-  };
-}
-
-function officialTopic(title: string, description: string) {
-  const text = `${title} ${description}`.toLowerCase();
-
-  if (/\bdetainer\b/.test(text)) {
-    return 'Immigration detainer release';
-  }
-  if (/\b(arrest|arrested|apprehend|captur)/.test(text)) {
-    return 'Enforcement arrest release';
-  }
-  if (/\b(remove|removal|deport|repatriat)/.test(text)) {
-    return 'Removal release';
-  }
-  if (/\b(operation|seiz|narcotic|smuggl|traffick)/.test(text)) {
-    return 'Enforcement operation release';
-  }
-  if (/\b(detain|detention|jail|prison)/.test(text)) {
-    return 'Detention release';
-  }
-  if (/\b(statement|announce|policy|directive|rule|expand|program)/.test(text)) {
-    return 'Agency statement';
-  }
-
-  return 'Official ICE news release';
-}
-
-export function parseIceNewsroomRss(
-  xml: string,
-  options: { limit?: number } = {}
-): OfficialParseResult {
-  const limit = options.limit ?? 18;
-  const blocks = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)]
-    .slice(0, Math.max(limit, 1) * 2)
-    .map((match) => match[1]);
-
-  const releases: OfficialRelease[] = [];
-
-  for (const block of blocks) {
-    const rawTitle = stripHtml(readTag(block, 'title'));
-    const link = readTag(block, 'link');
-    const rawDate = readTag(block, 'pubDate');
-    const publishedAt = new Date(rawDate);
-    const rawDescription = stripHtml(readTag(block, 'description'));
-    const guid = readTag(block, 'guid');
-
-    if (!rawTitle || !link.startsWith('https://www.ice.gov/')) continue;
-    if (Number.isNaN(publishedAt.getTime())) continue;
-
-    releases.push({
-      id: `ice-${(guid || rawTitle)
-        .slice(0, 64)
-        .trim()
-        .replace(/[^a-z0-9_-]+/gi, '-')}`,
-      sourceName: ICE_SOURCE_NAME,
-      sourceUrl: link,
-      // ICE release titles and descriptions can contain names and case details.
-      // This page classifies the topic and links out instead of reproducing them.
-      title: officialTopic(rawTitle, rawDescription),
-      summary:
-        "Open the official release for ICE's full account. This page summarizes the topic without reproducing names or case details.",
-      publishedAt: publishedAt.toISOString(),
-    });
-  }
-
-  releases.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
-
-  return {
-    releases: releases.slice(0, limit),
-    latestAt: releases[0]?.publishedAt ?? null,
   };
 }
 
@@ -661,45 +573,6 @@ async function fetchCommunity(now: Date, citiesPromise: Promise<readonly CityPoi
   }
 }
 
-async function fetchOfficial(now: Date) {
-  try {
-    const xml = await fetchText(ICE_NEWSROOM_RSS, {
-      revalidate: 300,
-      maxBytes: MAX_OFFICIAL_BYTES,
-      retries: 1,
-    });
-    const parsed = parseIceNewsroomRss(xml, { limit: 18 });
-    const latestAt = parsed.latestAt;
-    const age = latestAt ? now.getTime() - Date.parse(latestAt) : Number.POSITIVE_INFINITY;
-    const stale = age > OFFICIAL_FRESH_MS;
-
-    return {
-      releases: parsed.releases,
-      source: sourceState(
-        ICE_SOURCE_NAME,
-        ICE_SOURCE_URL,
-        parsed.releases.length,
-        latestAt,
-        stale ? 'stale' : 'ok',
-        'Official agency releases from the ICE newsroom RSS feed. Topics are summarized; open a release for the agency’s full text. These are not live enforcement locations.'
-      ),
-    };
-  } catch (error) {
-    console.warn('Unable to load the official ICE newsroom feed', error);
-    return {
-      releases: [],
-      source: sourceState(
-        ICE_SOURCE_NAME,
-        ICE_SOURCE_URL,
-        0,
-        null,
-        'unavailable',
-        'The official ICE newsroom feed could not be reached. No official releases are being shown.'
-      ),
-    };
-  }
-}
-
 /**
  * Build the public feed and retain where the returned snapshot came from. This
  * is the route-facing form; `getRapidFeed` remains the feed-only API used by
@@ -741,12 +614,7 @@ export async function getRapidFeed(options: { fresh?: boolean } = {}): Promise<R
 }
 
 export function hasUsableRapidFeed(feed: RapidFeedBase): boolean {
-  return (
-    feed.alerts.length > 0 ||
-    feed.officialReleases.length > 0 ||
-    feed.community.status !== 'unavailable' ||
-    feed.official.status !== 'unavailable'
-  );
+  return feed.alerts.length > 0 || feed.community.status !== 'unavailable';
 }
 
 /**
@@ -792,12 +660,22 @@ function markStaleSnapshot(feed: RapidFeedBase, fetchedAt: string): RapidFeedBas
   return {
     ...feed,
     community: staleSource(feed.community, fetchedAt),
-    official: staleSource(feed.official, fetchedAt),
   };
 }
 
 async function resolveRapidFeed(fresh: boolean): Promise<RapidFeedResult> {
-  const persisted = await readPersistedRapidFeed(PERSISTED_CACHE_MAX_AGE_MS);
+  const snapshot = await readPersistedRapidFeed(PERSISTED_CACHE_MAX_AGE_MS);
+  const persisted = snapshot && {
+    ...snapshot,
+    // A payload written before the federal lane was removed can still contain
+    // official fields. Keep the old lanes out of the API response as well as
+    // out of the UI.
+    feed: {
+      generatedAt: snapshot.feed.generatedAt,
+      community: snapshot.feed.community,
+      alerts: snapshot.feed.alerts,
+    },
+  };
   const now = Date.now();
   const fetchedMs = persisted ? Date.parse(persisted.fetchedAt) : Number.NaN;
   const cacheAgeMs = Number.isFinite(fetchedMs) ? now - fetchedMs : Number.NaN;
@@ -825,7 +703,7 @@ async function resolveRapidFeed(fresh: boolean): Promise<RapidFeedResult> {
     if (cacheAgeMs <= PERSISTED_CACHE_MAX_AGE_MS) {
       // Serve the usable snapshot immediately. The route schedules a fresh
       // build after the response, so a stale durable cache can never turn into
-      // a 14-second visitor wait. Mark both source labels stale so the UI does
+      // a 14-second visitor wait. Mark the community source stale so the UI does
       // not present an old snapshot as current while that rebuild runs.
       const feed = markStaleSnapshot(persisted.feed, persisted.fetchedAt);
       memoryCache = { at: now, feed };
@@ -853,14 +731,8 @@ async function buildRapidFeed(persisted: PersistedRapidFeed | null): Promise<Rap
       return [];
     });
 
-  const [community, official] = await Promise.all([
-    fetchCommunity(now, citiesPromise),
-    fetchOfficial(now),
-  ]);
-
+  const community = await fetchCommunity(now, citiesPromise);
   const communityFallback = community.alerts.length === 0 ? persisted : null;
-  const officialFallback = official.releases.length === 0 ? persisted : null;
-
   const feed: RapidFeedBase = {
     generatedAt: now.toISOString(),
     community: communityFallback
@@ -871,16 +743,7 @@ async function buildRapidFeed(persisted: PersistedRapidFeed | null): Promise<Rap
           'The community export could not be refreshed.'
         )
       : community.source,
-    official: officialFallback
-      ? fallbackSource(
-          official.source,
-          officialFallback.feed.official,
-          officialFallback.fetchedAt,
-          'The official ICE feed could not be refreshed.'
-        )
-      : official.source,
     alerts: communityFallback ? communityFallback.feed.alerts : community.alerts,
-    officialReleases: officialFallback ? officialFallback.feed.officialReleases : official.releases,
   };
 
   if (hasUsableRapidFeed(feed)) {
@@ -888,7 +751,6 @@ async function buildRapidFeed(persisted: PersistedRapidFeed | null): Promise<Rap
   }
 
   // Only refresh the durable snapshot when the community source succeeded.
-  // An official-only response must never overwrite a complete cached feed.
   if (community.alerts.length > 0) {
     await persistRapidFeed(feed);
   }

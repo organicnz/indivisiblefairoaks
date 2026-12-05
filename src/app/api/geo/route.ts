@@ -1,5 +1,6 @@
 import { connection, NextResponse } from 'next/server';
 import { isUsPoint } from '@/lib/geo/us-boundary';
+import { cleanVisitorHeader, visitorCdnHeader, visitorCdnProvider } from '@/lib/geo/visitor-place';
 
 type ApproximateGeoResponse =
   | {
@@ -8,7 +9,7 @@ type ApproximateGeoResponse =
       lng: number;
       label: string;
       precision: 'approximate';
-      source: 'vercel-ip';
+      source: 'vercel-ip' | 'cloudflare-ip';
     }
   | {
       available: false;
@@ -23,11 +24,16 @@ const NO_STORE_HEADERS = {
     'x-vercel-ip-country-region',
     'x-vercel-ip-latitude',
     'x-vercel-ip-longitude',
+    'cf-ipcity',
+    'cf-ipcountry',
+    'cf-region-code',
+    'cf-iplatitude',
+    'cf-iplongitude',
   ].join(', '),
 };
 
 /**
- * Translate Vercel's coarse IP geolocation headers into a map starting point.
+ * Translate the CDN's coarse IP geolocation headers into a map starting point.
  *
  * This deliberately returns only a city/region label and an approximate
  * coordinate. It never returns the client IP, never reads a cookie, and never
@@ -37,11 +43,30 @@ const NO_STORE_HEADERS = {
 export async function GET(request: Request) {
   await connection();
 
-  const country = request.headers.get('x-vercel-ip-country')?.toUpperCase() ?? '';
-  const rawLat = request.headers.get('x-vercel-ip-latitude');
-  const rawLng = request.headers.get('x-vercel-ip-longitude');
+  const provider = visitorCdnProvider();
+  const country =
+    visitorCdnHeader(
+      request.headers,
+      'x-vercel-ip-country',
+      'cf-ipcountry',
+      provider
+    )?.toUpperCase() ?? '';
+  const rawLat = visitorCdnHeader(
+    request.headers,
+    'x-vercel-ip-latitude',
+    'cf-iplatitude',
+    provider
+  );
+  const rawLng = visitorCdnHeader(
+    request.headers,
+    'x-vercel-ip-longitude',
+    'cf-iplongitude',
+    provider
+  );
 
-  // Local development and non-Vercel hosts do not provide these headers.
+  if (country && country !== 'US' && country !== 'PR') {
+    return respond({ available: false, reason: 'outside-us' });
+  }
   if (!rawLat || !rawLng) {
     return respond({ available: false, reason: 'unavailable' });
   }
@@ -52,12 +77,16 @@ export async function GET(request: Request) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || !isUsPoint(lat, lng)) {
     return respond({
       available: false,
-      reason: country && country !== 'US' && country !== 'PR' ? 'outside-us' : 'unavailable',
+      reason: 'unavailable',
     });
   }
 
-  const city = cleanHeader(request.headers.get('x-vercel-ip-city'));
-  const region = cleanHeader(request.headers.get('x-vercel-ip-country-region'));
+  const city = cleanVisitorHeader(
+    visitorCdnHeader(request.headers, 'x-vercel-ip-city', 'cf-ipcity', provider)
+  );
+  const region = cleanVisitorHeader(
+    visitorCdnHeader(request.headers, 'x-vercel-ip-country-region', 'cf-region-code', provider)
+  );
   const label = city && region ? `${city}, ${region}` : city || region || 'your area';
 
   return respond({
@@ -66,7 +95,7 @@ export async function GET(request: Request) {
     lng: Number(lng.toFixed(4)),
     label,
     precision: 'approximate',
-    source: 'vercel-ip',
+    source: provider,
   });
 }
 
@@ -75,21 +104,4 @@ function respond(body: ApproximateGeoResponse) {
     headers: NO_STORE_HEADERS,
     status: 200,
   });
-}
-
-function cleanHeader(value: string | null): string {
-  if (!value) return '';
-
-  let decoded = value;
-  try {
-    decoded = decodeURIComponent(value);
-  } catch {
-    // A malformed header should not fail the map.
-  }
-
-  return decoded
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 80);
 }

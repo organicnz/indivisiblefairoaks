@@ -183,6 +183,11 @@ const nextConfig: NextConfig = {
   // documented escape hatch for exactly this case.
   transpilePackages: ['@sentry/nextjs'],
   partialPrefetching: true,
+  // The self-hosted Podman image opts into Next's standalone output with
+  // NEXT_STANDALONE=1. Normal builds (Vercel, e2e, and `bun run start`) keep
+  // the supported `next start` path, which Next rejects when `output` is set
+  // globally to standalone.
+  output: process.env.NEXT_STANDALONE === '1' ? 'standalone' : undefined,
   // Fingerprinting aid, and one less header on every cached response.
   poweredByHeader: false,
   // The e2e bundle is a throwaway test fixture, never deployed — and it is
@@ -327,6 +332,19 @@ const nextConfig: NextConfig = {
     ],
   },
   turbopack: {
+    // The e2e bundle swaps the source-report reader at module resolution,
+    // before Turbopack can follow the production reader into the graph. The
+    // production component has one static import and no build-time branch, so
+    // the fixture (and its source map) cannot be emitted by a shipping build.
+    ...(isE2EBuild
+      ? {
+          resolveAlias: {
+            '@/lib/ice-source-report-reader': '@/lib/ice-source-report-e2e-fixture',
+            '@/components/ice-alerts/web-reports/web-reports-query':
+              '@/lib/ice-source-report-e2e-archive',
+          },
+        }
+      : {}),
     rules: {
       '*.wgsl': {
         loaders: ['@vgpu/wgsl/loader-webpack'],

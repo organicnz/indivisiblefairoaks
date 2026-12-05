@@ -28,10 +28,7 @@ export default function GalleryPage() {
         onSearchChange={gallery.setSearchQuery}
       />
 
-      <div
-        className="mx-auto max-w-7xl px-4 pt-12 sm:px-6 lg:px-8"
-        aria-busy={gallery.isLoading}
-      >
+      <div className="site-shell pt-12" aria-busy={gallery.isLoading}>
         <GalleryGrid
           photos={gallery.filteredPhotos}
           totalPhotoCount={gallery.photos.length}

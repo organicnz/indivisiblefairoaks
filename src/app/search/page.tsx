@@ -67,7 +67,7 @@ export default async function SearchPage({
     <div className="civic-page w-full min-h-screen bg-background pb-20 text-foreground pt-(--header-clearance)">
       <SearchMasthead query={q} dataPoints={dataPoints} />
 
-      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
+      <div className="site-shell py-14 lg:py-20">
         {q ? (
           posts.length > 0 ? (
             <SearchResults posts={posts} dataPoints={dataPoints} />

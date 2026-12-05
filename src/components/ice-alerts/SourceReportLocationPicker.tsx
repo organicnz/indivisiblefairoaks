@@ -5,8 +5,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { FormEvent } from 'react';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { isUsPoint } from '@/lib/geo/us-boundary';
+import { sourceReportPlace } from '@/lib/ice-source-report-place';
 import {
-  cleanIceSourceReportCityName,
   type IceSourceReportFilters,
   iceSourceReportFilterParams,
 } from '@/lib/ice-source-report-search';
@@ -36,19 +36,13 @@ export function SourceReportLocationPicker({
   const pathname = usePathname();
   const [isPending, startTransition] = useTransition();
   const [place, setPlace] = useState(
-    filters.city
-      ? `${cleanIceSourceReportCityName(filters.city)}${filters.stateCode ? `, ${filters.stateCode}` : ''}`
-      : ''
+    filters.city ? (sourceReportPlace(filters.city, filters.stateCode) ?? '') : ''
   );
   const [status, setStatus] = useState<PickerStatus>({ kind: 'idle' });
   const requestRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    setPlace(
-      filters.city
-        ? `${cleanIceSourceReportCityName(filters.city)}${filters.stateCode ? `, ${filters.stateCode}` : ''}`
-        : ''
-    );
+    setPlace(filters.city ? (sourceReportPlace(filters.city, filters.stateCode) ?? '') : '');
     setStatus({ kind: 'idle' });
   }, [filters.city, filters.stateCode]);
 
@@ -82,7 +76,7 @@ export function SourceReportLocationPicker({
 
     const distance =
       located.distanceMiles === null ? null : `${located.distanceMiles.toLocaleString('en-US')} mi`;
-    const placeLabel = `${cleanIceSourceReportCityName(located.city)}, ${located.stateCode}`;
+    const placeLabel = sourceReportPlace(located.city, located.stateCode) ?? located.city;
     const message = located.exact
       ? `Showing reports in ${placeLabel}.`
       : distance
@@ -257,7 +251,7 @@ export function SourceReportLocationPicker({
 
   const busy = status.kind === 'locating' || status.kind === 'searching' || isPending;
   const currentArea = filters.city
-    ? `${cleanIceSourceReportCityName(filters.city)}${filters.stateCode ? `, ${filters.stateCode}` : ''}`
+    ? (sourceReportPlace(filters.city, filters.stateCode) ?? filters.city)
     : filters.stateCode
       ? stateLabel(filters.stateCode)
       : 'Nationwide';

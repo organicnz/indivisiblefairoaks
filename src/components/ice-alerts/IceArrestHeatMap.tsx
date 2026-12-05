@@ -217,7 +217,7 @@ export function IceArrestHeatMap({
     <>
       <IceAlertBanner meta={snapshot.meta} />
 
-      <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+      <section className="site-shell py-6 sm:py-8">
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.42fr)_minmax(22rem,0.78fr)]">
           <IceMapPanel
             meta={snapshot.meta}

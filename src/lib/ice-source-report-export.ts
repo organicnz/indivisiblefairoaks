@@ -1,4 +1,5 @@
 import type { IceSourceReport } from './ice-crawl-types';
+import { contactSafeSourceReport } from './ice-source-report-publication';
 import type { IceSourceReportFilters } from './ice-source-report-search';
 
 export type IceSourceReportExportMeta = {
@@ -47,14 +48,16 @@ export function serializeIceSourceReportsXml(
     lines.push(`  <filter name="city">${escapeXml(meta.filters.city)}</filter>`);
   }
 
-  for (const report of reports) {
+  for (const report of reports.map(contactSafeSourceReport)) {
     lines.push('  <report>');
     lines.push(`    <id>${escapeXml(report.id)}</id>`);
     lines.push(`    <source_name>${escapeXml(report.source_name)}</source_name>`);
     lines.push(`    <source_url>${escapeXml(report.source_url)}</source_url>`);
     lines.push(optionalXml('source_title', report.source_title));
     lines.push(optionalXml('source_published_at', report.source_published_at));
-    lines.push(`    <source_retrieved_at>${escapeXml(report.source_retrieved_at)}</source_retrieved_at>`);
+    lines.push(
+      `    <source_retrieved_at>${escapeXml(report.source_retrieved_at)}</source_retrieved_at>`
+    );
     lines.push(`    <title>${escapeXml(report.title)}</title>`);
     lines.push(`    <text_content>${escapeXml(report.text_content)}</text_content>`);
     lines.push(optionalXml('refined_text', report.refined_text));

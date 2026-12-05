@@ -221,13 +221,13 @@ export function InteractiveLinksDirectory({
                 </span>
               </h2>
 
-              <div className="border-t border-foreground/25">
+              <div className="grid grid-cols-1 border-t border-foreground/25 xl:grid-cols-2 xl:gap-4 xl:border-t-0 xl:pt-1">
                 {items.map((item) => {
                   const itemSlug = item.slug || item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
                   return (
                     <div
                       key={itemSlug}
-                      className="group relative flex flex-col justify-between gap-4 border-b border-border py-5 transition-colors hover:text-primary-ink"
+                      className="group relative flex min-w-0 flex-col justify-between gap-4 border-b border-border py-5 transition-colors hover:text-primary-ink xl:border xl:bg-surface-card xl:p-5 xl:hover:border-primary/40"
                     >
                       <div>
                         <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
@@ -282,7 +282,7 @@ export function InteractiveLinksDirectory({
                           </div>
                         </div>
 
-                        <p className="text-xs text-muted-foreground dark:text-ink-muted-on-dark leading-relaxed">
+                        <p className="site-measure text-xs text-muted-foreground dark:text-ink-muted-on-dark leading-relaxed">
                           <DataPoint
                             as="span"
                             name={`link.${itemSlug}.desc`}

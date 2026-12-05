@@ -1,25 +1,21 @@
 # mise tool versions for this repository.
 #
-# The project runs on the **latest Bun canary**. Two things make that precise
-# rather than decorative:
+# The toolchain is pinned to the released Bun the lockfile was resolved with.
+# It used to track the mutable `canary` channel; a canary release asset can be
+# unavailable while GitHub is publishing it, which failed CI shards before
+# they ran a test, and the channel's contents change without a commit. An
+# exact release is reproducible and `oven-sh/setup-bun` resolves it to the
+# immutable `bun-v1.4.5` tag.
 #
-#   - The `npm:bun` backend is used deliberately. Bun's GitHub releases do not
-#     publish a `canary` tag with a matching archive (mise's `core:bun`
-#     backend 404s on `bun-vcanary`), but the npm package publishes a `canary`
-#     dist-tag with a real platform binary for every supported target. The
-#     `npm:` backend is the one that resolves.
-#   - It is pinned to the `canary` *channel*, not a version. Bun's canary
-#     version numbers are not monotonic against its stable releases — a canary
-#     cut from the release branch can carry a lower number than the stable
-#     release that superseded it — so pinning a canary *version* would be a
-#     false precision. The channel is the unit that means "the latest canary".
+# The `npm:bun` backend is deliberate: mise's `core:bun` backend asks GitHub
+# for a `bun-v<version>` archive, while the npm package publishes the same
+# platform binaries and resolves the version reliably. `scripts/check-bun-version.mjs`
+# keeps this pin, `package.json` engines, the Containerfile and every workflow
+# in step.
 #
-# **Production still runs on a stable Bun.** `vercel.json` sets
-# `"bunVersion": "1.4.x"`, and Vercel's Bun runtime accepts only `"1.4.x"`
-# and `"1.x"` — a canary cannot be deployed there. The divergence is
-# deliberate and is recorded in AGENTS.md under "Three runtimes, none of them
-# Node": canary is what the toolchain runs on, stable is what production runs
-# on, and the build is reproducible either way because `bun.lock` pins the
-# dependency graph rather than the runtime that installs it.
+# Production still runs Vercel's Bun 1.4 line (`vercel.json` sets
+# `"bunVersion": "1.4.x"`; Vercel accepts only `"1.4.x"` and `"1.x"`). The
+# artifact is built and tested on the exact release here; production runs the
+# same minor line. See AGENTS.md, "The toolchain and CI run one pinned Bun".
 [tools]
-"npm:bun" = "canary"
+"npm:bun" = "1.4.5"

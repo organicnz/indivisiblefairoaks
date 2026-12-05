@@ -1,10 +1,10 @@
 import { ExternalLink, HeartHandshake, LockKeyhole, Search, ShieldCheck } from 'lucide-react';
 import type { Metadata } from 'next';
 import { CopyRegion } from '@/components/cms/CopyRegion';
-import { ReunificationForm } from '@/components/ice-alerts/ReunificationForm';
 import { IntakeFormPanel } from '@/components/ice-alerts/intake/IntakeFormPanel';
 import { IntakeHeader } from '@/components/ice-alerts/intake/IntakeHeader';
 import { IntakeSteps } from '@/components/ice-alerts/intake/IntakeSteps';
+import { ReunificationForm } from '@/components/ice-alerts/ReunificationForm';
 import { pageMetadata } from '@/lib/metadata';
 
 export const metadata: Metadata = pageMetadata({
@@ -73,7 +73,7 @@ export default function ReunificationPage() {
         emergencyLabel="Official ICE locator"
       />
 
-      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(18rem,0.55fr)] lg:gap-12 lg:px-8 lg:py-10">
+      <div className="site-shell grid gap-8 py-8 sm:py-10 lg:grid-cols-[minmax(0,1.45fr)_minmax(18rem,0.55fr)] lg:gap-12">
         <IntakeFormPanel
           eyebrow="Private request"
           titleId="reunification-form-title"
@@ -122,7 +122,10 @@ export default function ReunificationPage() {
                 >
                   <span className="flex items-center justify-between gap-3 text-sm font-semibold leading-snug">
                     {resource.title}
-                    <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <ExternalLink
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                   </span>
                   <span className="mt-1 inline-flex items-center gap-1 font-mono text-[8px] font-bold uppercase tracking-[0.09em] text-muted-foreground underline underline-offset-2 group-hover:text-foreground">
                     {resource.label}
