@@ -41,6 +41,23 @@ describe('providerThrottleKind', () => {
     expect(providerThrottleKind(402, 'payment required')).toBe('quota');
   });
 
+  it('classifies the live account-level refusals as quota', () => {
+    // Observed from Z.AI on 2026-12-05: 429 for an empty balance, not pacing.
+    expect(
+      providerThrottleKind(
+        429,
+        '{"error":{"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}}'
+      )
+    ).toBe('quota');
+    // Observed from Groq on the same run: a per-day token cap.
+    expect(
+      providerThrottleKind(
+        429,
+        'Rate limit reached for model `openai/gpt-oss-120b` on tokens per day (TPD): Limit 200000, Used 198784'
+      )
+    ).toBe('quota');
+  });
+
   it('keeps a plain 429 as request pacing', () => {
     expect(
       providerThrottleKind(429, '{"error":{"message":"Rate limit reached for requests"}}')

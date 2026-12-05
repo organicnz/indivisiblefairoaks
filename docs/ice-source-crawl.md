@@ -338,10 +338,18 @@ action is "wait, or raise the provider quota", not "the scheduler is down".
 **Pacing or a hard block?** The two are different rows on purpose. A 429 whose
 body is a request window is `rate-limit` and clears on its own. A 429 whose
 body names a spent quota, or a 402, is `quota`: the cooldown starts at 30
-minutes and the watchdog names it, which is the actionable state — no amount of
-waiting inside the hour fixes a plan limit. An account that is hard-blocked
-for auth or billing answers 401/403, which is *not* classified as a throttle
-and still fails the run, so a real block cannot hide behind a deferral.
+minutes and the watchdog reports it as a failure with the owner action
+("recharge the provider account or raise its plan"), because no amount of
+waiting inside the hour fixes a plan limit. A plain rate-limit is a warning.
+An account that is hard-blocked for auth answers 401/403, which is *not*
+classified as a throttle and still fails the run, so the two are never
+confused.
+
+The 2026-12-05 check found both refusals were account-level, not pacing: Z.AI
+answered 429 `{"code":"1113","message":"Insufficient balance or no resource
+package. Please recharge."}` and Groq answered 429 for its per-day token cap
+(`Limit 200000, Used 198784`). That is why the classifier matches those bodies
+by name instead of assuming every 429 is a rate window.
 
 To intervene after rotating a key or raising a quota, delete the provider's row
 (or `all`); a successful call would clear it anyway, but deleting it skips the

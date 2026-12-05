@@ -269,11 +269,29 @@ const providerCooldowns = Array.isArray(health?.provider_cooldowns)
 const throttleUntil = health?.provider_throttled_until ?? null;
 const throttleUntilMs = throttleUntil ? Date.parse(throttleUntil) : Number.NaN;
 const throttleActive = !Number.isNaN(throttleUntilMs) && throttleUntilMs > Date.now();
-if (throttleActive) {
+// Request pacing clears by itself; a spent quota does not. The live 2026-12-05
+// refusals were both account-level — Z.AI an empty balance, Groq a daily token
+// cap — so a quota cooldown is a failure with an owner action, while a plain
+// rate-limit stays a warning. Both keep the run `deferred`; the difference is
+// whether somebody has to act.
+const quotaCooldowns = providerCooldowns.filter(
+  (row) =>
+    row.kind === 'quota' ||
+    (row.provider === 'all' && health?.provider_throttle_kind === 'quota')
+);
+if (throttleActive && (quotaCooldowns.length > 0 || health?.provider_throttle_kind === 'quota')) {
+  const named = quotaCooldowns
+    .filter((row) => row.provider !== 'all')
+    .map((row) => `${row.provider}: ${row.reason}`)
+    .join('; ');
+  failures.push(
+    `AI provider quota is exhausted until ${throttleUntil}: ${
+      named || health?.provider_throttle_reason || 'quota refusal'
+    } — recharge the provider account or raise its plan; candidates are kept and the intake resumes automatically`
+  );
+} else if (throttleActive) {
   warnings.push(
-    `AI providers are rate-limited until ${throttleUntil} (${
-      health?.provider_throttle_kind ?? 'rate-limit'
-    }): ${
+    `AI providers are rate-limited until ${throttleUntil}: ${
       health?.provider_throttle_reason ?? 'no provider detail'
     }; candidates are kept and the pipeline resumes automatically`
   );

@@ -78,15 +78,21 @@ export function parseRetryAfterSeconds(value: string | null | undefined): number
  *
  * Providers use 429 for both, and the actionable difference is in the body:
  * "rate limit reached ... try again in 20s" is pacing, while
- * `insufficient_quota` or "exceeded your current quota" needs a plan change and
- * no amount of waiting inside the hour fixes it. Only the body decides; a 429
- * with no body stays pacing, which is the conservative reading (a shorter
- * cooldown, so recovery is noticed sooner).
+ * `insufficient_quota`, "exceeded your current quota", Z.AI's "Insufficient
+ * balance or no resource package. Please recharge." and Groq's "tokens per day
+ * (TPD)" cap need a plan change and no amount of waiting inside the hour fixes
+ * them. Only the body decides; a 429 with no body stays pacing, which is the
+ * conservative reading (a shorter cooldown, so recovery is noticed sooner).
+ *
+ * The Z.AI and Groq messages are here because they were observed live on
+ * 2026-12-05: both providers answered 429 for account reasons, not request
+ * pacing, and calling that 'rate-limit' would have told the operator to wait
+ * for a window that never opens.
  */
 export function providerThrottleKind(status: number, body: string): ProviderThrottleKind {
   if (status === 402) return 'quota';
   if (
-    /insufficient[_\s-]?quota|exceeded\s+your\s+current\s+quota|quota\s+(?:has\s+been\s+)?exceeded|billing|daily\s+limit|monthly\s+limit/i.test(
+    /insufficient[_\s-]?(?:quota|balance)|exceeded\s+your\s+current\s+quota|quota\s+(?:has\s+been\s+)?exceeded|no\s+resource\s+package|please\s+recharge|billing|daily\s+limit|monthly\s+limit|tokens?\s+per\s+day|\(tpd\)|credit\s+balance|out\s+of\s+credits/i.test(
       body,
     )
   ) {
