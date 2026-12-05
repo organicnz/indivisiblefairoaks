@@ -6,6 +6,8 @@ import {
   findRedundantIndexes,
   findUngovernedGrants,
   retentionFindings,
+  summarizeCronRuns,
+  summarizeTableWrites,
 } from '../../../scripts/check-schema-hygiene.mjs';
 
 /**
@@ -507,7 +509,7 @@ describe('check-schema-hygiene: disk IO', () => {
 
     const said = out.all();
     expect(said).toMatch(/SKIPPED/);
-    expect(said).toMatch(/clean across 5 of 6 invariants/);
+    expect(said).toMatch(/clean across 7 of 8 invariants/);
     expect(said).toMatch(/a skipped invariant is not a passed one/);
     out.restore();
     expect(exit).toBe(0);
@@ -570,5 +572,32 @@ describe('check-schema-hygiene: the IO check reports even when clean', () => {
     expect(said).toMatch(/track_wal=off \(WAL not measured\)/);
     out.restore();
     expect(exit).toBe(0);
+  });
+});
+
+describe('schema-hygiene: the write measurement lines', () => {
+  it('ranks the cron jobs by runs in the last fifteen minutes', () => {
+    const line = summarizeCronRuns([
+      { jobname: 'ice-scan-intake', runs_15m: 3 },
+      { jobname: 'deliver-admin-audit-outbox', runs_15m: 15 },
+      { jobname: 'sync-mobilize-events', runs_15m: 0 },
+    ]);
+    expect(line).toMatch(/^18 cron runs in the last 15 minutes/);
+    expect(line).toMatch(/deliver-admin-audit-outbox=15\/15m, ice-scan-intake=3\/15m/);
+    expect(line).toMatch(/sync-mobilize-events=0\/15m/);
+  });
+
+  it('says so when a job has not run at all', () => {
+    const line = summarizeCronRuns([{ jobname: 'sync-mobilize-events', runs_15m: 0 }]);
+    expect(line).toBe('0 cron runs in the last 15 minutes — sync-mobilize-events=0/15m');
+  });
+
+  it('ranks tables by the writes they have taken since the reset', () => {
+    const line = summarizeTableWrites([
+      { relname: 'events', n_tup_ins: 0, n_tup_upd: 2, n_tup_del: 0, n_live_tup: 7 },
+      { relname: 'mobilize_sync_runs', n_tup_ins: 1, n_tup_upd: 3, n_tup_del: 0, n_live_tup: 4 },
+    ]);
+    expect(line).toMatch(/^writes since the statistics reset — mobilize_sync_runs 1 ins/);
+    expect(line).toMatch(/events 0 ins \/ 2 upd \/ 0 del \(7 rows\)/);
   });
 });

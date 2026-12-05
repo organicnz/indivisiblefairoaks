@@ -300,6 +300,61 @@ export function retentionFindings(rows) {
   return [];
 }
 
+/**
+ * What the scheduled jobs actually did in the last fifteen minutes.
+ *
+ * A cron entry is a promise; `cron.job_run_details` is the record. The
+ * every-minute jobs are the largest recurring write in this database — each run
+ * is a row in that table, a transaction and a WAL record, whether or not the
+ * function it calls finds any work — so the run rate is the number to watch when
+ * the budget is the question. Fifteen minutes, not a day: a cadence change has
+ * to be visible before the next daily run, or nobody can tell whether it took.
+ *
+ * @param {Record<string, unknown>[]} rows
+ * @param {{limit?: number}} [options]
+ * @returns {string}
+ */
+export function summarizeCronRuns(rows, { limit = 8 } = {}) {
+  const ranked = rows
+    .filter((row) => row.jobname)
+    .sort((a, b) => Number(b.runs_15m ?? 0) - Number(a.runs_15m ?? 0));
+  if (ranked.length === 0) return 'no cron jobs are scheduled';
+  const total = ranked.reduce((sum, row) => sum + Number(row.runs_15m ?? 0), 0);
+  const parts = ranked
+    .slice(0, limit)
+    .map((row) => `${String(row.jobname)}=${Number(row.runs_15m ?? 0)}/15m`);
+  const rest = ranked.length > limit ? `, +${ranked.length - limit} more` : '';
+  return `${total} cron runs in the last 15 minutes — ${parts.join(', ')}${rest}`;
+}
+
+/**
+ * Table write counters, worst first.
+ *
+ * `pg_stat_user_tables.n_tup_*` are cumulative since the statistics reset, so a
+ * single run is a baseline and the difference between two runs is the rate. That
+ * is why the line names the reset: a number without its window is not a
+ * measurement.
+ *
+ * @param {Record<string, unknown>[]} rows
+ * @param {{limit?: number}} [options]
+ * @returns {string}
+ */
+export function summarizeTableWrites(rows, { limit = 5 } = {}) {
+  const writes = (row) =>
+    Number(row.n_tup_ins ?? 0) + Number(row.n_tup_upd ?? 0) + Number(row.n_tup_del ?? 0);
+  const ranked = [...rows].sort((a, b) => writes(b) - writes(a));
+  if (ranked.length === 0) return 'no table write counters were reported';
+  const parts = ranked
+    .slice(0, limit)
+    .map(
+      (row) =>
+        `${String(row.relname)} ${Number(row.n_tup_ins ?? 0)} ins / ` +
+        `${Number(row.n_tup_upd ?? 0)} upd / ${Number(row.n_tup_del ?? 0)} del ` +
+        `(${Number(row.n_live_tup ?? 0)} rows)`
+    );
+  return `writes since the statistics reset — ${parts.join('; ')}`;
+}
+
 /** The `pg_stat_statements` query, parameterised by schema for the fallback. */
 const hotStatementsQuery = (relation, infoRelation) => `
   WITH stat_window AS (
@@ -555,6 +610,36 @@ const CHECKS = [
     },
   },
   {
+    name: 'the scheduled jobs run at a measured rate',
+    // A job that is scheduled is not a job that runs, and a job that runs every
+    // minute is a write consumer even when the queue is empty. Neither fact is
+    // visible in `cron.job`: this reads the run log.
+    query: `
+      SELECT j.jobname,
+             count(*) FILTER (WHERE d.start_time > now() - interval '15 minutes') AS runs_15m,
+             max(d.start_time) AS last_run
+      FROM cron.job j
+      LEFT JOIN cron.job_run_details d ON d.jobid = j.jobid
+      GROUP BY 1
+      ORDER BY 2 DESC, 1;`,
+    decide: () => [],
+    report: summarizeCronRuns,
+  },
+  {
+    name: 'table write counters are measured',
+    // Every write on this project ultimately dirties a page someone pays for.
+    // These counters make the writer rank visible in the same log as the cron
+    // rate, so a cadence change can be read as a before/after instead of argued.
+    query: `
+      SELECT relname, n_tup_ins, n_tup_upd, n_tup_del, n_live_tup
+      FROM pg_stat_user_tables
+      WHERE schemaname = 'public'
+      ORDER BY (n_tup_ins + n_tup_upd + n_tup_del) DESC
+      LIMIT 20;`,
+    decide: () => [],
+    report: summarizeTableWrites,
+  },
+  {
     name: 'no statement spends an outsized amount of buffer, temp-file or WAL work',
     query: hotStatementsQuery('pg_stat_statements', 'pg_stat_statements_info'),
     // Supabase installs the extension in `extensions`; `search_path` decides
@@ -576,12 +661,20 @@ const CHECKS = [
       if (!top) return 'no statement over a public table was reported — the ranking is empty';
       const mb = (blocks) => ((Number(blocks ?? 0) * 8) / 1024).toFixed(0);
       const track = String(top.track_wal ?? '');
+      const worst = rows
+        .slice(0, 3)
+        .map(
+          (row, index) =>
+            `(${index + 1}) ${Number(row.calls ?? 0)} calls, ` +
+            `${Number(row.blocks_per_call ?? 0)} blocks/call, ` +
+            `${mb(row.dirtied_blocks_per_day)} MB dirtied/day, ` +
+            `${mb(row.temp_blocks_per_day)} MB temp/day, ` +
+            `${(Number(row.wal_bytes_per_day ?? 0) / 1_048_576).toFixed(0)} MB WAL/day — ` +
+            `${String(row.query_text ?? '').slice(0, 90)}`
+        )
+        .join('; ');
       return (
-        `worst: ${Number(top.blocks_per_call ?? 0)} blocks/call, ` +
-        `${mb(top.dirtied_blocks_per_day)} MB dirtied/day, ` +
-        `${mb(top.temp_blocks_per_day)} MB temp/day, ` +
-        `${(Number(top.wal_bytes_per_day ?? 0) / 1_048_576).toFixed(0)} MB WAL/day ` +
-        `over ${Number(top.window_days ?? 0)} day(s); ` +
+        `${worst} over ${Number(top.window_days ?? 0)} day(s); ` +
         `track_wal=${track || 'unknown'}${track === 'off' ? ' (WAL not measured)' : ''}`
       );
     },
