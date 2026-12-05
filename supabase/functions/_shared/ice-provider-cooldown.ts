@@ -140,37 +140,65 @@ export function providerCooldownMs(input: {
 export function nextProviderCooldown(input: {
   provider: string;
   previous?: ProviderCooldown;
-  throttle?: ProviderThrottle;
+  throttle: ProviderThrottle;
   now?: number;
 }): ProviderCooldown {
   const now = input.now ?? Date.now();
   const failures = (input.previous?.failures ?? 0) + 1;
-  const kind =
-    input.throttle === undefined
-      ? (input.previous?.kind ?? 'rate-limit')
-      : providerThrottleKind(input.throttle.status, input.throttle.body);
+  const kind = providerThrottleKind(input.throttle.status, input.throttle.body);
   const wait = providerCooldownMs({
     failures,
-    retryAfterSeconds: input.throttle?.retryAfterSeconds ?? null,
+    retryAfterSeconds: input.throttle.retryAfterSeconds,
     kind,
   });
-  const detail = (input.throttle?.body ?? '')
+  const detail = input.throttle.body
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, MAX_PROVIDER_REASON_CHARS);
-  const reason =
-    input.throttle === undefined
-      ? (input.previous?.reason ?? 'cooling down')
-      : `provider-${input.throttle.status} ${kind}${detail ? `: ${detail}` : ''}`.slice(
-          0,
-          MAX_PROVIDER_REASON_CHARS,
-        );
+  const reason = `provider-${input.throttle.status} ${kind}${
+    detail ? `: ${detail}` : ''
+  }`.slice(0, MAX_PROVIDER_REASON_CHARS);
   return {
     provider: input.provider,
     failures,
     kind,
     reason,
     until: new Date(now + wait).toISOString(),
+  };
+}
+
+/**
+ * The batch gate implied by the provider rows.
+ *
+ * `all` means "no provider can answer". Its expiry is the **earliest**
+ * recovery among the cooling providers, not the latest: the first provider to
+ * come back is the one the next run can use. Deriving it from the slowest left
+ * a healthy fallback idle for the whole of a six-hour quota block on the
+ * primary — measured live, a 22-minute gap between the fallback's expiry and
+ * the gate opening.
+ */
+export function batchCooldownFrom(
+  rows: readonly ProviderCooldown[],
+  now = Date.now(),
+): ProviderCooldown | null {
+  const active = rows.filter((row) => row.provider !== 'all' && cooldownActive(row, now));
+  if (active.length === 0) return null;
+  const earliest = active.reduce((left, right) =>
+    Date.parse(left.until) <= Date.parse(right.until) ? left : right,
+  );
+  return {
+    provider: 'all',
+    failures: Math.max(...active.map((row) => row.failures)),
+    // One exhausted account makes the batch worth reporting as a quota even
+    // when the other is merely pacing; the watchdog reads this kind.
+    kind: active.some((row) => row.kind === 'quota') ? 'quota' : earliest.kind,
+    // Provider names and windows, not raw provider bodies: this is the batch
+    // line an operator reads, and the per-provider rows keep the detail.
+    reason: active
+      .map((row) => `${row.provider} ${row.kind} until ${row.until}`)
+      .join('; ')
+      .slice(0, 300),
+    until: earliest.until,
   };
 }
 

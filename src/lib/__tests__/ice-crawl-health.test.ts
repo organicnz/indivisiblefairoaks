@@ -10,7 +10,9 @@ import {
   type IceCrawlHealthRow,
   type IceCrawlTickSourceResult,
   planOperationalAlerts,
+  providerThrottleAlert,
   STALE_ALERT_FINGERPRINTS,
+  sanitizeProviderDetail,
   stalePipelineOwnerAction,
   summarizeIceCrawlTick,
 } from '@/lib/ice-crawl-health';
@@ -173,6 +175,91 @@ describe('summarizeIceCrawlTick', () => {
   });
 });
 
+describe('providerThrottleAlert', () => {
+  const until = new Date(Date.now() + 10 * 60_000).toISOString();
+  const quota = {
+    provider: 'primary',
+    kind: 'quota',
+    failures: 1,
+    reason:
+      'provider-429 quota: {"error":{"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}}',
+  };
+  const rate = (failures: number) => ({
+    provider: 'fallback',
+    kind: 'rate-limit',
+    failures,
+    reason: 'provider-429 rate-limit: Rate limit reached for org_01jac55q1ve71b132nyec5t0gg',
+  });
+
+  it('fails on a spent quota and gives the owner action', () => {
+    const alert = providerThrottleAlert({
+      providers: [quota],
+      throttledUntil: until,
+      kind: 'quota',
+    });
+
+    expect(alert.level).toBe('failure');
+    expect(alert.message).toContain('recharge the provider account');
+    expect(alert.message).toContain('Insufficient balance');
+  });
+
+  it('warns on a brief rate window', () => {
+    const alert = providerThrottleAlert({
+      providers: [rate(1)],
+      throttledUntil: until,
+      kind: 'rate-limit',
+    });
+
+    expect(alert.level).toBe('warning');
+    expect(alert.message).toContain('no action needed');
+  });
+
+  it('fails after three consecutive refusals', () => {
+    const alert = providerThrottleAlert({
+      providers: [rate(3)],
+      throttledUntil: until,
+      kind: 'rate-limit',
+    });
+
+    expect(alert.level).toBe('failure');
+    expect(alert.message).toContain('three consecutive refusals');
+  });
+
+  it('never fails install-only', () => {
+    const alert = providerThrottleAlert({
+      providers: [quota],
+      throttledUntil: until,
+      kind: 'quota',
+      installOnly: true,
+    });
+
+    expect(alert.level).toBe('warning');
+  });
+
+  it('is silent when the cooldown has expired or was never set', () => {
+    expect(
+      providerThrottleAlert({
+        providers: [quota],
+        throttledUntil: until,
+        now: Date.now() + 11 * 60_000,
+      }).level
+    ).toBe('none');
+    expect(providerThrottleAlert({ providers: [quota], throttledUntil: null }).level).toBe('none');
+  });
+
+  it('drops the provider organization id from the detail', () => {
+    const alert = providerThrottleAlert({
+      providers: [rate(1)],
+      throttledUntil: until,
+      kind: 'rate-limit',
+    });
+
+    expect(alert.message).not.toContain('org_01jac55q1ve71b132nyec5t0gg');
+    expect(alert.message).toContain('org_…');
+    expect(sanitizeProviderDetail('a@b.co org_abc')).toBe('…@… org_…');
+  });
+});
+
 describe('evaluateIceCrawlHealth provider throttle', () => {
   const base = {
     last_source_crawl_at: new Date(Date.now() - 60_000).toISOString(),
@@ -197,8 +284,8 @@ describe('evaluateIceCrawlHealth provider throttle', () => {
     expect(evaluation.providers.throttledUntil).not.toBeNull();
     expect(evaluation.providers.kind).toBe('quota');
     expect(evaluation.providers.reason).toContain('insufficient balance');
-    // A throttle is not a stale scheduler.
-    expect(evaluation.status).toBe('ok');
+    // Fresh scheduler, deferred screen: degraded, not stale and not ok.
+    expect(evaluation.status).toBe('degraded');
   });
 
   it('does not report an expired cooldown', () => {
@@ -467,18 +554,18 @@ describe('describeIceScanFailure', () => {
       reports: 0,
       images: 0,
       remaining: 39,
-      fatal: 'AI screen unavailable for the entire batch',
+      fatal: 'AI screen unavailable for every attempted candidate',
       errors: [],
       outcomes: [],
     },
-    errors: ['AI screen unavailable for the entire batch'],
+    errors: ['AI screen unavailable for every attempted candidate'],
   });
 
   it('names the reason the refused run gives instead of a severed body', () => {
     const { message, retryable } = describeIceScanFailure(500, wholeBatchOutage);
 
     expect(message).toContain('HTTP 500');
-    expect(message).toContain('AI screen unavailable for the entire batch');
+    expect(message).toContain('AI screen unavailable for every attempted candidate');
     // The least relevant field in the response must not be what survives.
     expect(message).not.toContain('bing-news');
     expect(retryable).toBe(false);
@@ -565,9 +652,9 @@ describe('describeIceScanFailure', () => {
   it('carries the provider detail a per-candidate outcome recorded', () => {
     const body = JSON.stringify({
       ok: false,
-      errors: ['AI screen unavailable for the entire batch'],
+      errors: ['AI screen unavailable for every attempted candidate'],
       intake: {
-        fatal: 'AI screen unavailable for the entire batch',
+        fatal: 'AI screen unavailable for every attempted candidate',
         outcomes: [
           { status: 'retry', reason: 'AI screen unavailable (HTTP 502: primary: provider-429).' },
           { status: 'retry', reason: 'AI screen unavailable (HTTP 502: primary: provider-429).' },

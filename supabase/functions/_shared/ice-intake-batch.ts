@@ -167,16 +167,20 @@ export function summarizeIntake(
     decided.length === 0 &&
     aiOutages.length === attempted.length &&
     !throttled
-      ? 'AI screen unavailable for the entire batch'
+      ? 'AI screen unavailable for every attempted candidate'
       : null;
 
   const status: IntakePhaseStatus = fatal
     ? 'failed'
-    : throttled && decided.length === 0 && attempted.length === aiOutages.length
-      ? 'deferred'
-      : throttled
-        ? 'degraded'
-        : 'ok';
+    : // An empty batch has nothing to defer: the gate was closed, but no work
+      // was waiting behind it.
+      outcomes.length === 0
+      ? 'ok'
+      : throttled && decided.length === 0 && attempted.length === aiOutages.length
+        ? 'deferred'
+        : throttled
+          ? 'degraded'
+          : 'ok';
 
   const throttleReason =
     options.throttleReason ??

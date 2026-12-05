@@ -19,8 +19,7 @@ import {
 } from './logic.ts'
 import { readTextBody, RequestBodyTooLargeError } from '../_shared/request-body.ts'
 import {
-  cooldownActive,
-  describeProviderCooldowns,
+  batchCooldownFrom,
   type ProviderCooldown,
 } from '../_shared/ice-provider-cooldown.ts'
 import { runProviderChain, type RefineProvider } from '../_shared/ice-refine-attempts.ts'
@@ -191,26 +190,14 @@ async function clearCooldown(state: CooldownState, provider: string) {
 }
 
 /**
- * The batch gate is derived, not counted: `all` is exactly the latest expiry
- * among the providers that are still cooling, so it cannot drift past a
- * provider that recovered and it cannot outlive the longest real cooldown.
+ * The batch gate is derived, not counted: `all` is the earliest expiry among
+ * the providers that are still cooling, so the first recovery opens the batch
+ * instead of the last one. `batchCooldownFrom` owns that rule and is tested
+ * separately.
  */
 async function recordBatchCooldown(state: CooldownState) {
-  const now = Date.now()
-  const active = [...state.rows.values()].filter(
-    (row) => row.provider !== 'all' && cooldownActive(row, now)
-  )
-  if (active.length === 0) return
-  const latest = active.reduce((left, right) =>
-    Date.parse(left.until) >= Date.parse(right.until) ? left : right
-  )
-  await persistCooldown(state, {
-    provider: 'all',
-    failures: Math.max(...active.map((row) => row.failures)),
-    kind: active.some((row) => row.kind === 'quota') ? 'quota' : latest.kind,
-    reason: describeProviderCooldowns(active, now).slice(0, 300),
-    until: latest.until,
-  })
+  const next = batchCooldownFrom([...state.rows.values()])
+  if (next) await persistCooldown(state, next)
 }
 
 function configuredProviders(): RefineProvider[] {

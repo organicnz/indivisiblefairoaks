@@ -135,7 +135,7 @@ describe('summarizeIntake classification', () => {
 
     const summary = summarizeIntake(outcomes);
     expect(summary.status).toBe('failed');
-    expect(summary.fatal).toBe('AI screen unavailable for the entire batch');
+    expect(summary.fatal).toBe('AI screen unavailable for every attempted candidate');
   });
 
   it('reports a partly throttled batch as degraded, not failed', () => {
@@ -150,6 +150,14 @@ describe('summarizeIntake classification', () => {
     expect(summary.fatal).toBeNull();
     expect(summary.rejected).toBe(1);
     expect(summary.deferred).toBe(1);
+  });
+
+  it('is ok, not deferred, when the gate is closed but the batch is empty', () => {
+    const summary = summarizeIntake([], { throttled: true, throttleReason: 'cooling' });
+
+    expect(summary.status).toBe('ok');
+    expect(summary.processed).toBe(0);
+    expect(summary.deferred).toBe(0);
   });
 
   it('carries the cooldown reason into the summary', () => {

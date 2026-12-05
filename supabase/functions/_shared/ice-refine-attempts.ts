@@ -18,7 +18,6 @@ import {
   activeCooldownMap,
   nextProviderCooldown,
   parseRetryAfterSeconds,
-  providerCooldownMs,
   providerThrottleKind,
   type ProviderCooldown,
   type ProviderThrottle,
@@ -202,12 +201,3 @@ export async function runProviderChain<T>(input: {
   };
 }
 
-/** The wait a cooldown row represents, for reporting. */
-export function cooldownRemainingSeconds(row: ProviderCooldown, now = Date.now()) {
-  const until = Date.parse(row.until);
-  if (Number.isNaN(until)) return null;
-  return Math.max(0, Math.round((until - now) / 1_000));
-}
-
-/** Re-exported so callers do not import the same math from two places. */
-export { providerCooldownMs };

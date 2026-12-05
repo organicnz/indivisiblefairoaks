@@ -67,6 +67,92 @@ export type IceProviderThrottle = {
   reason: string | null;
 };
 
+export type ProviderThrottleRow = {
+  provider?: unknown;
+  kind?: unknown;
+  reason?: unknown;
+  failures?: unknown;
+};
+
+/**
+ * Provider bodies are written for an API client, not for a durable GitHub
+ * issue. They can carry a tenant identifier (Groq names the organization) and
+ * a full JSON document. This keeps the readable part and drops the identifiers;
+ * the diagnostic detail stays in the service-only table.
+ */
+export function sanitizeProviderDetail(value: string): string {
+  return value
+    .replace(/\borg_[A-Za-z0-9]+/g, 'org_…')
+    .replace(/\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/g, '…@…')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+}
+
+/**
+ * What the watchdog should say about an active provider cooldown.
+ *
+ * Three levels, because three different things are true:
+ *
+ * - `none` — no cooldown is active.
+ * - `warning` — a rate-limit window, or a single refusal. The pipeline resumes
+ *   by itself; silence would hide a deferred pipeline, but it is not an issue.
+ * - `failure` — a spent quota (waiting does not fix it) or three consecutive
+ *   refusals (this is not a brief window). Both need somebody to act, so they
+ *   open the durable issue.
+ *
+ * `--install-only` never fails on either: that job verifies the schedule, and a
+ * provider quota must not block migrations behind it.
+ */
+export type ProviderThrottleAlert = {
+  level: 'none' | 'warning' | 'failure';
+  message: string;
+};
+
+export function providerThrottleAlert(input: {
+  providers?: readonly ProviderThrottleRow[] | null;
+  throttledUntil?: string | null;
+  kind?: string | null;
+  reason?: string | null;
+  installOnly?: boolean;
+  now?: number;
+}): ProviderThrottleAlert {
+  const now = input.now ?? Date.now();
+  const until = input.throttledUntil ?? null;
+  const untilMs = until ? Date.parse(until) : Number.NaN;
+  if (!until || Number.isNaN(untilMs) || untilMs <= now) {
+    return { level: 'none', message: '' };
+  }
+
+  const rows = (input.providers ?? []).filter(
+    (row) => row && typeof row.provider === 'string' && row.provider !== 'all'
+  );
+  const quota = input.kind === 'quota' || rows.some((row) => row.kind === 'quota');
+  const failures = Math.max(
+    0,
+    ...rows.map((row) => (typeof row.failures === 'number' ? row.failures : 0))
+  );
+  const persistent = failures >= 3;
+  const level: ProviderThrottleAlert['level'] =
+    !input.installOnly && (quota || persistent) ? 'failure' : 'warning';
+
+  const named = rows
+    .map((row) => `${String(row.provider)}: ${sanitizeProviderDetail(String(row.reason ?? ''))}`)
+    .filter((line) => !line.endsWith(': '))
+    .join('; ');
+  const detail = named || sanitizeProviderDetail(input.reason ?? '') || 'no provider detail';
+  const action = quota
+    ? 'recharge the provider account or raise its plan'
+    : persistent
+      ? 'check the provider status and limit; three consecutive refusals are not a brief window'
+      : 'no action needed; the intake retries when the window clears';
+
+  return {
+    level,
+    message: `AI providers are throttled until ${until}: ${detail} — ${action}; candidates are kept and the intake resumes automatically.`,
+  };
+}
+
 export type IceCrawlHealthWindows = {
   sourceCrawlMinutes: number;
   discoveryMinutes: number;
@@ -87,7 +173,9 @@ export type IceCrawlSourceHealth = IceCrawlJobHealth & {
 };
 
 export type IceCrawlHealthEvaluation = {
-  status: 'ok' | 'stale' | 'unknown';
+  // `degraded` is a fresh scheduler whose screen is deliberately deferred;
+  // it is not `stale` (the job stopped) and not `ok` (reports are flowing).
+  status: 'ok' | 'degraded' | 'stale' | 'unknown';
   lastSuccessfulTickAt: string | null;
   sourceCrawl: IceCrawlSourceHealth;
   discovery: IceCrawlJobHealth;
@@ -260,7 +348,7 @@ export function evaluateIceCrawlHealth(
         };
 
   return {
-    status: sourceStale || discoveryStale ? 'stale' : 'ok',
+    status: sourceStale || discoveryStale ? 'stale' : providers.throttledUntil ? 'degraded' : 'ok',
     lastSuccessfulTickAt: newestIso([row.last_source_crawl_at, row.last_discovery_at]),
     sourceCrawl: {
       lastSuccessAt: row.last_source_crawl_at,

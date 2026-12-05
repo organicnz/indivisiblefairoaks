@@ -269,7 +269,7 @@ watchdog parses those into the failing line instead of pasting a truncated
 prefix — retrying an answer would record two more runs and spend two more
 batches of model calls on a condition that will not change in five seconds, and
 the alert an owner reads would still not say what failed. The 2026-12 outage
-line now reads `HTTP 500 — AI screen unavailable for the entire batch`; the
+line read `HTTP 500 — AI screen unavailable for the entire batch`; the
 message it replaced stopped mid-word inside a provider cooldown warning, which
 was the least relevant field in the response.
 
@@ -300,10 +300,12 @@ dies with the request that set it.
 | `primary`, `fallback` | `ice-source-refine`, where the call is made | `ice-source-refine` | Do not call this provider before `until`. |
 | `all` | `ice-source-refine`, only when the whole chain refused | `ice-scan`, before spending a batch | The batch gate: do not screen any candidate. |
 
-`all` is derived from the active provider rows (the latest expiry, the highest
-failure count) rather than counted separately, so it cannot outlive the
-longest real cooldown. A successful call deletes that provider's row and
-`all`: an answer is proof the provider is usable now.
+`all` is derived from the active provider rows rather than counted separately:
+its expiry is the **earliest** recovery among the cooling providers (the first
+one the next run can use) and its failure count is the highest. The earliest,
+not the latest, is the point — a six-hour quota block on the primary used to
+keep a healthy fallback idle for the whole block. A successful call deletes
+that provider's row and `all`: an answer is proof the provider is usable now.
 
 The wait honours the provider's own `Retry-After` on the first refusal (with a
 30-second floor). From the second consecutive refusal it is 5m, 10m, 20m ...
@@ -330,10 +332,19 @@ unreadable reply). A throttle is never a failure.
 scheduler is running, and the throttle is a separate fact. Both views expose
 `provider_throttled_until`, `provider_throttle_kind` (`rate-limit` or `quota`)
 and `provider_throttle_reason`; `ice_scan_health` also lists the active rows in
-`provider_cooldowns` and counts `deferred_runs_24h`. The watchdog prints the
-cooldown with its expiry and logs a warning — not a failure — because the owner
-action is "wait, or raise the provider quota", not "the scheduler is down".
-`/api/health` reports the same three fields under `crawl.providers`.
+`provider_cooldowns` and counts `deferred_runs_24h`. `/api/health` reports the
+same fields under `crawl.providers`, and `crawl.status` is `degraded` while a
+cooldown is active — fresh scheduler, deferred screen, not `ok` and not
+`stale`.
+
+The watchdog's severity is a tested helper, not an inline condition. A brief
+rate window is a warning (the pipeline resumes by itself); a spent quota, or a
+third consecutive refusal, is a failure that opens the durable issue with the
+owner action. `--install-only` reports either as a warning and exits 0: that
+job verifies the schedule, and a provider quota must not block migrations
+behind it. Provider bodies are sanitized before they reach the issue — the
+organization id Groq names is replaced — while the full text stays in the
+service-only table.
 
 **Pacing or a hard block?** The two are different rows on purpose. A 429 whose
 body is a request window is `rate-limit` and clears on its own. A 429 whose

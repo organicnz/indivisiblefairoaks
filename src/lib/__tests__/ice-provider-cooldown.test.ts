@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  batchCooldownFrom,
   cooldownActive,
   describeProviderCooldowns,
   nextProviderCooldown,
@@ -149,6 +150,50 @@ describe('cooldownActive', () => {
   it('treats an unreadable timestamp as no cooldown rather than a permanent one', () => {
     expect(cooldownActive(row('not-a-date'), NOW)).toBe(false);
     expect(cooldownActive(undefined, NOW)).toBe(false);
+  });
+});
+
+describe('batchCooldownFrom', () => {
+  const at = (
+    milliseconds: number,
+    provider: string,
+    kind: 'rate-limit' | 'quota'
+  ): ProviderCooldown => ({
+    provider,
+    failures: provider === 'primary' ? 4 : 1,
+    kind,
+    reason: `${provider} refusal`,
+    until: new Date(NOW + milliseconds).toISOString(),
+  });
+
+  it('opens the batch at the earliest recovery, not the slowest provider', () => {
+    // The live shape: a six-hour quota block on the primary and a five-minute
+    // rate window on the fallback. Waiting for the primary idled a healthy
+    // fallback for the whole block.
+    const gate = batchCooldownFrom(
+      [at(6 * 60 * 60_000, 'primary', 'quota'), at(5 * 60_000, 'fallback', 'rate-limit')],
+      NOW
+    );
+
+    expect(gate?.until).toBe(new Date(NOW + 5 * 60_000).toISOString());
+    // One exhausted account still makes the batch a quota to the watchdog.
+    expect(gate?.kind).toBe('quota');
+    expect(gate?.failures).toBe(4);
+  });
+
+  it('names the providers and kinds but not their raw bodies', () => {
+    const gate = batchCooldownFrom(
+      [at(60_000, 'primary', 'quota'), at(120_000, 'fallback', 'rate-limit')],
+      NOW
+    );
+
+    expect(gate?.reason).toContain('primary quota until');
+    expect(gate?.reason).toContain('fallback rate-limit until');
+  });
+
+  it('is absent when no provider is cooling', () => {
+    expect(batchCooldownFrom([{ ...at(-1, 'primary', 'rate-limit') }], NOW)).toBeNull();
+    expect(batchCooldownFrom([], NOW)).toBeNull();
   });
 });
 

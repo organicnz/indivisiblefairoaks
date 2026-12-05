@@ -43,6 +43,7 @@ import {
   evaluateIceCrawlHealth,
   formatAgeMinutes,
   planOperationalAlerts,
+  providerThrottleAlert,
   SOURCE_CRAWL_WINDOW_MINUTES,
   stalePipelineOwnerAction,
 } from '../src/lib/ice-crawl-health.ts';
@@ -259,46 +260,26 @@ if (!edgeReadFailed && !health) {
   failures.push('ice_scan_health returned no row (migration missing?)');
 }
 
-// A cooldown is not a failure. The scheduler is running and the intake is
-// deliberately spending nothing, so this is a warning with the expiry in it —
-// the owner action is "wait, or raise the provider's quota". It is still
-// reported: silence would make a deferred pipeline look like a healthy one.
 const providerCooldowns = Array.isArray(health?.provider_cooldowns)
   ? health.provider_cooldowns
   : [];
 const throttleUntil = health?.provider_throttled_until ?? null;
 const throttleUntilMs = throttleUntil ? Date.parse(throttleUntil) : Number.NaN;
 const throttleActive = !Number.isNaN(throttleUntilMs) && throttleUntilMs > Date.now();
-// Request pacing clears by itself; a spent quota does not. The live 2026-12-05
-// refusals were both account-level — Z.AI an empty balance, Groq a daily token
-// cap — so a quota cooldown is a failure with an owner action, while a plain
-// rate-limit stays a warning. Both keep the run `deferred`; the difference is
-// whether somebody has to act.
-const quotaCooldowns = providerCooldowns.filter(
-  (row) =>
-    row.kind === 'quota' ||
-    (row.provider === 'all' && health?.provider_throttle_kind === 'quota')
-);
-if (throttleActive && (quotaCooldowns.length > 0 || health?.provider_throttle_kind === 'quota')) {
-  const named = quotaCooldowns
-    .filter((row) => row.provider !== 'all')
-    .map((row) => `${row.provider}: ${row.reason}`)
-    .join('; ');
-  const line = `AI provider quota is exhausted until ${throttleUntil}: ${
-    named || health?.provider_throttle_reason || 'quota refusal'
-  } — recharge the provider account or raise its plan; candidates are kept and the intake resumes automatically`;
-  // Install-only verifies the schedule, not the pipeline: a quota the job
-  // cannot fix must not block every migration behind it. The watchdog run is
-  // where this is a failure, and it opens the durable issue.
-  if (installOnly) warnings.push(line);
-  else failures.push(line);
-} else if (throttleActive) {
-  warnings.push(
-    `AI providers are rate-limited until ${throttleUntil}: ${
-      health?.provider_throttle_reason ?? 'no provider detail'
-    }; candidates are kept and the pipeline resumes automatically`
-  );
-}
+// The severity lives in `providerThrottleAlert` so it is tested: a spent quota
+// and a persistent rate-limit are failures with an owner action, a brief window
+// is a warning, and install-only never fails (it verifies the schedule, not the
+// pipeline). Every level is still reported: silence would make a deferred
+// pipeline look like a healthy one.
+const throttleAlert = providerThrottleAlert({
+  providers: providerCooldowns,
+  throttledUntil: throttleUntil,
+  kind: health?.provider_throttle_kind ?? null,
+  reason: health?.provider_throttle_reason ?? null,
+  installOnly,
+});
+if (throttleAlert.level === 'failure') failures.push(throttleAlert.message);
+else if (throttleAlert.level === 'warning') warnings.push(throttleAlert.message);
 
 // Candidates whose automatic retry budget is spent. They are not failures — the
 // state is reachable by design — but they must be reported: before the

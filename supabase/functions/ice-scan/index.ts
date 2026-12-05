@@ -1045,6 +1045,7 @@ Deno.serve(async (request) => {
             publication: PUBLICATION_STATUS,
             exhausted: Number(intake.exhausted ?? 0),
             deferred: Number(intake.deferred ?? 0),
+            throttleDeferred: Number(intake.throttleDeferred ?? 0),
             throttled: intake.throttled === true,
             throttleReason:
               typeof intake.throttleReason === 'string' && intake.throttleReason
