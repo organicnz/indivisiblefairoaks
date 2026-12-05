@@ -28,6 +28,8 @@ export function parseFixture(source: string): FixtureCase[] {
     if (line === undefined || !line.startsWith('÷')) continue;
 
     const hash = line.indexOf('#');
+    if (hash < 0) throw new Error(`fixture line ${index + 1} has no annotation comment`);
+
     const tokens = line.slice(0, hash).trim().split(/\s+/);
     const codePoints: number[] = [];
     const expected: string[] = [];
@@ -124,6 +126,10 @@ export type TokenClass = {
  * A token that names no GCB value is `Other` (`XX`); every code point carrying
  * one was checked against GraphemeBreakProperty before this parser was relied
  * on, and the suite's counts fail if that stops being true.
+ *
+ * Only an `InCB=` negation reaches `negatedIncb`: a negated GCB token such as
+ * `mExtend` is part of the expression but is not recorded, because a code
+ * point has exactly one GCB class and the positive token already names it.
  */
 export function parseTokenClass(annotation: string): TokenClass {
   const positive = new Set<string>();

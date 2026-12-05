@@ -25,6 +25,10 @@ describe('grapheme fixture parser', () => {
     expect(cases[1]?.annotations).toEqual(['LinkingConsonant']);
   });
 
+  it('names a data line that has no annotation comment', () => {
+    expect(() => parseFixture('÷ 0061 ÷')).toThrow('fixture line 1 has no annotation comment');
+  });
+
   it('refuses a line whose annotations do not match its code points', () => {
     expect(() =>
       parseFixture('÷ 0061 × 0308 ÷ # ÷ [0.2] LATIN SMALL LETTER A (XX) ÷ [0.3]')
