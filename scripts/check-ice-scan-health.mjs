@@ -478,8 +478,11 @@ if (jsonOutput) {
     `  AI providers        : ${
       throttleActive
         ? `throttled until ${throttleUntil} (${health?.provider_throttle_kind ?? 'rate-limit'})`
-        : providerCooldowns.length > 0
-          ? `partly throttled (${providerCooldowns.map((row) => row.provider).join(', ')}); another provider is serving`
+        : providerCooldowns.some((row) => row.provider !== 'all')
+          ? `partly throttled (${providerCooldowns
+              .filter((row) => row.provider !== 'all')
+              .map((row) => row.provider)
+              .join(', ')}); another provider is serving`
           : 'available'
     }`
   );
