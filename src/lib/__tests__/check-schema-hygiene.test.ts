@@ -294,22 +294,22 @@ describe('check-schema-hygiene: what it must never claim', () => {
 
 describe('check-schema-hygiene: disk IO', () => {
   it('flags a statement that touches a lot of blocks on every call', () => {
-    // The injury this check exists for: a health view whose subqueries scanned
-    // and sorted two tables on every monitor poll. 900 blocks is ~7 MB per call
-    // at 1,500 calls — visible here long before it is visible in a budget email.
+    // The injury this check exists for: a query that scans and sorts a table on
+    // every call. 9,000 blocks is ~70 MB per call at 1,500 calls — the shape
+    // that spends a Disk IO budget long before anyone reads a dashboard.
     const findings = findHotStatements([
       {
         calls: 1500,
-        blocks_per_call: 900,
+        blocks_per_call: 9_000,
         shared_blks_read: 12,
-        query_text: 'select * from ice_crawl_health',
+        query_text: 'WITH pgrst_source AS ( SELECT "public"."ice_crawl_health".* FROM ...',
       },
     ]);
 
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatch(/ice_crawl_health/);
     expect(findings[0]).toMatch(/1500 calls/);
-    expect(findings[0]).toMatch(/7\.0 MB/);
+    expect(findings[0]).toMatch(/70\.3 MB/);
     // Disk reads are reported, not used as the trigger: a cached scan is work
     // even when it never leaves shared buffers.
     expect(findings[0]).toMatch(/12 read from disk in total/);
@@ -317,18 +317,45 @@ describe('check-schema-hygiene: disk IO', () => {
 
   it('ignores cheap statements and one-off queries', () => {
     const findings = findHotStatements([
-      { calls: 50_000, blocks_per_call: 2, query_text: 'select 1' },
-      { calls: 3, blocks_per_call: 9_000, query_text: 'analyze public.ice_scan_runs' },
+      { calls: 50_000, blocks_per_call: 2, query_text: 'WITH x AS (SELECT "public"."events".*)' },
+      { calls: 3, blocks_per_call: 90_000, query_text: 'WITH x AS (SELECT "public"."events".*)' },
+    ]);
+
+    expect(findings).toEqual([]);
+  });
+
+  it('ignores catalogue introspection, which is the same on every project', () => {
+    // Measured on this project: PostgREST's type lookup costs 7,858 blocks per
+    // call and Postgres's own `information_schema.columns` 6,505. Neither can be
+    // indexed away and neither says anything about this schema — flagging them
+    // would open an issue every day until someone muted the gate.
+    const findings = findHotStatements([
+      {
+        calls: 114,
+        blocks_per_call: 7_858,
+        query_text: 'select t.oid::int8 as id, t.typname as name from pg_type t',
+      },
+      {
+        calls: 161,
+        blocks_per_call: 9_000,
+        query_text: 'SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid',
+      },
     ]);
 
     expect(findings).toEqual([]);
   });
 
   it('honours the thresholds it is given', () => {
-    const rows = [{ calls: 120, blocks_per_call: 410, query_text: 'select * from t' }];
+    const rows = [
+      {
+        calls: 120,
+        blocks_per_call: 8_100,
+        query_text: 'WITH pgrst_source AS (SELECT "public"."events".*)',
+      },
+    ];
     expect(findHotStatements(rows)).toHaveLength(1);
     expect(findHotStatements(rows, { minCalls: 1_000 })).toEqual([]);
-    expect(findHotStatements(rows, { blocksPerCall: 1_000 })).toEqual([]);
+    expect(findHotStatements(rows, { blocksPerCall: 10_000 })).toEqual([]);
   });
 
   it('distinguishes the four retention states', () => {

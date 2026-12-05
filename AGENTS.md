@@ -1045,10 +1045,13 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   The daily `check-schema-hygiene.mjs` run owns both halves: it fails if the
   retention job is missing, inactive, failing, not running, or succeeding
   without the history actually shrinking — the effect, not the schedule — and if
-  any statement touches 400+ blocks (about 3.2 MB) per call across 100+ calls,
-  counting `shared_blks_hit` as well as reads, because a cached sequential scan
-  is CPU and latency even when it never touches disk. A missing
-  `pg_stat_statements` is reported as SKIPPED, never as clean.
+  any statement over a `public` table touches 8,000+ blocks (about 64 MB) per
+  call across 100+ calls, counting `shared_blks_hit` as well as reads, because a
+  cached sequential scan is CPU and latency even when it never touches disk. The
+  `public` filter is measured, not stylistic: PostgREST's own type lookup costs
+  ~7,900 blocks per call and Postgres's `information_schema.columns` ~6,500, and
+  neither is a property of this schema. A missing `pg_stat_statements` is
+  reported as SKIPPED, never as clean.
 
 ### ICE source crawl and evidence images
 - **The approved-source crawler is separate from surge alerts.** It reads

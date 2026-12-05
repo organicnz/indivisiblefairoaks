@@ -59,9 +59,12 @@
  *      unindexed hot path: blocks touched per call. It is *per call*, not
  *      cumulative, so it needs no baseline and does not drift with uptime — the
  *      property that makes it a gate rather than a dashboard. A statement that
- *      touches 400+ blocks (about 3.2 MB) on each of 100+ calls is doing work an
- *      index or a cache would remove. Hits count: a cached sequential scan reads
- *      no disk and still spends the CPU that makes a small instance look busy. If the extension is not installed the
+ *      touches 8,000+ blocks (about 64 MB) on each of 100+ calls is doing work
+ *      an index or a cache would remove. Hits count: a cached sequential scan
+ *      reads no disk and still spends the CPU that makes a small instance look
+ *      busy. Only statements over a `public` table are considered — PostgREST's
+ *      schema-cache and catalogue introspection cost thousands of blocks per
+ *      call by themselves and are not a property of this schema. If the extension is not installed the
  *      invariant is reported as SKIPPED, loudly — a skipped invariant is not a
  *      passed one, and the notice says so.
  *
@@ -300,7 +303,7 @@ const hotStatementsQuery = (relation) => `
          calls,
          shared_blks_read,
          round((shared_blks_hit + shared_blks_read)::numeric / greatest(calls, 1)) AS blocks_per_call,
-         left(regexp_replace(query, '[[:space:]]+', ' ', 'g'), 160) AS query_text
+         left(regexp_replace(query, '[[:space:]]+', ' ', 'g'), 300) AS query_text
   FROM ${relation}
   WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
     AND calls >= 100
@@ -323,16 +326,29 @@ const hotStatementsQuery = (relation) => `
  * `shared_blks_read`) only ever grow, so a check built on them would go red once
  * and stay red forever — and a gate that cannot return to green stops being
  * read. Blocks per call is a property of the statement, not of uptime: 400
- * blocks is about 3.2 MB, and 100 calls means it is a recurring path rather than
- * a migration or a one-off admin query.
+ * blocks is about 64 MB, and 100 calls means it is a recurring path rather than
+ * a migration or a one-off admin query. The threshold sits above today's largest
+ * legitimate read — the heat-map snapshot at about 4,700 blocks per call, which
+ * is 8,599 rows and is already cached — so a clean run means "nothing new is
+ * pathological", not "the budget is fine".
+ *
+ * Only statements that read a project table are considered. PostgREST's own
+ * schema-cache queries and Postgres's catalogue introspection cost thousands of
+ * blocks per call on their own (measured: 7,858 for the type lookup) and are
+ * identical on every project of this shape; they cannot be indexed away, so
+ * reporting them would make the check noise that opens a daily issue.
  *
  * @param {Record<string, unknown>[]} rows
  * @param {{minCalls?: number, blocksPerCall?: number}} [thresholds]
  * @returns {string[]}
  */
-export function findHotStatements(rows, { minCalls = 100, blocksPerCall = 400 } = {}) {
+export function findHotStatements(rows, { minCalls = 100, blocksPerCall = 8_000 } = {}) {
   const findings = [];
   for (const row of rows) {
+    const text = String(row.query_text ?? '');
+    // PostgREST data queries always spell the table as `"public"."…"`; the
+    // introspection ones never do.
+    if (!/"public"\."/.test(text)) continue;
     const calls = Number(row.calls ?? 0);
     const perCall = Number(row.blocks_per_call ?? 0);
     if (!Number.isFinite(calls) || !Number.isFinite(perCall)) continue;
