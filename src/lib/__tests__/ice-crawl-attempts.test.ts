@@ -24,14 +24,27 @@ describe('discovery attempt ceiling', () => {
     ).resolves.toEqual({ outcome: 'retry', attemptCount: 5 });
   });
 
-  it('reports exhaustion at the ceiling', async () => {
+  it('reports exhaustion when the function moved the row to exhausted', async () => {
+    const store = storeWithAttemptResult({
+      data: [{ status: 'exhausted', attempt_count: 6 }],
+      error: null,
+    });
+
+    await expect(
+      recordIceCrawlDiscoveryAttempt(store, 'row-2', 'auto retry: HTTP 503')
+    ).resolves.toEqual({ outcome: 'exhausted', attemptCount: 6 });
+  });
+
+  it('still reports exhaustion from a project that has not applied the status yet', async () => {
+    // Deploy order is function-then-data everywhere, and this makes the count
+    // alone sufficient: a row at the ceiling is never reported as retryable.
     const store = storeWithAttemptResult({
       data: [{ status: 'pending', attempt_count: 6 }],
       error: null,
     });
 
     await expect(
-      recordIceCrawlDiscoveryAttempt(store, 'row-2', 'auto retry: HTTP 503')
+      recordIceCrawlDiscoveryAttempt(store, 'row-3', 'auto retry: HTTP 503')
     ).resolves.toEqual({ outcome: 'exhausted', attemptCount: 6 });
   });
 

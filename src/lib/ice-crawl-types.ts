@@ -46,8 +46,14 @@ export type IceSourceReport = {
   discovery_id: string | null;
 };
 
-export type IceCrawlDiscoveryStatus = 'pending' | 'approved' | 'rejected';
-/** Automatic fetch retries stop here; the row stays pending for human review. */
+export type IceCrawlDiscoveryStatus = 'pending' | 'approved' | 'rejected' | 'exhausted';
+/**
+ * Automatic fetch retries stop here. A row that reaches the ceiling is written
+ * to `exhausted` by `record_ice_discovery_attempt` — a terminal state that
+ * keeps the last failure reason and stays in the review queue. Leaving it
+ * `pending` is what made it un-retryable and un-reportable at the same time,
+ * and the database now forbids that shape outright.
+ */
 export const ICE_DISCOVERY_MAX_ATTEMPTS = 6;
 export type IceCrawlDiscoveryTriageConfidence = 'high' | 'medium' | 'low';
 export type IceCrawlDiscoveryTriageRelevance =

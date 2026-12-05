@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
+  buildExhaustedDiscoveryAlert,
   buildStaleCrawlAlerts,
   crawlDispatchMissing,
   describeIceScanFailure,
@@ -557,5 +558,29 @@ describe('describeIceScanFailure', () => {
     expect(describeIceScanFailure(502, JSON.stringify({ error: 'Bad gateway' })).retryable).toBe(
       true
     );
+  });
+});
+
+describe('exhausted discovery alert', () => {
+  it('raises one fingerprint-stable warning with the count on it', () => {
+    const alert = buildExhaustedDiscoveryAlert(23);
+
+    expect(alert).toEqual({
+      fingerprint: 'ice-discoveries-exhausted',
+      kind: 'ice-discoveries-exhausted',
+      severity: 'warning',
+      message: expect.stringContaining('23'),
+      details: { count: 23 },
+    });
+    // Same fingerprint every run, so the row is refreshed in place rather than
+    // multiplied; a hard failure would block deploys for the backlog's lifetime,
+    // so the severity is what keeps it visible without gating everything else.
+    expect(buildExhaustedDiscoveryAlert(24)?.fingerprint).toBe(alert?.fingerprint);
+    expect(alert?.severity).toBe('warning');
+  });
+
+  it('records nothing when every candidate is still retryable', () => {
+    expect(buildExhaustedDiscoveryAlert(0)).toBeNull();
+    expect(buildExhaustedDiscoveryAlert(null)).toBeNull();
   });
 });

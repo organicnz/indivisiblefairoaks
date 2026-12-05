@@ -9,6 +9,7 @@ import {
   mapWithConcurrency,
 } from '../_shared/ice-scan-http.ts';
 import { storeEvidenceImages } from '../_shared/ice-scan-images.ts';
+import { iceScreenFailureAction } from '../_shared/ice-screen-policy.ts';
 import {
   classifyReportKind,
   discoveryRelevance,
@@ -357,8 +358,11 @@ async function countPending(client: SupabaseClient<any>) {
   const { count, error } = await client
     .from('ice_crawl_discoveries')
     .select('id', { count: 'exact', head: true })
-    .eq('status', 'pending')
-    .lt('attempt_count', MAX_ATTEMPTS);
+    // Not filtered by `attempt_count`: the schema forbids a pending row at the
+    // ceiling, so this is exactly `ice_scan_health`'s `pending_discoveries`.
+    // Filtering here is what let a stranded row be counted by the view and
+    // dropped by the report that was supposed to explain it.
+    .eq('status', 'pending');
   if (error) return null;
   return count ?? 0;
 }
@@ -398,7 +402,10 @@ async function recordAttempt(client: SupabaseClient<any>, id: string, note: stri
   if (!error) {
     const row = Array.isArray(data) ? data[0] : data;
     const attemptCount = Number(row?.attempt_count ?? 0);
-    return attemptCount >= MAX_ATTEMPTS ? 'exhausted' : 'retry';
+    // The function decides where the ceiling is, and it writes `exhausted`
+    // there. Reading its status back (rather than recomputing it here) is what
+    // keeps this path and the Next intake from disagreeing by one attempt.
+    return row?.status === 'exhausted' || attemptCount >= MAX_ATTEMPTS ? 'exhausted' : 'retry';
   }
 
   // A project that has not applied the attempt RPC still gets the old
@@ -416,11 +423,28 @@ async function recordAttempt(client: SupabaseClient<any>, id: string, note: stri
   return 'retry';
 }
 
+/**
+ * What the AI screen said, or why it did not say anything usable.
+ *
+ * `unavailable` is deliberately not an exception: the caller has to rotate the
+ * candidate without charging it, and an exception is what made the failure look
+ * like a property of the page. `rejected-page` is the opposite — an HTTP 400 is
+ * the screen's verdict on this page, so it is a decision. `unusable` is a 2xx we
+ * could not read: the provider answered, so it is charged exactly like the Next
+ * intake's `unusable-answer` — otherwise a provider publishing garbage would
+ * rotate a candidate forever on one path and exhaust it on the other.
+ */
+type ScreenOutcome =
+  | { kind: 'answered'; isReport: boolean; text: string }
+  | { kind: 'rejected-page' }
+  | { kind: 'unavailable'; message: string }
+  | { kind: 'unusable'; message: string };
+
 async function refineWithAi(
   text: string,
   sourceUrl: string,
   sourceTitle: string,
-): Promise<{ isReport: boolean; text: string } | null> {
+): Promise<ScreenOutcome> {
   const response = await fetch(`${SUPABASE_URL}/functions/v1/ice-source-refine`, {
     method: 'POST',
     headers: {
@@ -437,12 +461,12 @@ async function refineWithAi(
     signal: AbortSignal.timeout(AI_TIMEOUT_MS),
   });
   if (!response.ok) {
-    // A 400 is about this page; a 401/403/429/5xx is about the service. The
-    // caller treats the first as a permanent candidate decision and the rest
-    // as an outage that must not spend the candidate's retry budget.
-    if (response.status === 400) {
+    // A 400 is about this page; anything else is about the service. The status
+    // rule is shared with the Next intake (`_shared/ice-screen-policy.ts`), and
+    // an unreadable 2xx is charged on both paths — see `ScreenOutcome`.
+    if (iceScreenFailureAction(response.status) === 'reject-page') {
       await response.body?.cancel().catch(() => undefined);
-      throw new Error('AI screen rejected the page (HTTP 400).');
+      return { kind: 'rejected-page' };
     }
     // Carry the provider detail through. `ice-source-refine` reports which
     // provider failed and why; rewriting that to "unavailable" is what left
@@ -453,13 +477,23 @@ async function refineWithAi(
     } catch {
       // An unreadable body is itself the answer; the status still reports.
     }
-    throw new Error(`AI screen unavailable (HTTP ${response.status}${detail}).`);
+    return {
+      kind: 'unavailable',
+      message: `AI screen unavailable (HTTP ${response.status}${detail}).`,
+    };
   }
-  const payload = (await response.json()) as { isReport?: unknown; text?: unknown };
+  let payload: { isReport?: unknown; text?: unknown };
+  try {
+    payload = (await response.json()) as { isReport?: unknown; text?: unknown };
+  } catch {
+    // A 2xx we cannot read is an answer we cannot use, not an outage.
+    return { kind: 'unusable', message: 'AI screen returned an unreadable response.' };
+  }
   if (typeof payload.isReport !== 'boolean') {
-    throw new Error('AI screen returned an unusable response.');
+    return { kind: 'unusable', message: 'AI screen returned an unusable response.' };
   }
   return {
+    kind: 'answered',
     isReport: payload.isReport,
     text: typeof payload.text === 'string' ? payload.text : '',
   };
@@ -546,35 +580,51 @@ async function processCandidate(
     return { id: discovery.id, status: 'deferred', reason: 'AI screen budget unavailable' };
   }
 
-  let refined: { isReport: boolean; text: string } | null;
+  let screen: ScreenOutcome;
   try {
-    refined = await refineWithAi(text, canonicalUrl, title);
+    screen = await refineWithAi(text, canonicalUrl, title);
   } catch (error) {
+    // An unreadable body is still no answer, not a page verdict.
     const message = shortError(error);
-    if (/AI screen unavailable/i.test(message)) {
-      // The provider, not the page, failed. Rotate the candidate to the back
-      // without incrementing its attempt count, then let the whole-batch
-      // circuit breaker in `runIntake` decide whether this run was healthy.
-      await rotateDiscovery(client, discovery.id, `auto retry: ${message}`);
-      return { id: discovery.id, status: 'retry', reason: message, aiUnavailable: true };
-    }
-    throw error;
+    await rotateDiscovery(client, discovery.id, `auto retry: ${message}`);
+    return { id: discovery.id, status: 'retry', reason: message, aiUnavailable: true };
   }
-  if (!refined) {
-    const state = await recordAttempt(
+  if (screen.kind === 'unavailable') {
+    // The provider, not the page, failed. Rotate the candidate to the back
+    // without incrementing its attempt count, then let the whole-batch circuit
+    // breaker in `runIntake` decide whether this run was healthy.
+    await rotateDiscovery(client, discovery.id, `auto retry: ${screen.message}`);
+    return { id: discovery.id, status: 'retry', reason: screen.message, aiUnavailable: true };
+  }
+  if (screen.kind === 'rejected-page') {
+    await recordDecision(
       client,
       discovery.id,
-      'auto retry: AI screen did not complete',
+      null,
+      'rejected',
+      'auto: AI screen rejected the page (HTTP 400)',
     );
+    return {
+      id: discovery.id,
+      status: 'rejected',
+      reason: 'AI screen rejected the page (HTTP 400)',
+    };
+  }
+  if (screen.kind === 'unusable') {
+    // The provider answered; the answer did not fit this page. Chargeable and
+    // bounded — the same accounting the Next intake applies to its own
+    // `unusable-answer`, so the two paths cannot disagree about who pays.
+    const state = await recordAttempt(client, discovery.id, `auto retry: ${screen.message}`);
     return {
       id: discovery.id,
       status: state === 'exhausted' ? 'exhausted' : 'retry',
       reason:
         state === 'exhausted'
-          ? 'retry limit reached after repeated AI screen failures'
-          : 'AI screen did not complete; candidate left pending',
+          ? `retry limit reached: ${screen.message}`
+          : `${screen.message}; candidate kept`,
     };
   }
+  const refined = screen;
   if (!refined.isReport) {
     await recordDecision(
       client,

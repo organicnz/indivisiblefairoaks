@@ -303,7 +303,27 @@ export async function refineSourceReportWithAi(
   }
 }
 
-export async function refineSourceTextWithAi(
+/**
+ * What a refinement call actually told us.
+ *
+ * `null` used to mean every failure at once, which is how a provider outage got
+ * charged to individual candidates: the caller could not tell "the screen says
+ * this page is unusable" from "the screen never answered". The distinction is
+ * the whole retry policy, so the client states it.
+ *
+ * - `answered`        — a 2xx with a usable verdict. The page was screened.
+ * - `no-answer`       — non-2xx, timeout, network failure, unreadable body.
+ *                       `status` is the HTTP status, or null for no response.
+ * - `unusable-answer` — a 2xx we could not use (missing fields, a digest that
+ *                       does not trace to the text). The provider answered; the
+ *                       response was about this page and is chargeable.
+ */
+export type SourceRefineOutcome =
+  | ({ kind: 'answered' } & SourceRefinement)
+  | { kind: 'no-answer'; status: number | null }
+  | { kind: 'unusable-answer' };
+
+export async function refineSourceTextWithAiOutcome(
   input: {
     text: string;
     sourceUrl?: string | null;
@@ -314,14 +334,16 @@ export async function refineSourceTextWithAi(
     mode?: 'clean' | 'refine';
     rejectInvalidDigest?: boolean;
   } = {}
-): Promise<SourceRefinement | null> {
+): Promise<SourceRefineOutcome> {
   const mode = options.mode ?? 'clean';
   const text = cleanSourceTextFallback(input.text);
-  if (text.length < 40 || text.length > MAX_AI_REFINE_CHARS) return null;
+  if (text.length < 40 || text.length > MAX_AI_REFINE_CHARS) {
+    return { kind: 'unusable-answer' };
+  }
 
   const base = env.NEXT_PUBLIC_SUPABASE_URL;
   const key = env.SUPABASE_SECRET_KEY ?? env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!base || !key) return null;
+  if (!base || !key) return { kind: 'no-answer', status: null };
 
   try {
     const response = await fetch(`${base.replace(/\/$/, '')}/functions/v1/ice-source-refine`, {
@@ -342,30 +364,58 @@ export async function refineSourceTextWithAi(
         Math.min(options.timeoutMs ?? REFINE_TIMEOUT_MS, REFINE_TIMEOUT_MS)
       ),
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      // Drain the body so the connection can be reused; the status is the signal.
+      await response.body?.cancel().catch(() => undefined);
+      return { kind: 'no-answer', status: response.status };
+    }
 
     const payload = (await response.json()) as {
       isReport?: unknown;
       text?: unknown;
     };
-    if (typeof payload.isReport !== 'boolean') return null;
-    if (!payload.isReport) return { isReport: false, text: '' };
-    if (typeof payload.text !== 'string') return null;
+    if (typeof payload.isReport !== 'boolean') return { kind: 'unusable-answer' };
+    if (!payload.isReport) return { kind: 'answered', isReport: false, text: '' };
+    if (typeof payload.text !== 'string') return { kind: 'unusable-answer' };
 
     if (mode === 'refine') {
       const digest = normalizeText(payload.text);
       if (!isAttributedSourceDigest(text, digest, input.sourceTitle)) {
         if (options.rejectInvalidDigest) throw new InvalidSourceDigestError();
-        return null;
+        return { kind: 'unusable-answer' };
       }
-      return { isReport: true, text: digest };
+      return { kind: 'answered', isReport: true, text: digest };
     }
 
     const refined = cleanSourceTextFallback(payload.text);
-    if (refined.length < 40 || !groundedRefinement(text, refined)) return null;
-    return { isReport: true, text: refined };
+    if (refined.length < 40 || !groundedRefinement(text, refined)) {
+      return { kind: 'unusable-answer' };
+    }
+    return { kind: 'answered', isReport: true, text: refined };
   } catch (error) {
     if (error instanceof InvalidSourceDigestError) throw error;
-    return null;
+    return { kind: 'no-answer', status: null };
   }
+}
+
+/**
+ * Backwards-compatible view of the outcome for callers that only need "did we
+ * get a refinement". New policy decisions should use
+ * `refineSourceTextWithAiOutcome` so a provider outage is not mistaken for an
+ * unusable page.
+ */
+export async function refineSourceTextWithAi(
+  input: {
+    text: string;
+    sourceUrl?: string | null;
+    sourceTitle?: string | null;
+  },
+  options: {
+    timeoutMs?: number;
+    mode?: 'clean' | 'refine';
+    rejectInvalidDigest?: boolean;
+  } = {}
+): Promise<SourceRefinement | null> {
+  const outcome = await refineSourceTextWithAiOutcome(input, options);
+  return outcome.kind === 'answered' ? { isReport: outcome.isReport, text: outcome.text } : null;
 }

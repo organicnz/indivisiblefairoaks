@@ -39,6 +39,7 @@ import {
   promoteDiscoveryReport,
   recordIceCrawlDiscoveryAttempt,
   reviewIceCrawlDiscovery,
+  rotateIceCrawlDiscovery,
   upsertIceCrawlPage,
 } from '@/lib/ice-crawl-store';
 import type { IceCrawlDiscovery } from '@/lib/ice-crawl-types';
@@ -46,7 +47,8 @@ import {
   discoveryPublicationStatus,
   parseIceDiscoveryAutoPublish,
 } from '@/lib/ice-discovery-publication';
-import { InvalidSourceDigestError, refineSourceTextWithAi } from '@/lib/ice-source-refine';
+import { InvalidSourceDigestError, refineSourceTextWithAiOutcome } from '@/lib/ice-source-refine';
+import { iceScreenFailureAction } from '../../supabase/functions/_shared/ice-screen-policy';
 import { FEDERAL_SOURCE_BLOCK_MESSAGE } from '../../supabase/functions/_shared/ice-source-policy';
 
 export const DISCOVERY_INTAKE_MAX_PER_RUN = 8;
@@ -141,6 +143,34 @@ async function recordDecision(
 }
 
 /**
+ * Spend one bounded attempt for a failure the candidate can be blamed for, and
+ * report it identically from every site that charges one: at the ceiling the
+ * row is `exhausted` (terminal, carrying this reason), otherwise it stays
+ * retryable. A failed write leaves the candidate retryable rather than dropping
+ * it out of the batch.
+ */
+async function chargeDiscoveryAttempt(
+  store: IceCrawlStore,
+  discovery: IceCrawlDiscovery,
+  note: string
+): Promise<{ status: 'exhausted' | 'retry'; reason: string }> {
+  let outcome: 'retry' | 'exhausted' = 'retry';
+  try {
+    const attempt = await recordIceCrawlDiscoveryAttempt(store, discovery.id, note);
+    outcome = attempt.outcome;
+  } catch {
+    // A failed attempt write must not stop the batch; leave it retryable.
+  }
+  // Keep the specific failure in the batch outcome, not just in the row: the
+  // operator reading the run log should not have to open the database to learn
+  // which error ended a candidate.
+  const detail = note.replace(/^auto retry:\s*/, '');
+  return outcome === 'exhausted'
+    ? { status: 'exhausted', reason: `retry limit reached: ${detail}` }
+    : { status: 'retry', reason: `${note}; candidate kept` };
+}
+
+/**
  * Process a bounded batch of pending discoveries, oldest first so a backlog
  * drains instead of the newest headline starving the queue. Returns counts and
  * per-candidate decisions; callers persist nothing else.
@@ -212,49 +242,70 @@ export async function processPendingDiscoveries(
       // isReport=false for a page that is not an ICE case, and a grounded,
       // bounded paraphrase for one that is. Refuse to publish a full page or
       // an invented summary when the screen is unavailable.
-      const refined =
-        deadline - Date.now() > 15_000
-          ? await refineSourceTextWithAi(
-              {
-                text,
-                sourceUrl: page.finalUrl,
-                sourceTitle: title,
-              },
-              { timeoutMs: 15_000, mode: 'refine', rejectInvalidDigest: true }
-            )
-          : null;
-      if (!refined) {
-        // Do not publish an unscreened page. Spend one bounded attempt; at the
-        // ceiling the candidate stays pending for human review instead of
-        // consuming every future run.
-        let retryExhausted = false;
+      // Not enough of the run left to wait for a screen. That is our clock,
+      // not the provider's, and the note has to say so.
+      const hasTimeForScreen = deadline - Date.now() > 15_000;
+      const outcome = hasTimeForScreen
+        ? await refineSourceTextWithAiOutcome(
+            {
+              text,
+              sourceUrl: page.finalUrl,
+              sourceTitle: title,
+            },
+            { timeoutMs: 15_000, mode: 'refine', rejectInvalidDigest: true }
+          )
+        : ({ kind: 'no-answer', status: null } as const);
+
+      if (outcome.kind === 'no-answer') {
+        // The screen never answered: non-2xx, a timeout, no response at all, or
+        // the run ran out of time. That is our side of the boundary, so it does
+        // not spend the candidate's budget — a provider outage used to exhaust
+        // the whole queue this way. `iceScreenFailureAction` is the shared rule
+        // the edge scan uses too.
+        if (iceScreenFailureAction(outcome.status) === 'reject-page') {
+          const reason = `auto: AI screen refused the page (HTTP ${outcome.status})`;
+          await recordDecision(store, discovery, null, 'rejected', reason);
+          rejected += 1;
+          outcomes.push({
+            id: discovery.id,
+            status: 'rejected',
+            reason: `AI screen refused the page (HTTP ${outcome.status})`,
+          });
+          continue;
+        }
+        const reason = !hasTimeForScreen
+          ? 'intake ran out of time before the AI screen; no attempt spent'
+          : outcome.status === null
+            ? 'AI screen did not answer; no attempt spent'
+            : `AI screen unavailable (HTTP ${outcome.status}); no attempt spent`;
         try {
-          const attempt = await recordIceCrawlDiscoveryAttempt(
-            store,
-            discovery.id,
-            'auto retry: AI screen budget unavailable'
-          );
-          retryExhausted = attempt.outcome === 'exhausted';
+          // Move it behind the others instead of charging it: the next run
+          // starts with candidates it has not already tried.
+          await rotateIceCrawlDiscovery(store, discovery.id, `auto retry: ${reason}`);
         } catch {
-          // A failed attempt write must not stop the batch; leave it retryable.
+          // A failed rotation must not stop the batch; the row stays selectable.
         }
-        if (retryExhausted) {
-          exhausted += 1;
-          outcomes.push({
-            id: discovery.id,
-            status: 'exhausted',
-            reason: 'retry limit reached; candidate left pending for human review',
-          });
-        } else {
-          retried += 1;
-          outcomes.push({
-            id: discovery.id,
-            status: 'retry',
-            reason: 'AI screen did not complete; candidate left pending',
-          });
-        }
+        retried += 1;
+        outcomes.push({ id: discovery.id, status: 'retry', reason });
         continue;
       }
+
+      if (outcome.kind === 'unusable-answer') {
+        // The provider answered; the answer did not fit this page. Chargeable,
+        // and bounded by the same ceiling as any other candidate failure — at
+        // the ceiling the row becomes `exhausted` with this reason on it.
+        const attempt = await chargeDiscoveryAttempt(
+          store,
+          discovery,
+          'auto retry: AI screen returned an unusable refinement'
+        );
+        if (attempt.status === 'exhausted') exhausted += 1;
+        else retried += 1;
+        outcomes.push({ id: discovery.id, status: attempt.status, reason: attempt.reason });
+        continue;
+      }
+
+      const refined = outcome;
       if (!refined.isReport) {
         await recordDecision(
           store,
@@ -400,12 +451,8 @@ export async function processPendingDiscoveries(
         if (permanent) {
           await recordDecision(store, discovery, null, 'rejected', `auto: ${message}`);
         } else {
-          const attempt = await recordIceCrawlDiscoveryAttempt(
-            store,
-            discovery.id,
-            `auto retry: ${message}`
-          );
-          attemptOutcome = attempt.outcome;
+          const attempt = await chargeDiscoveryAttempt(store, discovery, `auto retry: ${message}`);
+          attemptOutcome = attempt.status;
         }
       } catch {
         // A failed review write must not stop the rest of the batch.

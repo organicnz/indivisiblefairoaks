@@ -403,7 +403,7 @@ export async function listIceCrawlSources(store: IceCrawlStore) {
 
 export async function listIceCrawlDiscoveries(
   store: IceCrawlStore,
-  status: IceCrawlDiscoveryStatus = 'pending',
+  status: IceCrawlDiscoveryStatus | IceCrawlDiscoveryStatus[] = 'pending',
   limit = 30,
   options: { offset?: number; order?: IceCrawlDiscoveryOrder } = {}
 ) {
@@ -412,7 +412,10 @@ export async function listIceCrawlDiscoveries(
   let query = store
     .from('ice_crawl_discoveries')
     .select('*')
-    .eq('status', status)
+    // The review queue is every candidate a human can still act on: retryable
+    // ones and those the automatic budget gave up on. Listing only `pending`
+    // is what made an exhausted row impossible to report.
+    .in('status', Array.isArray(status) ? status : [status])
     // A collapsed duplicate stays pending for audit, but the review queue is
     // the canonical row only. Otherwise one story consumes several review slots.
     .is('duplicate_of', null);
@@ -433,7 +436,9 @@ export async function countReviewableIceCrawlDiscoveries(store: IceCrawlStore) {
   const { count, error } = await store
     .from('ice_crawl_discoveries')
     .select('id', { count: 'exact', head: true })
-    .eq('status', 'pending')
+    // Matches `listIceCrawlDiscoveries`'s default queue: both statuses a human
+    // can still approve or reject.
+    .in('status', ['pending', 'exhausted'])
     .is('duplicate_of', null);
   if (error) throw new Error(`crawl reviewable discovery count failed: ${error.message}`);
   return count ?? 0;
@@ -510,8 +515,11 @@ export async function countPendingIceCrawlDiscoveries(store: IceCrawlStore) {
   const { count, error } = await store
     .from('ice_crawl_discoveries')
     .select('id', { count: 'exact', head: true })
-    .eq('status', 'pending')
-    .lt('attempt_count', ICE_DISCOVERY_MAX_ATTEMPTS);
+    // Deliberately not filtered by `attempt_count`. The schema forbids a
+    // pending row at the ceiling, so this is exactly `ice_scan_health`'s
+    // `pending_discoveries`; if the invariant is ever broken the row is counted
+    // here rather than silently dropped from the number operators read.
+    .eq('status', 'pending');
   if (error) throw new Error(`crawl pending discovery count failed: ${error.message}`);
   return count ?? 0;
 }
@@ -520,9 +528,8 @@ export async function countExhaustedIceCrawlDiscoveries(store: IceCrawlStore) {
   const { count, error } = await store
     .from('ice_crawl_discoveries')
     .select('id', { count: 'exact', head: true })
-    .eq('status', 'pending')
-    .is('duplicate_of', null)
-    .gte('attempt_count', ICE_DISCOVERY_MAX_ATTEMPTS);
+    .eq('status', 'exhausted')
+    .is('duplicate_of', null);
   if (error) throw new Error(`crawl exhausted discovery count failed: ${error.message}`);
   return count ?? 0;
 }
@@ -534,9 +541,14 @@ export type IceCrawlDiscoveryAttempt = {
 
 /**
  * Spend one transient-fetch attempt. The SQL function owns the ceiling so the
- * Next intake and the edge scan cannot disagree. The row stays `pending`: the
- * automatic retry budget is spent, but the candidate remains available for a
- * human approve/reject decision.
+ * Next intake and the edge scan cannot disagree, and it owns the transition
+ * too: at the ceiling the row becomes `exhausted`, which keeps it in the review
+ * queue with its last failure reason instead of parking it in `pending` where
+ * no queue would select it again.
+ *
+ * Call this for a failure the candidate can fix by being fetched again. A fault
+ * on our side of the boundary must rotate instead — see
+ * `rotateIceCrawlDiscovery`.
  */
 export async function recordIceCrawlDiscoveryAttempt(
   store: IceCrawlStore,
@@ -550,9 +562,21 @@ export async function recordIceCrawlDiscoveryAttempt(
   });
   if (!error) {
     const row = Array.isArray(data) ? data[0] : data;
-    const attemptCount = Number(row?.attempt_count ?? 0);
+    if (!row) {
+      // The function found no `pending` row: somebody already decided it, or it
+      // is already exhausted. Nothing was spent, and reporting `retry` here
+      // would claim a candidate is retryable when no queue will select it — the
+      // exact shape this state machine exists to forbid.
+      return { outcome: 'exhausted', attemptCount: 0 };
+    }
+    const attemptCount = Number(row.attempt_count ?? 0);
     return {
-      outcome: attemptCount >= ICE_DISCOVERY_MAX_ATTEMPTS ? 'exhausted' : 'retry',
+      // The function decides, so the edge scan and this path cannot disagree
+      // about which attempt was the last one.
+      outcome:
+        row.status === 'exhausted' || attemptCount >= ICE_DISCOVERY_MAX_ATTEMPTS
+          ? 'exhausted'
+          : 'retry',
       attemptCount,
     };
   }
@@ -570,6 +594,29 @@ export async function recordIceCrawlDiscoveryAttempt(
     .eq('status', 'pending');
   if (fallback.error) throw new Error(`crawl discovery attempt failed: ${fallback.error.message}`);
   return { outcome: 'retry', attemptCount: 0 };
+}
+
+/**
+ * Move a candidate behind the others without spending its budget.
+ *
+ * The intake calls this when the failure was ours, not the page's: the screen
+ * never answered, or the run ran out of time. Setting `last_attempt_at` is what
+ * the queue orders by, so the next run starts with candidates it has not already
+ * tried. It is not a retry credit — the ceiling still applies to every genuine
+ * candidate failure — and it is not a decision, so `reviewed_at` stays null and
+ * the note says why nothing was decided.
+ */
+export async function rotateIceCrawlDiscovery(store: IceCrawlStore, id: string, note: string) {
+  const { error } = await store
+    .from('ice_crawl_discoveries')
+    .update({
+      review_note: note.slice(0, 500),
+      reviewed_at: null,
+      last_attempt_at: new Date().toISOString(),
+    })
+    .eq('id', id)
+    .eq('status', 'pending');
+  if (error) throw new Error(`crawl discovery rotation failed: ${error.message}`);
 }
 
 export async function getOrCreateDiscoverySource(store: IceCrawlStore): Promise<IceCrawlSource> {
@@ -827,7 +874,9 @@ export async function reviewIceCrawlDiscovery(
     .from('ice_crawl_discoveries')
     .update(row)
     .eq('id', id)
-    .eq('status', 'pending')
+    // Exhausted rows are still open for a human decision; that is the whole
+    // point of the state. Only a row somebody already decided is locked.
+    .in('status', ['pending', 'exhausted'])
     .select('*')
     .maybeSingle();
   if (error) throw new Error(`crawl discovery review failed: ${error.message}`);

@@ -36,6 +36,7 @@
  * secret is ever printed.
  */
 import {
+  buildExhaustedDiscoveryAlert,
   buildStaleCrawlAlerts,
   crawlDispatchMissing,
   DISCOVERY_WINDOW_MINUTES,
@@ -109,6 +110,21 @@ async function rest(path, init = {}) {
   } catch {
     throw new Error(`${path}: invalid JSON response`);
   }
+}
+
+/**
+ * Count rows without transferring them. PostgREST returns the total in
+ * `content-range` when asked, which is how this watchdog reports a table it
+ * does not otherwise read.
+ */
+async function countRows(path) {
+  const response = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
+    method: 'HEAD',
+    headers: { ...headers, Prefer: 'count=exact', Range: '0-0' },
+  });
+  if (!response.ok) return null;
+  const total = Number(response.headers.get('content-range')?.split('/')[1]);
+  return Number.isFinite(total) ? total : null;
 }
 
 function ageMinutes(value) {
@@ -236,6 +252,17 @@ if (!edgeReadFailed && !health) {
   failures.push('ice_scan_health returned no row (migration missing?)');
 }
 
+// Candidates whose automatic retry budget is spent. They are not failures — the
+// state is reachable by design — but they must be reported: before the
+// `exhausted` status existed these rows were still `pending` and simply vanished
+// from this accounting while remaining in the view's pending count.
+let exhaustedDiscoveries = null;
+try {
+  exhaustedDiscoveries = await countRows('ice_crawl_discoveries?select=id&status=eq.exhausted');
+} catch {
+  // The count is diagnostics; an unreadable table must not mask the real gates.
+}
+
 const crawlEvaluation = crawlHealth
   ? evaluateIceCrawlHealth(crawlHealth, Date.now(), {
       sourceCrawlMinutes: crawlAgeMin,
@@ -268,8 +295,12 @@ if (!crawlHealth) {
   }
 }
 
-if (crawlEvaluation && !skipAlerts) {
-  const wanted = buildStaleCrawlAlerts(crawlEvaluation);
+if (!skipAlerts) {
+  // Stale schedules need an evaluation; the exhausted backlog does not, and it
+  // must still be recorded when crawl health itself is unreadable.
+  const wanted = crawlEvaluation ? buildStaleCrawlAlerts(crawlEvaluation) : [];
+  const exhaustedAlert = buildExhaustedDiscoveryAlert(exhaustedDiscoveries);
+  if (exhaustedAlert) wanted.push(exhaustedAlert);
   const nowIso = new Date().toISOString();
   try {
     for (const alert of wanted) {
@@ -286,11 +317,13 @@ if (crawlEvaluation && !skipAlerts) {
     }
 
     const active = new Set(wanted.map((alert) => alert.fingerprint));
-    for (const fingerprint of [
-      'stale-source-crawl',
-      'crawl-dispatch-failed',
-      'stale-discovery',
-    ]) {
+    // Resolve only what this run was able to evaluate: an unreadable crawl
+    // health must not clear the stale-schedule alerts it never checked.
+    const resolvable = crawlEvaluation
+      ? ['stale-source-crawl', 'crawl-dispatch-failed', 'stale-discovery']
+      : [];
+    resolvable.push('ice-discoveries-exhausted');
+    for (const fingerprint of resolvable) {
       if (active.has(fingerprint)) continue;
       await rest(
         `ice_operational_alerts?fingerprint=eq.${fingerprint}&resolved_at=is.null`,
@@ -334,6 +367,11 @@ if (!edgeReadFailed) {
     }
   }
 
+  if ((exhaustedDiscoveries ?? 0) > 0) {
+    warnings.push(
+      `${exhaustedDiscoveries} discoveries are exhausted: automatic retry budget spent, kept in the review queue with their last failure reason`
+    );
+  }
   if (!installOnly && (health?.pending_discoveries ?? 0) > 0) {
     if (lastIntakeAge === null || lastIntakeAge > intakeAgeMin) {
       failures.push(
@@ -380,6 +418,7 @@ if (jsonOutput) {
         health,
         cron,
         runs,
+        exhaustedDiscoveries,
         trigger: triggerResult,
         triggerFailure,
         crawl: {
@@ -425,6 +464,7 @@ if (jsonOutput) {
   console.log(`  discovery runs       : ${formatAgeMinutes(lastDiscoveryAge)}`);
   console.log(`  intake               : ${formatAgeMinutes(lastIntakeAge)}`);
   console.log(`  pending discoveries : ${health?.pending_discoveries ?? '?'}`);
+  console.log(`  exhausted candidates: ${exhaustedDiscoveries ?? '?'}`);
   console.log(`  unconfirmed reports : ${health?.unconfirmed_reports ?? '?'}`);
   console.log(
     `  evidence images     : ${health?.evidence_images ?? '?'} (last ${formatAgeMinutes(

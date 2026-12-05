@@ -245,7 +245,7 @@ export function IceCrawlDiscovery({
                 Nationwide discovery
               </h2>
               <span className="border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-primary-ink dark:text-primary-on-dark">
-                {total} pending
+                {total} in queue
               </span>
               {exhaustedTotal > 0 ? (
                 <span className="inline-flex items-center gap-1 border border-accent/45 bg-accent/10 px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-accent">

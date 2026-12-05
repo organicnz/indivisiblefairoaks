@@ -511,3 +511,25 @@ export function buildStaleCrawlAlerts(
 
   return alerts;
 }
+
+/**
+ * Candidates whose automatic retry budget is spent.
+ *
+ * A warning rather than a failure: the state is reachable by design, and a hard
+ * gate here would block every deploy for as long as the backlog holds one. But
+ * it is a durable alert row, not a printed number. Before `exhausted` existed
+ * these rows were still `pending` — invisible to every queue and every count an
+ * operator read — and a provider outage added more on every run.
+ */
+export function buildExhaustedDiscoveryAlert(
+  count: number | null
+): IceCrawlOperationalAlert | null {
+  if (count === null || count <= 0) return null;
+  return {
+    fingerprint: 'ice-discoveries-exhausted',
+    kind: 'ice-discoveries-exhausted',
+    severity: 'warning',
+    message: `${count} ICE discovery candidate(s) have spent their automatic retry budget; they stay in the review queue with their last failure reason until a human decides them.`,
+    details: { count },
+  };
+}

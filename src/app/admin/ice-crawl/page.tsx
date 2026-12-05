@@ -78,7 +78,9 @@ export default async function AdminIceCrawlPage({
     }
     try {
       const [rows, total] = await Promise.all([
-        listIceCrawlDiscoveries(crawlerStore, 'pending', DISCOVERY_PAGE_SIZE, {
+        // Exhausted candidates stay in the queue: the automatic budget gave up,
+        // a human has not, and the row is still the only record of the story.
+        listIceCrawlDiscoveries(crawlerStore, ['pending', 'exhausted'], DISCOVERY_PAGE_SIZE, {
           offset: (page - 1) * DISCOVERY_PAGE_SIZE,
           order: sort,
         }),
