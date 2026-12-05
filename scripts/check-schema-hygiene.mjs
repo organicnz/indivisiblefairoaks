@@ -17,7 +17,8 @@
  * why they went unchecked between audits. A property worth checking twice is
  * worth a command.
  *
- * ## What it checks — seven invariants, all from `pg_catalog`, and two measurements
+ * ## What it checks — seven invariants, from `pg_catalog` and the `cron` schema,
+ * and two measurements
  *
  *   1. **Every table has RLS enabled.** A table created outside the migration
  *      flow — by a dashboard, a restore, an ad-hoc session — is invisible to
@@ -77,12 +78,15 @@
  *      hourly or daily job reports `0/15m` between runs and the same `0/15m`
  *      after it dies. Comparing each job's last *successful* run with the
  *      interval its own schedule promises holds at every cadence inside the
- *      seven days of history the retention job keeps, and it is the only check
- *      here that fails when a schedule silently stops. Two states are reported
- *      rather than judged, because the evidence cannot decide them: a schedule
- *      whose window is longer than that history, and a job with no retained run
- *      at all — `cron.job` has no installation timestamp, so "installed a
- *      minute ago", "pruned before it could fail" and "recreated" are one row.
+ *      seven days of history the retention job keeps, and a job the migrations
+ *      install but `cron.job` no longer has is a finding — reading only the rows
+ *      that exist would report clean over a schedule a restore removed. Two
+ *      states are reported rather than judged, because the evidence cannot
+ *      decide them: a schedule whose window is longer than that history, and a
+ *      job with no retained run at all — `cron.job` has no installation
+ *      timestamp, so "installed a minute ago", "pruned before it could fail" and
+ *      "recreated" are one row. A first run still in progress is reported too,
+ *      not failed: the row exists before it succeeds.
  *
  * ## What this deliberately does NOT check — read before trusting a green
  *
@@ -412,6 +416,27 @@ export function cronPeriodMinutes(schedule) {
 const RETAINED_CRON_HISTORY_MS = 7 * 24 * 60 * 60_000;
 
 /**
+ * The schedules this repository's migrations install.
+ *
+ * `cron.job` can only answer "what exists"; a restore or a dashboard edit that
+ * drops a job leaves nothing to read, and a check that only classifies the rows
+ * it finds reports clean over the gap. The expected set is what makes absence
+ * visible.
+ *
+ * Kept to the jobs the migrations own. The five ICE pipeline jobs are installed
+ * by the watchdog and checked there — it fails on a missing, inactive or
+ * failing one — so listing them here would give one absence two owners.
+ * `prune-ice-operational-logs` is left to its own check for the same reason, and
+ * that check is stronger than presence: it reads the effect.
+ */
+const MIGRATION_CRON_JOBS = [
+  'deliver-admin-audit-outbox',
+  'prune-error-reports',
+  'prune-search-rate-limit',
+  'sync-mobilize-events',
+];
+
+/**
  * What one job's retained history supports saying.
  *
  * One classifier, because the finding and the report must never disagree about
@@ -472,6 +497,12 @@ export function classifyCronJob(row, now = Date.now()) {
     return unreadable('last success', row.last_success);
   }
   if (!lastSuccess.present) {
+    // pg_cron writes a `running` row when a job starts. A slow first run is not
+    // a failure — the retention check exempts the same state for the same
+    // reason — so it is reported as unjudged until it finishes.
+    if (String(row.last_status ?? '') === 'running') {
+      return { state: 'first-run', name, lastSuccess: null };
+    }
     return {
       state: 'never-succeeded',
       name,
@@ -539,7 +570,9 @@ function parseRunTime(value) {
 export function unjudgedCronJobs(rows, now = Date.now()) {
   return rows
     .map((row) => classifyCronJob(row, now))
-    .filter((job) => ['never-ran', 'not-judged', 'unreadable-schedule'].includes(job.state))
+    .filter((job) =>
+      ['never-ran', 'not-judged', 'unreadable-schedule', 'first-run'].includes(job.state)
+    )
     .map((job) => job.name)
     .sort();
 }
@@ -574,6 +607,25 @@ export function stalledCronJobs(rows, now = Date.now()) {
     .map((row) => classifyCronJob(row, now))
     .filter((job) => FAILING_CRON_STATES.has(job.state))
     .map((job) => job.message);
+}
+
+/**
+ * The schedules the migrations install that `cron.job` no longer has.
+ *
+ * Separate from liveness because it answers a different question — presence,
+ * not freshness — and because a row cannot report its own absence: this is the
+ * only part of the check that reads the expected set rather than the run log.
+ *
+ * @param {Record<string, unknown>[]} rows
+ * @returns {string[]}
+ */
+export function missingCronJobs(rows) {
+  const present = new Set(rows.map((row) => String(row.jobname ?? '')));
+  return MIGRATION_CRON_JOBS.filter((name) => !present.has(name)).map(
+    (name) =>
+      `cron job ${name} is not scheduled at all — a restore or a dashboard edit can drop it ` +
+      'without any migration changing'
+  );
 }
 
 /**
@@ -612,6 +664,12 @@ export function describeCronLiveness(rows, now = Date.now()) {
       `no run in the retained history (never fired, pruned, or recreated): ${neverRan.join(', ')}`
     );
   }
+
+  const firstRun = jobs
+    .filter((job) => job.state === 'first-run')
+    .map((job) => job.name)
+    .sort();
+  if (firstRun.length > 0) parts.push(`first run still in progress: ${firstRun.join(', ')}`);
 
   const notJudged = jobs
     .filter((job) => job.state === 'not-judged')
@@ -969,7 +1027,7 @@ const CHECKS = [
       LEFT JOIN cron.job_run_details d ON d.jobid = j.jobid
       GROUP BY 1, 2, 3
       ORDER BY 1;`,
-    decide: stalledCronJobs,
+    decide: (rows) => [...missingCronJobs(rows), ...stalledCronJobs(rows)],
     // Printed even when this check (or another) is red: the jobs it cannot
     // judge — never run, unreadable schedule, outside the retained history —
     // must not disappear behind somebody else's finding.
@@ -1134,7 +1192,7 @@ export async function main(env = Bun.env) {
   // the check's own notice, or the summary claims more than the run earned.
   const partially =
     unjudged.length > 0
-      ? ` ${unjudged.length} schedule(s) were not judged (see the notice above).`
+      ? ` ${unjudged.length} row(s) were not judged (see the notice above).`
       : '';
 
   if (findings.length > 0) {

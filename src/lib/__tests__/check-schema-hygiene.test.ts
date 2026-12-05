@@ -8,6 +8,7 @@ import {
   findHotStatements,
   findRedundantIndexes,
   findUngovernedGrants,
+  missingCronJobs,
   retentionFindings,
   stalledCronJobs,
   summarizeCronRuns,
@@ -64,7 +65,22 @@ function captureOutput() {
  * break the moment someone added an invariant — which is the change most likely
  * to happen.
  */
+/** One `cron.job` row as the liveness query returns it, healthy unless overridden. */
+function cronRow(jobname: string, over: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  return {
+    jobname,
+    schedule: '*/5 * * * *',
+    active: true,
+    last_run: now,
+    last_success: now,
+    last_status: 'succeeded',
+    ...over,
+  };
+}
+
 function stubApi(rowsByFragment: Record<string, unknown[]>, bootOk = true) {
+  const now = new Date().toISOString();
   const withDefaults: Record<string, unknown[]> = {
     // The retention job exists on a healthy project. A test that wants it missing
     // passes an empty array for this fragment explicitly.
@@ -72,9 +88,18 @@ function stubApi(rowsByFragment: Record<string, unknown[]>, bootOk = true) {
       {
         active: true,
         last_status: 'succeeded',
-        last_start: new Date().toISOString(),
-        oldest_run: new Date().toISOString(),
+        last_start: now,
+        oldest_run: now,
       },
+    ],
+    // The four jobs the migrations install exist on a healthy project, so the
+    // liveness invariant does not report them missing in every unrelated test.
+    // A test that wants one absent overrides this fragment explicitly.
+    'FILTER (WHERE d.status': [
+      cronRow('deliver-admin-audit-outbox'),
+      cronRow('prune-error-reports', { schedule: '23 4 * * *' }),
+      cronRow('prune-search-rate-limit', { schedule: '0 4 * * *' }),
+      cronRow('sync-mobilize-events', { schedule: '*/30 * * * *' }),
     ],
     ...rowsByFragment,
   };
@@ -505,6 +530,17 @@ describe('check-schema-hygiene: disk IO', () => {
                 { jobname: 'prune-ice-operational-logs', schedule: '23 4 * * *', active: true },
               ]),
           };
+        if (query.includes('FILTER (WHERE d.status'))
+          return {
+            ok: true,
+            text: async () =>
+              JSON.stringify([
+                cronRow('deliver-admin-audit-outbox'),
+                cronRow('prune-error-reports', { schedule: '23 4 * * *' }),
+                cronRow('prune-search-rate-limit', { schedule: '0 4 * * *' }),
+                cronRow('sync-mobilize-events', { schedule: '*/30 * * * *' }),
+              ]),
+          };
         return { ok: true, text: async () => '[]' };
       })
     );
@@ -724,30 +760,23 @@ describe('schema-hygiene: the schedule liveness invariant', () => {
     // The invariant is clean, but one schedule has no retained run. A line that
     // said only `7 of 7` would claim a validation this run did not perform.
     stubApi({
-      'LEFT JOIN cron.job_run_details': [
-        {
-          jobname: 'deliver-admin-audit-outbox',
-          schedule: '*/5 * * * *',
-          active: true,
-          last_run: new Date().toISOString(),
-          last_success: new Date().toISOString(),
-          last_status: 'succeeded',
-        },
-        {
-          jobname: 'prune-ice-operational-logs',
+      'FILTER (WHERE d.status': [
+        cronRow('deliver-admin-audit-outbox'),
+        cronRow('prune-error-reports', {
           schedule: '23 4 * * *',
-          active: true,
           last_run: null,
           last_success: null,
           last_status: null,
-        },
+        }),
+        cronRow('prune-search-rate-limit', { schedule: '0 4 * * *' }),
+        cronRow('sync-mobilize-events', { schedule: '*/30 * * * *' }),
       ],
     });
     const out = captureOutput();
 
     const exit = await checkSchemaHygiene(env());
 
-    expect(out.all()).toMatch(/1 schedule\(s\) were not judged/);
+    expect(out.all()).toMatch(/1 row\(s\) were not judged/);
     out.restore();
     expect(exit).toBe(0);
   });
@@ -766,6 +795,15 @@ describe('schema-hygiene: the schedule liveness invariant', () => {
     expect(stalledCronJobs([weekly], now)).toEqual([]);
     expect(describeCronLiveness([weekly], now)).toContain('not judged');
     expect(classifyCronJob(weekly, now).state).toBe('not-judged');
+  });
+
+  it('names the installed schedules that are missing entirely', () => {
+    const rows = [cronRow('deliver-admin-audit-outbox'), cronRow('prune-error-reports')];
+
+    expect(missingCronJobs(rows)).toEqual([
+      expect.stringContaining('prune-search-rate-limit is not scheduled at all'),
+      expect.stringContaining('sync-mobilize-events is not scheduled at all'),
+    ]);
   });
 
   it('names the jobs it could not judge', () => {
@@ -789,21 +827,35 @@ describe('schema-hygiene: the schedule liveness invariant', () => {
     expect(describeCronLiveness([], now)).toBe('no cron jobs were reported');
   });
 
+  it('fails a schedule the migrations install that is gone from cron.job', async () => {
+    // A restore or a dashboard edit can drop a job without a migration
+    // changing. Reading only the rows that exist would print clean over it.
+    stubApi({ 'FILTER (WHERE d.status': [] });
+    const out = captureOutput();
+
+    const exit = await checkSchemaHygiene(env());
+
+    const said = out.all();
+    expect(said).toMatch(/prune-error-reports is not scheduled at all/);
+    expect(said).toMatch(/sync-mobilize-events is not scheduled at all/);
+    out.restore();
+    expect(exit).toBe(1);
+  });
+
   it('is wired through the runner, not only to its helpers', async () => {
     // A daily job whose last success is three days old: the case the
     // fifteen-minute window cannot see, driven through the same path the
     // scheduled run uses, so the query fragment, `decide`, `reportAlways` and
     // the seven-invariant count are all exercised together.
     stubApi({
-      'LEFT JOIN cron.job_run_details': [
-        {
-          jobname: 'prune-error-reports',
+      'FILTER (WHERE d.status': [
+        cronRow('deliver-admin-audit-outbox'),
+        cronRow('prune-error-reports', {
           schedule: '23 4 * * *',
-          active: true,
-          last_run: new Date().toISOString(),
           last_success: new Date(Date.now() - 3 * 24 * 3_600_000).toISOString(),
-          last_status: 'succeeded',
-        },
+        }),
+        cronRow('prune-search-rate-limit', { schedule: '0 4 * * *' }),
+        cronRow('sync-mobilize-events', { schedule: '*/30 * * * *' }),
       ],
     });
     const out = captureOutput();
