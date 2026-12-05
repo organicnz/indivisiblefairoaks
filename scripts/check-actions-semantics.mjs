@@ -31,9 +31,11 @@
  * cached executable is never trusted: one that merely printed the right
  * version would otherwise let the gate report a clean lint it never ran.
  *
- * A repository `actionlint.yaml` could ignore findings for every workflow at
- * once, so the gate refuses to run when one exists. Suppressions belong in the
- * reviewed workflow diff, not in a config file the diff never mentions.
+ * actionlint has no inline suppression: its only suppression mechanism is a
+ * config file, which can ignore findings across every workflow without ever
+ * appearing in the workflow diff. The gate therefore refuses a config. That
+ * also means a literal custom self-hosted runner label needs an expression, as
+ * `runner-health.yml` uses, rather than a labels list in a config.
  *
  * Usage:
  *   bun scripts/check-actions-semantics.mjs
@@ -57,19 +59,19 @@ const DOWNLOAD_ATTEMPTS = 3;
  */
 const ASSETS = {
   'darwin-arm64': {
-    asset: 'actionlint_1.7.12_darwin_arm64.tar.gz',
+    suffix: 'darwin_arm64',
     sha256: 'aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f',
   },
   'darwin-x64': {
-    asset: 'actionlint_1.7.12_darwin_amd64.tar.gz',
+    suffix: 'darwin_amd64',
     sha256: '5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644',
   },
   'linux-arm64': {
-    asset: 'actionlint_1.7.12_linux_arm64.tar.gz',
+    suffix: 'linux_arm64',
     sha256: '325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6',
   },
   'linux-x64': {
-    asset: 'actionlint_1.7.12_linux_amd64.tar.gz',
+    suffix: 'linux_amd64',
     sha256: '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8',
   },
 };
@@ -84,10 +86,13 @@ if (!release) {
   process.exit(1);
 }
 
+const asset = `actionlint_${ACTIONLINT_VERSION}_${release.suffix}.tar.gz`;
 const repoRoot = join(import.meta.dir, '..');
 const tarballDir = join(tmpdir(), 'actionlint', ACTIONLINT_VERSION);
-const tarballPath = join(tarballDir, release.asset);
-const requestedDir = process.argv[2];
+const tarballPath = join(tarballDir, asset);
+const args = process.argv.slice(2);
+const selfTest = args.includes('--self-test');
+const requestedDir = args.find((arg) => !arg.startsWith('--'));
 const workflowDir = requestedDir
   ? resolve(repoRoot, requestedDir)
   : join(repoRoot, '.github/workflows');
@@ -101,11 +106,12 @@ const CONFIG_PATHS = [
 ];
 
 /**
- * A config can ignore findings across every workflow at once, and a file that
- * exists while the gate ignores it is a trap for the next reader. Refuse it
- * outright; a deliberate finding is suppressed inline in the workflow.
+ * actionlint has no inline suppression, so a config is its only way to hide a
+ * finding — across every workflow at once, without ever appearing in the
+ * workflow diff. Refuse it; fix the workflow, or extend this gate in a
+ * reviewed change if a custom self-hosted label genuinely needs declaring.
  */
-function assertInlineOnly() {
+function assertNoConfig() {
   const found = CONFIG_PATHS.filter((path) => existsSync(join(repoRoot, path)));
   if (found.length > 0) {
     throw new Error(
@@ -122,12 +128,12 @@ async function sha256(path) {
 }
 
 async function download() {
-  const url = `${RELEASE_BASE}/${release.asset}`;
+  const url = `${RELEASE_BASE}/${asset}`;
   for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
     const partial = `${tarballPath}.part`;
     try {
       console.log(
-        `↓  actionlint ${ACTIONLINT_VERSION} (${release.asset}, attempt ${attempt}/${DOWNLOAD_ATTEMPTS})`
+        `↓  actionlint ${ACTIONLINT_VERSION} (${asset}, attempt ${attempt}/${DOWNLOAD_ATTEMPTS})`
       );
       const response = await fetch(url, {
         redirect: 'follow',
@@ -178,7 +184,7 @@ function extract(runRoot) {
   }
   const binary = join(runRoot, 'actionlint');
   if (!existsSync(binary)) {
-    throw new Error(`The ${release.asset} archive did not contain an actionlint binary.`);
+    throw new Error(`The ${asset} archive did not contain an actionlint binary.`);
   }
   chmodSync(binary, 0o755);
 
@@ -210,18 +216,20 @@ async function workflowPaths() {
 }
 
 try {
-  assertInlineOnly();
+  assertNoConfig();
 } catch (error) {
   console.error(`✖  ${error instanceof Error ? error.message : error}`);
   process.exit(1);
 }
 
-let paths;
-try {
-  paths = await workflowPaths();
-} catch (error) {
-  console.error(`✖  ${error instanceof Error ? error.message : error}`);
-  process.exit(1);
+let paths = [];
+if (!selfTest) {
+  try {
+    paths = await workflowPaths();
+  } catch (error) {
+    console.error(`✖  ${error instanceof Error ? error.message : error}`);
+    process.exit(1);
+  }
 }
 
 let runRoot;
@@ -238,33 +246,68 @@ try {
   process.exit(1);
 }
 
-let result;
+let exitCode = 1;
 try {
-  result = Bun.spawnSync({
-    cmd: [binary, '-no-color', '-shellcheck=', ...paths],
-    cwd: repoRoot,
-    stdout: 'inherit',
-    stderr: 'inherit',
-  });
+  if (selfTest) {
+    /*
+     * The clean run proves the gate accepts this tree; this proves it can still
+     * reject one. Without a known-bad fixture, a regression that made the
+     * script exit 0 unconditionally would leave every real workflow green and
+     * the self-test would not notice.
+     */
+    const fixture = 'scripts/__tests__/fixtures/actionlint/invalid-workflow.yml';
+    const bad = Bun.spawnSync({
+      cmd: [binary, '-no-color', '-shellcheck=', fixture],
+      cwd: repoRoot,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const output = `${bad.stdout}${bad.stderr}`;
+    const expected = ['[job-needs]', '[runner-label]', '[expression]'];
+    const missing = expected.filter((code) => !output.includes(code));
+    if (bad.exitCode !== 1) {
+      console.error(
+        `✖  Self-test expected actionlint to exit 1 on ${fixture}, but it exited ${bad.exitCode}.`
+      );
+      if (output.trim()) console.error(output.trim());
+    } else if (missing.length > 0) {
+      console.error(
+        `✖  Self-test expected ${missing.join(', ')} from ${fixture}; output was:\n${output.trim()}`
+      );
+    } else {
+      console.log(
+        '✔  Workflow semantics self-test: actionlint rejected the known-bad ' +
+          'fixture (job-needs, runner-label, expression).'
+      );
+      exitCode = 0;
+    }
+  } else {
+    const result = Bun.spawnSync({
+      cmd: [binary, '-no-color', '-shellcheck=', ...paths],
+      cwd: repoRoot,
+      stdout: 'inherit',
+      stderr: 'inherit',
+    });
+    exitCode = result.exitCode ?? 1;
+    if (exitCode === 1) {
+      console.error(
+        '\n✖  actionlint found semantic errors in .github/workflows. Fix them; a\n' +
+          '   workflow that cannot resolve its jobs, steps or labels will only fail\n' +
+          '   when GitHub runs it.'
+      );
+    } else if (exitCode === 0) {
+      console.log(
+        `✔  Workflow semantics: actionlint ${ACTIONLINT_VERSION} clean ` +
+          `(${paths.length} workflows, ${platform}).`
+      );
+    } else {
+      console.error(`✖  actionlint exited ${exitCode} without producing a verdict.`);
+    }
+  }
 } finally {
   // The binary is disposable. Leave nothing executable behind that a later run
   // could be tricked into trusting.
   rmSync(runRoot, { recursive: true, force: true });
 }
 
-if (result.exitCode === 1) {
-  console.error(
-    '\n✖  actionlint found semantic errors in .github/workflows. Fix them; a\n' +
-      '   workflow that cannot resolve its jobs, steps or labels will only fail\n' +
-      '   when GitHub runs it.'
-  );
-} else if (result.exitCode === 0) {
-  console.log(
-    `✔  Workflow semantics: actionlint ${ACTIONLINT_VERSION} clean ` +
-      `(${paths.length} workflows, ${platform}).`
-  );
-} else {
-  console.error(`✖  actionlint exited ${result.exitCode} without producing a verdict.`);
-}
-
-process.exit(result.exitCode ?? 1);
+process.exit(exitCode);

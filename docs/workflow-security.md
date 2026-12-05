@@ -73,13 +73,22 @@ platform archives recorded in the script, a fresh extraction per run, and a
 fetch or digest mismatch that fails rather than skips. It is not a marketplace
 action, so a fork PR runs it without a token.
 
+The gate runs twice in CI: once over the real workflows, and once with
+`--self-test` against a deliberately broken fixture that names a missing job,
+an unknown runner label and an undefined step output. The fixture asserts all
+three findings, so a future change that makes the gate exit 0 unconditionally
+cannot stay green. The fixture lives under `scripts/__tests__/fixtures/`, not
+`.github/workflows/`, so GitHub never treats it as a workflow.
+
 Shellcheck integration is disabled with `-shellcheck=`. zizmor already covers
 the dangerous half of shell bodies (template injection), the remaining
 shellcheck findings on this tree are style-level, and leaving the integration
 on would make the gate's verdict depend on whether the runner image happens to
-ship shellcheck. The gate refuses to run if a repository-level
-`actionlint.yaml` exists: a config file can ignore findings across every
-workflow without ever appearing in the workflow diff.
+ship shellcheck. The gate refuses a repository-level `actionlint.yaml` because
+actionlint has no inline suppression: a config is its only path for hiding a
+finding, and it can hide one across every workflow without appearing in the
+workflow diff. A literal custom self-hosted runner label therefore needs an
+expression, as `runner-health.yml` uses, or a reviewed change to the gate.
 
 ## What the first run found, and what happened to it
 

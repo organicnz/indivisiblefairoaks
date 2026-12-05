@@ -1,0 +1,14 @@
+# Known-bad fixture for `bun scripts/check-actions-semantics.mjs --self-test`.
+# It lives outside `.github/workflows/` so GitHub never runs it.
+name: Deliberately broken
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+  deploy:
+    needs: [buidl]
+    runs-on: ubuntu-bogus
+    steps:
+      - run: echo "${{ steps.missing.outputs.value }}"

@@ -294,6 +294,12 @@ jobs:
       - name: Workflow semantics — actionlint
         run: bun scripts/check-actions-semantics.mjs
 
+      # The clean run above and the rejection below are both required. A gate
+      # that always exits 0 would keep the clean run green forever; the fixture
+      # pins the failure direction.
+      - name: Workflow semantics self-test
+        run: bun scripts/check-actions-semantics.mjs --self-test
+
       # Parsing and SHA-pinning are not the same question as "can this workflow
       # be made to execute text a pull request controls". zizmor answers the
       # second: template injection, dangerous triggers, excessive permissions,
