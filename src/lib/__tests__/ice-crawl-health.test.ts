@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
+  activeProviderCooling,
   applyOperationalAlertPlan,
   buildExhaustedDiscoveryAlert,
   buildStaleCrawlAlerts,
@@ -172,6 +173,31 @@ describe('summarizeIceCrawlTick', () => {
     const tick = summarizeIceCrawlTick(results);
     expect(tick.errors).toHaveLength(20);
     expect(tick.errors[0].length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe('activeProviderCooling', () => {
+  it('drops the synthetic gate and expired rows', () => {
+    const now = Date.now();
+    const future = new Date(now + 60_000).toISOString();
+    const past = new Date(now - 1).toISOString();
+
+    expect(
+      activeProviderCooling(
+        [
+          { provider: 'all', kind: 'quota', until: future, failures: 2 },
+          { provider: 'primary', kind: 'quota', until: future, failures: 2, reason: 'body' },
+          { provider: 'fallback', kind: 'rate-limit', until: past, failures: 1 },
+          { provider: 42 },
+        ],
+        now
+      )
+    ).toEqual([{ provider: 'primary', kind: 'quota', until: future, failures: 2 }]);
+  });
+
+  it('treats a missing or unreadable list as empty', () => {
+    expect(activeProviderCooling(null)).toEqual([]);
+    expect(activeProviderCooling(undefined)).toEqual([]);
   });
 });
 

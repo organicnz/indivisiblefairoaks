@@ -1,6 +1,11 @@
 import { connection, NextResponse } from 'next/server';
 import { env } from '@/lib/env';
-import { evaluateIceCrawlHealth, type IceCrawlHealthRow } from '@/lib/ice-crawl-health';
+import {
+  activeProviderCooling,
+  evaluateIceCrawlHealth,
+  type IceCrawlHealthRow,
+  type ProviderThrottleRow,
+} from '@/lib/ice-crawl-health';
 import { createTtlCache } from '@/lib/ttl-cache';
 
 /**
@@ -41,6 +46,36 @@ async function readCrawlHealth(): Promise<IceCrawlHealthRow | null> {
 const readCrawlHealthCached = createTtlCache(readCrawlHealth, 20_000);
 
 /**
+ * Active per-provider cooldowns, read beside the view. The crawl view reports
+ * the batch gate only: a fallback that keeps serving while the primary is out
+ * of balance is not a degraded pipeline. This is where the blocked account
+ * stays visible, so an empty provider balance does not become a placebo just
+ * because the other provider is answering. A failed read is not a health
+ * failure: the list is empty, and the watchdog still reports the gate.
+ */
+async function readProviderCooling(): Promise<ProviderThrottleRow[]> {
+  const key = env.SUPABASE_SECRET_KEY;
+  if (!key) return [];
+  try {
+    const until = encodeURIComponent(new Date().toISOString());
+    const res = await fetch(
+      `${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/ice_provider_cooldowns?select=provider,kind,until,failures&until=gt.${until}&order=until.asc`,
+      {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(4000),
+      }
+    );
+    if (!res.ok) return [];
+    return (await res.json()) as ProviderThrottleRow[];
+  } catch {
+    return [];
+  }
+}
+
+const readProviderCoolingCached = createTtlCache(readProviderCooling, 20_000);
+
+/**
  * Uptime-monitor anchor. Always evaluated at request time (connection()
  * opts out of prerendering under Cache Components) so the response reflects
  * live conditions, not build-time state.
@@ -55,6 +90,7 @@ export async function GET() {
   // `unknown`, not a failed request: a crawl read that throws is reported as an
   // unknown crawl state, and the rejection is not memoized.
   const crawlHealthPromise = readCrawlHealthCached.get().catch(() => null);
+  const providerCoolingPromise = readProviderCoolingCached.get().catch(() => []);
   let db: 'up' | 'degraded' | 'down' = 'down';
   try {
     const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/events?select=slug&limit=1`, {
@@ -70,7 +106,11 @@ export async function GET() {
     db = 'down';
   }
 
-  const crawlHealth = evaluateIceCrawlHealth(await crawlHealthPromise);
+  const [crawlRow, providerCoolingRows] = await Promise.all([
+    crawlHealthPromise,
+    providerCoolingPromise,
+  ]);
+  const crawlHealth = evaluateIceCrawlHealth(crawlRow);
   const latencyMs = Date.now() - startedAt;
   const status = db === 'up' ? 'ok' : 'degraded';
 
@@ -96,7 +136,10 @@ export async function GET() {
         sourceCrawl: crawlHealth.sourceCrawl,
         discovery: crawlHealth.discovery,
         alerts: crawlHealth.alerts,
-        providers: crawlHealth.providers,
+        providers: {
+          ...crawlHealth.providers,
+          cooling: activeProviderCooling(providerCoolingRows),
+        },
         checkedAt: crawlHealth.checkedAt,
       },
     },

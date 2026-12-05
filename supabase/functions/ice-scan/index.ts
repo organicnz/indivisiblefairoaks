@@ -859,6 +859,7 @@ async function runIntake(
     retried: counts.retried,
     exhausted: counts.exhausted,
     deferred: counts.deferred,
+    throttleDeferred: counts.throttleDeferred,
     images: counts.images,
     remaining: await countPending(client),
     fatal: counts.fatal,

@@ -51,6 +51,7 @@ export type IceCrawlHealthRow = {
   provider_throttled_until?: string | null;
   provider_throttle_kind?: string | null;
   provider_throttle_reason?: string | null;
+  provider_cooldowns?: ProviderThrottleRow[] | null;
 };
 
 /**
@@ -74,6 +75,38 @@ export type ProviderThrottleRow = {
   failures?: unknown;
   until?: unknown;
 };
+
+/** One real provider that is cooling, for `/api/health`. */
+export type IceProviderCooling = {
+  provider: string;
+  kind: string;
+  until: string;
+  failures: number;
+};
+
+/**
+ * Active per-provider rows, with the synthetic `all` gate removed.
+ *
+ * The gate answers "is the intake deferred"; these rows answer "which account
+ * is out of balance while the other one works". The crawl stays `ok` when only
+ * a provider is cooling, so this is the only place `/api/health` can show the
+ * account block that still needs the owner.
+ */
+export function activeProviderCooling(
+  rows: readonly ProviderThrottleRow[] | null | undefined,
+  now = Date.now()
+): IceProviderCooling[] {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((row) => row && typeof row.provider === 'string' && row.provider !== 'all')
+    .filter((row) => typeof row.until === 'string' && Date.parse(row.until) > now)
+    .map((row) => ({
+      provider: String(row.provider),
+      kind: typeof row.kind === 'string' ? row.kind : 'rate-limit',
+      until: String(row.until),
+      failures: typeof row.failures === 'number' ? row.failures : 0,
+    }));
+}
 
 /**
  * Provider bodies are written for an API client, not for a durable GitHub

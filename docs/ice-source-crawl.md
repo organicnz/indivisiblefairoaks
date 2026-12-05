@@ -333,8 +333,9 @@ scheduler is running, and the throttle is a separate fact. Both views expose
 `provider_throttled_until`, `provider_throttle_kind` (`rate-limit` or `quota`)
 and `provider_throttle_reason`; `ice_scan_health` also lists the active rows in
 `provider_cooldowns` and counts `deferred_runs_24h`. `/api/health` reports the
-same fields under `crawl.providers`, and `crawl.status` is `degraded` while the
-batch gate is closed — fresh scheduler, deferred screen, not `ok` and not
+gate under `crawl.providers` and every active row under `providers.cooling`,
+so a blocked primary stays actionable while the fallback serves; `crawl.status`
+is `degraded` only while the batch gate is closed — fresh scheduler, deferred screen, not `ok` and not
 `stale`. The gate is the `all` row; `provider_throttled_*` is read from it, not
 from the slowest provider, so a fallback that recovered and is producing
 reports does not leave the pipeline reporting degraded. The per-provider rows
