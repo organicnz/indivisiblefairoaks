@@ -22,16 +22,16 @@ type Exception = {
   name: string;
 };
 
+function sameBoundaries(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((cluster, index) => cluster === right[index]);
+}
+
 /**
  * The only official cases where the fallback deliberately differs from the
  * Unicode 18.0 expectation: all ten are the relaxed GB9c join. Line numbers
  * refer to the vendored file, and `points` proves the line still holds the case
  * named here.
  */
-function sameBoundaries(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((cluster, index) => cluster === right[index]);
-}
-
 const GB9C_RELAXATION: readonly Exception[] = [
   { line: 179, points: [0x094d, 0x0915], name: 'leading Devanagari virama × KA' },
   { line: 180, points: [0x094d, 0x0308, 0x0915], name: 'leading virama + diaeresis × KA' },

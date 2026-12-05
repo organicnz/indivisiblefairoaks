@@ -34,11 +34,13 @@ describe('grapheme annotation guard', () => {
     const matches = (className: keyof typeof GRAPHEME_CLASSES, gcb: string | undefined): boolean =>
       (GRAPHEME_CLASSES[className].values as readonly string[]).includes(gcb as string);
 
-    const predicates = {
-      Consonant: GRAPHEME_CLASSES.incbConsonant.accepts,
-      Linker: GRAPHEME_CLASSES.incbLinker.accepts,
-      Extend: GRAPHEME_CLASSES.incbExtend.accepts,
-    } as const;
+    // The InCB annotation names a class, and the shared map already says which
+    // entry holds it; no second wiring here to get out of step.
+    const incbPredicates = Object.fromEntries(
+      Object.entries(GRAPHEME_CLASSES)
+        .filter(([, definition]) => definition.source === 'InCB')
+        .map(([, definition]) => [definition.values[0] as string, definition.accepts])
+    ) as Record<'Consonant' | 'Linker' | 'Extend', (value: string) => boolean>;
 
     const mismatches: string[] = [];
     const counts = { control: 0, prepend: 0, extend: 0, spacingMark: 0, incb: 0 };
@@ -75,11 +77,11 @@ describe('grapheme annotation guard', () => {
       if (parsed.incb) {
         counts.incb += 1;
         for (const name of ['Consonant', 'Linker', 'Extend'] as const) {
-          expectClass(`InCB=${name}`, predicates[name](character), name === parsed.incb);
+          expectClass(`InCB=${name}`, incbPredicates[name](character), name === parsed.incb);
         }
       }
       for (const name of parsed.negatedIncb) {
-        expectClass(`InCB=${name}`, predicates[name](character), false);
+        expectClass(`InCB=${name}`, incbPredicates[name](character), false);
       }
     }
 
