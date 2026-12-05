@@ -1,9 +1,9 @@
 /**
  * Parser for the official `GraphemeBreakTest` format.
  *
- * The conformance suites treat the parsed fixture as the oracle, so the parser
- * has its own grammar test (`grapheme-fixture.test.ts`) rather than being
- * diagnosed from inside the largest suite in the module.
+ * The boundary and annotation suites treat the parsed fixture as the oracle,
+ * so the parser has its own grammar test (`grapheme-fixture.test.ts`) rather
+ * than being diagnosed from inside the largest suite in the module.
  *
  * A data line is `÷ cp × cp ÷ ... # comment`, where `÷` starts or ends a
  * cluster and `×` joins two code points. The comment names each code point's

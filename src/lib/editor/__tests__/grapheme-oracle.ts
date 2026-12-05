@@ -18,11 +18,12 @@ export const SNAPSHOT_URL = new URL('./fixtures/grapheme-classes-18.0.0.json', i
 export const SNAPSHOT_SHA256 = '72f59572c7ed4136a77e441aefe0568f70e6375c425188a0d500de50bbba343c';
 
 type FixtureCase = ReturnType<typeof parseFixture>[number];
+type Fixture = { source: string; cases: FixtureCase[] };
 
-let fixture: { source: string; cases: FixtureCase[] } | undefined;
+let fixture: Fixture | undefined;
 
 /** The vendored fixture's text and parsed cases, read and parsed once. */
-export async function loadFixture(): Promise<{ source: string; cases: FixtureCase[] }> {
+export async function loadFixture(): Promise<Fixture> {
   if (fixture) return fixture;
 
   const source = await Bun.file(FIXTURE_URL).text();

@@ -12,7 +12,9 @@ import { GRAPHEME_CLASSES, type GraphemeClassName } from '../grapheme-classes';
 import { loadSnapshot, SNAPSHOT_SHA256, SNAPSHOT_URL } from './grapheme-oracle';
 
 const snapshot = await loadSnapshot();
-const CLASS_NAMES = Object.keys(GRAPHEME_CLASSES) as GraphemeClassName[];
+const CLASS_NAMES = Object.keys(GRAPHEME_CLASSES).filter((name): name is GraphemeClassName =>
+  Object.hasOwn(GRAPHEME_CLASSES, name)
+);
 
 describe('grapheme snapshot guard', () => {
   it('classifies every code point as Unicode 18 does', async () => {
