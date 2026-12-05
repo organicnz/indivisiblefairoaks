@@ -63,16 +63,23 @@ jobs:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: |
           set +e
+          SUMMARY="$RUNNER_TEMP/ice-health-summary.json"
           bun scripts/check-ice-scan-health.mjs --trigger --require-runs --max-age-min 60 --crawl-age-min 45 --discovery-age-min 60 \
-            > "$RUNNER_TEMP/ice-health.log" 2>&1
+            --summary-file "$SUMMARY" > "$RUNNER_TEMP/ice-health.log" 2>&1
           STATUS=$?
           cat "$RUNNER_TEMP/ice-health.log"
           echo "status=${STATUS}" >> "$GITHUB_OUTPUT"
+          # The explicit owner-action count, not an exit-code guess: a cleared
+          # quota and a non-quota failure can both be status 1.
+          if [[ -f "$SUMMARY" ]]; then
+            OWNER=$(jq -r '.ownerActions // empty' "$SUMMARY" 2>/dev/null)
+            if [[ -n "$OWNER" ]]; then echo "owner_actions=${OWNER}" >> "$GITHUB_OUTPUT"; fi
+          fi
 
       # Make the outage reachable. ~72 red runs a day are not an alert on their
       # own; one long-lived issue, updated in place, is the unprompted channel.
       - name: Raise or update the pipeline-outage issue
-        if: always() && steps.health.outputs.status == '1'
+        if: always() && steps.health.outputs.status != '0' && steps.health.outputs.status != '2'
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
@@ -109,7 +116,7 @@ jobs:
       # healthy resolver would close the pipeline issue and the owner would
       # never see the empty balance). It gets its own durable issue instead.
       - name: Raise or update the provider-quota owner-action issue
-        if: always() && steps.health.outputs.status == '2'
+        if: always() && steps.health.outputs.owner_actions != '' && steps.health.outputs.owner_actions != '0'
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
@@ -138,8 +145,8 @@ jobs:
           fi
           gh issue comment "$EXISTING" --repo "${GITHUB_REPOSITORY}" --body "$BODY"
 
-      - name: Resolve the pipeline-outage issue when healthy
-        if: always() && steps.health.outputs.status == '0'
+      - name: Resolve the pipeline-outage issue when the pipeline serves
+        if: always() && (steps.health.outputs.status == '0' || steps.health.outputs.status == '2')
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
@@ -150,8 +157,8 @@ jobs:
           gh issue close "$EXISTING" --repo "${GITHUB_REPOSITORY}" \
             --comment "Watchdog passed at $(date -u +%Y-%m-%dT%H:%M:%SZ). Closing the pipeline outage."
 
-      - name: Resolve the provider-quota issue when healthy
-        if: always() && steps.health.outputs.status == '0'
+      - name: Resolve the provider-quota issue when no owner action is observed
+        if: always() && steps.health.outputs.owner_actions == '0'
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
@@ -163,7 +170,7 @@ jobs:
             --comment "No provider owner action at $(date -u +%Y-%m-%dT%H:%M:%SZ). Closing the quota issue."
 
       - name: Fail the job when the pipeline is unhealthy
-        if: always() && steps.health.outputs.status == '1'
+        if: always() && steps.health.outputs.status != '0' && steps.health.outputs.status != '2'
         run: |
           echo "::error::The ICE pipeline failed its watchdog check; see the open 'ICE pipeline unhealthy' issue for the captured output."
           exit 1

@@ -19,6 +19,7 @@
  *   bun scripts/check-ice-scan-health.mjs --trigger --max-age-min 60
  *   bun scripts/check-ice-scan-health.mjs --install-only
  *   bun scripts/check-ice-scan-health.mjs --no-alerts
+ *   bun scripts/check-ice-scan-health.mjs --summary-file /tmp/health.json
  *
  * `--install-only` answers the delivery question rather than the operational
  * one: are the pg_cron jobs this pipeline installs present, active and not
@@ -64,6 +65,9 @@ const installOnly = args.includes('--install-only');
 // The watchdog owns the alert rows; a delivery job that also writes them would
 // race it for no benefit.
 const skipAlerts = args.includes('--no-alerts') || installOnly;
+const summaryFileIndex = args.indexOf('--summary-file');
+const summaryFile =
+  summaryFileIndex >= 0 && args[summaryFileIndex + 1] ? args[summaryFileIndex + 1] : null;
 
 // Both flags ask for the gate --install-only turns off, and a flag a tool does
 // not understand is not a failure — it is a request that silently did nothing.
@@ -539,6 +543,24 @@ if (jsonOutput) {
   for (const warning of warnings) console.log(`  warn: ${warning}`);
   for (const action of ownerActions) console.log(`  action: ${action}`);
   for (const failure of failures) console.error(`  FAIL: ${failure}`);
+}
+
+// A machine channel for the workflow, so it does not have to infer the owner
+// action from the exit code: a pipeline failure and a cleared quota can share
+// status 1. Written before exit; a failed write is itself a failure.
+if (summaryFile) {
+  try {
+    await Bun.write(
+      summaryFile,
+      JSON.stringify({
+        failures: failures.length,
+        warnings: warnings.length,
+        ownerActions: ownerActions.length,
+      })
+    );
+  } catch (error) {
+    failures.push(`summary write failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 process.exit(watchdogExitCode(failures.length, ownerActions.length));

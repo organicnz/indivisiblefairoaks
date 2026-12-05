@@ -60,17 +60,22 @@ const allNull = (shape) => shape.every((value) => value === null);
  */
 async function latestDefinition(view) {
   const files = [...new Bun.Glob('supabase/migrations/*.sql').scanSync()].sort();
+  const definition = new RegExp(
+    `create\\s+(?:or\\s+replace\\s+)?view\\s+public\\."?${view}"?\\b`,
+    'gi'
+  );
   let found = null;
   for (const file of files) {
     const text = await Bun.file(file).text();
-    const match = new RegExp(
-      `create\\s+(?:or\\s+replace\\s+)?view\\s+public\\.${view}\\b`,
-      'i'
-    ).exec(text);
-    if (!match) continue;
-    const end = text.indexOf(';', match.index);
-    if (end < 0) continue;
-    found = { file, body: text.slice(match.index, end) };
+    definition.lastIndex = 0;
+    let match = definition.exec(text);
+    // A migration may redefine the same view; the last definition in the last
+    // file is the one the database ran.
+    while (match) {
+      const end = text.indexOf(';', match.index);
+      if (end >= 0) found = { file, body: text.slice(match.index, end) };
+      match = definition.exec(text);
+    }
   }
   return found;
 }

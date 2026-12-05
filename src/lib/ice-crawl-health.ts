@@ -268,7 +268,7 @@ export const PROVIDER_QUOTA_ALERT_FINGERPRINT = 'provider-quota-blocked';
  * the durable row cannot drift apart. Severity is `critical` because a spent
  * balance needs a human even though the pipeline is not deferred.
  */
-export function buildProviderQuotaAlert(
+function buildProviderQuotaAlert(
   alert: ProviderThrottleAlert | null
 ): IceCrawlOperationalAlert | null {
   if (alert?.level !== 'owner-action') return null;
