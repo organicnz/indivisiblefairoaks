@@ -1058,7 +1058,7 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   green. A missing `pg_stat_statements` is reported as SKIPPED, never as clean,
   and a clean run prints the worst three statements plus whether `track_wal` is
   on — a silent green never says whether the budget is being spent. Two further
-  invariants report the *drivers* rather than a verdict: cron runs per job over
+  measurements report the *drivers* rather than a verdict: cron runs per job over
   fifteen minutes, and `pg_stat_user_tables` writes worst-first (cumulative
   since the statistics reset, so two runs give the rate).
 
@@ -1070,7 +1070,11 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   transactions a day against an outbox holding **zero rows**. It now runs every
   five minutes (288/day, `20261205140000`): the queued row is already durable in
   `admin_audit_outbox`, so five minutes adds no delivery bound a person can
-  observe, and the function's backoff is unchanged. The Mobilize sync rewrote
+  observe, and the function's backoff is unchanged. Its Vault credential is
+  seeded by the Supabase workflow after the function deploy; before that step
+  existed the job fired every thirty minutes and posted nothing, which is why
+  `mobilize_sync_runs` has no rows between 2026-11-23 and the day this was
+  found. The Mobilize sync rewrote
   every mapped row each run (measured: 2 updates and 2 re-hides on a seven-row
   table); it now writes only when a fact changed, and never re-hides a row that
   is already hidden. `last_synced_at` therefore records the last write, not the

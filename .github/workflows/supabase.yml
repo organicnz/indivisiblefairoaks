@@ -323,6 +323,19 @@ jobs:
             --project-ref "$SUPABASE_PROJECT_REF" \
             --yes
 
+      # The scheduled sync is a pg_cron job whose command resolves its URL and
+      # service key from Vault at run time, by design (the key must not sit in
+      # `cron.job.command`). Nothing in this repository ever ran the seed, so the
+      # job has been firing every thirty minutes and posting nothing: measured
+      # 2026-12-05, `mobilize_sync_runs` had no row between 2026-11-23 and a
+      # manual invoke. The script replaces the two Vault entries, so it is
+      # idempotent and safe on every deploy.
+      - name: Seed the Mobilize cron credential into Vault
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: bun scripts/seed-mobilize-cron.mjs
+
       - name: Assert required edge secrets are set in the hosted project
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

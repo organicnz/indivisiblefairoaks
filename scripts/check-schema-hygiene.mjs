@@ -498,10 +498,14 @@ const isUnavailableRelation = (e) =>
   /does not exist|42P01|permission denied|42501/i.test(String(e?.message ?? e));
 
 /**
- * The six invariants. Two return only violations and describe a row; two return
- * facts and hand them to `decide`, because their rule is a comparison between
- * rows and belongs somewhere it can be tested without a database. The IO pair
- * decides in JS for the same reason.
+ * Six invariants and two measurements. Two of the invariants return only
+ * violations and describe a row; two return facts and hand them to `decide`,
+ * because their rule is a comparison between rows and belongs somewhere it can
+ * be tested without a database. The IO pair decides in JS for the same reason.
+ *
+ * The two measurements cannot fail — they print the cron run rate and the table
+ * write counters — and `measure: true` keeps them out of the invariant count, so
+ * the green line never claims they were validated.
  *
  * Keeping them as separate queries rather than one UNION is deliberate: a
  * failure should name the invariant, because "index hygiene is red" is a

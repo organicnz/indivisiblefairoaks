@@ -253,8 +253,10 @@ Deno.serve(async (request) => {
 
       // Facts only. `description` is written on insert, because an admin may
       // have shortened it; `category`, `highlight` and `sort_order` are never
-      // written after the row exists.
-      const facts = {
+      // written after the row exists. `owned` is exactly what the comparator
+      // sees: handing it the timestamps as well would invite a future edit to
+      // compare them, and they differ on every run by construction.
+      const owned = {
         title: mapped.row.title,
         date_label: mapped.row.date_label,
         time_label: mapped.row.time_label,
@@ -264,14 +266,13 @@ Deno.serve(async (request) => {
         address: mapped.row.address,
         rsvp_url: mapped.row.rsvp_url,
         external_url: mapped.row.external_url,
-        last_synced_at: nowIso,
-        updated_at: nowIso,
       }
+      const facts = { ...owned, last_synced_at: nowIso, updated_at: nowIso }
 
       if (existing) {
         // Facts only, and only when a fact moved: the row already says what the
         // feed says, so there is nothing to write.
-        if (mobilizeEventFactsUnchanged(existing, facts)) return
+        if (mobilizeEventFactsUnchanged(existing, owned)) return
         const { error } = await client
           .from('events')
           .update(facts)
