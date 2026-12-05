@@ -1,9 +1,5 @@
 // @vitest-environment node
 
-import { describe, expect, it } from 'vitest';
-import { segmentGraphemes, segmentGraphemesFallback } from '../graphemes';
-import { FIXTURE_SHA256, FIXTURE_URL, fixtureCases, fixtureSource } from './grapheme-oracle';
-
 /**
  * Unicode 18.0 UAX #29 conformance, against the official `GraphemeBreakTest`
  * vendored in `./fixtures` (see the README there for source and checksum).
@@ -15,6 +11,12 @@ import { FIXTURE_SHA256, FIXTURE_URL, fixtureCases, fixtureSource } from './grap
  * segmenter must measure what the server measures. The annotation and snapshot
  * guards live in their own suites.
  */
+
+import { describe, expect, it } from 'vitest';
+import { segmentGraphemes, segmentGraphemesFallback } from '../graphemes';
+import { FIXTURE_SHA256, FIXTURE_URL, loadFixture } from './grapheme-oracle';
+
+const { source: fixtureSource, cases: fixtureCases } = await loadFixture();
 
 type Exception = {
   line: number;

@@ -1,9 +1,5 @@
 // @vitest-environment node
 
-import { describe, expect, it } from 'vitest';
-import { GRAPHEME_CLASSES, type GraphemeClassName } from '../grapheme-classes';
-import { classSnapshot, SNAPSHOT_SHA256, SNAPSHOT_URL } from './grapheme-oracle';
-
 /**
  * The fixture annotations reach 87 code points; this guard compares all
  * 1,114,112 of them with the snapshot generated from GraphemeBreakProperty and
@@ -11,6 +7,11 @@ import { classSnapshot, SNAPSHOT_SHA256, SNAPSHOT_URL } from './grapheme-oracle'
  * edit no official case exercises fails rather than changing segmentation.
  */
 
+import { describe, expect, it } from 'vitest';
+import { GRAPHEME_CLASSES, type GraphemeClassName } from '../grapheme-classes';
+import { loadSnapshot, SNAPSHOT_SHA256, SNAPSHOT_URL } from './grapheme-oracle';
+
+const snapshot = await loadSnapshot();
 const CLASS_NAMES = Object.keys(GRAPHEME_CLASSES) as GraphemeClassName[];
 
 describe('grapheme snapshot guard', () => {
@@ -18,19 +19,19 @@ describe('grapheme snapshot guard', () => {
     const bytes = await Bun.file(SNAPSHOT_URL).arrayBuffer();
 
     expect(new Bun.CryptoHasher('sha256').update(bytes).digest('hex')).toBe(SNAPSHOT_SHA256);
-    expect(classSnapshot.version).toBe('18.0.0');
-    expect(classSnapshot.sources.map((source) => source.name)).toEqual([
+    expect(snapshot.version).toBe('18.0.0');
+    expect(snapshot.sources.map((source) => source.name)).toEqual([
       'GraphemeBreakProperty.txt',
       'DerivedCoreProperties.txt',
     ]);
-    expect(Object.keys(classSnapshot.classes).sort()).toEqual([...CLASS_NAMES].sort());
+    expect(Object.keys(snapshot.classes).sort()).toEqual([...CLASS_NAMES].sort());
 
     // One bit per class, so 1.1 million comparisons are a typed-array lookup
     // rather than a range scan per code point.
     const expected = new Uint8Array(0x110000);
 
     for (const [index, name] of CLASS_NAMES.entries()) {
-      for (const [start, end] of classSnapshot.classes[name]) {
+      for (const [start, end] of snapshot.classes[name]) {
         const last = Number.parseInt(end, 16);
         if (last >= expected.length)
           throw new Error(`${name} range ${start}..${end} is not Unicode`);

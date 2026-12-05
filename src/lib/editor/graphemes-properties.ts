@@ -275,6 +275,16 @@ export function isEmojiModifier(value: string): boolean {
 }
 
 /**
+ * UAX #29 `Prepend` (GB9b). Declared before `isControl`, which asks whether a
+ * code point belongs here before treating it as a control.
+ */
+export function isPrepend(value: string): boolean {
+  const codePoint = value.codePointAt(0) as number;
+
+  return PREPENDS.some(([start, end]) => codePoint >= start && codePoint <= end);
+}
+
+/**
  * A control or line/paragraph separator.
  *
  * ZWJ, ZWNJ and the prepends are all `Cf`, but each is claimed by a different
@@ -319,12 +329,6 @@ export function isIncbExtend(value: string): boolean {
   if (isLinker(value) || value === ZERO_WIDTH_NON_JOINER) return false;
 
   return value === ZERO_WIDTH_JOINER || isEmojiModifier(value) || isExtend(value);
-}
-
-export function isPrepend(value: string): boolean {
-  const codePoint = value.codePointAt(0) as number;
-
-  return PREPENDS.some(([start, end]) => codePoint >= start && codePoint <= end);
 }
 
 /**

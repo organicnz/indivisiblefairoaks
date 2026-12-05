@@ -5,8 +5,8 @@ Two files, both derived from the official Unicode 18.0 data release.
 ## `GraphemeBreakTest-18.0.0.txt`
 
 The official conformance file for UAX #29 grapheme cluster boundaries, vendored
-**verbatim**. The conformance suites read it through `grapheme-oracle.ts`;
-nothing transforms or regenerates it.
+**verbatim**. The conformance suites load it through `loadFixture()` in
+`grapheme-oracle.ts`; nothing transforms or regenerates it.
 
 | | |
 |---|---|
@@ -19,7 +19,8 @@ nothing transforms or regenerates it.
 
 ## `grapheme-classes-18.0.0.json`
 
-The per-class snapshot the table guard compares the module against: for
+The per-class snapshot the table guard compares the module against, loaded
+through `loadSnapshot()` in `grapheme-oracle.ts`: for
 `control`, `prepend`, `extend`, `spacingMark`, `incbConsonant`, `incbLinker`
 and `incbExtend`, the code point ranges that `GraphemeBreakProperty.txt` and
 `DerivedCoreProperties.txt` define. The suite checks all seven predicates for

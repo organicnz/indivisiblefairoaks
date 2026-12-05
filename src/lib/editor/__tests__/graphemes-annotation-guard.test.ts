@@ -1,16 +1,18 @@
 // @vitest-environment node
 
-import { describe, expect, it } from 'vitest';
-import { GRAPHEME_CLASSES } from '../grapheme-classes';
-import { parseTokenClass } from './grapheme-fixture';
-import { fixtureCases } from './grapheme-oracle';
-
 /**
  * The official cases cannot separate every table: `Extend` and `SpacingMark`
  * join a cluster identically, so moving a code point between them changes no
  * boundary. This guard compares the module's per-code-point classification
  * with the class the fixture states for every code point it exercises.
  */
+
+import { describe, expect, it } from 'vitest';
+import { GRAPHEME_CLASSES } from '../grapheme-classes';
+import { parseTokenClass } from './grapheme-fixture';
+import { loadFixture } from './grapheme-oracle';
+
+const { cases: fixtureCases } = await loadFixture();
 
 describe('grapheme annotation guard', () => {
   it('classifies every code point the fixture exercises as the fixture says', () => {
@@ -31,16 +33,23 @@ describe('grapheme annotation guard', () => {
 
     // The fixture's GCB token names the class through the shared mapping, so
     // a class whose values change moves this expectation with it.
-    const matches = (className: keyof typeof GRAPHEME_CLASSES, gcb: string | undefined): boolean =>
-      (GRAPHEME_CLASSES[className].values as readonly string[]).includes(gcb as string);
+    const matches = (
+      className: keyof typeof GRAPHEME_CLASSES,
+      gcb: string | undefined
+    ): boolean => {
+      const values: readonly string[] = GRAPHEME_CLASSES[className].values;
+
+      return values.some((value) => value === gcb);
+    };
 
     // The InCB annotation names a class, and the shared map already says which
     // entry holds it; no second wiring here to get out of step.
-    const incbPredicates = Object.fromEntries(
-      Object.entries(GRAPHEME_CLASSES)
-        .filter(([, definition]) => definition.source === 'InCB')
-        .map(([, definition]) => [definition.values[0] as string, definition.accepts])
-    ) as Record<'Consonant' | 'Linker' | 'Extend', (value: string) => boolean>;
+    const incbPredicates = new Map<string, (value: string) => boolean>();
+    for (const definition of Object.values(GRAPHEME_CLASSES)) {
+      if (definition.source !== 'InCB') continue;
+
+      for (const name of definition.values) incbPredicates.set(name, definition.accepts);
+    }
 
     const mismatches: string[] = [];
     const counts = { control: 0, prepend: 0, extend: 0, spacingMark: 0, incb: 0 };
@@ -53,6 +62,12 @@ describe('grapheme annotation guard', () => {
         if (actual !== expected) {
           mismatches.push(`${context}: ${name} is ${actual}, expected ${expected}`);
         }
+      };
+      const expectIncb = (name: string, expected: boolean): void => {
+        const predicate = incbPredicates.get(name);
+        if (!predicate) throw new Error(`no InCB predicate for ${name}`);
+
+        expectClass(`InCB=${name}`, predicate(character), expected);
       };
 
       const expectsControl = matches('control', parsed.gcb);
@@ -77,12 +92,10 @@ describe('grapheme annotation guard', () => {
       if (parsed.incb) {
         counts.incb += 1;
         for (const name of ['Consonant', 'Linker', 'Extend'] as const) {
-          expectClass(`InCB=${name}`, incbPredicates[name](character), name === parsed.incb);
+          expectIncb(name, name === parsed.incb);
         }
       }
-      for (const name of parsed.negatedIncb) {
-        expectClass(`InCB=${name}`, incbPredicates[name](character), false);
-      }
+      for (const name of parsed.negatedIncb) expectIncb(name, false);
     }
 
     expect(mismatches).toEqual([]);
