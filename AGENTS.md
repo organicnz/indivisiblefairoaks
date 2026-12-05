@@ -1074,7 +1074,9 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   seeded by the Supabase workflow after the function deploy; before that step
   existed the job fired every thirty minutes and posted nothing, which is why
   `mobilize_sync_runs` has no rows between 2026-11-23 and the day this was
-  found. The Mobilize sync rewrote
+  found. The first cron-driven run after the seed (2026-12-05T12:00:05Z) wrote
+  `updated: 0, hidden: 0` over four checked events, so the skip is exercised on
+  the path that runs it forty-eight times a day. The Mobilize sync rewrote
   every mapped row each run (measured: 2 updates and 2 re-hides on a seven-row
   table); it now writes only when a fact changed, and never re-hides a row that
   is already hidden. `last_synced_at` therefore records the last write, not the

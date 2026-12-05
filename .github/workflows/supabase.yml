@@ -334,7 +334,9 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-        run: bun scripts/seed-mobilize-cron.mjs
+        # Same retry as every other step on this path: a transient Management-API
+        # 5xx must not redden a deploy that changed nothing it depends on.
+        run: supabase_retry bun scripts/seed-mobilize-cron.mjs
 
       - name: Assert required edge secrets are set in the hosted project
         env:

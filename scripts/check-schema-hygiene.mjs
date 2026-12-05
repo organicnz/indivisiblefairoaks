@@ -610,7 +610,8 @@ const CHECKS = [
       const row = rows[0] ?? {};
       return row.last_status
         ? `last run ${String(row.last_status)} at ${String(row.last_start)}`
-        : 'no recorded run yet — the first 04:23 run has not happened, so pruning is unconfirmed';
+        : 'no recorded run yet — the schedule has not executed; any pruning so far came from ' +
+            'an install-time run of the same statement';
     },
   },
   {
