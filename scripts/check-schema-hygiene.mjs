@@ -302,7 +302,7 @@ export function retentionFindings(rows) {
 
 /** The `pg_stat_statements` query, parameterised by schema for the fallback. */
 const hotStatementsQuery = (relation, infoRelation) => `
-  WITH window AS (
+  WITH stat_window AS (
     SELECT greatest(
       1,
       extract(epoch FROM now() - coalesce(
@@ -320,7 +320,7 @@ const hotStatementsQuery = (relation, infoRelation) => `
          round(coalesce(wal_bytes, 0)::numeric / w.days) AS wal_bytes_per_day,
          round(w.days) AS window_days,
          left(regexp_replace(query, '[[:space:]]+', ' ', 'g'), 300) AS query_text
-  FROM ${relation}, window w
+  FROM ${relation}, stat_window w
   WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
     AND calls >= 100
     -- The table is spelled "public"."…" in every PostgREST data query and in
@@ -545,7 +545,7 @@ const CHECKS = [
     decide: retentionFindings,
   },
   {
-    name: 'no statement reads an outsized number of blocks per call',
+    name: 'no statement spends an outsized amount of buffer, temp-file or WAL work',
     query: hotStatementsQuery('pg_stat_statements', 'pg_stat_statements_info'),
     // Supabase installs the extension in `extensions`; `search_path` decides
     // whether the unqualified name resolves. Trying both is not a fallback for
