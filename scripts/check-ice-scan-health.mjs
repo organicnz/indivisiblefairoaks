@@ -263,6 +263,14 @@ try {
   // The count is diagnostics; an unreadable table must not mask the real gates.
 }
 
+if (exhaustedDiscoveries === null) {
+  // Named, so a stale `last_seen_at` has an explanation: the alert stays open
+  // because the condition was never checked, not because it is still true.
+  warnings.push(
+    'exhausted discovery count is unreadable; the ice-discoveries-exhausted alert is left as it was'
+  );
+}
+
 const crawlEvaluation = crawlHealth
   ? evaluateIceCrawlHealth(crawlHealth, Date.now(), {
       sourceCrawlMinutes: crawlAgeMin,

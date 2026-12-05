@@ -84,6 +84,13 @@ export type IceCrawlOperationalAlert = {
   details: Record<string, unknown>;
 };
 
+/** Every stale-schedule fingerprint this watchdog owns. */
+export const STALE_ALERT_FINGERPRINTS = [
+  'stale-source-crawl',
+  'crawl-dispatch-failed',
+  'stale-discovery',
+] as const;
+
 const MAX_RECORDED_ERRORS = 20;
 const MAX_ERROR_LENGTH = 300;
 
@@ -564,9 +571,7 @@ export function planOperationalAlerts(
   if (exhausted) raise.push(exhausted);
 
   const raised = new Set(raise.map((alert) => alert.fingerprint));
-  const observed: string[] = health
-    ? ['stale-source-crawl', 'crawl-dispatch-failed', 'stale-discovery']
-    : [];
+  const observed: string[] = health ? [...STALE_ALERT_FINGERPRINTS] : [];
   // An unreadable count is not a cleared condition.
   if (exhaustedDiscoveries !== null) observed.push('ice-discoveries-exhausted');
 

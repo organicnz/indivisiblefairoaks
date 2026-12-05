@@ -74,17 +74,17 @@
 
 import { resolve } from 'node:path';
 import { runOrThrow } from './bun-exec.mjs';
+import {
+  auditRegistryConsistency,
+  buildDeclared,
+  fingerprint,
+  parseVercelTable,
+  reconcile,
+  SEVERITY_ORDER,
+  summarize,
+} from './secrets-reconciler.mjs';
 import { STORES } from './secrets-registry.mjs';
 import { probeEnv as readVercelEnv } from './vercel-api.mjs';
-import {
-  buildDeclared,
-  reconcile,
-  auditRegistryConsistency,
-  parseVercelTable,
-  fingerprint,
-  summarize,
-  SEVERITY_ORDER,
-} from './secrets-reconciler.mjs';
 
 /**
  * The Vercel CLI is a Node program: its bin carries a `#!/usr/bin/env node`
@@ -253,7 +253,17 @@ async function audit() {
   if (OFFLINE) {
     const registryFindings = auditRegistryConsistency(declared);
     for (const f of registryFindings) findings.push(f);
-    if (STORE_FILTER) add('info', 'offline-filter', `--store=${STORE_FILTER} ignored in --offline mode`);
+    if (STORE_FILTER) {
+      // `add` is a closure inside the reconciler's two entry points, not an
+      // export, so this line was a ReferenceError on `--offline --store=...`
+      // and nothing ever ran it. The shape is the reconciler's, spelled out.
+      findings.push({
+        severity: 'info',
+        code: 'offline-filter',
+        message: `--store=${STORE_FILTER} ignored in --offline mode`,
+        remediation: null,
+      });
+    }
     return;
   }
   if (!STORE_FILTER) STORE_FILTER = null;

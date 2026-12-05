@@ -10,6 +10,7 @@ import {
   type IceCrawlHealthRow,
   type IceCrawlTickSourceResult,
   planOperationalAlerts,
+  STALE_ALERT_FINGERPRINTS,
   stalePipelineOwnerAction,
   summarizeIceCrawlTick,
 } from '@/lib/ice-crawl-health';
@@ -727,5 +728,28 @@ describe('alert lifecycle through the writer', () => {
     );
 
     expect(writes.some((entry) => entry.path.includes('ice-discoveries-exhausted'))).toBe(false);
+  });
+});
+
+describe('stale fingerprint constant', () => {
+  it('stays in step with the alerts the builder can raise', () => {
+    // The retirement list is derived from this constant, so a new stale alert
+    // added to `buildStaleCrawlAlerts` without updating it would be raisable
+    // and never retirable. This fails first, by name.
+    const stale = evaluateIceCrawlHealth(
+      healthRow({
+        last_source_crawl_at: '2026-11-20T00:00:00Z',
+        last_source_crawl_attempt_at: '2026-11-20T00:00:00Z',
+        last_discovery_at: '2026-11-20T00:00:00Z',
+        last_scan_at: '2026-11-20T00:00:00Z',
+      }),
+      NOW
+    );
+
+    expect(
+      buildStaleCrawlAlerts(stale)
+        .map((alert) => alert.fingerprint)
+        .sort()
+    ).toEqual([...STALE_ALERT_FINGERPRINTS].sort());
   });
 });
