@@ -8,11 +8,12 @@
  * owns the segmentation algorithm and imports these predicates; it holds no
  * property data.
  *
- * The conformance suite compares every predicate with the official
+ * The conformance suite compares the seven classes with the official
  * `GraphemeBreakTest` annotations and with a snapshot generated from
  * `GraphemeBreakProperty.txt` and `DerivedCoreProperties.txt` (see
  * `__tests__/fixtures/README.md`), so a drifted table fails the suite rather
- * than changing segmentation quietly.
+ * than changing segmentation quietly. The Hangul, regional-indicator and
+ * pictographic classifications are exercised through the segmentation suite.
  *
  * Keep this module pure: no DOM, React, or environment variables.
  */
@@ -383,26 +384,3 @@ export function hangulType(value: string): 'L' | 'V' | 'T' | 'LV' | 'LVT' | null
 
   return null;
 }
-
-/**
- * The seven classes the conformance snapshot compares, as one object.
- *
- * `Extend` and `SpacingMark` join a cluster identically, so the official
- * `GraphemeBreakTest` annotations cannot tell them apart through segmentation
- * alone. The suite compares every predicate with the class the fixture states
- * for each code point it exercises, and with the generated full-range snapshot,
- * so a table edit fails even when none of the 853 cases distinguishes it.
- * `isRegionalIndicator` and `isExtendedPictographic` are separate: the snapshot
- * has no column for them. `graphemes.ts` imports the predicates directly and
- * does not use this object.
- */
-export const graphemeCodePointClassifiers = {
-  isExtend,
-  isEmojiModifier,
-  isSpacingMark,
-  isPrepend,
-  isControl,
-  isConsonant,
-  isLinker,
-  isIncbExtend,
-} as const;

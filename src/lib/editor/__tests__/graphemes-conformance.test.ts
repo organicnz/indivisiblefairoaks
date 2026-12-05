@@ -2,7 +2,17 @@
 
 import { describe, expect, it } from 'vitest';
 import { segmentGraphemes, segmentGraphemesFallback } from '../graphemes';
-import { graphemeCodePointClassifiers } from '../graphemes-properties';
+import {
+  isConsonant,
+  isControl,
+  isEmojiModifier,
+  isExtend,
+  isIncbExtend,
+  isLinker,
+  isPrepend,
+  isSpacingMark,
+} from '../graphemes-properties';
+import { parseFixture, parseTokenClass } from './grapheme-fixture';
 
 /**
  * Unicode 18.0 UAX #29 conformance, against the official `GraphemeBreakTest`
@@ -33,14 +43,6 @@ import { graphemeCodePointClassifiers } from '../graphemes-properties';
  * entry, including the Unicode 18 additions and the reserved control ranges no
  * conformance case can contain.
  */
-
-type FixtureCase = {
-  line: number;
-  text: string;
-  expected: string[];
-  codePoints: number[];
-  annotations: string[];
-};
 
 type Exception = {
   line: number;
@@ -95,73 +97,6 @@ const GB9C_RELAXATION: readonly Exception[] = [
   },
 ];
 
-function parseFixture(source: string): FixtureCase[] {
-  const cases: FixtureCase[] = [];
-  const lines = source.split('\n');
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (line === undefined || !line.startsWith('÷')) continue;
-
-    const hash = line.indexOf('#');
-    const tokens = line.slice(0, hash).trim().split(/\s+/);
-    const codePoints: number[] = [];
-    const expected: string[] = [];
-    let text = '';
-    let cluster = '';
-
-    for (const token of tokens) {
-      if (token === '÷') {
-        if (cluster !== '') {
-          expected.push(cluster);
-          cluster = '';
-        }
-        continue;
-      }
-      if (token === '×') continue;
-
-      const codePoint = Number.parseInt(token, 16);
-      const character = String.fromCodePoint(codePoint);
-      codePoints.push(codePoint);
-      text += character;
-      cluster += character;
-    }
-
-    cases.push({
-      line: index + 1,
-      text,
-      expected,
-      codePoints,
-      annotations: parseAnnotations(line.slice(hash + 1), codePoints.length),
-    });
-  }
-
-  return cases;
-}
-
-/**
- * The comment after `#` names each code point's class, in order, inside the
- * last parentheses of each boundary-delimited segment:
- *
- *   ÷ [1.0] DEVANAGARI LETTER KA (LinkingConsonant) × [9.0] ... (Extend) ÷ [2.0]
- */
-function parseAnnotations(comment: string, count: number): string[] {
-  const annotations: string[] = [];
-
-  for (const segment of comment.split(/[÷×]/).slice(1)) {
-    const match = segment.match(/\(([^()]*)\)\s*$/);
-    if (match?.[1] !== undefined) annotations.push(match[1]);
-  }
-
-  if (annotations.length !== count) {
-    throw new Error(
-      `fixture annotation count ${annotations.length} does not match ${count} code points`
-    );
-  }
-
-  return annotations;
-}
-
 const FIXTURE_URL = new URL('./fixtures/GraphemeBreakTest-18.0.0.txt', import.meta.url);
 const fixtureSource = await Bun.file(FIXTURE_URL).text();
 const fixtureCases = parseFixture(fixtureSource);
@@ -171,15 +106,13 @@ const SNAPSHOT_SHA256 = '72f59572c7ed4136a77e441aefe0568f70e6375c425188a0d500de5
 const classSnapshot = (await Bun.file(SNAPSHOT_URL).json()) as ClassSnapshot;
 
 const CLASS_PREDICATES: Record<ClassName, (value: string) => boolean> = {
-  control: graphemeCodePointClassifiers.isControl,
-  prepend: graphemeCodePointClassifiers.isPrepend,
-  extend: (value) =>
-    graphemeCodePointClassifiers.isExtend(value) ||
-    graphemeCodePointClassifiers.isEmojiModifier(value),
-  spacingMark: graphemeCodePointClassifiers.isSpacingMark,
-  incbConsonant: graphemeCodePointClassifiers.isConsonant,
-  incbLinker: graphemeCodePointClassifiers.isLinker,
-  incbExtend: graphemeCodePointClassifiers.isIncbExtend,
+  control: isControl,
+  prepend: isPrepend,
+  extend: (value) => isExtend(value) || isEmojiModifier(value),
+  spacingMark: isSpacingMark,
+  incbConsonant: isConsonant,
+  incbLinker: isLinker,
+  incbExtend: isIncbExtend,
 };
 
 const CLASS_NAMES = Object.keys(CLASS_PREDICATES) as ClassName[];
@@ -216,13 +149,14 @@ describe('Unicode 18.0 grapheme conformance', () => {
   it('does not carry a conjunct across a cluster break', () => {
     // U+1CF5, U+1CF6 and U+11A3A are InCB=Linker but GCB=Other, so a break
     // precedes them. The consonant before that break must not supply GB9c
-    // context to the one after it: this is three clusters, as ICU reports.
+    // context to the one after it: this is three clusters, as ICU reports
+    // today. Only the fallback is asserted, so an ICU that adopts the relaxed
+    // GB9c rule changes the ten listed exceptions, not this contract.
     for (const linker of [0x1cf5, 0x1cf6, 0x11a3a]) {
       const text = `\u0915\u094d${String.fromCodePoint(linker)}\u0915`;
       const expected = ['\u0915\u094d', String.fromCodePoint(linker), '\u0915'];
 
       expect(segmentGraphemesFallback(text), `U+${linker.toString(16)}`).toEqual(expected);
-      expect(segmentGraphemes(text), `U+${linker.toString(16)}`).toEqual(expected);
     }
   });
 
@@ -287,67 +221,6 @@ describe('Unicode 18.0 grapheme conformance', () => {
   });
 });
 
-const GCB_TOKENS = [
-  'Control',
-  'CR',
-  'LF',
-  'Prepend',
-  'Extend',
-  'SpacingMark',
-  'L',
-  'V',
-  'T',
-  'LV',
-  'LVT',
-  'RI',
-  'ZWJ',
-  'XX',
-] as const;
-
-const INCB_TOKENS = {
-  LinkingConsonant: 'Consonant',
-  ConjunctLinker: 'Linker',
-  ConjunctExtender: 'Extend',
-} as const;
-
-type IncbValue = (typeof INCB_TOKENS)[keyof typeof INCB_TOKENS];
-
-type TokenClass = {
-  gcb: (typeof GCB_TOKENS)[number];
-  incb: IncbValue | null;
-  negatedIncb: IncbValue[];
-};
-
-/**
- * The fixture writes each code point's class as an expression: `_` joins
- * positives and `m` negates, so `Extend_ConjunctExtender` is Extend and
- * InCB=Extend, while `ConjunctLinkermExtend` is InCB=Linker but not Extend.
- * A token that names no GCB value is `Other` (`XX`); every code point carrying
- * one was checked against GraphemeBreakProperty before this parser was relied
- * on, and the assertion below would fail if that stopped being true.
- */
-function parseTokenClass(annotation: string): TokenClass {
-  const positive = new Set<string>();
-  const negative = new Set<string>();
-
-  for (const clause of annotation.split('_')) {
-    const [head, ...rest] = clause.split('m');
-    if (head !== undefined) positive.add(head);
-    for (const item of rest) negative.add(item);
-  }
-
-  const incbValue = (token: string): IncbValue | undefined =>
-    INCB_TOKENS[token as keyof typeof INCB_TOKENS];
-
-  const gcb = GCB_TOKENS.find((token) => positive.has(token)) ?? 'XX';
-  const incb = [...positive].map(incbValue).find((value) => value !== undefined) ?? null;
-  const negatedIncb = [...negative]
-    .map(incbValue)
-    .filter((value): value is IncbValue => value !== undefined);
-
-  return { gcb, incb, negatedIncb };
-}
-
 describe('grapheme table conformance', () => {
   it('classifies every code point the fixture exercises as the fixture says', () => {
     const annotationByCodePoint = new Map<number, string>();
@@ -366,9 +239,9 @@ describe('grapheme table conformance', () => {
     expect(annotationByCodePoint.size).toBe(87);
 
     const predicates = {
-      Consonant: graphemeCodePointClassifiers.isConsonant,
-      Linker: graphemeCodePointClassifiers.isLinker,
-      Extend: graphemeCodePointClassifiers.isIncbExtend,
+      Consonant: isConsonant,
+      Linker: isLinker,
+      Extend: isIncbExtend,
     } as const;
 
     const mismatches: string[] = [];
@@ -384,32 +257,23 @@ describe('grapheme table conformance', () => {
         }
       };
 
-      const isControl = parsed.gcb === 'Control' || parsed.gcb === 'CR' || parsed.gcb === 'LF';
-      if (isControl) counts.control += 1;
+      const expectsControl = parsed.gcb === 'Control' || parsed.gcb === 'CR' || parsed.gcb === 'LF';
+      if (expectsControl) counts.control += 1;
       if (parsed.gcb === 'Prepend') counts.prepend += 1;
       if (parsed.gcb === 'Extend') counts.extend += 1;
       if (parsed.gcb === 'SpacingMark') counts.spacingMark += 1;
 
-      expectClass('Control', graphemeCodePointClassifiers.isControl(character), isControl);
-      expectClass(
-        'Prepend',
-        graphemeCodePointClassifiers.isPrepend(character),
-        parsed.gcb === 'Prepend'
-      );
+      expectClass('Control', isControl(character), expectsControl);
+      expectClass('Prepend', isPrepend(character), parsed.gcb === 'Prepend');
       // The fixture's `Extend` is GCB=Extend, which includes the emoji
       // modifiers; `\p{Grapheme_Extend}` does not, so the module joins those
       // through a second predicate and the guard asserts the union.
       expectClass(
         'Extend',
-        graphemeCodePointClassifiers.isExtend(character) ||
-          graphemeCodePointClassifiers.isEmojiModifier(character),
+        isExtend(character) || isEmojiModifier(character),
         parsed.gcb === 'Extend'
       );
-      expectClass(
-        'SpacingMark',
-        graphemeCodePointClassifiers.isSpacingMark(character),
-        parsed.gcb === 'SpacingMark'
-      );
+      expectClass('SpacingMark', isSpacingMark(character), parsed.gcb === 'SpacingMark');
 
       if (parsed.incb) {
         counts.incb += 1;

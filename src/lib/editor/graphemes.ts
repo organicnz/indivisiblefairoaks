@@ -14,10 +14,12 @@
  * Hangul and Indic conjuncts without a script list. Compared with ICU on every
  * code point through U+1FFFF it differs only where the two Unicode versions
  * disagree: ICU joins private-use code points that Unicode gives no property
- * (U+F870..), and it does not yet know the Vedic linkers U+1CF5/U+1CF6, the
- * Zanabazar Square linker U+11A3A, the 37 code points Unicode 18 added to
- * `Extend`, or the consonants U+11B0A/U+11DF1 that Unicode 18 added to `InCB`.
- * Where they disagree this module follows 18.0,
+ * (U+F870..), and it does not yet know the 37 code points Unicode 18 added to
+ * `Extend` or the consonants U+11B0A/U+11DF1 that Unicode 18 added to `InCB`.
+ * It also does not know the Vedic linkers U+1CF5/U+1CF6 or the Zanabazar
+ * Square linker U+11A3A, but those are GCB=Other, so a break precedes them and
+ * their Linker status never changes these boundaries. Where they disagree
+ * this module follows 18.0,
  * except for GB9c: it keeps the context-sensitive rule the shipping segmenters
  * implement instead of the relaxed form Unicode 18 defines, and the ten
  * conformance cases that separate them are pinned against the vendored 18.0
