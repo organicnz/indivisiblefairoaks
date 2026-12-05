@@ -5,6 +5,7 @@ import {
   findHotStatements,
   findRedundantIndexes,
   findUngovernedGrants,
+  retentionFindings,
 } from '../../../scripts/check-schema-hygiene.mjs';
 
 /**
@@ -61,7 +62,12 @@ function stubApi(rowsByFragment: Record<string, unknown[]>, bootOk = true) {
     // The retention job exists on a healthy project. A test that wants it missing
     // passes an empty array for this fragment explicitly.
     'prune-ice-operational-logs': [
-      { jobname: 'prune-ice-operational-logs', schedule: '23 4 * * *', active: true },
+      {
+        active: true,
+        last_status: 'succeeded',
+        last_start: new Date().toISOString(),
+        oldest_run: new Date().toISOString(),
+      },
     ],
     ...rowsByFragment,
   };
@@ -287,34 +293,77 @@ describe('check-schema-hygiene: what it must never claim', () => {
 });
 
 describe('check-schema-hygiene: disk IO', () => {
-  it('flags a statement that reads a lot of blocks on every call', () => {
+  it('flags a statement that touches a lot of blocks on every call', () => {
     // The injury this check exists for: a health view whose subqueries scanned
     // and sorted two tables on every monitor poll. 900 blocks is ~7 MB per call
     // at 1,500 calls — visible here long before it is visible in a budget email.
     const findings = findHotStatements([
-      { calls: 1500, read_per_call: 900, query_text: 'select * from ice_crawl_health' },
+      {
+        calls: 1500,
+        blocks_per_call: 900,
+        shared_blks_read: 12,
+        query_text: 'select * from ice_crawl_health',
+      },
     ]);
 
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatch(/ice_crawl_health/);
     expect(findings[0]).toMatch(/1500 calls/);
     expect(findings[0]).toMatch(/7\.0 MB/);
+    // Disk reads are reported, not used as the trigger: a cached scan is work
+    // even when it never leaves shared buffers.
+    expect(findings[0]).toMatch(/12 read from disk in total/);
   });
 
   it('ignores cheap statements and one-off queries', () => {
     const findings = findHotStatements([
-      { calls: 50_000, read_per_call: 2, query_text: 'select 1' },
-      { calls: 3, read_per_call: 9_000, query_text: 'analyze public.ice_scan_runs' },
+      { calls: 50_000, blocks_per_call: 2, query_text: 'select 1' },
+      { calls: 3, blocks_per_call: 9_000, query_text: 'analyze public.ice_scan_runs' },
     ]);
 
     expect(findings).toEqual([]);
   });
 
   it('honours the thresholds it is given', () => {
-    const rows = [{ calls: 120, read_per_call: 210, query_text: 'select * from t' }];
+    const rows = [{ calls: 120, blocks_per_call: 410, query_text: 'select * from t' }];
     expect(findHotStatements(rows)).toHaveLength(1);
     expect(findHotStatements(rows, { minCalls: 1_000 })).toEqual([]);
     expect(findHotStatements(rows, { blocksPerCall: 1_000 })).toEqual([]);
+  });
+
+  it('distinguishes the four retention states', () => {
+    const day = 24 * 3_600_000;
+    const now = new Date().toISOString();
+    const longAgo = new Date(Date.now() - 9 * day).toISOString();
+    const twoDaysAgo = new Date(Date.now() - 2 * day - 60_000).toISOString();
+
+    expect(retentionFindings([{ active: false }])[0]).toMatch(/missing or inactive/);
+    expect(
+      retentionFindings([
+        { active: true, last_status: 'failed', last_start: now, oldest_run: now },
+      ])[0]
+    ).toMatch(/failed on its last run/);
+    expect(
+      retentionFindings([
+        { active: true, last_status: 'succeeded', last_start: twoDaysAgo, oldest_run: now },
+      ])[0]
+    ).toMatch(/has not run since/);
+    expect(
+      retentionFindings([
+        { active: true, last_status: 'succeeded', last_start: now, oldest_run: longAgo },
+      ])[0]
+    ).toMatch(/not taking effect/);
+
+    // The clean shape: scheduled, last run succeeded, history already pruned.
+    expect(
+      retentionFindings([
+        { active: true, last_status: 'succeeded', last_start: now, oldest_run: now },
+      ])
+    ).toEqual([]);
+
+    // Before the first run there is nothing to judge: a job installed today must
+    // not make the gate red for the history it has not pruned yet.
+    expect(retentionFindings([{ active: true, last_status: null, last_start: null }])).toEqual([]);
   });
 
   it('fails when the retention job is missing', async () => {

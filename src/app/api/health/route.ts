@@ -6,26 +6,28 @@ import { createTtlCache } from '@/lib/ttl-cache';
 /**
  * Read the crawl health view with the service key. The view is intentionally
  * not browser-readable: alert messages are operational state, not public data.
- * A missing view or key reports `unknown` instead of failing site health.
+ *
+ * A *missing key* is a configuration state and resolves to `null` — there is
+ * nothing to retry. A **failed read throws** on purpose: the caller memoizes the
+ * result, and a caught-and-returned `null` would be cached, pinning
+ * `crawl.status: unknown` for the whole window on a single blip. The cache is
+ * single-flight and does not store a rejection, so throwing is what makes the
+ * next request retry.
  */
 async function readCrawlHealth(): Promise<IceCrawlHealthRow | null> {
   const key = env.SUPABASE_SECRET_KEY;
   if (!key) return null;
-  try {
-    const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/ice_crawl_health?select=*`, {
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-      },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!res.ok) return null;
-    const rows = (await res.json()) as IceCrawlHealthRow[];
-    return rows[0] ?? null;
-  } catch {
-    return null;
-  }
+  const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/ice_crawl_health?select=*`, {
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+    },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!res.ok) throw new Error(`crawl health read failed: HTTP ${res.status}`);
+  const rows = (await res.json()) as IceCrawlHealthRow[];
+  return rows[0] ?? null;
 }
 
 /**
@@ -50,7 +52,9 @@ export async function GET() {
   // Start the crawl-health read alongside the database probe; neither gates
   // the other. Site availability (`status`) stays database-only, while a stale
   // scheduled crawl is reported as `crawl.status: "stale"` plus its alert.
-  const crawlHealthPromise = readCrawlHealthCached.get();
+  // `unknown`, not a failed request: a crawl read that throws is reported as an
+  // unknown crawl state, and the rejection is not memoized.
+  const crawlHealthPromise = readCrawlHealthCached.get().catch(() => null);
   let db: 'up' | 'degraded' | 'down' = 'down';
   try {
     const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/events?select=slug&limit=1`, {

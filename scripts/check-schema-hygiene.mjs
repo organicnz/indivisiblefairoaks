@@ -56,11 +56,12 @@
  *
  *   6. **No statement reads an outsized number of blocks per call.** This is
  *      `pg_stat_statements`, reduced to the one number that identifies an
- *      unindexed hot path: blocks read per call. It is *per call*, not
+ *      unindexed hot path: blocks touched per call. It is *per call*, not
  *      cumulative, so it needs no baseline and does not drift with uptime — the
  *      property that makes it a gate rather than a dashboard. A statement that
- *      reads 200+ blocks (about 1.6 MB) on each of 100+ calls is doing work an
- *      index or a cache would remove. If the extension is not installed the
+ *      touches 400+ blocks (about 3.2 MB) on each of 100+ calls is doing work an
+ *      index or a cache would remove. Hits count: a cached sequential scan reads
+ *      no disk and still spends the CPU that makes a small instance look busy. If the extension is not installed the
  *      invariant is reported as SKIPPED, loudly — a skipped invariant is not a
  *      passed one, and the notice says so.
  *
@@ -250,45 +251,98 @@ export function findUngovernedGrants(rows) {
   return findings;
 }
 
+/**
+ * What the retention check can honestly say.
+ *
+ * Four states, each distinct: missing, failing, not running, scheduled and
+ * succeeding. `active` alone collapses them into one.
+ *
+ * The effect test only applies after a successful run — before the first one
+ * `oldest_run` is naturally older than the window, and reporting that as a
+ * failure would make the gate's first day red for having just been installed.
+ *
+ * @param {Record<string, unknown>[]} rows
+ * @returns {string[]}
+ */
+export function retentionFindings(rows) {
+  const row = rows[0] ?? {};
+  if (!truthy(row.active)) {
+    return [
+      'cron job prune-ice-operational-logs is missing or inactive — ' +
+        'ice_scan_runs, ice_crawl_ticks and cron.job_run_details grow without bound, ' +
+        'and every health read scans them',
+    ];
+  }
+  if (row.last_status === 'failed') {
+    return ['cron job prune-ice-operational-logs failed on its last run — the tables are still growing'];
+  }
+  const now = Date.now();
+  const lastStart = row.last_start ? Date.parse(String(row.last_start)) : null;
+  if (lastStart !== null && now - lastStart > 48 * 3_600_000) {
+    return [
+      `cron job prune-ice-operational-logs has not run since ${String(row.last_start)} — ` +
+        'scheduled but not running',
+    ];
+  }
+  const oldest = row.oldest_run ? Date.parse(String(row.oldest_run)) : null;
+  if (row.last_status === 'succeeded' && oldest !== null && now - oldest > 8 * 24 * 3_600_000) {
+    return [
+      `pg_cron history still reaches back to ${String(row.oldest_run)} after a successful ` +
+        'retention run — the delete is not taking effect (privilege or predicate)',
+    ];
+  }
+  return [];
+}
+
 /** The `pg_stat_statements` query, parameterised by schema for the fallback. */
 const hotStatementsQuery = (relation) => `
   SELECT queryid::text AS queryid,
          calls,
          shared_blks_read,
-         round(shared_blks_read::numeric / greatest(calls, 1)) AS read_per_call,
+         round((shared_blks_hit + shared_blks_read)::numeric / greatest(calls, 1)) AS blocks_per_call,
          left(regexp_replace(query, '[[:space:]]+', ' ', 'g'), 160) AS query_text
   FROM ${relation}
   WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
     AND calls >= 100
-  ORDER BY read_per_call DESC NULLS LAST
+  ORDER BY blocks_per_call DESC NULLS LAST
   LIMIT 25;`;
 
 /**
  * Statements whose per-call read volume is large enough to be the reason a disk
  * budget is draining.
  *
+ * The metric is **blocks touched** (`shared_blks_hit + shared_blks_read`), not
+ * blocks read. A sequential scan of a table that fits in shared buffers reads
+ * nothing from disk and is still the work that shows up as CPU and as elapsed
+ * time — the shape this check was written for was exactly that: a few thousand
+ * rows, fully cached, scanned and sorted on every health poll. Counting only
+ * `shared_blks_read` would have called that free. The message reports the disk
+ * reads separately, because on a cold cache they are what the IO budget pays.
+ *
  * The thresholds are per call on purpose. Cumulative counters (`seq_tup_read`,
  * `shared_blks_read`) only ever grow, so a check built on them would go red once
  * and stay red forever — and a gate that cannot return to green stops being
- * read. Blocks per call is a property of the statement, not of uptime: 200
- * blocks is about 1.6 MB, and 100 calls means it is a recurring path rather than
+ * read. Blocks per call is a property of the statement, not of uptime: 400
+ * blocks is about 3.2 MB, and 100 calls means it is a recurring path rather than
  * a migration or a one-off admin query.
  *
  * @param {Record<string, unknown>[]} rows
  * @param {{minCalls?: number, blocksPerCall?: number}} [thresholds]
  * @returns {string[]}
  */
-export function findHotStatements(rows, { minCalls = 100, blocksPerCall = 200 } = {}) {
+export function findHotStatements(rows, { minCalls = 100, blocksPerCall = 400 } = {}) {
   const findings = [];
   for (const row of rows) {
     const calls = Number(row.calls ?? 0);
-    const perCall = Number(row.read_per_call ?? 0);
+    const perCall = Number(row.blocks_per_call ?? 0);
     if (!Number.isFinite(calls) || !Number.isFinite(perCall)) continue;
     if (calls < minCalls || perCall < blocksPerCall) continue;
     const megabytes = (perCall * 8) / 1024;
+    const fromDisk = Number(row.shared_blks_read ?? 0);
     findings.push(
       `${String(row.query_text ?? '(no query text)').trim()} — ${calls} calls, ` +
-        `${perCall} blocks (~${megabytes.toFixed(1)} MB) read per call; index or cache it`
+        `${perCall} blocks (~${megabytes.toFixed(1)} MB) touched per call ` +
+        `(${fromDisk} read from disk in total); index or cache it`
     );
   }
   return findings;
@@ -390,19 +444,25 @@ const CHECKS = [
     decide: findUngovernedGrants,
   },
   {
-    name: 'the disk-IO retention job is scheduled and active',
-    // Unbounded operational tables are a slow failure: every health read scans a
-    // table that grew again overnight. The retention job bounds them, and it can
-    // disappear through a restore or a dashboard edit with no migration changing.
-    query: `SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'prune-ice-operational-logs';`,
-    decide: (rows) =>
-      rows.some((row) => truthy(row.active))
-        ? []
-        : [
-            'cron job prune-ice-operational-logs is missing or inactive — ' +
-              'ice_scan_runs, ice_crawl_ticks and cron.job_run_details grow without bound, ' +
-              'and every health read scans them',
-          ],
+    name: 'the disk-IO retention job runs, succeeds, and is taking effect',
+    // Existence is not the property that matters. A job that is scheduled but
+    // failing keeps the table growing while the schedule looks right, and the
+    // job deliberately swallows an `insufficient_privilege` on pg_cron's own
+    // history — so the only honest check is the effect: the last run's status
+    // and how far back the run log still reaches.
+    query: `
+      SELECT
+        (SELECT j.active FROM cron.job j WHERE j.jobname = 'prune-ice-operational-logs') AS active,
+        (SELECT d.status FROM cron.job_run_details d
+           JOIN cron.job j ON j.jobid = d.jobid
+          WHERE j.jobname = 'prune-ice-operational-logs'
+          ORDER BY d.start_time DESC LIMIT 1) AS last_status,
+        (SELECT d.start_time FROM cron.job_run_details d
+           JOIN cron.job j ON j.jobid = d.jobid
+          WHERE j.jobname = 'prune-ice-operational-logs'
+          ORDER BY d.start_time DESC LIMIT 1) AS last_start,
+        (SELECT min(d.start_time) FROM cron.job_run_details d) AS oldest_run;`,
+    decide: retentionFindings,
   },
   {
     name: 'no statement reads an outsized number of blocks per call',

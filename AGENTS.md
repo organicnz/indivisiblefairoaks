@@ -1042,11 +1042,13 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   **173 ms median** per view read before the change. Two indexes serve the
   subqueries directly, and `prune-ice-operational-logs` bounds the tables the
   view scans (30 days of scan runs, 90 of crawl ticks, 7 of pg_cron history).
-  The daily `check-schema-hygiene.mjs` run now owns both halves: it fails if the
-  retention job is missing or inactive, and if any statement reads 200+ blocks
-  (about 1.6 MB) per call across 100+ calls — the shape of an unindexed path
-  spending the Disk IO budget. A missing `pg_stat_statements` is reported as
-  SKIPPED, never as clean.
+  The daily `check-schema-hygiene.mjs` run owns both halves: it fails if the
+  retention job is missing, inactive, failing, not running, or succeeding
+  without the history actually shrinking — the effect, not the schedule — and if
+  any statement touches 400+ blocks (about 3.2 MB) per call across 100+ calls,
+  counting `shared_blks_hit` as well as reads, because a cached sequential scan
+  is CPU and latency even when it never touches disk. A missing
+  `pg_stat_statements` is reported as SKIPPED, never as clean.
 
 ### ICE source crawl and evidence images
 - **The approved-source crawler is separate from surge alerts.** It reads
