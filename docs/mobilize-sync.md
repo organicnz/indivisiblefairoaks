@@ -24,6 +24,13 @@ pg_cron (every 30 min)
 The admin tab at **`/admin/events → Mobilize`** runs the *same* preview code
 against the live API, so what it lists is what the sync imports.
 
+A run writes only the columns it owns, and only when one of them changed. An
+event whose facts already match its row produces no `UPDATE` at all: the row
+version, its WAL record and the autovacuum work would otherwise be spent every
+thirty minutes on a calendar that did not move. `last_synced_at` is therefore the
+last time the row was *written*, not the last time the feed was read, and nothing
+in the app reads it as a sighting.
+
 ### Why the public API, and not an embed
 
 Mobilize publishes an open, keyless JSON API (`https://api.mobilize.us/v1`).

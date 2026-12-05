@@ -8,6 +8,7 @@ import {
   type MobilizeEvent,
   type MobilizeSettings,
   mapMobilizeEvent,
+  mobilizeEventFactsUnchanged,
   parseMobilizeEventUrl,
   parseMobilizeFeedUrl,
   passesMobilizeFilters,
@@ -341,5 +342,45 @@ describe('categoryForEventType', () => {
   it('defaults unknown and missing types to Community rather than a neighbour', () => {
     expect(categoryForEventType('SOMETHING_NEW')).toBe('Community');
     expect(categoryForEventType(undefined)).toBe('Community');
+  });
+});
+
+describe('mobilizeEventFactsUnchanged', () => {
+  const facts = {
+    title: 'Monthly Gathering',
+    date_label: 'Thu, Dec 5',
+    time_label: '6:00 PM',
+    starts_at: '2026-12-06T02:00:00.000Z',
+    ends_at: '2026-12-06T04:00:00.000Z',
+    location_name: 'The Hall',
+    address: '1 Main St',
+    rsvp_url: 'https://www.mobilize.us/event/1/',
+    external_url: 'https://www.mobilize.us/indivisible/event/1/',
+  };
+
+  it('is true when the row already says what the feed says', () => {
+    // The database returns a timestamptz with an offset; the mapper returns
+    // `toISOString()`. Same instant, so there is nothing to write.
+    expect(
+      mobilizeEventFactsUnchanged(
+        { ...facts, starts_at: '2026-12-05T18:00:00-08:00', ends_at: '2026-12-05T20:00:00-08:00' },
+        facts
+      )
+    ).toBe(true);
+  });
+
+  it('is false when one fact moved', () => {
+    expect(mobilizeEventFactsUnchanged({ ...facts, title: 'Older title' }, facts)).toBe(false);
+    expect(mobilizeEventFactsUnchanged({ ...facts, address: null }, facts)).toBe(false);
+  });
+
+  it('treats a null column and an empty string as the same absence', () => {
+    expect(
+      mobilizeEventFactsUnchanged({ ...facts, address: null }, { ...facts, address: '' })
+    ).toBe(true);
+  });
+
+  it('is false when only one side has an instant', () => {
+    expect(mobilizeEventFactsUnchanged({ ...facts, ends_at: null }, facts)).toBe(false);
   });
 });

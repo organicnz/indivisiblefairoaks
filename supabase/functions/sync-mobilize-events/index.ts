@@ -7,6 +7,7 @@ import {
   type MobilizeEventRule,
   type MobilizeSettings,
   mapMobilizeEvent,
+  mobilizeEventFactsUnchanged,
   passesMobilizeFilters,
 } from '../_shared/mobilize.ts'
 import { readTextBody, RequestBodyTooLargeError } from '../_shared/request-body.ts'
@@ -53,6 +54,15 @@ interface EventRow {
   category: string
   highlight: boolean | null
   sort_order: number
+  is_hidden: boolean | null
+  title: string | null
+  date_label: string | null
+  time_label: string | null
+  starts_at: string | null
+  ends_at: string | null
+  location_name: string | null
+  address: string | null
+  external_url: string | null
 }
 
 interface RunCounters {
@@ -202,7 +212,9 @@ Deno.serve(async (request) => {
 
     const { data: eventRows, error: eventsError } = await client
       .from('events')
-      .select('slug, rsvp_url, source, external_id, sync_locked, category, highlight, sort_order')
+      .select(
+        'slug, rsvp_url, source, external_id, sync_locked, category, highlight, sort_order, is_hidden, title, date_label, time_label, starts_at, ends_at, location_name, address, external_url'
+      )
     if (eventsError) throw new Error(`events:${eventsError.message}`)
 
     const rows = (eventRows ?? []) as EventRow[]
@@ -226,7 +238,9 @@ Deno.serve(async (request) => {
 
       const mapped = mapMobilizeEvent(event, now)
       if (!mapped) {
-        if (existing) {
+        // An already-hidden row stays hidden by definition; rewriting the same
+        // `is_hidden = true` every thirty minutes is a write nobody asked for.
+        if (existing && !existing.is_hidden) {
           const { error } = await client
             .from('events')
             .update({ is_hidden: true, last_synced_at: nowIso, updated_at: nowIso })
@@ -255,6 +269,9 @@ Deno.serve(async (request) => {
       }
 
       if (existing) {
+        // Facts only, and only when a fact moved: the row already says what the
+        // feed says, so there is nothing to write.
+        if (mobilizeEventFactsUnchanged(existing, facts)) return
         const { error } = await client
           .from('events')
           .update(facts)
@@ -347,12 +364,14 @@ Deno.serve(async (request) => {
       )
 
       if (status === 404) {
-        const { error } = await client
-          .from('events')
-          .update({ is_hidden: true, last_synced_at: nowIso, updated_at: nowIso })
-          .eq('external_id', row.external_id)
-        if (error) errors.push(`hide ${row.external_id}: ${error.message}`)
-        else counters.hidden += 1
+        if (!row.is_hidden) {
+          const { error } = await client
+            .from('events')
+            .update({ is_hidden: true, last_synced_at: nowIso, updated_at: nowIso })
+            .eq('external_id', row.external_id)
+          if (error) errors.push(`hide ${row.external_id}: ${error.message}`)
+          else counters.hidden += 1
+        }
         continue
       }
 

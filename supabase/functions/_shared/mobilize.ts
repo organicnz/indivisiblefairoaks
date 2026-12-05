@@ -123,6 +123,64 @@ export interface MobilizeEventRow {
   external_url: string;
 }
 
+/**
+ * The columns the sync owns, as both the mapper and a database row produce them.
+ *
+ * Text arrives from PostgREST as `string | null` and from the mapper as
+ * `string`; a timestamp arrives as `2026-12-05T12:00:00+00:00` from the database
+ * and `2026-12-05T12:00:00.000Z` from `toISOString()`. Comparing the raw strings
+ * would report a change on every run for data that never moved — which is the
+ * write this helper exists to prevent.
+ */
+export interface MobilizeEventFacts {
+  title?: string | null;
+  date_label?: string | null;
+  time_label?: string | null;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  location_name?: string | null;
+  address?: string | null;
+  rsvp_url?: string | null;
+  external_url?: string | null;
+}
+
+const sameText = (a: unknown, b: unknown) => (a ?? '') === (b ?? '');
+
+const sameInstant = (a: unknown, b: unknown) => {
+  if (a == null || b == null) return a == null && b == null;
+  const left = Date.parse(String(a));
+  const right = Date.parse(String(b));
+  if (Number.isNaN(left) || Number.isNaN(right)) return String(a) === String(b);
+  return left === right;
+};
+
+/**
+ * Whether the row already says exactly what the feed says.
+ *
+ * The sync used to rewrite every mapped row on every run, `updated_at`
+ * included — measured on 2026-12-05: one invocation over a seven-row table wrote
+ * two rows whose facts were identical. A write is a dirtied page, a WAL record
+ * and a new row version for autovacuum to clean, so a run that changes nothing
+ * should write nothing. `last_synced_at` is only advanced when the row is
+ * actually written; no reader in the app treats it as "seen at".
+ */
+export function mobilizeEventFactsUnchanged(
+  existing: MobilizeEventFacts,
+  facts: MobilizeEventFacts
+): boolean {
+  return (
+    sameText(existing.title, facts.title) &&
+    sameText(existing.date_label, facts.date_label) &&
+    sameText(existing.time_label, facts.time_label) &&
+    sameInstant(existing.starts_at, facts.starts_at) &&
+    sameInstant(existing.ends_at, facts.ends_at) &&
+    sameText(existing.location_name, facts.location_name) &&
+    sameText(existing.address, facts.address) &&
+    sameText(existing.rsvp_url, facts.rsvp_url) &&
+    sameText(existing.external_url, facts.external_url)
+  );
+}
+
 export interface MappedMobilizeEvent {
   row: MobilizeEventRow;
   timeslotId: number;
