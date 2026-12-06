@@ -373,8 +373,11 @@ opens the `ICE provider quota needs owner action` issue. The watchdog exits 2
 for this state, which is what lets the workflow open the issue without marking
 the job or the pipeline red. A later run that reads the cooldown rows and
 observes no owner action closes it, even if that run fails for an unrelated
-reason; a failed read never closes it. A provider-only rate window stays a
-warning. `--install-only` reports every level as a warning and
+reason; a failed read never closes it. Once the gate closes, the pipeline
+outage issue owns the recharge action and the provider-only issue retires with
+the provider-only state; the gate fields in `/api/health` keep the per-provider
+detail while it does. A provider-only rate window stays a warning.
+`--install-only` reports every level as a warning and
 exits 0: that job verifies the schedule, and a provider quota must not block
 migrations behind it. Provider bodies are sanitized before they reach the
 issue — the organization id Groq names is replaced — while the full text stays
