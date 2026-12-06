@@ -128,7 +128,9 @@ describe('NewsletterBasicsFields', () => {
     if (!title || !slug || !dateLabel) throw new Error('basics fields did not render');
 
     expect(container.textContent).toMatch(/Stored identifier:\s*summer-action-bulletin/);
-    expect(title.maxLength).toBe(NEWSLETTER_LIMITS.title);
+    // The title is a grapheme field now; a native maxLength would split a
+    // family emoji at the UTF-16 boundary.
+    expect(title.hasAttribute('maxlength')).toBe(false);
     expect(slug.maxLength).toBe(NEWSLETTER_LIMITS.slug);
     expect(dateLabel.maxLength).toBe(NEWSLETTER_LIMITS.dateLabel);
     expect(slug.getAttribute('aria-describedby')).toBe('civic-news-slug-help');
@@ -137,5 +139,31 @@ describe('NewsletterBasicsFields', () => {
       setInputValue(dateLabel, 'August 2026');
     });
     expect(onDateLabelChange).toHaveBeenCalledWith('August 2026');
+  });
+
+  it('counts a family emoji in the bulletin title as one character', async () => {
+    const onTitleChange = vi.fn();
+    await act(async () => {
+      root.render(
+        <NewsletterBasicsFields
+          title=""
+          slug=""
+          dateLabel=""
+          titleInputRef={createRef<HTMLInputElement>()}
+          onTitleChange={onTitleChange}
+          onSlugChange={vi.fn()}
+          onDateLabelChange={vi.fn()}
+        />
+      );
+    });
+
+    const title = container.querySelector<HTMLInputElement>('#civic-news-title');
+    if (!title) throw new Error('title field did not render');
+    const family = '👨‍👩‍👧‍👦';
+    await act(async () => {
+      setInputValue(title, family.repeat(3));
+    });
+
+    expect(onTitleChange).toHaveBeenCalledWith(family.repeat(3));
   });
 });

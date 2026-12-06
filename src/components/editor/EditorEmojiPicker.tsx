@@ -20,7 +20,7 @@ import {
 import { cn } from '@/lib/utils';
 
 type EditorEmojiPickerProps = {
-  onSelect: (emoji: string) => void;
+  onSelect: (emoji: string) => boolean | undefined;
   disabled?: boolean;
   className?: string;
 };
@@ -96,7 +96,14 @@ export function EditorEmojiPicker({
   };
 
   const select = (entry: EmojiEntry) => {
-    onSelect(entry.emoji);
+    const accepted = onSelect(entry.emoji);
+    if (accepted === false) {
+      // The editor refused the insertion (over-limit). Close the panel so the
+      // refusal notice beside the editor is visible, but do not record an
+      // emoji that was never inserted.
+      setOpen(false);
+      return;
+    }
     rememberEmoji(entry.emoji);
     setRecents(recentEmojiEntries());
     setOpen(false);

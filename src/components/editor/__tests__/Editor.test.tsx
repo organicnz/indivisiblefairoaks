@@ -47,7 +47,7 @@ function TestRoot({
   );
 }
 
-function TestExternalReplacement() {
+function TestExternalReplacement({ bumpNoticeKey = true }: { bumpNoticeKey?: boolean }) {
   const [value, setValue] = useState('abcdef');
   const [noticeKey, setNoticeKey] = useState(0);
   return (
@@ -61,11 +61,27 @@ function TestExternalReplacement() {
       >
         replace
       </button>
-      <Editor.Root value={value} onChange={setValue} noticeKey={noticeKey}>
+      <Editor.Root value={value} onChange={setValue} noticeKey={bumpNoticeKey ? noticeKey : 0}>
         <Editor.Toolbar features={['emoji']} />
         <Editor.Content aria-label="Message" />
       </Editor.Root>
     </>
+  );
+}
+
+const stripTags = (value: string) =>
+  value
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+function TestMeasuredRoot() {
+  const [value, setValue] = useState('<b>abc</b>');
+  return (
+    <Editor.Root value={value} onChange={setValue} maxGraphemes={3} measure={stripTags}>
+      <Editor.Toolbar features={['emoji', 'count']} />
+      <Editor.Content aria-label="Measured" />
+    </Editor.Root>
   );
 }
 
@@ -241,6 +257,83 @@ describe('Editor family', () => {
     // The stale caret at 2 would have inserted into the middle of the new
     // generated value; a replacement invalidates it and appends instead.
     expect(textarea.value).toBe('generated text😀');
+  });
+
+  it('resets the caret after an external replacement without a notice key', async () => {
+    await act(async () => {
+      root.render(<TestExternalReplacement bumpNoticeKey={false} />);
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea');
+    if (!textarea) throw new Error('textarea did not render');
+    textarea.focus();
+    textarea.setSelectionRange(2, 2);
+    await act(async () => {
+      textarea.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button')?.click();
+    });
+    expect(textarea.value).toBe('generated text');
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
+    });
+    const option = container.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    if (!option) throw new Error('emoji picker did not render options');
+    await act(async () => {
+      option.click();
+    });
+
+    expect(textarea.value).toBe('generated text😀');
+  });
+
+  it('measures the transformed value for markup-stripped fields', async () => {
+    await act(async () => {
+      root.render(<TestMeasuredRoot />);
+    });
+
+    // Three visible characters inside markup, not 12 raw UTF-16 units.
+    expect(container.textContent).toContain('3/3');
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea');
+    if (!textarea) throw new Error('textarea did not render');
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
+    });
+    const option = container.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    if (!option) throw new Error('emoji picker did not render options');
+    await act(async () => {
+      option.click();
+    });
+
+    expect(textarea.value).toBe('<b>abc</b>');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('limit is 3');
+  });
+
+  it('does not close the picker silently when the editor refuses an emoji', async () => {
+    await act(async () => {
+      root.render(<TestRoot initial="abc" maxGraphemes={3} onChange={vi.fn()} />);
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea');
+    if (!textarea) throw new Error('textarea did not render');
+    textarea.focus();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
+    });
+    const option = container.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    if (!option) throw new Error('emoji picker did not render options');
+
+    await act(async () => {
+      option.click();
+    });
+
+    expect(textarea.value).toBe('abc');
+    expect(document.activeElement).toBe(textarea);
+    expect(container.querySelector('[aria-label="Emoji picker"]')).toBeNull();
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('limit is 3');
+    expect(localStorage.getItem(EMOJI_RECENTS_KEY)).toBeNull();
   });
 
   it('does not submit a surrounding form when Enter is pressed in emoji search', async () => {

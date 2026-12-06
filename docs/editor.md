@@ -79,8 +79,10 @@ usable without a mouse, which is the minimum for a toolbar action.
 | Surface | Field | Limit |
 |---|---|---|
 | `NewsSummaryField` (news, civic bulletins, excerpts) | summary | 400 graphemes (server schema unchanged) |
+| `NewsletterBasicsFields` | bulletin title | 200 graphemes |
 | `NewsletterReaderFields` | full issue body | 100,000 graphemes |
-| `IceReportModeration` | public summary | 30–400 graphemes; counts the same stripped text the server validates |
+| `IceReportModeration` | public summary | 30–400 graphemes; counts and enforces the same stripped text the server validates |
+| `IceReportForm` | public report summary | 30–600 graphemes on the stripped text; count-only, deliberately no emoji picker on a safety report |
 | `ContentEditorSettingsPanel` | SEO title and meta description | 80-grapheme title ceiling with the existing 60 warning; 200-grapheme description ceiling with the 155 warning |
 | `ComposerBlockForm` | email text, quote, callout | no limit; email variant; block updates preserved |
 | `CivicEventEditorModal` | description/agenda | no limit; shared picker |
@@ -91,8 +93,9 @@ usable without a mouse, which is the minimum for a toolbar action.
 `CivicNewsletterEditorModal` and `ContentExcerptField` inherit the migration
 through `NewsSummaryField`. The server contracts in
 `src/lib/ice-report-intake.ts` and `src/lib/newsletters.ts` now use grapheme
-counts for the public summary and full issue body, so a client and the server
-cannot disagree about the same family emoji.
+counts for the public summary, bulletin title and full issue body, so a client
+and the server cannot disagree about the same family emoji. The CRM bulletin
+send path uses the same grapheme check before dispatch.
 
 ## Deliberately not in this slice
 
@@ -119,8 +122,15 @@ credential is involved.
 ## Tests
 
 - `src/components/editor/__tests__/Editor.test.tsx` — selection and toolbar-first
-  insertion, refusal/caret, picker search/Escape/Tab trap/outside click,
-  single-line picker and grapheme ceiling.
+  insertion, refusal/caret, transactional emoji refusal at the limit, picker
+  search/Escape/Tab trap/outside click, external replacement without a notice
+  key, single-line picker and grapheme ceiling.
+- `src/components/admin/civic/__tests__/CivicEventEditorModal.test.tsx` — Escape
+  closes the picker without calling the parent dialog's `onClose`.
+- `src/components/admin/news/__tests__/NewsletterBasicsFields.test.tsx` — the
+  title is a grapheme field and a family emoji counts as one character.
+- `src/components/editor/__tests__/Editor.test.tsx` also covers measured
+  (markup-stripped) values through the shared root.
 - `src/lib/editor/__tests__/emoji.test.ts` — catalogue integrity, search,
   bounded recents, corrupt storage.
 - `src/components/admin/news/__tests__/NewsSummaryField.test.tsx` — the original
@@ -129,4 +139,5 @@ credential is involved.
   `src/lib/__tests__/ice-report-intake.test.ts` — grapheme limits on the server
   contracts.
 - `src/components/admin/content/__tests__/ContentEditor.seo.test.tsx` — the SEO
-  description still renders, previews and saves through the shared root.
+  title and description still render, preview and save through the shared root;
+  the title accepts 80 reader-visible characters and refuses the 81st.

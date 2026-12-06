@@ -15,6 +15,8 @@ type UseEditorSurfaceOptions<E extends EditorElement> = {
   elementRef: RefObject<E | null>;
   /** Bump to clear a refusal after an external replacement (generated copy, tidy). */
   noticeKey?: number;
+  /** Measure this transformed text (for markup-stripped fields), not the raw value. */
+  measure?: (value: string) => string;
 };
 
 /**
@@ -32,6 +34,7 @@ export function useEditorSurface<E extends EditorElement>({
   idPrefix,
   elementRef,
   noticeKey = 0,
+  measure,
 }: UseEditorSurfaceOptions<E>) {
   const generatedId = useId();
   const editorId = id ?? `${idPrefix}-${generatedId}`;
@@ -40,7 +43,11 @@ export function useEditorSurface<E extends EditorElement>({
   const [noticeScope, setNoticeScope] = useState({ value, maxGraphemes, noticeKey });
   const selectionRef = useRef<EditorSelection>({ start: 0, end: 0 });
   const selectionCapturedRef = useRef(false);
-  const count = useMemo(() => countPersistedGraphemes(value), [value]);
+  const lastCommittedRef = useRef<string | null>(null);
+  const count = useMemo(
+    () => countPersistedGraphemes(measure ? measure(value) : value),
+    [measure, value]
+  );
 
   // Adjust during render (React's derived-state pattern) so an old refusal is
   // gone before an externally replaced value paints. A noticeKey lets a
@@ -50,9 +57,12 @@ export function useEditorSurface<E extends EditorElement>({
     noticeScope.maxGraphemes !== maxGraphemes ||
     noticeScope.noticeKey !== noticeKey
   ) {
-    if (noticeScope.noticeKey !== noticeKey) {
-      // A generated summary or tidy action replaced the value without
-      // passing through `commit`; the old caret no longer points into it.
+    const externalReplacement =
+      (noticeScope.value !== value && lastCommittedRef.current !== value) ||
+      noticeScope.noticeKey !== noticeKey;
+    if (externalReplacement) {
+      // Generated copy, a reloaded row or an external replacement bypasses
+      // `commit`; the old caret no longer points into the new value.
       selectionRef.current = { start: 0, end: 0 };
       selectionCapturedRef.current = false;
     }
@@ -61,7 +71,7 @@ export function useEditorSurface<E extends EditorElement>({
   }
 
   const commit = (next: string): boolean => {
-    const nextCount = countPersistedGraphemes(next);
+    const nextCount = countPersistedGraphemes(measure ? measure(next) : next);
     if (maxGraphemes !== undefined && nextCount > maxGraphemes && nextCount > count) {
       setLimitNotice(
         `That edit would be ${nextCount} characters. The limit is ${maxGraphemes}. Shorten the text first.`
@@ -77,6 +87,7 @@ export function useEditorSurface<E extends EditorElement>({
       return false;
     }
     setLimitNotice(null);
+    lastCommittedRef.current = next;
     onChange(next);
     return true;
   };
@@ -89,9 +100,9 @@ export function useEditorSurface<E extends EditorElement>({
     selectionCapturedRef.current = true;
   };
 
-  const insertEmoji = (emoji: string) => {
+  const insertEmoji = (emoji: string): boolean => {
     const element = elementRef.current;
-    if (!element) return;
+    if (!element) return false;
 
     const active = document.activeElement === element;
     const selection = selectionCapturedRef.current
@@ -107,7 +118,14 @@ export function useEditorSurface<E extends EditorElement>({
           { start: value.length, end: value.length };
 
     const next = `${value.slice(0, selection.start)}${emoji}${value.slice(selection.end)}`;
-    if (!commit(next)) return;
+    if (!commit(next)) {
+      // Keep the refusal visible and return focus to the editor. Focus after
+      // `commit` restores the caret, so the focus handler records the restored
+      // selection rather than the picker button's position. The picker treats
+      // `false` as transactional and does not record recents.
+      queueMicrotask(() => element.focus());
+      return false;
+    }
 
     element.focus();
     // Set the DOM value as well as the controlled prop so the caret has room
@@ -117,6 +135,7 @@ export function useEditorSurface<E extends EditorElement>({
     element.setSelectionRange(caret, caret);
     selectionRef.current = { start: caret, end: caret };
     selectionCapturedRef.current = true;
+    return true;
   };
 
   return {

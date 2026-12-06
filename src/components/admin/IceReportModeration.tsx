@@ -191,6 +191,7 @@ function ModerationCard({
                 value={publicSummary}
                 onChange={setPublicSummary}
                 maxGraphemes={400}
+                measure={stripReportHtml}
               >
                 <Editor.Toolbar features={['emoji']} className="mb-1" />
                 <Editor.Content

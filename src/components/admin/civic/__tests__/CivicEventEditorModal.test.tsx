@@ -92,9 +92,10 @@ describe('CivicEventEditorModal', () => {
   });
 
   it('closes only the emoji picker on Escape, leaving the civic dialog open', async () => {
+    const onClose = vi.fn();
     await act(async () => {
       root.render(
-        <CivicEventEditorModal isOpen={true} onClose={vi.fn()} event={null} onSaved={vi.fn()} />
+        <CivicEventEditorModal isOpen={true} onClose={onClose} event={null} onSaved={vi.fn()} />
       );
     });
 
@@ -117,5 +118,6 @@ describe('CivicEventEditorModal', () => {
 
     expect(document.body.querySelector('[aria-label="Emoji picker"]')).toBeNull();
     expect(document.body.textContent).toContain('Create Civic Event');
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

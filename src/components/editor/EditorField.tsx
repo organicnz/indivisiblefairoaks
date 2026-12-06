@@ -1,12 +1,13 @@
 'use client';
 
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, type RefObject, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { EditorEmojiPicker } from './EditorEmojiPicker';
 import { useEditorSurface } from './use-editor-surface';
 
 type EditorFieldProps = {
-  label: string;
+  /** Omit when the caller renders its own associated label/header. */
+  label?: string;
   value: string;
   onChange: (next: string) => void;
   maxGraphemes?: number;
@@ -22,6 +23,8 @@ type EditorFieldProps = {
   labelClassName?: string;
   /** Let a caller render its own SERP-budget count instead. */
   showCount?: boolean;
+  /** Focus target for a parent that already owns the visible header. */
+  inputRef?: RefObject<HTMLInputElement | null>;
 };
 
 /**
@@ -45,15 +48,16 @@ export function EditorField({
   inputClassName,
   labelClassName,
   showCount = true,
+  inputRef,
 }: EditorFieldProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRefLocal = useRef<HTMLInputElement>(null);
   const surface = useEditorSurface({
     value,
     onChange,
     maxGraphemes,
     id,
     idPrefix: 'editor-field',
-    elementRef: inputRef,
+    elementRef: inputRefLocal,
   });
   const helpId = `${surface.editorId}-help`;
 
@@ -64,18 +68,23 @@ export function EditorField({
 
   return (
     <div className={className}>
-      <label
-        htmlFor={surface.editorId}
-        className={
-          labelClassName ??
-          'block text-[11px] font-black uppercase tracking-wider text-muted-foreground mb-1'
-        }
-      >
-        {label}
-      </label>
+      {label ? (
+        <label
+          htmlFor={surface.editorId}
+          className={
+            labelClassName ??
+            'block text-[11px] font-black uppercase tracking-wider text-muted-foreground mb-1'
+          }
+        >
+          {label}
+        </label>
+      ) : null}
       <div className="flex items-start gap-2">
         <input
-          ref={inputRef}
+          ref={(node) => {
+            inputRefLocal.current = node;
+            if (inputRef) inputRef.current = node;
+          }}
           id={surface.editorId}
           type="text"
           value={value}

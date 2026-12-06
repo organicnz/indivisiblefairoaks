@@ -16,6 +16,8 @@ type EditorRootProps = {
   id?: string;
   /** Increment to clear a refusal after an external replacement. */
   noticeKey?: number;
+  /** Measure this transformed text (for markup-stripped fields). */
+  measure?: (value: string) => string;
   className?: string;
 };
 
@@ -37,6 +39,7 @@ export function EditorRoot({
   disabled = false,
   id,
   noticeKey,
+  measure,
   className,
 }: EditorRootProps) {
   const elementRef = useRef<HTMLTextAreaElement | null>(null);
@@ -48,6 +51,7 @@ export function EditorRoot({
     idPrefix: 'editor',
     elementRef,
     noticeKey,
+    measure,
   });
 
   return (
@@ -76,6 +80,8 @@ type EditorContentProps = {
   rows?: number;
   placeholder?: string;
   required?: boolean;
+  minLength?: number;
+  name?: string;
   /** Overrides the root's disabled state when true. */
   disabled?: boolean;
   className?: string;
@@ -92,6 +98,8 @@ export function EditorContent({
   rows = 4,
   placeholder,
   required = false,
+  minLength,
+  name,
   disabled = false,
   className,
   describedBy,
@@ -125,6 +133,8 @@ export function EditorContent({
         rows={rows}
         placeholder={placeholder}
         required={required}
+        minLength={minLength}
+        name={name}
         disabled={isDisabled}
         aria-label={ariaLabel}
         aria-describedby={description}

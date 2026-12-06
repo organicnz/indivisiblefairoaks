@@ -1,6 +1,8 @@
 import { RotateCcw } from 'lucide-react';
 import type { RefObject } from 'react';
 import { NewsFieldHeader } from '@/components/admin/news/NewsFieldHeader';
+import { Editor } from '@/components/editor';
+import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { NEWSLETTER_LIMITS, slugifyNewsletter } from '@/lib/newsletters';
 
 type NewsletterBasicsFieldsProps = {
@@ -31,18 +33,19 @@ export function NewsletterBasicsFields({
           label="Bulletin title"
           htmlFor="civic-news-title"
           required
-          count={`${title.length}/${NEWSLETTER_LIMITS.title}`}
+          count={`${countPersistedGraphemes(title)}/${NEWSLETTER_LIMITS.title}`}
         />
-        <input
-          ref={titleInputRef}
+        <Editor.Field
           id="civic-news-title"
-          type="text"
           value={title}
-          onChange={(event) => onTitleChange(event.target.value)}
-          maxLength={NEWSLETTER_LIMITS.title}
+          onChange={onTitleChange}
+          maxGraphemes={NEWSLETTER_LIMITS.title}
+          emoji={false}
+          showCount={false}
+          inputRef={titleInputRef}
           placeholder="e.g. Summer Action Bulletin & Town Hall Recap"
           required
-          className="min-h-11 w-full rounded-sm border border-border bg-background px-3.5 py-2.5 text-sm font-semibold transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+          inputClassName="min-h-11 w-full rounded-sm border border-border bg-background px-3.5 py-2.5 text-sm font-semibold transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
         />
       </div>
 
@@ -75,8 +78,7 @@ export function NewsletterBasicsFields({
             </button>
           </div>
           <p id="civic-news-slug-help" className="mt-1 truncate text-[10px] text-muted-foreground">
-            Stored identifier:{' '}
-            <span className="font-mono">{storedSlug}</span>
+            Stored identifier: <span className="font-mono">{storedSlug}</span>
           </p>
         </div>
 

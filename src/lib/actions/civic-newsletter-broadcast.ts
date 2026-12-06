@@ -51,7 +51,7 @@ function validateDraft(draft: NewsletterBroadcastDraft): string | null {
   if (!isWithinGraphemeLimit(description, NEWSLETTER_LIMITS.description)) {
     return `Summaries are limited to ${NEWSLETTER_LIMITS.description} characters.`;
   }
-  if ((draft.body?.length ?? 0) > NEWSLETTER_LIMITS.body) {
+  if (!isWithinGraphemeLimit(draft.body ?? '', NEWSLETTER_LIMITS.body)) {
     return `The full issue is limited to ${NEWSLETTER_LIMITS.body} characters.`;
   }
   return null;

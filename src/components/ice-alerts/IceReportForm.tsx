@@ -1,7 +1,9 @@
 'use client';
 
 import { CheckCircle2, LoaderCircle, LockKeyhole, TriangleAlert } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
+import { Editor } from '@/components/editor';
+import { stripReportHtml } from '@/lib/ice-report-shared';
 import { fetchWithTimeout } from '@/lib/service-fetch';
 import { solveIceAlertProof } from './proof-of-work';
 import { US_STATE_OPTIONS } from './us-state-options';
@@ -70,9 +72,7 @@ export function IceReportForm() {
         typeof challenge.challenge !== 'string' ||
         typeof challenge.difficulty !== 'number'
       ) {
-        throw new Error(
-          challenge.message || 'Could not complete the browser check. Try again.'
-        );
+        throw new Error(challenge.message || 'Could not complete the browser check. Try again.');
       }
 
       const proofNonce = await solveIceAlertProof(challenge.challenge, challenge.difficulty);
@@ -95,9 +95,7 @@ export function IceReportForm() {
         },
         30_000
       );
-      const payload = (await response.json().catch(() => ({}))) as
-        | SubmitResult
-        | SubmitError;
+      const payload = (await response.json().catch(() => ({}))) as SubmitResult | SubmitError;
 
       if (!response.ok || !payload || payload.ok !== true) {
         setError(
@@ -260,24 +258,29 @@ export function IceReportForm() {
         <label htmlFor="ice-report-summary" className={labelClass}>
           What did you observe? <span className="text-accent">*</span>
         </label>
-        <textarea
+        <Editor.Root
           id="ice-report-summary"
-          name="summary"
-          required
-          minLength={30}
-          maxLength={600}
-          rows={5}
           value={summary}
-          onChange={(event) => setSummary(event.target.value)}
-          placeholder="Describe the activity, direction of travel, and what you could safely see. Do not include names, faces, plates, addresses, or contact details."
-          className={`${inputClass} resize-y leading-relaxed`}
-        />
+          onChange={setSummary}
+          maxGraphemes={600}
+          measure={stripReportHtml}
+        >
+          <Editor.Toolbar features={['count']} className="mb-1" />
+          <Editor.Content
+            name="summary"
+            required
+            minLength={30}
+            rows={5}
+            describedBy="ice-report-summary-help"
+            placeholder="Describe the activity, direction of travel, and what you could safely see. Do not include names, faces, plates, addresses, or contact details."
+            className={`${inputClass} resize-y leading-relaxed`}
+          />
+        </Editor.Root>
         <div className="mt-1 flex flex-wrap items-start justify-between gap-2 text-[10px] leading-relaxed text-muted-foreground">
-          <p className="max-w-xl">
-            City-level only. Do not include a street address, plate, name, face, immigration
-            status, or anyone&apos;s contact details.
+          <p id="ice-report-summary-help" className="max-w-xl">
+            City-level only. Do not include a street address, plate, name, face, immigration status,
+            or anyone&apos;s contact details.
           </p>
-          <span className="font-mono font-bold">{summary.length}/600</span>
         </div>
       </div>
 
@@ -313,9 +316,7 @@ export function IceReportForm() {
           disabled={submitting}
           className="inline-flex min-h-11 items-center justify-center gap-2 border border-primary bg-primary px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {submitting ? (
-            <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-          ) : null}
+          {submitting ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
           {submitting ? 'Checking and sending…' : 'Send private report'}
         </button>
         <p className="mt-2 max-w-xl text-[10px] leading-relaxed text-muted-foreground">

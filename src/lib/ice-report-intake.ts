@@ -178,8 +178,11 @@ const summarySchema = z
   .pipe(
     z
       .string()
-      .min(30, 'Add a little more detail (at least 30 characters).')
-      .max(600, 'Keep the report under 600 characters.')
+      .refine(
+        (value) => countGraphemes(value) >= 30,
+        'Add a little more detail (at least 30 characters).'
+      )
+      .refine((value) => isWithinGraphemeLimit(value, 600), 'Keep the report under 600 characters.')
       .refine((value) => !reportTextIssue(value), {
         message:
           'Remove links, email addresses, phone numbers, plate numbers, or other long numbers.',
