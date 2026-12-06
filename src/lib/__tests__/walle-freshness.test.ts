@@ -116,16 +116,19 @@ describe('WALL-E event freshness', () => {
   });
 
   it('does not mistake a dated Saturday for a recurring event', () => {
-    expect(eventStatus(event('one-off-saturday', { date_label: 'Saturday, October 17, 2026' }))).toBe(
-      'past'
-    );
+    // Both calls pass the clock. Without it this test read the real date, so
+    // the "future" Saturday became past on the day it named.
+    expect(
+      eventStatus(event('one-off-saturday', { date_label: 'Saturday, October 17, 2026' }), NOW)
+    ).toBe('past');
     expect(
       eventStatus(
         event('future-saturday', {
           date_label: 'Saturday, December 5, 2026',
           starts_at: '2026-12-05T10:00:00-08:00',
           ends_at: '2026-12-05T12:00:00-08:00',
-        })
+        }),
+        NOW
       )
     ).toBe('upcoming');
   });
@@ -263,9 +266,9 @@ describe('WALL-E date and retrieval relevance', () => {
   it('classifies recurring schedule copy separately from dated events', () => {
     expect(isScheduleFactText('First Tuesday of the month (6:30 – 8:00 PM)')).toBe(true);
     expect(isScheduleFactText('Join our meeting on November 20 at the church')).toBe(false);
-    expect(
-      isScheduleFactText('Every Other Wednesday at St. Michael’s Episcopal Church')
-    ).toBe(true);
+    expect(isScheduleFactText('Every Other Wednesday at St. Michael’s Episcopal Church')).toBe(
+      true
+    );
     expect(isScheduleFactText('Meetings are held every month')).toBe(true);
     expect(isScheduleFactText('Volunteers table every weekend')).toBe(true);
     expect(isScheduleFactText('Meetings are held monthly at the Fair Oaks Church')).toBe(true);
@@ -323,18 +326,16 @@ describe('WALL-E date and retrieval relevance', () => {
   });
 
   it('scopes explicit day, weekend, week, and month questions in Pacific time', () => {
-    expect([...eventDateScope('What events are on November 20?', NOW)!.dates]).toEqual([
+    expect([...(eventDateScope('What events are on November 20?', NOW)?.dates ?? [])]).toEqual([
       '2026-11-20',
     ]);
-    expect([...eventDateScope("What's happening tomorrow?", NOW)!.dates]).toEqual([
+    expect([...(eventDateScope("What's happening tomorrow?", NOW)?.dates ?? [])]).toEqual([
       '2026-11-14',
     ]);
-    expect([...eventDateScope("What's happening this evening?", NOW)!.dates]).toEqual([
+    expect([...(eventDateScope("What's happening this evening?", NOW)?.dates ?? [])]).toEqual([
       '2026-11-13',
     ]);
-    expect(eventDateScope('What events are on the 20th?', NOW)!.label).toBe(
-      'November 20, 2026'
-    );
+    expect(eventDateScope('What events are on the 20th?', NOW)?.label).toBe('November 20, 2026');
     expect([...eventDateScope("What's happening on Saturday?", NOW)!.dates]).toEqual([
       '2026-11-14',
     ]);
@@ -362,15 +363,9 @@ describe('WALL-E date and retrieval relevance', () => {
       '2026-11-22',
     ]);
     expect(eventDateScope("What's happening next month?", NOW)!.label).toBe('December 2026');
-    expect([...eventDateScope('What events are in January?', NOW)!.dates]).toContain(
-      '2027-01-01'
-    );
-    expect(eventDateScope('What events are in December 2027?', NOW)!.label).toBe(
-      'December 2027'
-    );
-    expect(eventDateScope('What events are in November 2026?', NOW)!.label).toBe(
-      'November 2026'
-    );
+    expect([...eventDateScope('What events are in January?', NOW)!.dates]).toContain('2027-01-01');
+    expect(eventDateScope('What events are in December 2027?', NOW)!.label).toBe('December 2027');
+    expect(eventDateScope('What events are in November 2026?', NOW)!.label).toBe('November 2026');
     expect(eventDateScope('What events are on 20 November 2027?', NOW)!.label).toBe(
       'November 20, 2027'
     );

@@ -22,11 +22,22 @@ name: ICE scan watchdog
 # the watchdog exits 2, the job stays green and a separate `ICE provider quota
 # needs owner action` issue opens. Counting it as healthy would let the resolver
 # close the outage issue and hide the account block.
+#
+# Both issue channels share one tested lifecycle (`scripts/ice-ops-issue.mjs`):
+# one open issue per title, a six-hour repeat-comment throttle and an explicit
+# close. Dispatch with `trigger: false` to run the entire read/alert path
+# without waking the scanner, so the channel can be drilled without spending
+# provider calls.
 
 on:
   schedule:
     - cron: "*/20 * * * *"
   workflow_dispatch:
+    inputs:
+      trigger:
+        description: "Wake the scanner first (false reads state without provider calls)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -55,16 +66,25 @@ jobs:
       # Capture instead of letting the step die: the failing output is the
       # issue body, and GitHub gives a later step no way to read a failed one's
       # log. The job is still failed at the end of the chain.
-      - name: Trigger one bounded scan and verify pipeline health
+      - name: Wake (unless drilled) and verify pipeline health
         id: health
         continue-on-error: true
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          # Passed through the environment, not interpolated into the shell: a
+          # boolean input is data, and the command line is not the place to
+          # assemble it.
+          SCAN_TRIGGER: ${{ inputs.trigger }}
         run: |
           set +e
           SUMMARY="$RUNNER_TEMP/ice-health-summary.json"
-          bun scripts/check-ice-scan-health.mjs --trigger --require-runs --max-age-min 60 --crawl-age-min 45 --discovery-age-min 60 \
+          if [[ "${SCAN_TRIGGER:-true}" == "false" ]]; then
+            SCAN_ARGS=()
+          else
+            SCAN_ARGS=(--trigger --require-runs --max-age-min 60 --crawl-age-min 45 --discovery-age-min 60)
+          fi
+          bun scripts/check-ice-scan-health.mjs "${SCAN_ARGS[@]}" \
             --summary-file "$SUMMARY" > "$RUNNER_TEMP/ice-health.log" 2>&1
           STATUS=$?
           cat "$RUNNER_TEMP/ice-health.log"
@@ -91,27 +111,7 @@ jobs:
           DETAILS=$(head -c 3500 "$LOG" 2>/dev/null || echo "no output was captured")
           BODY=$(printf 'The scheduled ICE pipeline failed its watchdog check.\n\n```text\n%s\n```\n\nRun: %s/%s/actions/runs/%s\n\nThe durable `ice_operational_alerts` rows are shown by `/api/health`. This issue closes on the first passing watchdog run.\n' \
             "$DETAILS" "${GITHUB_SERVER_URL}" "${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}")
-          EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
-            --search "${TITLE} in:title" --json number --jq '.[0].number // empty')
-          if [[ -z "$EXISTING" ]]; then
-            echo "Opening a new pipeline-outage issue"
-            gh issue create --repo "${GITHUB_REPOSITORY}" --title "$TITLE" --body "$BODY"
-            exit 0
-          fi
-          UPDATED=$(gh issue view "$EXISTING" --repo "${GITHUB_REPOSITORY}" --json updatedAt --jq .updatedAt)
-          if ! UPDATED_EPOCH=$(date -u -d "$UPDATED" +%s 2>/dev/null); then
-            # Never turn an unreadable timestamp into "very old": that would
-            # comment on every tick instead of throttling. Staying silent keeps
-            # the issue open (already visible) and the job red.
-            echo "::warning::Could not parse issue #${EXISTING} updatedAt '${UPDATED}'; skipping the repeat comment."
-            exit 0
-          fi
-          AGE_HOURS=$(( ($(date -u +%s) - UPDATED_EPOCH) / 3600 ))
-          if [[ "$AGE_HOURS" -lt 6 ]]; then
-            echo "Issue #${EXISTING} was updated ${AGE_HOURS}h ago; not commenting again yet."
-            exit 0
-          fi
-          gh issue comment "$EXISTING" --repo "${GITHUB_REPOSITORY}" --body "$BODY"
+          bun scripts/ice-ops-issue.mjs open --title "$TITLE" --body "$BODY"
 
       # Exit 2 is the pipeline serving with a spent provider balance. It must
       # not fail the job (nothing is deferred) and it must not exit 0 (the
@@ -128,24 +128,7 @@ jobs:
           DETAILS=$(head -c 3500 "$LOG" 2>/dev/null || echo "no output was captured")
           BODY=$(printf 'The ICE intake is serving, but a provider account needs its owner.\n\n```text\n%s\n```\n\nRun: %s/%s/actions/runs/%s\n\nThe durable `provider-quota-blocked` alert is also shown by `/api/health`. This issue closes on the first watchdog run with no owner action.\n' \
             "$DETAILS" "${GITHUB_SERVER_URL}" "${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}")
-          EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
-            --search "${TITLE} in:title" --json number --jq '.[0].number // empty')
-          if [[ -z "$EXISTING" ]]; then
-            echo "Opening a new provider-quota issue"
-            gh issue create --repo "${GITHUB_REPOSITORY}" --title "$TITLE" --body "$BODY"
-            exit 0
-          fi
-          UPDATED=$(gh issue view "$EXISTING" --repo "${GITHUB_REPOSITORY}" --json updatedAt --jq .updatedAt)
-          if ! UPDATED_EPOCH=$(date -u -d "$UPDATED" +%s 2>/dev/null); then
-            echo "::warning::Could not parse issue #${EXISTING} updatedAt '${UPDATED}'; skipping the repeat comment."
-            exit 0
-          fi
-          AGE_HOURS=$(( ($(date -u +%s) - UPDATED_EPOCH) / 3600 ))
-          if [[ "$AGE_HOURS" -lt 6 ]]; then
-            echo "Issue #${EXISTING} was updated ${AGE_HOURS}h ago; not commenting again yet."
-            exit 0
-          fi
-          gh issue comment "$EXISTING" --repo "${GITHUB_REPOSITORY}" --body "$BODY"
+          bun scripts/ice-ops-issue.mjs open --title "$TITLE" --body "$BODY"
 
       - name: Resolve the pipeline-outage issue when the pipeline serves
         if: always() && (steps.health.outputs.status == '0' || steps.health.outputs.status == '2')
@@ -153,10 +136,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
-            --search "ICE pipeline unhealthy in:title" --json number --jq '.[0].number // empty')
-          [[ -z "$EXISTING" ]] && exit 0
-          gh issue close "$EXISTING" --repo "${GITHUB_REPOSITORY}" \
+          bun scripts/ice-ops-issue.mjs close --title "ICE pipeline unhealthy" \
             --comment "Watchdog passed at $(date -u +%Y-%m-%dT%H:%M:%SZ). Closing the pipeline outage."
 
       - name: Resolve the provider-quota issue when no owner action is observed
@@ -165,10 +145,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
-            --search "ICE provider quota needs owner action in:title" --json number --jq '.[0].number // empty')
-          [[ -z "$EXISTING" ]] && exit 0
-          gh issue close "$EXISTING" --repo "${GITHUB_REPOSITORY}" \
+          bun scripts/ice-ops-issue.mjs close --title "ICE provider quota needs owner action" \
             --comment "No provider owner action at $(date -u +%Y-%m-%dT%H:%M:%SZ). Closing the quota issue."
 
       - name: Fail the job when the pipeline is unhealthy

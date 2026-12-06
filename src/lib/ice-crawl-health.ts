@@ -833,10 +833,26 @@ export async function applyOperationalAlertPlan(
   nowIso: string
 ): Promise<void> {
   for (const alert of plan.raise) {
-    // Stable fingerprint: one row per condition, refreshed in place.
+    // Two writes, deliberately. The insert sets both timestamps from the same
+    // clock reading and is ignored on conflict, so a refresh can never move
+    // `first_seen_at`; the PATCH then refreshes the row (including reopening a
+    // resolved one) and advances `last_seen_at`. A single upsert cannot do
+    // both: it would either overwrite `first_seen_at` or leave `last_seen_at`
+    // on the database default, which was the source of rows whose first sighting
+    // was later than their last.
     await write('ice_operational_alerts?on_conflict=fingerprint', {
       method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+      body: JSON.stringify({
+        ...alert,
+        first_seen_at: nowIso,
+        last_seen_at: nowIso,
+        resolved_at: null,
+      }),
+    });
+    await write(`ice_operational_alerts?fingerprint=eq.${alert.fingerprint}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
       body: JSON.stringify({ ...alert, last_seen_at: nowIso, resolved_at: null }),
     });
   }

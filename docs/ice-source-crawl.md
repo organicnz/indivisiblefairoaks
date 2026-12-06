@@ -262,6 +262,14 @@ captured failing lines and the run URL, and closes it on the first passing run.
 A repeat failure comments at most once every six hours, so a long outage stays
 visible without a comment every twenty minutes.
 
+Both issue channels are maintained by `scripts/ice-ops-issue.mjs`: one open
+issue per title, the six-hour repeat-comment throttle, and a close only when an
+issue is actually open. The workflow keeps the two bodies; the lifecycle is
+shared and unit-tested, so a fix to the search or the throttle cannot land in
+one channel and miss the other. Dispatch the workflow with `trigger: false` to
+run the whole check and alert path without waking the scanner — and therefore
+without spending provider calls — when auditing the channel.
+
 **The trigger is retried only when the function did not answer.** A refused run
 is a response, not a transport failure: `ice-scan` returns `ok: false` with
 `errors`, `intake.fatal` and the per-phase `errors` already in the body. The
@@ -345,6 +353,12 @@ from the slowest provider, so a fallback that recovered and is producing
 reports does not leave the pipeline reporting degraded. The per-provider rows
 stay in `ice_scan_health.provider_cooldowns`, which is how a blocked primary
 with a working fallback is still reported.
+
+A durable alert is inserted with `first_seen_at` and `last_seen_at` from the
+same reading, and a conflicting insert is ignored so a refresh never moves the
+first sighting; the follow-up update advances only `last_seen_at`. That keeps
+`first_seen_at <= last_seen_at` true even though the insert and the database
+default used to be two different clocks.
 
 The watchdog's severity is a tested helper, not an inline condition. A brief
 rate window is a warning (the pipeline resumes by itself); a spent quota, or a

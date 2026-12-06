@@ -941,11 +941,11 @@ describe('alert lifecycle through the writer', () => {
     return { writes, write };
   }
 
-  it('raises with a POST and closes the same row with a PATCH', async () => {
-    // The whole lifecycle at the wire: >0 upserts the fingerprint with
-    // `resolved_at: null`, 0 patches the open row closed. The watchdog passes
-    // its own `rest` helper as the writer, so this asserts the requests that
-    // run in production rather than a parallel implementation.
+  it('raises with an insert plus refresh and closes the same row with a PATCH', async () => {
+    // The whole lifecycle at the wire: >0 inserts the fingerprint and then
+    // refreshes it, 0 patches the open row closed. The watchdog passes its own
+    // `rest` helper as the writer, so this asserts the requests that run in
+    // production rather than a parallel implementation.
     const healthy = evaluateIceCrawlHealth(healthRow(), NOW);
     const { writes, write } = recorder();
 
@@ -960,10 +960,26 @@ describe('alert lifecycle through the writer', () => {
         JSON.parse(entry.init.body).fingerprint === 'ice-discoveries-exhausted'
     );
     expect(opened?.path).toContain('on_conflict=fingerprint');
+    // The insert may not overwrite an existing first sighting: a conflict is
+    // ignored, and the following PATCH is what refreshes the row.
+    expect(opened?.init.headers.Prefer).toContain('ignore-duplicates');
     expect(JSON.parse(opened?.init.body ?? '{}')).toMatchObject({
+      resolved_at: null,
+      first_seen_at: '2026-12-05T00:00:00Z',
+      last_seen_at: '2026-12-05T00:00:00Z',
+    });
+
+    const refreshed = writes.find(
+      (entry) =>
+        entry.init.method === 'PATCH' &&
+        entry.path.includes('fingerprint=eq.ice-discoveries-exhausted')
+    );
+    expect(refreshed?.path).not.toContain('resolved_at=is.null');
+    expect(JSON.parse(refreshed?.init.body ?? '{}')).toMatchObject({
       resolved_at: null,
       last_seen_at: '2026-12-05T00:00:00Z',
     });
+    expect(JSON.parse(refreshed?.init.body ?? '{}')).not.toHaveProperty('first_seen_at');
 
     writes.length = 0;
     await applyOperationalAlertPlan(
