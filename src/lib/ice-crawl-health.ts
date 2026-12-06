@@ -458,6 +458,21 @@ export async function writeWatchdogHeartbeat(
 }
 
 /**
+ * The script-level decision: only a run that applied alerts claims liveness.
+ * Kept beside the writer so the skip path is tested with the payload; the
+ * script still gates the alert plan separately, so the two modes cannot diverge
+ * by accident.
+ */
+export async function recordWatchdogHeartbeat(input: {
+  skipAlerts: boolean;
+  runAt: string;
+  write: WatchdogHeartbeatWriter;
+}): Promise<void> {
+  if (input.skipAlerts) return;
+  await writeWatchdogHeartbeat(input.write, input.runAt);
+}
+
+/**
  * A missing row means the health view itself is unavailable (usually a
  * migration that has not landed yet), which is `unknown`, not `stale`.
  * A present row with no successful tick is stale: the schedule exists and has

@@ -54,9 +54,9 @@ import {
   planOperationalAlerts,
   providerThrottleAlert,
   SOURCE_CRAWL_WINDOW_MINUTES,
+  recordWatchdogHeartbeat,
   stalePipelineOwnerAction,
   watchdogExitCode,
-  writeWatchdogHeartbeat,
 } from '../src/lib/ice-crawl-health.ts';
 
 const supabaseUrl = (Bun.env.NEXT_PUBLIC_SUPABASE_URL ?? Bun.env.SUPABASE_URL ?? '')
@@ -357,11 +357,11 @@ if (!crawlHealth) {
   }
 }
 
+const runAt = new Date().toISOString();
 if (!skipAlerts) {
   // One plan for raising and retiring. The fingerprints live in
   // `planOperationalAlerts`, so a condition cannot be raised by this path and
   // never retired by it, and a failed read cannot retire anything.
-  const runAt = new Date().toISOString();
   const plan = planOperationalAlerts(crawlEvaluation ?? null, exhaustedDiscoveries, {
     alert: throttleAlert,
     // A failed health read cannot retire the quota alert; only an observed one
@@ -380,20 +380,25 @@ if (!skipAlerts) {
     );
   }
 
-  // The watchdog's own heartbeat, written even when the pipeline is unhealthy:
-  // `stale` is about the verifier having stopped, not about the crawl. A failed
-  // write is a failure of this run, not a silently missing heartbeat. The
-  // alert-free and delivery modes above are deliberately outside this block so
-  // a delivery probe or a local check cannot make a dead scheduler look alive.
-  try {
-    await writeWatchdogHeartbeat((path, init) => rest(path, init), runAt);
-  } catch (error) {
-    failures.push(
-      `watchdog heartbeat write failed: ${
-        error instanceof Error ? error.message : String(error)
-      }`
-    );
-  }
+}
+
+// The watchdog's own heartbeat, written even when the pipeline is unhealthy:
+// `stale` is about the verifier having stopped, not about the crawl. A failed
+// write is a failure of this run, not a silently missing heartbeat.
+// `recordWatchdogHeartbeat` owns the skip decision, so a delivery probe or an
+// alert-free check cannot make a dead scheduler look alive.
+try {
+  await recordWatchdogHeartbeat({
+    skipAlerts,
+    runAt,
+    write: (path, init) => rest(path, init),
+  });
+} catch (error) {
+  failures.push(
+    `watchdog heartbeat write failed: ${
+      error instanceof Error ? error.message : String(error)
+    }`
+  );
 }
 
 let lastFinishedAge = null;

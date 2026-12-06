@@ -29,6 +29,12 @@ describe('ice watchdog workflow', () => {
       workflow.match(/if \[\[ .*SCAN_TRIGGER.*\]\]; then([\s\S]*?)fi/)?.[1] ?? '';
     expect(triggerBlock).toContain('--trigger');
     expect(triggerBlock).toContain('SCAN_ARGS');
+    // The array must actually reach the script. Defining it and invoking the
+    // script without it would pass the definition checks above while silently
+    // dropping --require-runs and every threshold.
+    expect(workflow).toMatch(
+      /bun scripts\/check-ice-scan-health\.mjs\s+"\$\{SCAN_ARGS\[@\]\}"/
+    );
     // Status 2 is the one status that unambiguously means an owner action; the
     // channel must not depend on the summary file being readable.
     expect(workflow).toContain('if [[ -z "$OWNER" && "$STATUS" == "2" ]]; then OWNER=1; fi');

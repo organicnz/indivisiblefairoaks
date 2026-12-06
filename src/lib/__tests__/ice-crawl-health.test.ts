@@ -14,6 +14,7 @@ import {
   PROVIDER_QUOTA_ALERT_FINGERPRINT,
   planOperationalAlerts,
   providerThrottleAlert,
+  recordWatchdogHeartbeat,
   STALE_ALERT_FINGERPRINTS,
   sanitizeProviderDetail,
   stalePipelineOwnerAction,
@@ -1073,6 +1074,29 @@ describe('watchdog heartbeat', () => {
       writeWatchdogHeartbeat(async () => {
         throw new Error('heartbeat unavailable');
       }, iso(0))
+    ).rejects.toThrow('heartbeat unavailable');
+  });
+
+  it('records only when the run applied alerts', async () => {
+    const calls: unknown[] = [];
+    const write = async (path: string, init: unknown) => {
+      calls.push({ path, init });
+    };
+    await recordWatchdogHeartbeat({ skipAlerts: true, runAt: iso(0), write });
+    expect(calls).toHaveLength(0);
+    await recordWatchdogHeartbeat({ skipAlerts: false, runAt: iso(0), write });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('propagates a failure from the recorded heartbeat', async () => {
+    await expect(
+      recordWatchdogHeartbeat({
+        skipAlerts: false,
+        runAt: iso(0),
+        write: async () => {
+          throw new Error('heartbeat unavailable');
+        },
+      })
     ).rejects.toThrow('heartbeat unavailable');
   });
 });
