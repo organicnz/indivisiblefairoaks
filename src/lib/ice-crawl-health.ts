@@ -14,6 +14,17 @@ import type { IceCrawlSummary } from './ice-crawl-types';
 export const SOURCE_CRAWL_WINDOW_MINUTES = 45;
 export const DISCOVERY_WINDOW_MINUTES = 60;
 
+/**
+ * How long the watchdog may itself be silent before `/api/health` says so.
+ *
+ * The workflow asks GitHub for a run every 20 minutes; 45 minutes tolerates
+ * two missed ticks and a delayed start without turning a single slow run into
+ * a stale alarm. This is the application's half of the dead-man's switch: the
+ * heartbeat row is written by the watchdog, and this threshold decides when
+ * its absence is a state rather than an assumption.
+ */
+export const WATCHDOG_STALE_AFTER_MINUTES = 45;
+
 export type IceCrawlTickStatus = 'ok' | 'degraded' | 'failed' | 'skipped';
 
 export type IceCrawlTickSourceResult = {
@@ -400,6 +411,35 @@ function newestIso(values: Array<string | null>): string | null {
  * A present row with no successful tick is stale: the schedule exists and has
  * never produced a success.
  */
+/** The single row returned by `ice_watchdog_state`. */
+export type WatchdogHeartbeatRow = {
+  last_run_at: string;
+};
+
+export type WatchdogHeartbeat = {
+  lastRunAt: string | null;
+  stale: boolean;
+  staleAfterMinutes: number;
+};
+
+/**
+ * Evaluate the watchdog's own heartbeat. A missing row, an unreadable
+ * timestamp, or a run older than the window is stale; a future timestamp
+ * (clock skew) is not, because it is not evidence of silence.
+ */
+export function evaluateWatchdogHeartbeat(
+  row: WatchdogHeartbeatRow | null,
+  nowMs: number = Date.now()
+): WatchdogHeartbeat {
+  const lastRunAt = row?.last_run_at ?? null;
+  const parsed = lastRunAt === null ? Number.NaN : Date.parse(lastRunAt);
+  return {
+    lastRunAt,
+    stale: !Number.isFinite(parsed) || nowMs - parsed > WATCHDOG_STALE_AFTER_MINUTES * 60_000,
+    staleAfterMinutes: WATCHDOG_STALE_AFTER_MINUTES,
+  };
+}
+
 export function evaluateIceCrawlHealth(
   row: IceCrawlHealthRow | null,
   now = Date.now(),

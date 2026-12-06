@@ -3,8 +3,10 @@ import { env } from '@/lib/env';
 import {
   activeProviderCooling,
   evaluateIceCrawlHealth,
+  evaluateWatchdogHeartbeat,
   type IceCrawlHealthRow,
   type ProviderThrottleRow,
+  type WatchdogHeartbeatRow,
 } from '@/lib/ice-crawl-health';
 import { createTtlCache } from '@/lib/ttl-cache';
 
@@ -76,6 +78,34 @@ async function readProviderCooling(): Promise<ProviderThrottleRow[]> {
 const readProviderCoolingCached = createTtlCache(readProviderCooling, 20_000);
 
 /**
+ * The watchdog's own last completed run. A missing row, a failed read or an
+ * unconfigured key are all `null`, which the evaluator reports as stale: the
+ * verifier's liveness should fail closed, unlike the crawl view (whose failed
+ * read must not be cached). This read never gates the database probe.
+ */
+async function readWatchdogHeartbeat(): Promise<WatchdogHeartbeatRow | null> {
+  const key = env.SUPABASE_SECRET_KEY;
+  if (!key) return null;
+  try {
+    const res = await fetch(
+      `${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/ice_watchdog_state?select=last_run_at&id=eq.watchdog`,
+      {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(4000),
+      }
+    );
+    if (!res.ok) return null;
+    const rows = (await res.json()) as WatchdogHeartbeatRow[];
+    return rows[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const readWatchdogHeartbeatCached = createTtlCache(readWatchdogHeartbeat, 20_000);
+
+/**
  * Uptime-monitor anchor. Always evaluated at request time (connection()
  * opts out of prerendering under Cache Components) so the response reflects
  * live conditions, not build-time state.
@@ -91,6 +121,7 @@ export async function GET() {
   // unknown crawl state, and the rejection is not memoized.
   const crawlHealthPromise = readCrawlHealthCached.get().catch(() => null);
   const providerCoolingPromise = readProviderCoolingCached.get().catch(() => []);
+  const watchdogPromise = readWatchdogHeartbeatCached.get().catch(() => null);
   let db: 'up' | 'degraded' | 'down' = 'down';
   try {
     const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/events?select=slug&limit=1`, {
@@ -106,11 +137,13 @@ export async function GET() {
     db = 'down';
   }
 
-  const [crawlRow, providerCoolingRows] = await Promise.all([
+  const [crawlRow, providerCoolingRows, watchdogRow] = await Promise.all([
     crawlHealthPromise,
     providerCoolingPromise,
+    watchdogPromise,
   ]);
   const crawlHealth = evaluateIceCrawlHealth(crawlRow);
+  const watchdog = evaluateWatchdogHeartbeat(watchdogRow);
   const latencyMs = Date.now() - startedAt;
   const status = db === 'up' ? 'ok' : 'degraded';
 
@@ -142,6 +175,10 @@ export async function GET() {
         },
         checkedAt: crawlHealth.checkedAt,
       },
+      // The verifier's own liveness, beside the pipeline it verifies. `stale`
+      // means the watchdog has not completed a run inside the window, not that
+      // the crawler is unhealthy.
+      watchdog,
     },
     {
       status: status === 'ok' ? 200 : 503,

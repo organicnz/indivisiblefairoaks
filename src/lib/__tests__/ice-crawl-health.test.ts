@@ -8,6 +8,7 @@ import {
   crawlDispatchMissing,
   describeIceScanFailure,
   evaluateIceCrawlHealth,
+  evaluateWatchdogHeartbeat,
   type IceCrawlHealthRow,
   type IceCrawlTickSourceResult,
   PROVIDER_QUOTA_ALERT_FINGERPRINT,
@@ -17,6 +18,7 @@ import {
   sanitizeProviderDetail,
   stalePipelineOwnerAction,
   summarizeIceCrawlTick,
+  WATCHDOG_STALE_AFTER_MINUTES,
   watchdogExitCode,
 } from '@/lib/ice-crawl-health';
 import {
@@ -1011,6 +1013,37 @@ describe('alert lifecycle through the writer', () => {
     );
 
     expect(writes.some((entry) => entry.path.includes('ice-discoveries-exhausted'))).toBe(false);
+  });
+});
+
+describe('watchdog heartbeat', () => {
+  const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
+
+  it('reports a fresh run as not stale and carries the threshold', () => {
+    expect(evaluateWatchdogHeartbeat({ last_run_at: iso(-10 * 60_000) }, NOW)).toEqual({
+      lastRunAt: iso(-10 * 60_000),
+      stale: false,
+      staleAfterMinutes: WATCHDOG_STALE_AFTER_MINUTES,
+    });
+    expect(WATCHDOG_STALE_AFTER_MINUTES).toBe(45);
+  });
+
+  it('flips stale exactly after the window', () => {
+    expect(evaluateWatchdogHeartbeat({ last_run_at: iso(-45 * 60_000) }, NOW).stale).toBe(false);
+    expect(evaluateWatchdogHeartbeat({ last_run_at: iso(-45 * 60_000 - 1) }, NOW).stale).toBe(true);
+  });
+
+  it('fails closed on a missing row or an unreadable timestamp', () => {
+    expect(evaluateWatchdogHeartbeat(null, NOW)).toEqual({
+      lastRunAt: null,
+      stale: true,
+      staleAfterMinutes: 45,
+    });
+    expect(evaluateWatchdogHeartbeat({ last_run_at: 'not-a-date' }, NOW).stale).toBe(true);
+  });
+
+  it('does not treat clock skew into the future as silence', () => {
+    expect(evaluateWatchdogHeartbeat({ last_run_at: iso(5 * 60_000) }, NOW).stale).toBe(false);
   });
 });
 

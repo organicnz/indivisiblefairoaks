@@ -81,6 +81,9 @@ export const UNTYPED_TABLES = new Set([
   'ice_report_intake',
   'ice_reunification_requests',
   'ice_source_reports',
+  // Read and written only through raw service-role PostgREST calls, by the
+  // watchdog and /api/health; it is not part of the generated client.
+  'ice_watchdog_state',
   'ice_scan_leases',
   'ice_scan_runs',
   'legacy_assets',

@@ -15,7 +15,12 @@ describe('ice watchdog workflow', () => {
     expect(workflow).toMatch(
       /SCAN_ARGS=\([^)]*--require-runs[^)]*--max-age-min 60[^)]*--crawl-age-min 45[^)]*--discovery-age-min 60[^)]*\)/
     );
-    expect(workflow).toContain('--trigger "${SCAN_ARGS[@]}"');
+    // The wake is added only inside the trigger conditional, not to the base
+    // array. Read the block rather than pinning its whitespace or order.
+    const triggerBlock =
+      workflow.match(/if \[\[ .*SCAN_TRIGGER.*\]\]; then([\s\S]*?)fi/)?.[1] ?? '';
+    expect(triggerBlock).toContain('--trigger');
+    expect(triggerBlock).toContain('SCAN_ARGS');
     // Status 2 is the one status that unambiguously means an owner action; the
     // channel must not depend on the summary file being readable.
     expect(workflow).toContain('if [[ -z "$OWNER" && "$STATUS" == "2" ]]; then OWNER=1; fi');

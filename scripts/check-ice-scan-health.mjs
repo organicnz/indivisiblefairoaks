@@ -33,10 +33,15 @@
  *
  * Requires NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY (service role).
  * Exit 0 = healthy (or, with --install-only, installed); exit 1 = stale,
- * missing schedule, failed run, failed trigger or failed alert write; exit
- * 2 = pipeline healthy but a provider account needs its owner (the workflow
- * opens the provider-quota issue and keeps the job green). No secret is ever
- * printed.
+ * missing schedule, failed run, failed trigger, failed alert write or failed
+ * heartbeat write; exit 2 = pipeline healthy but a provider account needs its
+ * owner (the workflow opens the provider-quota issue and keeps the job green).
+ * No secret is ever printed.
+ *
+ * Every run that applies alerts also upserts the `watchdog` row in
+ * `ice_watchdog_state`; `/api/health` reports it as `watchdog.lastRunAt` and
+ * `stale` after 45 minutes. `--no-alerts` and `--install-only` are read-only or
+ * delivery modes and deliberately do not write it.
  */
 import {
   applyOperationalAlertPlan,
@@ -354,6 +359,7 @@ if (!skipAlerts) {
   // One plan for raising and retiring. The fingerprints live in
   // `planOperationalAlerts`, so a condition cannot be raised by this path and
   // never retired by it, and a failed read cannot retire anything.
+  const runAt = new Date().toISOString();
   const plan = planOperationalAlerts(crawlEvaluation ?? null, exhaustedDiscoveries, {
     alert: throttleAlert,
     // A failed health read cannot retire the quota alert; only an observed one
@@ -361,12 +367,31 @@ if (!skipAlerts) {
     observed: Boolean(health),
   });
   try {
-    await applyOperationalAlertPlan(plan, rest, new Date().toISOString());
+    await applyOperationalAlertPlan(plan, rest, runAt);
     alertsRecorded = true;
     activeAlertFingerprints = plan.raise.map((alert) => alert.fingerprint);
   } catch (error) {
     failures.push(
       `operational alert write failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  }
+
+  // The watchdog's own heartbeat, written even when the pipeline is unhealthy:
+  // `stale` is about the verifier having stopped, not about the crawl. A failed
+  // write is a failure of this run, not a silently missing heartbeat. The
+  // read-only modes above are deliberately outside this block so a delivery
+  // probe or a local look cannot make a dead scheduler look alive.
+  try {
+    await rest('ice_watchdog_state?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ id: 'watchdog', last_run_at: runAt }),
+    });
+  } catch (error) {
+    failures.push(
+      `watchdog heartbeat write failed: ${
         error instanceof Error ? error.message : String(error)
       }`
     );

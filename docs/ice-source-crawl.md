@@ -273,6 +273,16 @@ without spending provider calls — when auditing the channel. The schedule is
 best-effort: GitHub can delay a scheduled run for hours, which is why the drill
 is also the on-demand way to exercise it.
 
+Every run that applies alerts also upserts the single `watchdog` row in
+`ice_watchdog_state`. `/api/health` reports it as
+`watchdog: { lastRunAt, stale, staleAfterMinutes: 45 }`. `stale` is true when
+the last run is older than 45 minutes — two intended 20-minute cadences plus a
+slow start — so a stalled or silent scheduler becomes a visible state instead
+of an assumption. `--no-alerts` and `--install-only` do not write it: a
+delivery probe or a local read must not make a dead scheduler look alive. The
+threshold is `WATCHDOG_STALE_AFTER_MINUTES` in `src/lib/ice-crawl-health.ts`;
+the cron caveat above is why it is not 20 minutes.
+
 **The trigger is retried only when the function did not answer.** A refused run
 is a response, not a transport failure: `ice-scan` returns `ok: false` with
 `errors`, `intake.fatal` and the per-phase `errors` already in the body. The
