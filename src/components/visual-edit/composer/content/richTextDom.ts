@@ -302,22 +302,6 @@ function focusAfter(editor: HTMLElement, node: Node): void {
 }
 
 /**
- * Validate the value the admin typed into the link dialog.
- *
- * The sanitizer permits http, https, mailto and tel links, and relative links
- * are part of the site's own navigation. Everything else is rejected before it
- * can enter block.html; `javascript:` is the case that matters.
- */
-export function normalizeLinkTarget(value: string): string | null {
-  const href = value.trim();
-  if (!href) return null;
-  if (/^(?:javascript|data|vbscript|file):/i.test(href)) return null;
-  if (/^(?:https?:|mailto:|tel:)/i.test(href)) return href;
-  if (href.startsWith('/') || href.startsWith('#') || /^\.{1,2}\//.test(href)) return href;
-  return null;
-}
-
-/**
  * Insert or update a link over the captured selection.
  *
  * The range is captured before the dialog opens, because focusing the URL

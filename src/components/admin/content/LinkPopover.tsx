@@ -2,7 +2,7 @@
 
 import { ExternalLink, Link2, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { untrustedLinkReason } from '@/lib/trusted-links';
+import { validateLinkTarget } from '@/lib/trusted-links';
 
 interface Props {
   /** Absolute or site-relative href. */
@@ -32,8 +32,8 @@ interface Props {
  * cannot drift apart either.
  */
 export function isLinkableHref(value: string): { ok: true } | { ok: false; reason: string } {
-  const reason = untrustedLinkReason(value);
-  return reason ? { ok: false, reason } : { ok: true };
+  const target = validateLinkTarget(value);
+  return target.ok ? { ok: true } : { ok: false, reason: target.reason };
 }
 
 /**

@@ -62,45 +62,58 @@ export function isTrustedHost(host: string): boolean {
 }
 
 /**
- * Whether a host may appear in an outbound link the CMS publishes.
+ * Whether an href may appear in an outbound link the CMS publishes.
  *
- * Takes a bare host so the sanitizer can reuse it for the two places it already
- * extracts one, without a second parse.
+ * Takes the href itself and parses absolute and protocol-relative URLs with
+ * `URL`, so the host is the one a browser resolves — not a regex's idea of it.
+ * The sanitizer and every editor entry point call this same predicate.
  */
 export function isTrustedLinkHref(href: string): boolean {
   const value = href.trim();
   if (!value) return false;
+  // The sanitizer drops any href containing a backslash, because browsers can
+  // treat it as a path separator and resolve `https://trusted\@evil` as a
+  // different host. Refuse it here rather than let the editor keep a link the
+  // published page will delete.
+  if (value.includes('\\')) return false;
 
-  // Site-relative, fragment, and the two schemes that address no host.
+  // Site-relative (rooted or dot-relative), fragment, and the two schemes
+  // that address no host. Dot-relative links resolve against the current page
+  // and are as safe as `/contact`; the sanitizer keeps both.
   if (value.startsWith('/') && !value.startsWith('//')) return true;
+  if (value.startsWith('./') || value.startsWith('../')) return true;
   if (value.startsWith('#')) return true;
   if (/^(mailto|tel):/i.test(value)) return true;
 
-  // Protocol-relative. Treated as absolute: `//evil.com` is not a path, and the
-  // sanitizer's own regex for this case matches the same way.
-  const withoutScheme = value.replace(/^https?:\/\//i, '');
-  if (withoutScheme.startsWith('//')) {
-    const host = withoutScheme.slice(2).split(/[/?#]/)[0] ?? '';
-    return isTrustedHost(stripPort(host));
-  }
-
-  if (!/^https?:\/\//i.test(value)) return false;
+  // Parse both absolute and protocol-relative URLs with the URL parser rather
+  // than extracting a host by regex. The regex form treated the text before `@`
+  // as the host, so `https://indivisible.org:443@evil.com` looked trusted while
+  // a browser resolved it to `evil.com`.
+  const isProtocolRelative = value.startsWith('//');
+  if (!isProtocolRelative && !/^https?:\/\//i.test(value)) return false;
 
   let url: URL;
   try {
-    url = new URL(value);
+    url = new URL(isProtocolRelative ? `https:${value}` : value);
   } catch {
     return false;
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+  if (url.username || url.password) return false;
   return isTrustedHost(url.hostname);
 }
 
-function stripPort(host: string): string {
-  // `URL.hostname` omits the port; the protocol-relative regex above does not.
-  const at = host.lastIndexOf(':');
-  if (at > 0 && /^\d*$/.test(host.slice(at + 1))) return host.slice(0, at);
-  return host;
+export type LinkTargetValidation = { ok: true; href: string } | { ok: false; reason: string };
+
+/**
+ * The one place a link value is normalized and checked before it can enter
+ * authored HTML. Callers get either the trimmed href or the exact reason to
+ * show the author; they cannot accidentally keep only half of the rule.
+ */
+export function validateLinkTarget(value: string): LinkTargetValidation {
+  const href = value.trim();
+  const reason = untrustedLinkReason(href);
+  return reason ? { ok: false, reason } : { ok: true, href };
 }
 
 /**
@@ -113,15 +126,19 @@ export function untrustedLinkReason(href: string): string | null {
   if (isTrustedLinkHref(href)) return null;
   const value = href.trim();
   if (!value) return 'Enter a link';
-  if (value.startsWith('//')) {
-    return 'Use a full https:// URL, or a path like /contact';
+  if (value.includes('\\')) {
+    return 'Links cannot contain a backslash. Use a forward slash.';
   }
-  let url: URL;
+  const isProtocolRelative = value.startsWith('//');
+  let url: URL | null = null;
   try {
-    url = new URL(value);
-  } catch {
-    return 'That is not a URL. Try https://… or /contact';
+    url = new URL(isProtocolRelative ? `https:${value}` : value);
+  } catch {}
+  if (url && (url.username || url.password)) {
+    return 'Links cannot include a username or password. Use a plain https://… URL.';
   }
+  if (isProtocolRelative) return 'Use a full https:// URL, or a path like /contact';
+  if (!url) return 'That is not a URL. Try https://… or /contact';
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     return 'Only http and https links are allowed';
   }

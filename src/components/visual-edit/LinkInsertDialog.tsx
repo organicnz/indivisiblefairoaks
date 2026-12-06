@@ -74,7 +74,7 @@ export function LinkInsertDialog({
                   onConfirm();
                 }
               }}
-              placeholder="https://example.com or /about"
+              placeholder="https://indivisiblefairoaks.org/about or /about"
               className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
             />
             <div className="pt-1.5 space-y-1">

@@ -19,6 +19,7 @@ import {
 } from '@/components/visual-edit/InlineFormatToolbar';
 import { useFocusTrap } from '@/components/visual-edit/useFocusTrap';
 import { stripTags } from '@/lib/blocks';
+import { validateLinkTarget } from '@/lib/trusted-links';
 import {
   applyInlineFormat,
   currentLinkHref,
@@ -29,7 +30,6 @@ import {
   insertLineBreakAtSelection,
   insertLinkAtSelection,
   insertPlainTextAtSelection,
-  normalizeLinkTarget,
   placeCaretAtEnd,
   rangeAtEnd,
   readSelectionFormat,
@@ -139,7 +139,7 @@ function LinkDialog({ initialHref, onApply, onCancel }: LinkDialogProps) {
         }}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
-        placeholder="https://example.org/page or /page"
+        placeholder="https://indivisiblefairoaks.org/page or /page"
         className="w-full rounded-lg border border-white/15 bg-slate-900 px-2 py-1.5 text-xs text-white placeholder:text-white/30 focus:border-accent-gold/60 focus:outline-none focus:ring-1 focus:ring-accent-gold/40"
       />
       {error ? (
@@ -214,14 +214,12 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
 
   const applyLink = useCallback(
     (value: string): string | null => {
-      const href = normalizeLinkTarget(value);
-      if (!href) {
-        return 'Use an http(s), mailto:, tel:, or relative link.';
-      }
+      const target = validateLinkTarget(value);
+      if (!target.ok) return target.reason;
       if (!link) return 'The link editor is no longer open.';
       if (!link.editor.isConnected) return 'The editor is no longer on the page.';
 
-      insertLinkAtSelection(link.editor, href, capturedRange.current);
+      insertLinkAtSelection(link.editor, target.href, capturedRange.current);
       onCommit(link.editor);
       capturedRange.current = null;
       setLink(null);

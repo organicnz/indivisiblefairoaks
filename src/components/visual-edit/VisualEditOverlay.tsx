@@ -64,6 +64,7 @@ import {
   undo as undoHistory,
 } from '@/lib/editor-history';
 import { saveDataPoint } from '@/lib/queries/civic-client';
+import { validateLinkTarget } from '@/lib/trusted-links';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
 import { extractBlocksFromDOM } from '@/lib/visual-edit/extract-blocks-from-dom';
 import {
@@ -106,7 +107,6 @@ import { BlockLibraryModal, type BlockTemplate } from './BlockLibraryModal';
 import { BreadcrumbBar } from './BreadcrumbBar';
 import { CommandPalette } from './CommandPalette';
 import { CRMPanel } from './CRMPanel';
-import { normalizeLinkTarget } from './composer/content/richTextDom';
 import { DataPointDrawer } from './DataPointDrawer';
 import {
   DeleteSectionsDialog,
@@ -5662,11 +5662,12 @@ export function VisualEditOverlay() {
 
   function handleConfirmLink() {
     if (!linkModal) return;
-    const url = normalizeLinkTarget(linkModal.url);
-    if (!url) {
-      toast.error('Use an http(s), mailto:, tel:, or relative link.');
+    const target = validateLinkTarget(linkModal.url);
+    if (!target.ok) {
+      toast.error(target.reason);
       return;
     }
+    const url = target.href;
     if (linkModal.editAnchor) {
       const anchor = linkModal.editAnchor;
       const session = inlineSessionRef.current;

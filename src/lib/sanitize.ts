@@ -56,7 +56,7 @@ export const SPAM_KEYWORDS = [
   'apuesta-360',
 ] as const;
 
-import { isTrustedHost, TRUSTED_DOMAINS } from '@/lib/trusted-links';
+import { isTrustedLinkHref, TRUSTED_DOMAINS } from '@/lib/trusted-links';
 
 // Re-exported: this list has always been reachable from here, and moving it
 // behind a shared module should not move the public name with it.
@@ -669,10 +669,7 @@ export function sanitizeWPContent(html: string): string {
       const lower = normalizedHref.toLowerCase();
       // Protocol-relative //evil.com must NOT be treated as a relative path.
       if (lower.startsWith('//')) {
-        const hostMatchProto = lower.match(/^\/\/([^/:?#\s]+)/);
-        const hostProto = hostMatchProto?.[1] ?? '';
-        const trustedProto = isTrustedHost(hostProto);
-        return trustedProto ? match.replace(rawHref, `https:${rawHref}`) : '';
+        return isTrustedLinkHref(normalizedHref) ? match.replace(rawHref, `https:${rawHref}`) : '';
       }
       if (
         lower.startsWith('/') ||
@@ -682,16 +679,15 @@ export function sanitizeWPContent(html: string): string {
       ) {
         return match;
       }
-      // Protocol-relative or absolute URL — extract host.
-      const hostMatch = lower.match(/^(?:https?:)?\/\/([^/:?#\s]+)/);
-      if (!hostMatch) {
-        // Bare scheme (javascript:/data: already neutralized) or junk — drop.
-        if (/^(?:javascript|data|vbscript|file|blob):/.test(lower)) return '';
-        return match;
+      if (/^https?:\/\//i.test(normalizedHref)) {
+        return isTrustedLinkHref(normalizedHref) ? match : '';
       }
-      const host = hostMatch[1];
-      const trusted = isTrustedHost(host);
-      return trusted ? match : '';
+      // A bare http(s) scheme (`https:example.org`) is not a link the editor
+      // accepts; drop it rather than leave a working relative URL behind.
+      if (/^https?:/i.test(lower)) return '';
+      // Bare scheme (javascript:/data: already neutralized) or junk.
+      if (/^(?:javascript|data|vbscript|file|blob):/.test(lower)) return '';
+      return match;
     });
 
     // 4. Remove entire <p>, <div>, and <a> elements whose text contains spam keywords.

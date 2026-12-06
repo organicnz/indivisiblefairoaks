@@ -8,6 +8,7 @@ import {
   isTrustedLinkHref,
   TRUSTED_DOMAINS,
   untrustedLinkReason,
+  validateLinkTarget,
 } from '@/lib/trusted-links';
 
 /**
@@ -62,6 +63,8 @@ function sanitizerWorkingHrefs(href: string): string[] {
 
 const ACCEPTED = [
   { href: '/contact', why: 'site-relative' },
+  { href: './contact', why: 'dot-relative' },
+  { href: '../archive', why: 'parent-relative' },
   { href: '#volunteer', why: 'fragment' },
   { href: 'mailto:organizer@indivisiblefairoaks.org', why: 'mailto' },
   { href: 'tel:+19165550143', why: 'tel' },
@@ -71,6 +74,7 @@ const ACCEPTED = [
   { href: 'https://actblue.com/donate/xyz', why: 'a donation partner' },
   { href: 'https://mobilize.us/s/xyz', why: 'an action partner' },
   { href: 'https://givealittle.co.nz/1/2/3', why: 'a mission partner' },
+  { href: 'https://indivisible.org:443/news', why: 'a trusted host with a valid port' },
 ];
 
 /**
@@ -82,6 +86,23 @@ const REFUSED_UNSAFE = [
   { href: 'https://evil.example.com/steal', why: 'an untrusted host' },
   { href: 'https://indivisiblefairoaks.org.evil.com/', why: 'a lookalike host' },
   { href: '//evil.example.com', why: 'protocol-relative to an untrusted host' },
+  { href: 'https://evil.example.com@indivisible.org/', why: 'trusted-host userinfo' },
+  { href: 'https://user:pass@indivisible.org/', why: 'credentials in a URL' },
+  {
+    href: 'https://indivisible.org:443@evil.example.com/',
+    why: 'a trusted prefix before an attacker host',
+  },
+  {
+    href: 'https://indivisible.org:bad@evil.example.com/',
+    why: 'a malformed port before an attacker host',
+  },
+  { href: '//indivisible.org:443@evil.example.com/', why: 'protocol-relative userinfo' },
+  { href: '//indivisible.org:bad@evil.example.com/', why: 'protocol-relative malformed userinfo' },
+  { href: 'https://indivisible.org:bad/', why: 'a malformed port' },
+  { href: './\\evil.example.com', why: 'a backslash masquerading as a path' },
+  { href: '/\\evil.example.com', why: 'a rooted backslash path' },
+  { href: 'https://indivisible.org\\@evil.example.com', why: 'a backslash host escape' },
+  { href: 'mailto:foo\\bar@example.com', why: 'a backslash mail address' },
   { href: 'javascript:alert(1)', why: 'a script scheme' },
   { href: 'data:text/html,<h1>x', why: 'a data URL' },
   { href: 'ftp://indivisiblefairoaks.org', why: 'a non-http scheme' },
@@ -96,12 +117,14 @@ const REFUSED_UNSAFE = [
 const REFUSED_NOT_A_URL = [
   { href: '', why: 'empty' },
   { href: 'not a url', why: 'junk' },
+  { href: 'https:indivisible.org', why: 'a bare scheme with no authority' },
 ];
 
 describe('the editor and the sanitizer agree on outbound links', () => {
   it.each(ACCEPTED)('accepts $why ($href) in the editor', ({ href }) => {
     expect(isLinkableHref(href)).toEqual({ ok: true });
     expect(isSafeHref(href)).toBe(true);
+    expect(validateLinkTarget(href)).toEqual({ ok: true, href });
   });
 
   it.each(ACCEPTED)('and the sanitizer leaves the href working', ({ href }) => {
@@ -111,10 +134,48 @@ describe('the editor and the sanitizer agree on outbound links', () => {
   it.each([...REFUSED_UNSAFE, ...REFUSED_NOT_A_URL])('refuses $why ($href)', ({ href }) => {
     expect(isLinkableHref(href).ok).toBe(false);
     expect(isSafeHref(href)).toBe(false);
+    expect(validateLinkTarget(href).ok).toBe(false);
   });
 
   it.each(REFUSED_UNSAFE)('and the sanitizer leaves $why unusable', ({ href }) => {
     expect(sanitizerWorkingHrefs(href)).not.toContain(href);
+  });
+
+  it('rejects a backslash before any relative or absolute rule can accept it', () => {
+    for (const href of [
+      './\\evil.example.com',
+      '/\\evil.example.com',
+      'https://indivisible.org\\@evil.example.com',
+      'mailto:foo\\bar@example.com',
+    ]) {
+      expect(validateLinkTarget(href)).toEqual({
+        ok: false,
+        reason: 'Links cannot contain a backslash. Use a forward slash.',
+      });
+    }
+  });
+
+  it('rejects URL userinfo instead of reading the text before @ as the host', () => {
+    for (const href of [
+      'https://evil.example.com@indivisible.org/',
+      'https://user:pass@indivisible.org/',
+      'https://indivisible.org:443@evil.example.com/',
+      '//indivisible.org:443@evil.example.com/',
+    ]) {
+      expect(validateLinkTarget(href)).toEqual({
+        ok: false,
+        reason: 'Links cannot include a username or password. Use a plain https://… URL.',
+      });
+    }
+  });
+
+  it('keeps a trusted protocol-relative link and rewrites it to https', () => {
+    const out = sanitizeWPContent('<a href="//indivisible.org/news">News</a>');
+    expect(out).toContain('href="https://indivisible.org/news"');
+    expect(validateLinkTarget('//indivisible.org/news')).toEqual({
+      ok: true,
+      href: '//indivisible.org/news',
+    });
   });
 
   it.each(REFUSED_NOT_A_URL)('leaves $why ($href) as no usable external link', ({ href }) => {

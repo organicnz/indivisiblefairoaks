@@ -297,7 +297,7 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     // change React actually observes.
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     await act(async () => {
-      setValue?.call(input, 'https://example.org/new-guide');
+      setValue?.call(input, 'https://indivisible.org/new-guide');
       input?.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
@@ -308,7 +308,7 @@ describe('VisualEditOverlay — inline text and link editing', () => {
 
     expect(saveContent).toHaveBeenCalledTimes(1);
     const written = saveContent.mock.calls[0][0].body as string;
-    expect(written).toContain('href="https://example.org/new-guide"');
+    expect(written).toContain('href="https://indivisible.org/new-guide"');
     // The block is the paragraph. Persisting the anchor's own innerHTML would
     // replace the paragraph with "the guide".
     expect(written).toContain('Read ');
@@ -337,7 +337,7 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     if (!input) throw new Error('expected the link URL input');
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     await act(async () => {
-      setValue?.call(input, 'https://example.org/new-guide');
+      setValue?.call(input, 'https://indivisible.org/new-guide');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
@@ -447,8 +447,50 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     });
 
     expect(enter.defaultPrevented).toBe(true);
-    expect(toast.error).toHaveBeenCalledWith('Use an http(s), mailto:, tel:, or relative link.');
+    expect(toast.error).toHaveBeenCalledWith('Only http and https links are allowed');
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it('keeps the link dialog open and refuses an external host the sanitizer would delete', async () => {
+    await withPage();
+    saveContent.mockClear();
+
+    const heading = document.querySelector('h2');
+    await act(async () => {
+      heading?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+
+    const linkBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Insert link"]');
+    await act(async () => {
+      linkBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+
+    const dialog = document.querySelector('[role="dialog"]');
+    const input = dialog?.querySelector<HTMLInputElement>('#link-url');
+    if (!input) throw new Error('expected the link URL input');
+
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      setValue?.call(input, 'https://example.org/new-guide');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      input.dispatchEvent(enter);
+    });
+
+    expect(enter.defaultPrevented).toBe(true);
+    expect(toast.error).toHaveBeenCalledWith(
+      'Links to other sites are removed when the page is published. Link to a page on this site instead.'
+    );
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(heading?.innerHTML).not.toContain('example.org');
+    expect(saveContent).not.toHaveBeenCalled();
   });
 
   it('restores the inline selection before creating a link', async () => {
@@ -485,10 +527,10 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     expect(input).not.toBeNull();
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     await act(async () => {
-      setValue?.call(input, 'https://example.org');
+      setValue?.call(input, 'https://indivisible.org');
       input?.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(input?.value).toBe('https://example.org');
+    expect(input?.value).toBe('https://indivisible.org');
 
     const save = dialog?.querySelector<HTMLButtonElement>('button[data-confirm]');
     expect(save).not.toBeNull();
@@ -522,7 +564,7 @@ describe('VisualEditOverlay — inline text and link editing', () => {
       }
     }
 
-    expect(execCommand).toHaveBeenCalledWith('createLink', false, 'https://example.org');
+    expect(execCommand).toHaveBeenCalledWith('createLink', false, 'https://indivisible.org');
     expect(selectedAtCommand).toEqual(['Mission']);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
@@ -555,7 +597,7 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     if (!input) throw new Error('expected the link URL input');
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     await act(async () => {
-      setValue?.call(input, 'https://example.org');
+      setValue?.call(input, 'https://indivisible.org');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
 

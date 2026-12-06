@@ -288,12 +288,14 @@ describe('visual rich-text content editors', () => {
 
     await act(async () => {
       const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setValue?.call(input, 'https://example.org/next');
+      setValue?.call(input, 'https://indivisible.org/next');
       input.dispatchEvent(new Event('input', { bubbles: true }));
       dialog.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
 
-    expect(serialized()).toContain('<p><a href="https://example.org/next">Civic action</a></p>');
+    expect(serialized()).toContain(
+      '<p><a href="https://indivisible.org/next">Civic action</a></p>'
+    );
     expect(container.querySelector('form[role="dialog"]')).toBeNull();
   });
 
@@ -354,8 +356,36 @@ describe('visual rich-text content editors', () => {
       dialog.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
 
-    expect(container.textContent).toContain('Use an http(s), mailto:, tel:, or relative link.');
+    expect(container.textContent).toContain('Only http and https links are allowed');
     expect(serialized()).not.toContain('javascript:');
+    expect(container.querySelector('form[role="dialog"]')).not.toBeNull();
+  });
+
+  it('rejects an external host the publish sanitizer would delete', async () => {
+    await act(async () => {
+      root.render(<BlockHarness initial={{ id: 'p', type: 'paragraph', html: 'Civic action' }} />);
+    });
+
+    selectContents(contentEditor());
+    await act(async () => {
+      mousedown(container.querySelector('button[aria-label="Insert link"]'));
+    });
+
+    const dialog = container.querySelector<HTMLFormElement>('form[role="dialog"]');
+    const input = dialog?.querySelector<HTMLInputElement>('input');
+    if (!dialog || !input) throw new Error('expected the link dialog');
+
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setValue?.call(input, 'https://example.org/next');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      dialog.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(container.textContent).toContain(
+      'Links to other sites are removed when the page is published.'
+    );
+    expect(serialized()).not.toContain('example.org');
     expect(container.querySelector('form[role="dialog"]')).not.toBeNull();
   });
 

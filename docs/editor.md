@@ -128,13 +128,10 @@ constituent input from the editorial family.
 - **The rich block editor.** `ContentEditor`/`BlockEditor` still own `Block[]`,
   sanitized HTML, autosave, undo and revisions. Migrating them to
   `Editor.Document` / `Editor.InlineRegion` requires an engine decision and a
-  link dialog that follows the existing trusted-link policy. Issue #210 stays
-  open for that work.
+  shared rich link dialog. The existing rich link dialogs already validate
+  through `src/lib/trusted-links.ts`; issue #210 stays open for the engine.
 - **Shortcodes, skin tones, custom emoji and uploads.** These need a product
   choice (Erin / #193), not another local table.
-- **Relative links and a rich link dialog.** The rule already exists in
-  `src/lib/trusted-links.ts`; a rich surface must reuse it rather than grow a
-  second allowlist.
 - **Browser-level admin verification.** The focused component and schema tests
   are the gate here; no admin credentials are available in this workspace.
 

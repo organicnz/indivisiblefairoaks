@@ -13,7 +13,7 @@
  * at module scope.
  */
 
-import { normalizeLinkTarget } from './composer/content/richTextDom';
+import { validateLinkTarget } from '@/lib/trusted-links';
 import type { InlineFormatCommand } from './InlineFormatToolbar';
 
 /** Wrap selected text in a textarea with prefix/suffix tags. */
@@ -45,16 +45,17 @@ function escapeHtml(value: string): string {
 /**
  * Insert a link at the current cursor position in a textarea.
  *
- * The URL must survive `normalizeLinkTarget`, and both the URL and label are
- * escaped before entering the HTML value. Returns false when the textarea is
- * gone or the URL is not a safe link target, so the caller can keep its dialog
- * open and explain the problem instead of silently discarding the edit.
+ * The URL must satisfy the shared trusted-link rule, and both the URL and label
+ * are escaped before entering the HTML value. Returns false when the textarea
+ * is gone or the URL is not a trusted link target, so the caller can keep its
+ * dialog open and explain the problem instead of silently discarding the edit.
  */
 export function insertLink(textareaId: string, href: string, label = ''): boolean {
   const textarea = document.getElementById(textareaId) as HTMLTextAreaElement | null;
   if (!textarea) return false;
-  const url = normalizeLinkTarget(href);
-  if (!url) return false;
+  const target = validateLinkTarget(href);
+  if (!target.ok) return false;
+  const url = target.href;
 
   const start = textarea.selectionStart;
   const end = textarea.selectionEnd;

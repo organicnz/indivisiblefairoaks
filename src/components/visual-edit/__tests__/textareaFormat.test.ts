@@ -92,9 +92,9 @@ describe('insertLink', () => {
     ta.selectionStart = 0;
     ta.selectionEnd = 5;
 
-    expect(insertLink('ta7', 'https://example.com', 'Visit')).toBe(true);
+    expect(insertLink('ta7', 'https://indivisible.org', 'Visit')).toBe(true);
 
-    expect(ta.value).toBe('<a href="https://example.com">Visit</a> here');
+    expect(ta.value).toBe('<a href="https://indivisible.org">Visit</a> here');
   });
 
   it('uses the selected text when no label is supplied', () => {
@@ -112,10 +112,10 @@ describe('insertLink', () => {
     ta.selectionStart = 0;
     ta.selectionEnd = 8;
 
-    expect(insertLink('ta9', 'https://example.com/?q="x"', '<Visit & learn>')).toBe(true);
+    expect(insertLink('ta9', 'https://indivisible.org/?q="x"', '<Visit & learn>')).toBe(true);
 
     expect(ta.value).toBe(
-      '<a href="https://example.com/?q=&quot;x&quot;">&lt;Visit &amp; learn&gt;</a>'
+      '<a href="https://indivisible.org/?q=&quot;x&quot;">&lt;Visit &amp; learn&gt;</a>'
     );
   });
 
@@ -129,7 +129,17 @@ describe('insertLink', () => {
     expect(ta.value).toBe('Original');
   });
 
+  it('rejects an external host the publish sanitizer would delete', () => {
+    const ta = makeTextarea('ta11', 'Original');
+    ta.selectionStart = 0;
+    ta.selectionEnd = 8;
+
+    expect(insertLink('ta11', 'https://example.org', 'Visit')).toBe(false);
+
+    expect(ta.value).toBe('Original');
+  });
+
   it('returns false when the textarea no longer exists', () => {
-    expect(insertLink('missing', 'https://example.com', 'Visit')).toBe(false);
+    expect(insertLink('missing', 'https://indivisible.org', 'Visit')).toBe(false);
   });
 });
