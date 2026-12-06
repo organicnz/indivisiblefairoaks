@@ -19,16 +19,12 @@ import {
   nextBlockId,
   stripTags,
 } from '@/lib/blocks';
-import {
-  currentLinkHref,
-  insertLinkAtSelection,
-  placeCaretAtEnd,
-  unlinkSelection,
-} from '@/lib/rich-text-dom';
+import { placeCaretAtEnd } from '@/lib/rich-text-dom';
 import { BlockBody } from './BlockBody';
 import { type BlockKind, definitionFor, searchBlocks } from './block-definitions';
 import { RowBlockCard } from './RowBlockCard';
 import { SlashMenu } from './SlashMenu';
+import { useBlockLinkEditor } from './useBlockLinkEditor';
 
 interface Props {
   blocks: Block[];
@@ -92,10 +88,6 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
     left: number;
   } | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-  // The link editor belongs to one block and carries the anchor's href, so
-  // "Add or edit link" opens on the link the author is standing in rather than
-  // on a blank field. A single shared boolean could open the wrong block.
-  const [linkEditor, setLinkEditor] = useState<{ blockId: string; href: string } | null>(null);
   /**
    * Drag-to-reorder. `dragIndex` is the block being moved and `dropIndex` is
    * where it would land. The previous build rendered a grip icon inside a
@@ -111,14 +103,6 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
   /** Last HTML written into each block DOM, so input events that changed nothing
    *  do not push a new model value (and therefore a new revision) upstream. */
   const domHtml = useRef(new Map<string, string>());
-  /**
-   * The author's text selection, stashed before a toolbar popover takes focus.
-   * Focusing an input collapses the Selection, so a link applied from a popover
-   * would otherwise wrap nothing and insert the URL at the caret instead of the
-   * words that were highlighted.
-   */
-  const savedRange = useRef<Range | null>(null);
-
   // ── DOM <-> model bridge ────────────────────────────────────────────────
   // Each block owns a contenteditable element. React renders the list once and
   // from then on the DOM is the source of truth while typing; React only
@@ -286,67 +270,8 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
 
   // ── Link editing ─────────────────────────────────────────────────────────
 
-  const closeLinkEditor = useCallback(() => setLinkEditor(null), []);
-
-  /**
-   * Open the link editor for one block with the link under the author's
-   * selection prefilled.
-   *
-   * The range is captured before the popover's input takes focus, because
-   * focusing it collapses the Selection. Reading the href from that same range
-   * is what makes "edit" true: the control used to open a blank field even
-   * when the caret was already inside an anchor.
-   */
-  const openLinkEditor = useCallback((blockId: string) => {
-    const selection = window.getSelection();
-    if (selection && selection.rangeCount > 0) {
-      savedRange.current = selection.getRangeAt(0).cloneRange();
-    }
-    const editor = blockRefs.current.get(blockId);
-    const range = savedRange.current;
-    setLinkEditor({
-      blockId,
-      href: editor && range ? currentLinkHref(editor, range) : '',
-    });
-  }, []);
-
-  /**
-   * Apply a link through the shared DOM layer, then commit it immediately.
-   *
-   * `execCommand('createLink')` could neither update an existing anchor in
-   * place nor link a collapsed caret; the shared helper does both. Committing
-   * with a `null` intent makes the link one discrete undo step and closes the
-   * 120 ms typing window, so a save immediately after the popover closes cannot
-   * miss it.
-   */
-  const applyLink = useCallback(
-    (blockId: string, href: string) => {
-      const editor = blockRefs.current.get(blockId);
-      if (editor) {
-        insertLinkAtSelection(editor, href, savedRange.current);
-        // The model is about to hold exactly what the DOM now holds, so keep
-        // the bridge's last-written value in step rather than leaving it at the
-        // pre-link HTML.
-        domHtml.current.set(blockId, editor.innerHTML);
-        update(blockId, { html: editor.innerHTML } as Partial<Block>, null);
-      }
-      setLinkEditor(null);
-    },
-    [update]
-  );
-
-  /** Remove the link under the captured selection, keeping its words. */
-  const removeLink = useCallback(
-    (blockId: string) => {
-      const editor = blockRefs.current.get(blockId);
-      if (editor && unlinkSelection(editor, savedRange.current)) {
-        domHtml.current.set(blockId, editor.innerHTML);
-        update(blockId, { html: editor.innerHTML } as Partial<Block>, null);
-      }
-      setLinkEditor(null);
-    },
-    [update]
-  );
+  const { linkEditor, linkRefusal, openLinkEditor, closeLinkEditor, applyLink, removeLink } =
+    useBlockLinkEditor({ blockRefs, domHtml, update });
 
   // ── Block construction ──────────────────────────────────────────────────
   const makeBlock = useCallback((kind: BlockKind, tone: CalloutTone = 'info'): Block => {
@@ -764,6 +689,7 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
                   onRemoveLink={() => removeLink(block.id)}
                   linkEditorOpen={linkEditor?.blockId === block.id}
                   linkEditorHref={linkEditor?.blockId === block.id ? linkEditor.href : ''}
+                  linkNotice={linkRefusal?.blockId === block.id ? linkRefusal.message : null}
                   onPickBlock={(kind, tone) => convert(index, kind, tone)}
                 />
               )}

@@ -36,7 +36,7 @@ import {
   type SelectionFormat,
   selectionRangeInEditor,
   unlinkSelection,
-} from './richTextDom';
+} from './composerInlineDom';
 
 /** The imperative actions a toolbar offers to the editor it formats. */
 export interface RichTextActions {

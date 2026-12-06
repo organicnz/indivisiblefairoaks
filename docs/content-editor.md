@@ -20,7 +20,7 @@ HTML; that separation is deliberate.
 | Block UI | `.../BlockEditor.tsx` | One row per block: toolbar, slash menu, drag handle. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
 | Block inventory | `.../block-definitions.tsx` | The 11 insertable block types: labels, hints, search keywords. |
-| Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/visual-edit/LinkEntryDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's editor prefills, updates and removes the anchor under the selection. |
+| Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/admin/content/useBlockLinkEditor.ts`, `src/components/visual-edit/LinkEntryDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's link editor prefills, updates and removes the anchor under the selection, and its hook owns the captured range and focus return. |
 | Links — **the rule** | `src/lib/trusted-links.ts` | `TRUSTED_DOMAINS`, `isTrustedHost`, `isTrustedLinkHref`, `untrustedLinkReason`. One source of truth. |
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
@@ -616,8 +616,8 @@ situation it reports.
 
 `src/lib/trusted-links.ts` owns `TRUSTED_DOMAINS`, `isTrustedHost`,
 `isTrustedLinkHref` and `untrustedLinkReason`. `sanitize.ts` re-exports
-`TRUSTED_DOMAINS` from it; `LinkPopover.isLinkableHref` and
-`BlockEditor.isSafeHref` are one-line wrappers. **Nothing else may hold its own
+`TRUSTED_DOMAINS` from it; the editor calls `validateLinkTarget` directly and
+`BlockEditor.isSafeHref` is a one-line wrapper. **Nothing else may hold its own
 list.**
 
 It was three lists, and they had already drifted. The sanitizer allowed twelve
@@ -660,6 +660,21 @@ composer: wrapping, updating and unwrapping an anchor are one Range-based
 implementation instead of `execCommand('createLink')`, whose result varies by
 browser and cannot edit in place. A link is committed with a `null` undo
 intent, so it is one step and cannot be lost in the typing debounce.
+
+Two range rules keep that honest. A selection **wholly inside one anchor** is an
+edit and updates it in place; any **wider selection is a wrap**, so anchors in
+the extracted fragment are unwrapped before the new one is inserted. Without
+that, wrapping a selection that ran through an existing link nested `<a>` inside
+`<a>`, and the publish sanitizer then split it into two destinations the author
+never chose. Named/id targets are the exception: they are lifted out of the
+fragment rather than unwrapped, because they mark an in-page destination and
+deleting one breaks every existing link to it. Cleanup is bounded the same way —
+only anchors this operation emptied are removed, so an empty anchor that was
+already in the block survives. And a range captured in **another block** is
+refused rather than falling back to the end of this one, which used to append
+the link as text in the wrong block; the toolbar says where to put the cursor
+instead of doing nothing. Cancel restores focus and the original selection to
+the block; the hook that owns this state is `useBlockLinkEditor`.
 
 The predicate rejects lookalike hosts
 (`evil-indivisiblefairoaks.org`), protocol-relative `//evil.com`, and
@@ -779,8 +794,8 @@ handle used to be a decorative `<span>`.
 - `__tests__/BlockEditor.test.tsx` — one editable per block, the type menu, conversion keeps the words, `unsupported` stays read-only and serializable
 - `__tests__/BlockEditor.debounce.test.tsx` — **needs two blocks inside one window to fail**; keeps both edits, Enter's new paragraph survives, conversion carries just-typed words, one intent per burst, and the key is order-independent
 - `__tests__/ContentImageInput.probe.test.tsx` — a typed URL is measured and re-emitted atomically; no probe for our own uploads, a half-typed URL, or a repeat; a failed probe changes nothing
-- `__tests__/BlockEditor.reorder.test.tsx` — drag, keyboard reorder, and link prefill/update/removal/Ctrl+K insertion
-- `src/lib/__tests__/rich-text-dom.test.ts` — prefill, wrap, in-place update, collapsed-caret insertion, multi-link removal, stale and foreign ranges, remembered selections
+- `__tests__/BlockEditor.reorder.test.tsx` — drag, keyboard reorder, and link prefill/update/removal/Ctrl+K insertion, cross-block refusal with its inline reason, mixed-selection normalization, focus and selection return after cancel, keyboard activation
+- `src/lib/__tests__/rich-text-dom.test.ts` — prefill, wrap, in-place update, collapsed-caret insertion, mixed-selection normalization and its sanitizer round-trip, named-target and pre-existing-empty-anchor preservation, multi-link removal, stale and foreign ranges, remembered selections
 - `__tests__/BlockEditor.slash-menu.test.tsx` — opens and focuses; Arrow/Home/End; Enter and Tab accept with no mouse event; Escape and backdrop close; query narrowing; `aria-activedescendant`; the viewport-covering backdrop stays out of the tab order
 - `__tests__/ContentEditor.autosave.test.tsx` — the autosave contract
 - `__tests__/ContentEditor.undo.test.tsx` — undo grouping, whole-document restore
@@ -795,7 +810,7 @@ handle used to be a decorative `<span>`.
 - `__tests__/ContentEditor.preview.test.tsx` — modal opens with sanitized body, close button works
 - `__tests__/ContentEditor.seo.test.tsx` — inputs render, preview shows them, save persists them
 - `__tests__/ContentList.publish-state.test.tsx` — View only when live, no draft URL, Preview says why
-- `src/lib/__tests__/content-links.test.ts` — `isLinkableHref`
+- `src/lib/__tests__/content-links.test.ts` — `validateLinkTarget`'s author-facing rule
 - `src/lib/__tests__/image-size.test.ts` — header parsing against **real encodings** (fixtures produced with `sips` / `cwebp`, expected values taken from the OS decoder, so a hand-written header cannot agree with a mistaken idea of the format), plus the marker walk and the WebP container's rejection paths
 - `src/lib/__tests__/blocks.test.ts` — the sanitizer-parity property, and that an image's measured dimensions survive sanitize and parse back
 - `src/lib/__tests__/content-concurrency.test.ts` — the `updated_at` precondition: refuses without writing, returns the version the trigger wrote, three consecutive saves all succeed, and a null claim uses `.is()`

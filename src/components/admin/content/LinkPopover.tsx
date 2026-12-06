@@ -14,24 +14,6 @@ interface Props {
 }
 
 /**
- * The editor's copy of the trusted-domain rule.
- *
- * The sanitizer drops an untrusted href at render, so an external link entered
- * here would look correct in the editor and then silently vanish from the
- * published page. Refusing at the point of entry is the only place the author
- * can be told — but only if the two agree, and they did not: this file carried
- * its own one-entry list while the sanitizer allowed twelve. An author was told
- * their `actblue.com` link would be removed when it would have been kept.
- *
- * `validateLinkTarget` is the shared function, so the wording and the rule
- * cannot drift apart either.
- */
-export function isLinkableHref(value: string): { ok: true } | { ok: false; reason: string } {
-  const target = validateLinkTarget(value);
-  return target.ok ? { ok: true } : { ok: false, reason: target.reason };
-}
-
-/**
  * Link editor for the inline toolbar.
  *
  * It used to open blank however it was reached, so its "Add or edit link"
@@ -40,6 +22,12 @@ export function isLinkableHref(value: string): { ok: true } | { ok: false; reaso
  * this editor at all. It now starts from the anchor under the selection,
  * updates it in place through the shared DOM layer, and offers **Remove link**
  * only when there is one.
+ *
+ * It deliberately does not use `useLinkEntryDialog`: that controller owns the
+ * open/confirm/cancel lifecycle of a modal or inspector dialog, while this
+ * compact field's open state belongs to the block's toolbar and its captured
+ * range belongs to the block editor. What the surfaces must share is the rule
+ * (`validateLinkTarget`) and the DOM layer, and they do.
  */
 export function LinkPopover({ initialHref = '', onApply, onRemoveLink, onCancel }: Props) {
   const [href, setHref] = useState(initialHref);

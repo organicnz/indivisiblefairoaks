@@ -10,6 +10,62 @@ import { type Block, blockText, parseHtml, resetBlockIds } from '@/lib/blocks';
 /** The visible text of each block, in order — what a reorder assertion means. */
 const texts = (blocks: Block[]) => blocks.map(blockText);
 
+/** The inline toolbar's link button in a rendered editor. */
+const linkButtonIn = (container: HTMLElement) =>
+  [...container.querySelectorAll('button')].find(
+    (b) => b.getAttribute('aria-label') === 'Add or edit link'
+  );
+
+/** The link field, when the editor is open. */
+const linkInputIn = (container: HTMLElement) =>
+  container.querySelector('input[aria-label="Link URL"]') as HTMLInputElement | null;
+
+/** Set a React-controlled input's value so its onChange actually fires. */
+const setNativeValue = (el: HTMLInputElement, value: string) => {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+  setter?.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+const openLinkEditorIn = (container: HTMLElement) => {
+  act(() => {
+    linkButtonIn(container)?.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    );
+  });
+};
+
+const applyLinkIn = (container: HTMLElement, value: string) => {
+  const field = linkInputIn(container);
+  if (!field) throw new Error('the link editor is not open');
+  act(() => setNativeValue(field, value));
+  act(() => {
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    );
+  });
+};
+
+/** Select the first text node containing `needle` in an editable. */
+const selectTextIn = (editor: HTMLElement, needle: string) => {
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node) {
+    const index = node.textContent?.indexOf(needle) ?? -1;
+    if (index >= 0) {
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + needle.length);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      return;
+    }
+    node = walker.nextNode();
+  }
+  throw new Error(`No text ${needle}`);
+};
+
 /**
  * The reorder handle used to be a decorative <span> with a grip icon: it looked
  * draggable and did nothing. These cover the two paths that now actually move a
@@ -203,26 +259,27 @@ describe('BlockEditor link insertion', () => {
     return onChange;
   };
 
-  /** Set a React-controlled input's value so its onChange actually fires. */
-  const setNativeValue = (el: HTMLInputElement, value: string) => {
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-    setter?.call(el, value);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
+  /** Put the caret in the block: the link editor refuses a foreign selection. */
+  const placeCaret = () => {
+    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    const range = document.createRange();
+    range.selectNodeContents(editable);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    return editable;
   };
-
-  const linkButton = () =>
-    [...container.querySelectorAll('button')].find(
-      (b) => b.getAttribute('aria-label') === 'Add or edit link'
-    );
 
   it('offers a link control in the inline toolbar', () => {
     render();
-    expect(linkButton()).toBeDefined();
+    expect(linkButtonIn(container)).toBeDefined();
   });
 
   it('opens the link editor on click', () => {
     render();
-    const button = linkButton() as HTMLButtonElement;
+    placeCaret();
+    const button = linkButtonIn(container) as HTMLButtonElement;
     act(() => {
       button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     });
@@ -231,7 +288,7 @@ describe('BlockEditor link insertion', () => {
 
   it('opens the link editor from the keyboard, so a link needs no pointer', () => {
     render();
-    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    const editable = placeCaret();
     act(() => {
       editable.dispatchEvent(
         new KeyboardEvent('keydown', {
@@ -247,10 +304,9 @@ describe('BlockEditor link insertion', () => {
 
   it('rejects an external link at the point of entry, before it is lost on publish', () => {
     render();
-    act(() => {
-      linkButton()?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    });
-    const input = container.querySelector('input[aria-label="Link URL"]') as HTMLInputElement;
+    placeCaret();
+    openLinkEditorIn(container);
+    const input = linkInputIn(container) as HTMLInputElement;
     act(() => {
       setNativeValue(input, 'https://example.com');
     });
@@ -298,55 +354,11 @@ describe('BlockEditor link editing', () => {
 
   const editable = () => container.querySelector('[contenteditable="true"]') as HTMLElement;
 
-  const linkButton = () =>
-    [...container.querySelectorAll('button')].find(
-      (b) => b.getAttribute('aria-label') === 'Add or edit link'
-    );
-
-  const openLinkEditor = () => {
-    act(() => {
-      linkButton()?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    });
-  };
-
-  const input = () =>
-    container.querySelector('input[aria-label="Link URL"]') as HTMLInputElement | null;
-
-  const setNativeValue = (el: HTMLInputElement, value: string) => {
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-    setter?.call(el, value);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-  };
-
-  const apply = (value: string) => {
-    const field = input();
-    if (!field) throw new Error('the link editor is not open');
-    act(() => setNativeValue(field, value));
-    act(() => {
-      field.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
-      );
-    });
-  };
-
-  const select = (needle: string) => {
-    const walker = document.createTreeWalker(editable(), NodeFilter.SHOW_TEXT);
-    let node = walker.nextNode();
-    while (node) {
-      const index = node.textContent?.indexOf(needle) ?? -1;
-      if (index >= 0) {
-        const range = document.createRange();
-        range.setStart(node, index);
-        range.setEnd(node, index + needle.length);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-        return;
-      }
-      node = walker.nextNode();
-    }
-    throw new Error(`No text ${needle}`);
-  };
+  const linkButton = () => linkButtonIn(container);
+  const input = () => linkInputIn(container);
+  const openLinkEditor = () => openLinkEditorIn(container);
+  const apply = (value: string) => applyLinkIn(container, value);
+  const select = (needle: string) => selectTextIn(editable(), needle);
 
   it('prefills the link under the selection, so Edit link can actually edit', () => {
     render('<p>Read <a href="/events">events</a> now</p>');
@@ -445,5 +457,108 @@ describe('BlockEditor link editing', () => {
     expect(input()).toBeNull();
     expect(container.querySelector('a')?.getAttribute('href')).toBe('/events');
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('returns focus to the block when the link editor is cancelled', () => {
+    render('<p>Read <a href="/events">events</a> now</p>');
+    const element = editable();
+    // jsdom only focuses an element that is explicitly focusable.
+    element.tabIndex = 0;
+    act(() => element.focus());
+    select('events');
+    openLinkEditor();
+
+    act(() => {
+      input()?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+
+    expect(input()).toBeNull();
+    expect(document.activeElement).toBe(element);
+    expect(window.getSelection()?.toString()).toBe('events');
+  });
+
+  it('keeps focus in the block after applying a link', () => {
+    render('<p>Read <a href="/events">events</a> now</p>');
+    const element = editable();
+    element.tabIndex = 0;
+    act(() => element.focus());
+    select('events');
+    openLinkEditor();
+    apply('/news');
+
+    expect(document.activeElement).toBe(element);
+  });
+
+  it('opens from the link button when it is activated by keyboard', () => {
+    render('<p>Read <a href="/events">events</a> now</p>');
+    select('events');
+
+    act(() => {
+      linkButton()?.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+      );
+    });
+
+    expect(input()?.value).toBe('/events');
+  });
+
+  it('wraps a selection that runs through a link into one destination', () => {
+    const onChange = render('<p>Click <a href="/a">here</a> now</p>');
+    const walker = document.createTreeWalker(editable(), NodeFilter.SHOW_TEXT);
+    const nodes = [
+      ...(function* () {
+        let node = walker.nextNode();
+        while (node) {
+          yield node as Text;
+          node = walker.nextNode();
+        }
+      })(),
+    ];
+    const start = nodes.find((node) => node.textContent === 'Click ');
+    const end = nodes.find((node) => node.textContent === 'here');
+    if (!start || !end) throw new Error('fixture text not found');
+    const range = document.createRange();
+    range.setStart(start, 0);
+    range.setEnd(end, end.length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    openLinkEditor();
+    expect(input()?.value).toBe('');
+    expect(container.querySelector('button[aria-label="Remove link"]')).toBeNull();
+    apply('/b');
+
+    const last = onChange.mock.calls.at(-1)?.[0] as Block[];
+    expect(last[0]).toMatchObject({ type: 'paragraph', html: '<a href="/b">Click here</a> now' });
+    expect(container.querySelectorAll('a')).toHaveLength(1);
+  });
+
+  it('refuses a range that spans two blocks instead of appending to one', () => {
+    render('<p>Alpha</p><p>Beta</p>');
+    const [first, second] = [
+      ...container.querySelectorAll('[contenteditable="true"]'),
+    ] as HTMLElement[];
+    const range = document.createRange();
+    range.setStart(first.firstChild as Text, 0);
+    range.setEnd(second.firstChild as Text, 2);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const buttons = [...container.querySelectorAll('button')].filter(
+      (b) => b.getAttribute('aria-label') === 'Add or edit link'
+    );
+
+    act(() => {
+      buttons[1]?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+
+    expect(input()).toBeNull();
+    expect(container.querySelectorAll('a')).toHaveLength(0);
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Place the cursor in this block to add a link.'
+    );
   });
 });

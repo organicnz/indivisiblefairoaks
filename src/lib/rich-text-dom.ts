@@ -97,11 +97,43 @@ export function anchorAtRange(editor: HTMLElement, range: Range): HTMLAnchorElem
   return null;
 }
 
-/** The href of the link under the range, for prefilling a link editor. */
+/**
+ * Whether every character the range touches belongs to this one anchor.
+ *
+ * Editing a link is only unambiguous when the selection is inside it. A
+ * selection that starts in a link and runs past it is a wrap, not an edit:
+ * updating that anchor's href would silently change text the author did not
+ * select, and wrapping the selection while leaving the anchor in place nests
+ * one `<a>` inside another — which the sanitizer then splits into two links
+ * with different destinations.
+ */
+function anchorCarriesRange(editor: HTMLElement, range: Range, anchor: HTMLAnchorElement): boolean {
+  const anchorAt = (node: Node) => elementFor(node)?.closest('a') ?? null;
+  if (anchorAt(range.startContainer) !== anchor || anchorAt(range.endContainer) !== anchor) {
+    return false;
+  }
+  if (range.collapsed) return true;
+
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node) {
+    if (node.nodeType === Node.TEXT_NODE && range.intersectsNode(node)) {
+      const owner = (node as Text).parentElement?.closest('a') ?? null;
+      if (owner !== anchor) return false;
+    }
+    node = walker.nextNode();
+  }
+  return true;
+}
+
+/** The href of the link under a wholly-inside selection, for prefilling. */
 export function currentLinkHref(editor: HTMLElement, range: Range | null): string {
   const selected =
     range && rangeStillBelongsTo(editor, range) ? range : selectionRangeInEditor(editor);
-  return selected ? (anchorAtRange(editor, selected)?.getAttribute('href') ?? '') : '';
+  if (!selected) return '';
+  const anchor = anchorAtRange(editor, selected);
+  if (!anchor || !anchorCarriesRange(editor, selected, anchor)) return '';
+  return anchor.getAttribute('href') ?? '';
 }
 
 /** Every link the range touches, for removing a link from part of a run. */
@@ -113,6 +145,39 @@ function anchorsIntersectingRange(editor: HTMLElement, range: Range): HTMLAnchor
   return [...editor.querySelectorAll<HTMLAnchorElement>('a')].filter((anchor) =>
     range.intersectsNode(anchor)
   );
+}
+
+/** An in-page target: it has no text but it is still content. */
+function isTargetAnchor(anchor: HTMLAnchorElement): boolean {
+  return anchor.hasAttribute('name') || anchor.hasAttribute('id');
+}
+
+/** An anchor with no words, target or media has nothing to link. */
+function hasLinkContent(anchor: HTMLAnchorElement): boolean {
+  return (
+    Boolean(anchor.textContent?.trim()) ||
+    isTargetAnchor(anchor) ||
+    anchor.hasAttribute('aria-label') ||
+    anchor.querySelector('img, svg, video, audio, iframe, picture') !== null
+  );
+}
+
+/**
+ * Remove only the anchors this insertion emptied.
+ *
+ * `before` holds the anchors that were already empty, so an unrelated empty
+ * anchor survives the operation. Targets are never removed: a named or id
+ * anchor is content even when it has no text.
+ */
+function removeEmptiedAnchors(
+  editor: HTMLElement,
+  before: Set<HTMLAnchorElement>,
+  keep: HTMLAnchorElement
+): void {
+  for (const candidate of editor.querySelectorAll('a')) {
+    if (candidate === keep || before.has(candidate) || hasLinkContent(candidate)) continue;
+    candidate.remove();
+  }
 }
 
 /** Move a tag's children into its parent and return a range over them. */
@@ -150,10 +215,14 @@ function focusAfter(editor: HTMLElement, node: Node): void {
 /**
  * Insert or update a link over the captured selection.
  *
- * An existing anchor under the range is updated in place, so editing a link
- * cannot nest a second `<a>` inside the first. With no selection, the href is
- * also the link text — the useful default for a pasted URL, and the only way
- * Ctrl/⌘+K can create a link without a pointer selection.
+ * A selection wholly inside one anchor updates it in place, so editing a link
+ * keeps the whole link and does not nest a second `<a>` inside the first. Any
+ * wider selection is a wrap: anchors inside the extracted content are unwrapped
+ * first, so the result is one anchor rather than invalid nested markup that the
+ * sanitizer would split into two different destinations. Named/id targets are
+ * lifted out instead, because they mark a destination rather than text. With no
+ * selection, the href is also the link text — the useful default for a pasted
+ * URL, and the only way Ctrl/⌘+K can create a link without a pointer selection.
  */
 export function insertLinkAtSelection(
   editor: HTMLElement,
@@ -162,7 +231,7 @@ export function insertLinkAtSelection(
 ): void {
   const range = usableRange(editor, capturedRange) ?? rangeAtEnd(editor);
   const existing = anchorAtRange(editor, range);
-  if (existing) {
+  if (existing && anchorCarriesRange(editor, range, existing)) {
     existing.setAttribute('href', href);
     focusAfter(editor, existing);
     return;
@@ -170,12 +239,34 @@ export function insertLinkAtSelection(
 
   const anchor = document.createElement('a');
   anchor.setAttribute('href', href);
+
   if (range.collapsed) {
     anchor.textContent = href;
+    range.insertNode(anchor);
   } else {
-    anchor.appendChild(range.extractContents());
+    // Snapshot before extraction: only anchors this operation empties may be
+    // removed afterwards. An unrelated empty anchor is still the author's.
+    const emptyBefore = new Set(
+      [...editor.querySelectorAll('a')].filter((candidate) => !hasLinkContent(candidate))
+    );
+    const fragment = range.extractContents();
+    const targets: HTMLAnchorElement[] = [];
+    for (const nested of fragment.querySelectorAll('a')) {
+      if (isTargetAnchor(nested)) {
+        targets.push(nested);
+        nested.remove();
+      } else {
+        unwrapElement(nested);
+      }
+    }
+    anchor.appendChild(fragment);
+    range.insertNode(anchor);
+
+    // A target inside the selection is lifted out: it must not be nested inside
+    // another anchor, and deleting it would break every existing in-page link.
+    for (const target of targets) anchor.before(target);
+    removeEmptiedAnchors(editor, emptyBefore, anchor);
   }
-  range.insertNode(anchor);
   focusAfter(editor, anchor);
 }
 

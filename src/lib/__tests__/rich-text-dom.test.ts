@@ -10,6 +10,7 @@ import {
   unlinkSelection,
   unwrapElement,
 } from '@/lib/rich-text-dom';
+import { sanitizeWPContent } from '@/lib/sanitize';
 
 describe('rich-text DOM selection and links', () => {
   let editor: HTMLDivElement;
@@ -79,6 +80,113 @@ describe('rich-text DOM selection and links', () => {
     expect(editor.querySelectorAll('a')).toHaveLength(1);
     expect(anchor.getAttribute('href')).toBe('/news');
     expect(editor.innerHTML).toBe('Read <a href="/news">events</a> now');
+  });
+
+  it('normalizes a wider selection through an existing link into one anchor', () => {
+    editor.innerHTML = 'Click <a href="/a">here</a> now';
+    const range = document.createRange();
+    range.setStart(textNode('Click '), 0);
+    range.setEnd(textNode('here'), 4);
+
+    insertLinkAtSelection(editor, '/b', range);
+
+    // Wrapping the extracted fragment unchanged would nest `<a href="/b">`
+    // around `<a href="/a">`; the sanitizer then splits them into two
+    // destinations the author never chose.
+    expect(editor.querySelectorAll('a')).toHaveLength(1);
+    expect(editor.querySelector('a')?.getAttribute('href')).toBe('/b');
+    expect(editor.querySelector('a')?.textContent).toBe('Click here');
+    expect(editor.innerHTML).toBe('<a href="/b">Click here</a> now');
+  });
+
+  it('treats a selection that starts in a link and runs past it as a wrap', () => {
+    editor.innerHTML = 'Read <a href="/a">events</a> now';
+    const range = document.createRange();
+    range.setStart(textNode('events'), 0);
+    range.setEnd(textNode(' now'), 4);
+
+    insertLinkAtSelection(editor, '/b', range);
+
+    expect(editor.querySelectorAll('a')).toHaveLength(1);
+    expect(editor.querySelector('a')?.textContent).toBe('events now');
+    expect(editor.innerHTML).toBe('Read <a href="/b">events now</a>');
+  });
+
+  it('prefills a non-collapsed selection wholly inside one link', () => {
+    editor.innerHTML = 'Read <a href="/events">events</a> now';
+    expect(currentLinkHref(editor, rangeIn(textNode('events'), 1, 5))).toBe('/events');
+  });
+
+  it('keeps an image-only link when cleaning up empty anchors', () => {
+    editor.innerHTML = 'Before <a href="/old"><img src="/x.png" alt=""></a> after';
+    const before = textNode('Before ');
+
+    insertLinkAtSelection(editor, '/new', rangeIn(before, 0, before.length));
+
+    expect(editor.querySelector('a[href="/new"]')?.textContent).toBe('Before ');
+    expect(editor.querySelector('a[href="/old"] img')).not.toBeNull();
+  });
+
+  it('keeps pre-existing target and empty anchors elsewhere in the block', () => {
+    editor.innerHTML = 'Before <a name="agenda"></a> and <a href="/empty"></a> after';
+    const before = textNode('Before ');
+
+    insertLinkAtSelection(editor, '/new', rangeIn(before, 0, before.length));
+
+    // Only anchors this insertion emptied may be removed; these two were
+    // already there and are not the operation's to delete.
+    expect(editor.querySelector('a[name="agenda"]')).not.toBeNull();
+    expect(editor.querySelector('a[href="/empty"]')).not.toBeNull();
+  });
+
+  it('normalizes a selection spanning two links into one anchor', () => {
+    editor.innerHTML = '<a href="/a">One</a> and <a href="/b">Two</a>';
+    const range = document.createRange();
+    range.setStart(textNode('One'), 0);
+    range.setEnd(textNode('Two'), 3);
+
+    insertLinkAtSelection(editor, '/new', range);
+
+    expect(editor.querySelectorAll('a')).toHaveLength(1);
+    expect(editor.querySelector('a')?.getAttribute('href')).toBe('/new');
+    expect(editor.querySelector('a')?.textContent).toBe('One and Two');
+  });
+
+  it('lifts a selected in-page target out instead of deleting it', () => {
+    editor.innerHTML = 'Click <a name="agenda"></a>here now';
+    const range = document.createRange();
+    range.setStart(textNode('Click '), 0);
+    range.setEnd(textNode('here'), 4);
+
+    insertLinkAtSelection(editor, '/new', range);
+
+    // The target must survive and must not sit inside the new anchor.
+    const target = editor.querySelector('a[name="agenda"]');
+    expect(target).not.toBeNull();
+    expect(target?.closest('a')).toBe(target);
+    expect(editor.querySelector('a[href="/new"]')?.textContent).toBe('Click here');
+  });
+
+  it('does not prefill a link when the selection runs outside it', () => {
+    editor.innerHTML = 'Read <a href="/a">events</a> now';
+    const range = document.createRange();
+    range.setStart(textNode('events'), 0);
+    range.setEnd(textNode(' now'), 4);
+
+    expect(currentLinkHref(editor, range)).toBe('');
+  });
+
+  it('publishes one destination after a mixed selection', () => {
+    editor.innerHTML = 'Click <a href="/a">here</a> now';
+    const range = document.createRange();
+    range.setStart(textNode('Click '), 0);
+    range.setEnd(textNode('here'), 4);
+    insertLinkAtSelection(editor, '/b', range);
+
+    const published = sanitizeWPContent(editor.innerHTML);
+    expect(published.match(/<a /g)).toHaveLength(1);
+    expect(published).toContain('href="/b"');
+    expect(published).not.toContain('href="/a"');
   });
 
   it('uses the href as its own text when the caret is collapsed', () => {

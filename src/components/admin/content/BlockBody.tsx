@@ -39,6 +39,8 @@ interface BodyProps {
   linkEditorOpen: boolean;
   /** The href of the anchor under the selection, or '' when there is none. */
   linkEditorHref: string;
+  /** Why the editor could not open for this block, when it could not. */
+  linkNotice?: string | null;
   onPickBlock: (kind: BlockKind, tone: CalloutTone) => void;
 }
 
@@ -59,6 +61,7 @@ export function BlockBody({
   onRemoveLink,
   linkEditorOpen,
   linkEditorHref,
+  linkNotice,
   onPickBlock,
 }: BodyProps) {
   const editableProps = {
@@ -478,6 +481,7 @@ export function BlockBody({
         onRemoveLink={onRemoveLink}
         linkEditorOpen={linkEditorOpen}
         linkEditorHref={linkEditorHref}
+        linkNotice={linkNotice}
       />
       {/*
         The block classes live on a wrapper so the editable element itself can

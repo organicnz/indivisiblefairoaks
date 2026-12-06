@@ -12,6 +12,7 @@ export function InlineToolbar({
   onRemoveLink,
   linkEditorOpen,
   linkEditorHref,
+  linkNotice,
 }: {
   onApply: (command: string, value?: string) => void;
   onOpenLinkEditor: () => void;
@@ -20,9 +21,10 @@ export function InlineToolbar({
   onRemoveLink: () => void;
   linkEditorOpen: boolean;
   linkEditorHref: string;
+  linkNotice?: string | null;
 }) {
   return (
-    <div className="mb-1 flex items-center gap-1 rounded-lg border border-border bg-surface-muted p-1">
+    <div className="mb-1 flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface-muted p-1">
       {INLINE_FORMATS.map((format) => {
         const Icon = format.icon;
         return (
@@ -46,9 +48,16 @@ export function InlineToolbar({
       <button
         type="button"
         onMouseDown={(e) => {
-          // Stash the selection before the popover takes focus, then let it open.
+          // Keep the selection: a mousedown that moves focus first would
+          // collapse the Range before the popover captures it.
           e.preventDefault();
           onOpenLinkEditor();
+        }}
+        onClick={(e) => {
+          // Enter/Space on a button is a click with detail 0 and no mousedown.
+          // The pointer path has already opened on mousedown, so only the
+          // keyboard activation needs this second route.
+          if (e.detail === 0) onOpenLinkEditor();
         }}
         aria-label="Add or edit link"
         aria-expanded={linkEditorOpen}
@@ -62,8 +71,8 @@ export function InlineToolbar({
         <Link2 size={14} />
       </button>
       {/*
-        Keyboard route for a link, since the mouse route needs a selection the
-        author can only make with a pointer.
+        The editor is inline, so Ctrl/Cmd+K can reach it without a pointer;
+        the button above opens it without moving the captured selection.
       */}
       {linkEditorOpen && (
         <div className="min-w-0 flex-1">
@@ -75,6 +84,11 @@ export function InlineToolbar({
           />
         </div>
       )}
+      {linkNotice ? (
+        <p role="status" className="basis-full px-1 text-[11px] text-muted-foreground">
+          {linkNotice}
+        </p>
+      ) : null}
     </div>
   );
 }

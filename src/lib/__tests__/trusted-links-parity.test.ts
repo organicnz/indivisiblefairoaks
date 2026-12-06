@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { isSafeHref } from '@/components/admin/content/BlockEditor';
-import { isLinkableHref } from '@/components/admin/content/LinkPopover';
 import { sanitizeWPContent } from '@/lib/sanitize';
 import {
   isTrustedHost,
@@ -122,7 +121,6 @@ const REFUSED_NOT_A_URL = [
 
 describe('the editor and the sanitizer agree on outbound links', () => {
   it.each(ACCEPTED)('accepts $why ($href) in the editor', ({ href }) => {
-    expect(isLinkableHref(href)).toEqual({ ok: true });
     expect(isSafeHref(href)).toBe(true);
     expect(validateLinkTarget(href)).toEqual({ ok: true, href });
   });
@@ -132,7 +130,6 @@ describe('the editor and the sanitizer agree on outbound links', () => {
   });
 
   it.each([...REFUSED_UNSAFE, ...REFUSED_NOT_A_URL])('refuses $why ($href)', ({ href }) => {
-    expect(isLinkableHref(href).ok).toBe(false);
     expect(isSafeHref(href)).toBe(false);
     expect(validateLinkTarget(href).ok).toBe(false);
   });
@@ -195,11 +192,13 @@ describe('the editor and the sanitizer agree on outbound links', () => {
   it('never diverges, for any host on the trusted list', () => {
     for (const domain of TRUSTED_DOMAINS) {
       const href = `https://${domain}/page`;
-      expect({ domain, editorOk: isLinkableHref(href).ok, buttonOk: isSafeHref(href) }).toEqual({
-        domain,
-        editorOk: true,
-        buttonOk: true,
-      });
+      expect({ domain, editorOk: validateLinkTarget(href).ok, buttonOk: isSafeHref(href) }).toEqual(
+        {
+          domain,
+          editorOk: true,
+          buttonOk: true,
+        }
+      );
       expect(sanitizerWorkingHrefs(href)).toContain(href);
     }
   });
@@ -231,11 +230,7 @@ describe('the editor and the sanitizer agree on outbound links', () => {
     // The message is part of the contract, and it was wrong for eleven of the
     // twelve domains. If a future edit narrows either side, this fails.
     for (const { href, why } of ACCEPTED) {
-      expect({ href, why, result: isLinkableHref(href) }).toEqual({
-        href,
-        why,
-        result: { ok: true },
-      });
+      expect({ href, why, ok: validateLinkTarget(href).ok }).toEqual({ href, why, ok: true });
     }
   });
 });

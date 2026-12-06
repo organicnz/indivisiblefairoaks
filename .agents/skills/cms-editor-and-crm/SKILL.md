@@ -336,9 +336,9 @@ set — that is what Google uses. Character budgets: title ~60, description ~155
 ### 16. One rule, one module — never a second copy
 
 `src/lib/trusted-links.ts` owns the outbound-link allowlist. `sanitize.ts`
-re-exports it; `LinkPopover.isLinkableHref` and `BlockEditor.isSafeHref` are
-one-line wrappers. `src/lib/own-media.ts` owns which hosts may serve an authored
-image, derived from configuration.
+re-exports it; the editor calls `validateLinkTarget` directly and
+`BlockEditor.isSafeHref` is a one-line wrapper. `src/lib/own-media.ts` owns which
+hosts may serve an authored image, derived from configuration.
 
 It was three lists, and they had already drifted: the sanitizer allowed twelve
 domains, the editor allowed one, and the editor told authors their `actblue.com`
