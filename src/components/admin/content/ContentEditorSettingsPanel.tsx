@@ -25,7 +25,8 @@ interface ContentEditorSettingsPanelProps {
   derivedExcerpt: string;
   excerpt: string;
   onExcerptChange: (value: string) => void;
-  onUseGeneratedSummary: () => void;
+  generatedSummaryText?: string;
+  onGeneratedSummaryUse?: () => void;
 }
 
 export function ContentEditorSettingsPanel({
@@ -46,7 +47,8 @@ export function ContentEditorSettingsPanel({
   derivedExcerpt,
   excerpt,
   onExcerptChange,
-  onUseGeneratedSummary,
+  generatedSummaryText,
+  onGeneratedSummaryUse,
 }: ContentEditorSettingsPanelProps) {
   const metaDescriptionCount = countPersistedGraphemes(metaDescription);
 
@@ -129,7 +131,8 @@ export function ContentEditorSettingsPanel({
           excerpt={excerpt}
           derivedExcerpt={derivedExcerpt}
           onChange={onExcerptChange}
-          onUseGeneratedSummary={onUseGeneratedSummary}
+          generatedSummaryText={generatedSummaryText}
+          onGeneratedSummaryUse={onGeneratedSummaryUse}
         />
       </div>
 

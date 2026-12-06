@@ -1,7 +1,13 @@
 'use client';
 
 import { type ReactNode, useRef } from 'react';
-import { EditorContext, type EditorVariant, useEditorContext } from './editor-context';
+import { EditorLimitNotice, editorDescription } from './EditorStatus';
+import {
+  EditorContext,
+  type EditorContextValue,
+  type EditorVariant,
+  useEditorContext,
+} from './editor-context';
 import { useEditorSurface } from './use-editor-surface';
 
 type EditorRootProps = {
@@ -14,7 +20,11 @@ type EditorRootProps = {
   disabled?: boolean;
   /** Stable id for the label/textarea pair. Generated when omitted. */
   id?: string;
-  /** Increment to clear a refusal after an external replacement. */
+  /**
+   * Legacy/external escape hatch: bump to clear a refusal when replacing the
+   * value outside `replace`. Generated copy and tidy use `replace` and need no
+   * bump; external value changes already invalidate the refusal and caret.
+   */
   noticeKey?: number;
   /** Measure this transformed text (for markup-stripped fields). */
   measure?: (value: string) => string;
@@ -67,6 +77,7 @@ export function EditorRoot({
         disabled,
         textareaRef: elementRef,
         commit: surface.commit,
+        replace: surface.replace,
         insertEmoji: surface.insertEmoji,
         captureSelection: surface.captureSelection,
       }}
@@ -103,10 +114,10 @@ export function EditorContent({
 }: EditorContentProps) {
   const context = useEditorContext();
   const isDisabled = disabled || context.disabled;
-  const description =
-    [describedBy, context.limitNotice ? context.limitNoticeId : null]
-      .filter((value): value is string => Boolean(value))
-      .join(' ') || undefined;
+  const description = editorDescription(
+    describedBy,
+    context.limitNotice ? context.limitNoticeId : null
+  );
 
   return (
     <>
@@ -139,15 +150,21 @@ export function EditorContent({
           'w-full resize-y rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm font-medium leading-relaxed transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
         }
       />
-      {context.limitNotice ? (
-        <p
-          id={context.limitNoticeId}
-          role="status"
-          className="mt-1 text-[10px] font-bold leading-relaxed text-amber-700 dark:text-amber-300"
-        >
-          {context.limitNotice}
-        </p>
-      ) : null}
+      <EditorLimitNotice id={context.limitNoticeId} notice={context.limitNotice} />
     </>
   );
+}
+
+/**
+ * Read the root's commit rules from inside its subtree. This is how a surface
+ * action (generated copy, tidy) uses the same refusal and caret reset as a
+ * keystroke instead of calling its parent setter directly.
+ */
+export function EditorConsumer({
+  children,
+}: {
+  children: (editor: EditorContextValue) => ReactNode;
+}) {
+  const editor = useEditorContext();
+  return <>{children(editor)}</>;
 }

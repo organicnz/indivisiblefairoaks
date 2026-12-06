@@ -141,7 +141,7 @@ describe('Editor family', () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
     });
 
-    const option = container.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    const option = document.querySelector<HTMLButtonElement>('[data-emoji-option]');
     if (!option) throw new Error('emoji picker did not render options');
     await act(async () => {
       option.click();
@@ -163,7 +163,7 @@ describe('Editor family', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
     });
-    const option = container.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    const option = document.querySelector<HTMLButtonElement>('[data-emoji-option]');
     if (!option) throw new Error('emoji picker did not render options');
     await act(async () => {
       option.click();
@@ -210,20 +210,20 @@ describe('Editor family', () => {
       trigger.click();
     });
 
-    const search = container.querySelector<HTMLInputElement>('[aria-label="Search emoji"]');
+    const search = document.querySelector<HTMLInputElement>('[aria-label="Search emoji"]');
     if (!search) throw new Error('emoji search did not render');
     await act(async () => {
       search.focus();
       nativeValue(search, 'taco');
     });
 
-    expect(container.querySelectorAll('[data-emoji-option]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-emoji-option]')).toHaveLength(1);
 
     await act(async () => {
       search.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
     });
 
-    expect(container.querySelector('[aria-label="Emoji picker"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Emoji picker"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
 
@@ -248,7 +248,7 @@ describe('Editor family', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
     });
-    const option = container.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    const option = document.querySelector<HTMLButtonElement>('[data-emoji-option]');
     if (!option) throw new Error('emoji picker did not render options');
     await act(async () => {
       option.click();
@@ -280,7 +280,7 @@ describe('Editor family', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
     });
-    const option = container.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    const option = document.querySelector<HTMLButtonElement>('[data-emoji-option]');
     if (!option) throw new Error('emoji picker did not render options');
     await act(async () => {
       option.click();
@@ -301,7 +301,7 @@ describe('Editor family', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
     });
-    const option = container.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    const option = document.querySelector<HTMLButtonElement>('[data-emoji-option]');
     if (!option) throw new Error('emoji picker did not render options');
     await act(async () => {
       option.click();
@@ -322,7 +322,7 @@ describe('Editor family', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
     });
-    const option = container.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    const option = document.querySelector<HTMLButtonElement>('[data-emoji-option]');
     if (!option) throw new Error('emoji picker did not render options');
 
     await act(async () => {
@@ -331,7 +331,7 @@ describe('Editor family', () => {
 
     expect(textarea.value).toBe('abc');
     expect(document.activeElement).toBe(textarea);
-    expect(container.querySelector('[aria-label="Emoji picker"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Emoji picker"]')).toBeNull();
     expect(container.querySelector('[role="status"]')?.textContent).toContain('limit is 3');
     expect(localStorage.getItem(EMOJI_RECENTS_KEY)).toBeNull();
   });
@@ -349,7 +349,7 @@ describe('Editor family', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
     });
-    const search = container.querySelector<HTMLInputElement>('[aria-label="Search emoji"]');
+    const search = document.querySelector<HTMLInputElement>('[aria-label="Search emoji"]');
     if (!search) throw new Error('emoji search did not render');
 
     const notCanceled = search.dispatchEvent(
@@ -367,7 +367,7 @@ describe('Editor family', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
     });
-    const options = container.querySelectorAll<HTMLButtonElement>('[data-emoji-option]');
+    const options = document.querySelectorAll<HTMLButtonElement>('[data-emoji-option]');
     const lastOption = options[options.length - 1];
     if (!lastOption) throw new Error('emoji options did not render');
 
@@ -375,12 +375,12 @@ describe('Editor family', () => {
     await act(async () => {
       lastOption.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Tab' }));
     });
-    expect(document.activeElement).toBe(container.querySelector('[aria-label="Search emoji"]'));
+    expect(document.activeElement).toBe(document.querySelector('[aria-label="Search emoji"]'));
 
     await act(async () => {
       document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     });
-    expect(container.querySelector('[aria-label="Emoji picker"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Emoji picker"]')).toBeNull();
   });
 
   it('gives a single-line field the same picker and grapheme ceiling', async () => {
@@ -397,7 +397,7 @@ describe('Editor family', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
     });
-    const option = container.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    const option = document.querySelector<HTMLButtonElement>('[data-emoji-option]');
     if (!option) throw new Error('emoji picker did not render options');
     await act(async () => {
       option.click();

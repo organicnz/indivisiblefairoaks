@@ -91,6 +91,89 @@ describe('CivicEventEditorModal', () => {
     expect(titleInput?.value).toBe('Weekly Community Organizing Call');
   });
 
+  it('portals the emoji picker outside the dialog clipping containers and anchors it to the trigger', async () => {
+    const onClose = vi.fn();
+    await act(async () => {
+      root.render(
+        <CivicEventEditorModal isOpen={true} onClose={onClose} event={null} onSaved={vi.fn()} />
+      );
+    });
+
+    const trigger = document.body.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]');
+    if (!trigger) throw new Error('emoji trigger did not render');
+
+    const clippingScroll = trigger.closest('.overflow-y-auto');
+    const dialogContent = trigger.closest('[role="dialog"]');
+    expect(clippingScroll).not.toBeNull();
+    expect(dialogContent).not.toBeNull();
+
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+      left: 400,
+      right: 520,
+      top: 700,
+      bottom: 728,
+      width: 120,
+      height: 28,
+      x: 400,
+      y: 700,
+      toJSON: () => ({}),
+    } as DOMRect);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(800);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800);
+
+    await act(async () => {
+      trigger.click();
+    });
+
+    const panel = document.body.querySelector<HTMLElement>('[aria-label="Emoji picker"]');
+    if (!panel) throw new Error('emoji picker did not render');
+    // Radix attaches its outside-pointer listener on the next task.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.activeElement).toBe(panel.querySelector('[aria-label="Search emoji"]'));
+    expect(document.body.style.pointerEvents).toBe('none');
+    expect(getComputedStyle(panel).pointerEvents).toBe('auto');
+
+    // The civic form is `overflow-y-auto` and the dialog content is
+    // `overflow-hidden`; an absolutely positioned panel is clipped by both.
+    // The picker must live outside those containers, anchored to the trigger.
+    expect(clippingScroll?.contains(panel)).toBe(false);
+    expect(dialogContent?.contains(panel)).toBe(false);
+    expect(panel.parentElement).toBe(document.body);
+    expect(panel.style.position).toBe('fixed');
+    expect(panel.style.left).toBe('232px');
+    expect(panel.style.bottom).toBe('104px');
+
+    // A portalled panel is outside the Dialog's DOM, so a click has to count
+    // as inside its dismissable surface too. Otherwise Radix treats choosing
+    // an emoji as an outside click and closes the whole civic dialog.
+    const search = panel.querySelector<HTMLInputElement>('[aria-label="Search emoji"]');
+    if (!search) throw new Error('emoji search did not render');
+    await act(async () => {
+      search.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }));
+      search.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    const option = panel.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    if (!option) throw new Error('emoji option did not render');
+    const chosen = option.textContent ?? '';
+    await act(async () => {
+      option.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }));
+      option.click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('Create Civic Event');
+
+    const description = document.body.querySelector<HTMLTextAreaElement>(
+      '#civic-event-description'
+    );
+    expect(description?.value).toContain(chosen);
+    expect(document.activeElement).toBe(description);
+  });
+
   it('closes only the emoji picker on Escape, leaving the civic dialog open', async () => {
     const onClose = vi.fn();
     await act(async () => {

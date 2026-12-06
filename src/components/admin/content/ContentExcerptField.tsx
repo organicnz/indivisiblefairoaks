@@ -7,7 +7,8 @@ type ContentExcerptFieldProps = {
   excerpt: string;
   derivedExcerpt: string;
   onChange: (value: string) => void;
-  onUseGeneratedSummary: () => void;
+  generatedSummaryText?: string;
+  onGeneratedSummaryUse?: () => void;
 };
 
 /**
@@ -20,7 +21,8 @@ export function ContentExcerptField({
   excerpt,
   derivedExcerpt,
   onChange,
-  onUseGeneratedSummary,
+  generatedSummaryText,
+  onGeneratedSummaryUse,
 }: ContentExcerptFieldProps) {
   return (
     <NewsSummaryField
@@ -34,7 +36,13 @@ export function ContentExcerptField({
       placeholder={derivedExcerpt || 'A short summary for the news card.'}
       help="Shown on the news card. The SEO description controls search results."
       generatedSummary={
-        derivedExcerpt ? { onUse: onUseGeneratedSummary, label: 'Use generated' } : undefined
+        generatedSummaryText
+          ? {
+              text: generatedSummaryText,
+              label: 'Use generated',
+              onUse: onGeneratedSummaryUse,
+            }
+          : undefined
       }
     />
   );

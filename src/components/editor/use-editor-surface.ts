@@ -13,7 +13,10 @@ type UseEditorSurfaceOptions<E extends EditorElement> = {
   id?: string;
   idPrefix: string;
   elementRef: RefObject<E | null>;
-  /** Bump to clear a refusal after an external replacement (generated copy, tidy). */
+  /**
+   * Legacy/external escape hatch for a caller that replaces `value` outside
+   * `replace`; external changes already invalidate the refusal and caret.
+   */
   noticeKey?: number;
   /** Measure this transformed text (for markup-stripped fields), not the raw value. */
   measure?: (value: string) => string;
@@ -50,8 +53,9 @@ export function useEditorSurface<E extends EditorElement>({
   );
 
   // Adjust during render (React's derived-state pattern) so an old refusal is
-  // gone before an externally replaced value paints. A noticeKey lets a
-  // non-typing action (generated copy, tidy) clear a refusal as well.
+  // gone before an externally replaced value paints. A noticeKey remains for
+  // callers that replace the value without going through `replace`, which
+  // already handles the caret and refusal itself.
   if (
     noticeScope.value !== value ||
     noticeScope.maxGraphemes !== maxGraphemes ||
@@ -61,8 +65,8 @@ export function useEditorSurface<E extends EditorElement>({
       (noticeScope.value !== value && lastCommittedRef.current !== value) ||
       noticeScope.noticeKey !== noticeKey;
     if (externalReplacement) {
-      // Generated copy, a reloaded row or an external replacement bypasses
-      // `commit`; the old caret no longer points into the new value.
+      // A reloaded row or a parent replacement bypasses `commit`; the old caret
+      // no longer points into the new value.
       selectionRef.current = { start: 0, end: 0 };
       selectionCapturedRef.current = false;
     }
@@ -70,7 +74,7 @@ export function useEditorSurface<E extends EditorElement>({
     setLimitNotice(null);
   }
 
-  const commit = (next: string): boolean => {
+  const commit = (next: string, options?: { external?: boolean }): boolean => {
     const nextCount = countPersistedGraphemes(measure ? measure(next) : next);
     if (maxGraphemes !== undefined && nextCount > maxGraphemes && nextCount > count) {
       setLimitNotice(
@@ -87,10 +91,22 @@ export function useEditorSurface<E extends EditorElement>({
       return false;
     }
     setLimitNotice(null);
-    lastCommittedRef.current = next;
+    if (options?.external) {
+      // Generated copy and tidy are replacements, not typing at the caret. Do
+      // not claim the new value as locally committed: the render-time guard
+      // must still invalidate the old caret when the parent paints it.
+      lastCommittedRef.current = null;
+      selectionRef.current = { start: 0, end: 0 };
+      selectionCapturedRef.current = false;
+    } else {
+      lastCommittedRef.current = next;
+    }
     onChange(next);
     return true;
   };
+
+  /** Replace the whole value through the same refusal/caret rules as typing. */
+  const replace = (next: string): boolean => commit(next, { external: true });
 
   const captureSelection = (element: E) => {
     selectionRef.current = {
@@ -144,6 +160,7 @@ export function useEditorSurface<E extends EditorElement>({
     count,
     limitNotice,
     commit,
+    replace,
     insertEmoji,
     captureSelection,
   };

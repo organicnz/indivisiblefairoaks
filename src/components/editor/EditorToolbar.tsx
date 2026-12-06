@@ -2,6 +2,7 @@
 
 import { cn } from '@/lib/utils';
 import { EditorEmojiPicker } from './EditorEmojiPicker';
+import { EditorCount } from './EditorStatus';
 import { type EditorFeature, useEditorContext } from './editor-context';
 
 type EditorToolbarProps = {
@@ -24,12 +25,7 @@ export function EditorToolbar({ features = ['emoji', 'count'], className }: Edit
 
   return (
     <div className={cn('flex min-h-8 items-center justify-end gap-2', className)}>
-      {showCount ? (
-        <span className="font-mono text-[10px] font-bold tabular-nums text-muted-foreground">
-          {context.count}
-          {context.maxGraphemes !== undefined ? `/${context.maxGraphemes}` : ''}
-        </span>
-      ) : null}
+      {showCount ? <EditorCount count={context.count} maxGraphemes={context.maxGraphemes} /> : null}
       {showEmoji ? (
         <EditorEmojiPicker onSelect={context.insertEmoji} disabled={context.disabled} />
       ) : null}

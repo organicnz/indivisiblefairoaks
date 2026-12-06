@@ -3,6 +3,7 @@
 import { type ReactNode, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { EditorEmojiPicker } from './EditorEmojiPicker';
+import { EditorCount, EditorLimitNotice, editorDescription } from './EditorStatus';
 import { useEditorSurface } from './use-editor-surface';
 
 type EditorFieldProps = {
@@ -54,10 +55,10 @@ export function EditorField({
   });
   const helpId = `${surface.editorId}-help`;
 
-  const description =
-    [help ? helpId : null, surface.limitNotice ? surface.limitNoticeId : null]
-      .filter((part): part is string => Boolean(part))
-      .join(' ') || undefined;
+  const description = editorDescription(
+    help ? helpId : null,
+    surface.limitNotice ? surface.limitNoticeId : null
+  );
 
   return (
     <div className={className}>
@@ -106,20 +107,9 @@ export function EditorField({
         ) : (
           <span />
         )}
-        <span className="shrink-0 font-mono text-[10px] font-bold tabular-nums text-muted-foreground">
-          {surface.count}
-          {maxGraphemes !== undefined ? `/${maxGraphemes}` : ''}
-        </span>
+        <EditorCount count={surface.count} maxGraphemes={maxGraphemes} className="shrink-0" />
       </div>
-      {surface.limitNotice ? (
-        <p
-          id={surface.limitNoticeId}
-          role="status"
-          className="mt-1 text-[10px] font-bold leading-relaxed text-amber-700 dark:text-amber-300"
-        >
-          {surface.limitNotice}
-        </p>
-      ) : null}
+      <EditorLimitNotice id={surface.limitNoticeId} notice={surface.limitNotice} />
     </div>
   );
 }

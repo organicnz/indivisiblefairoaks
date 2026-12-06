@@ -96,6 +96,19 @@ describe('ContentEditor undo/redo', () => {
   const titleInput = () => container.querySelector('input[type="text"]') as HTMLInputElement;
   const typeInTitle = (value: string) => act(() => setNativeValue(titleInput(), value));
 
+  const excerptField = () =>
+    container.querySelector<HTMLTextAreaElement>('#content-excerpt') as HTMLTextAreaElement;
+  const typeInExcerpt = (value: string) =>
+    act(() => {
+      const textarea = excerptField();
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(textarea, value);
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
   const press = (key: string, opts: { shift?: boolean } = {}) =>
     act(() => {
       window.dispatchEvent(
@@ -191,6 +204,23 @@ describe('ContentEditor undo/redo', () => {
       undoButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     });
     expect(titleInput().value).toBe('Meeting notes');
+  });
+
+  it('records generated copy as its own undo step, not as coalesced typing', () => {
+    render();
+    typeInExcerpt('My draft');
+
+    const generated = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.includes('Use generated')
+    );
+    if (!generated) throw new Error('generated excerpt action did not render');
+    act(() => generated.click());
+    expect(excerptField().value).not.toBe('My draft');
+
+    press('z');
+    // Generated copy is a decision, not another keystroke. If it coalesced with
+    // the typing, this undo would return to the empty initial excerpt.
+    expect(excerptField().value).toBe('My draft');
   });
 
   it('restores the whole document, not just the body', () => {

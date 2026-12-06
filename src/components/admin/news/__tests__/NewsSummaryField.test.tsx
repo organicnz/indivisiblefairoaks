@@ -1,5 +1,7 @@
 // @vitest-environment jsdom-same-realm
-import { act } from 'react';
+'use client';
+
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NewsSummaryField } from '@/components/admin/news/NewsSummaryField';
@@ -16,6 +18,30 @@ function reactProps(element: HTMLElement): TextareaProps {
   const propsKey = Object.keys(element).find((key) => key.startsWith('__reactProps$'));
   if (!propsKey) throw new Error('React props were not attached to the textarea');
   return (element as unknown as Record<string, TextareaProps>)[propsKey];
+}
+
+function SummaryHarness({
+  initial,
+  maxGraphemes,
+  generatedText,
+}: {
+  initial: string;
+  maxGraphemes: number;
+  generatedText: string;
+}) {
+  const [value, setValue] = useState(initial);
+  return (
+    <NewsSummaryField
+      id="summary"
+      label="Summary"
+      value={value}
+      onChange={setValue}
+      maxGraphemes={maxGraphemes}
+      cardLength={180}
+      help="Shown on the card."
+      generatedSummary={{ text: generatedText }}
+    />
+  );
 }
 
 describe('NewsSummaryField', () => {
@@ -253,6 +279,100 @@ describe('NewsSummaryField', () => {
     // The stored value is `xyz`: three graphemes. Counting the three trailing
     // spaces would reject an edit the server accepts.
     expect(onChange).toHaveBeenCalledWith('xyz   ');
+  });
+
+  it('refuses over-limit generated text through the root rules', async () => {
+    await act(async () => {
+      root.render(<SummaryHarness initial="abc" maxGraphemes={3} generatedText="abcd" />);
+    });
+
+    const generated = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.includes('Use generated')
+    );
+    if (!generated) throw new Error('generated summary action did not render');
+
+    await act(async () => {
+      generated.click();
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('#summary');
+    if (!textarea) throw new Error('summary textarea did not render');
+    expect(textarea.value).toBe('abc');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('The limit is 3.');
+  });
+
+  it('invalidates a stale caret when generated text replaces the value', async () => {
+    await act(async () => {
+      root.render(
+        <SummaryHarness initial="abc" maxGraphemes={20} generatedText="generated text" />
+      );
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('#summary');
+    if (!textarea) throw new Error('summary textarea did not render');
+    textarea.focus();
+    textarea.setSelectionRange(1, 1);
+    await act(async () => {
+      textarea.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    const generated = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.includes('Use generated')
+    );
+    if (!generated) throw new Error('generated summary action did not render');
+    await act(async () => {
+      generated.click();
+    });
+    expect(textarea.value).toBe('generated text');
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
+    });
+    const option = document.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    if (!option) throw new Error('emoji picker did not render options');
+    await act(async () => {
+      option.click();
+    });
+
+    // The caret at 1 belonged to `abc`; the generated replacement must drop it
+    // rather than insert into the middle of the new value, without relying on
+    // a noticeKey prop.
+    expect(textarea.value).toBe('generated text😀');
+  });
+
+  it('routes tidy through the root and invalidates the old caret', async () => {
+    await act(async () => {
+      root.render(<SummaryHarness initial="ab  c" maxGraphemes={20} generatedText="unused" />);
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('#summary');
+    if (!textarea) throw new Error('summary textarea did not render');
+    textarea.focus();
+    textarea.setSelectionRange(1, 1);
+    await act(async () => {
+      textarea.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    const tidy = container.querySelector<HTMLButtonElement>('[aria-label="Tidy summary spacing"]');
+    if (!tidy) throw new Error('tidy action did not render');
+    await act(async () => {
+      tidy.click();
+    });
+    expect(textarea.value).toBe('ab c');
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
+    });
+    const option = document.querySelector<HTMLButtonElement>('[data-emoji-option]');
+    if (!option) throw new Error('emoji picker did not render options');
+    await act(async () => {
+      option.click();
+    });
+
+    // The caret at 1 belonged to `ab  c`; tidy is a replacement through the
+    // root, so the emoji appends to the tidied value instead of landing inside
+    // it. No noticeKey change is involved.
+    expect(textarea.value).toBe('ab c😀');
   });
 
   it('allows a reduction from an already over-limit legacy value', async () => {

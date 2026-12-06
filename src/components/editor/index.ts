@@ -1,10 +1,19 @@
 import { EditorEmojiPicker } from './EditorEmojiPicker';
 import { EditorField } from './EditorField';
-import { EditorContent, EditorRoot } from './EditorRoot';
+import { EditorConsumer, EditorContent, EditorRoot } from './EditorRoot';
+import { EditorCount } from './EditorStatus';
 import { EditorToolbar } from './EditorToolbar';
 
 export type { EditorFeature, EditorVariant } from './editor-context';
-export { EditorContent, EditorEmojiPicker, EditorField, EditorRoot, EditorToolbar };
+export {
+  EditorConsumer,
+  EditorContent,
+  EditorCount,
+  EditorEmojiPicker,
+  EditorField,
+  EditorRoot,
+  EditorToolbar,
+};
 
 /**
  * One compound family for the editorial text surfaces.
@@ -16,6 +25,8 @@ export { EditorContent, EditorEmojiPicker, EditorField, EditorRoot, EditorToolba
 export const Editor = {
   Root: EditorRoot,
   Content: EditorContent,
+  Consumer: EditorConsumer,
+  Count: EditorCount,
   Toolbar: EditorToolbar,
   Field: EditorField,
   EmojiPicker: EditorEmojiPicker,

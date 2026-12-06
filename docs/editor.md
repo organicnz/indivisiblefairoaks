@@ -13,11 +13,12 @@ emoji picker, with the server schemas measuring the same thing as the UI.
 
 | Piece | File | Job |
 |---|---|---|
-| Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Content`, `Toolbar`, `Field`, `EmojiPicker` |
-| Root/context | `src/components/editor/EditorRoot.tsx` | Grapheme limit, refusal, caret/selection preservation, insertion |
+| Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Content`, `Toolbar`, `Field`, `Consumer`, `EmojiPicker` |
+| Root/context | `src/components/editor/EditorRoot.tsx` | Grapheme limit, refusal, caret/selection preservation, insertion, replacement |
 | Single line | `src/components/editor/EditorField.tsx` | The same contract for an `<input>` (email subjects) |
+| Status | `src/components/editor/EditorStatus.tsx` | The one count markup (Toolbar, Field, summary header) and limit notice (EditorContent, Field) |
 | Toolbar | `src/components/editor/EditorToolbar.tsx` | One authority for which actions a mode exposes |
-| Picker | `src/components/editor/EditorEmojiPicker.tsx` | Search, categories, recents, keyboard/focus behavior |
+| Picker | `src/components/editor/EditorEmojiPicker.tsx` | Search, categories, recents, keyboard/focus behavior, fixed-position portal |
 | Catalogue | `src/lib/editor/emoji.ts` | Curated local dataset, search, device-local recents |
 | Measurement | `src/lib/editor/graphemes.ts` | UAX #29 counting shared by client and server |
 
@@ -47,12 +48,24 @@ puts the controlled value back. Toolbar triggers use `onMouseDown` +
 insertion uses the preserved range and returns focus to the textarea with the
 caret after the inserted grapheme.
 
+### Generated copy and tidy use the same rules
+
+`Editor.Consumer` exposes the root's `replace(next)` to an action rendered
+inside the editor. `NewsSummaryField` uses it for generated copy and for
+“Tidy spacing”; neither path calls the parent setter directly. A generated
+value over the limit is refused with the same notice as typing, and an accepted
+replacement drops the caret captured from the old value. That invalidation does
+not depend on a `noticeKey` change. Generated copy also gets its own undo step
+in `ContentEditor`: the post-accept callback resets the edit intent after the
+root has committed the value, so it does not coalesce with preceding typing.
+
 ### One toolbar authority
 
-`Editor.Toolbar` takes `features`. A mode only renders the actions it declares;
-plain prose currently declares `emoji` and `count`. An email subject does not
-invent a second button for the same picker. The toolbar never renders a
-formatting control the surface cannot serialize.
+`Editor.Toolbar` takes `features`. A mode only renders the actions it declares:
+for example the ICE public summary declares `emoji` and `count`, while a news
+summary declares `emoji`. An email subject does not invent a second button for
+the same picker. The toolbar never renders a formatting control the surface
+cannot serialize.
 
 ### Email stays plain text
 
@@ -64,24 +77,37 @@ accepted edit.
 
 ### Emoji is local, small and honest
 
-The dataset is curated in `src/lib/editor/emoji.ts`; there is no new dependency,
-no shortcode expansion and no skin-tone variant UI. The names and keywords are
-ours, so there is no third-party Unicode table to license or pin. Recents are
-stored in `localStorage` under `if-editor-emoji-recents-v1`, capped at eight,
-and storage faults are swallowed: recents are a convenience, never data.
+The dataset is curated in `src/lib/editor/emoji.ts`; there is no new emoji
+dataset dependency, no shortcode expansion and no skin-tone variant UI. The names
+and keywords are ours, so there is no third-party Unicode table to license or
+pin. Recents are stored in `localStorage` under `if-editor-emoji-recents-v1`,
+capped at eight, and storage faults are swallowed: recents are a convenience,
+never data.
 
 The picker is a dialog with a search field, category tabs, arrow-key navigation,
 Escape-to-close and focus return. Tab is trapped inside the open panel. It is
 usable without a mouse, which is the minimum for a toolbar action.
 
+The panel is portalled to `document.body` and positioned `fixed` against the
+trigger's viewport rect. That is deliberate: civic and direct-email forms put
+the trigger inside `overflow-y-auto` and `overflow-hidden` dialog content, where
+an absolutely positioned panel is clipped at the form edge. Opening above the
+trigger when there is not enough room below keeps it visible near the bottom of
+a dialog. The portalled node is registered as a branch of Radix's dialog focus
+scope and dismissable layer, so the modal neither reclaims focus from the search
+field nor treats choosing an emoji as an outside click. The panel also sets
+`pointer-events: auto`: a modal Radix dialog disables pointer events on `body`
+outside its layer, and an inherited `none` would make the visible panel inert.
+
 ## Migrated surfaces
 
 | Surface | Field | Limit |
 |---|---|---|
-| `NewsSummaryField` (news, civic bulletins, excerpts) | summary | 400 graphemes (server schema unchanged) |
+| `NewsSummaryField` (news, civic bulletins, excerpts) | summary | 400 graphemes (server schema unchanged); the header shows the root count; generated and tidy actions commit through the root |
 | `NewsletterReaderFields` | full issue body | 100,000 graphemes |
 | `IceReportModeration` | public summary | 30–400 graphemes; counts and enforces the same stripped text the server validates |
 | `ContentEditorSettingsPanel` | SEO meta description | 200-grapheme ceiling with the existing 155 warning; the meta title stays native |
+| `ContentExcerptField` | card summary generated action | the generated text is committed through the root, so an over-limit candidate is refused |
 | `ComposerBlockForm` | email text, quote, callout | no limit; email variant; block updates preserved |
 | `CivicEventEditorModal` | description/agenda | no limit; shared picker |
 | `CivicLinkEditorModal` | description | no limit; shared picker |
@@ -124,18 +150,35 @@ credential is involved.
 - `src/components/editor/__tests__/Editor.test.tsx` — selection and toolbar-first
   insertion, refusal/caret, transactional emoji refusal at the limit, picker
   search/Escape/Tab trap/outside click, external replacement without a notice
-  key, single-line picker and grapheme ceiling.
-- `src/components/admin/civic/__tests__/CivicEventEditorModal.test.tsx` — Escape
-  closes the picker without calling the parent dialog's `onClose`.
-- `src/components/editor/__tests__/Editor.test.tsx` also covers measured
-  (markup-stripped) values through the shared root.
+  key, single-line picker and grapheme ceiling, measured (markup-stripped)
+  values.
+- `src/components/admin/civic/__tests__/CivicEventEditorModal.test.tsx` — the
+  picker is portalled outside the clipping form and dialog, computes
+  `pointer-events: auto` while the modal body is `none`, is focused on its search
+  field, anchors fixed above a low trigger, inserts the chosen emoji and returns
+  focus to the description, choosing an emoji does not dismiss the dialog, and
+  Escape closes only the picker and never calls the parent dialog's `onClose`.
+- `src/components/admin/civic/__tests__/CivicLinkEditorModal.test.tsx` — the
+  link dialog's scrolling content proves the same portal escape, fixed anchor,
+  pointer-events override, insertion and focus return.
+- `src/components/admin/crm/__tests__/CRMContactEmailTab.test.tsx` — the direct
+  email picker escapes a clipping form, anchors fixed, and Enter in its search
+  does not submit the email form.
+- `src/components/admin/news/__tests__/NewsSummaryField.test.tsx` — the summary
+  invariants through the shared root, plus over-limit generated copy refusal and
+  stale-caret invalidation when generated text or tidy replaces the value.
+- `src/components/admin/__tests__/IceReportModeration.test.tsx` — the displayed
+  count and the enforced limit both use `stripReportHtml`; a raw markup draft
+  shows the stripped count, 400 visible characters inside markup are accepted,
+  and a 401st visible character is refused.
 - `src/lib/editor/__tests__/emoji.test.ts` — catalogue integrity, search,
   bounded recents, corrupt storage.
-- `src/components/admin/news/__tests__/NewsSummaryField.test.tsx` — the original
-  summary invariants, now through the shared root.
 - `src/lib/__tests__/newsletters.test.ts` and
   `src/lib/__tests__/ice-report-intake.test.ts` — grapheme limits on the server
   contracts.
 - `src/components/admin/content/__tests__/ContentEditor.seo.test.tsx` — the SEO
   description still renders, previews and saves through the shared root; the
   title remains the native metadata input.
+- `src/components/admin/content/__tests__/ContentEditor.undo.test.tsx` — generated
+  excerpt copy is recorded as its own undo step rather than coalesced with
+  typing.

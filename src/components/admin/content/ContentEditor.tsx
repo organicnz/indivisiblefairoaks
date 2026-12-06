@@ -1039,10 +1039,8 @@ export function ContentEditor({ initial, siteHost }: Props) {
             noteEdit('type:excerpt');
             setExcerpt(value);
           }}
-          onUseGeneratedSummary={() => {
-            noteEdit(null);
-            setExcerpt(derivedExcerpt.replace(/…$/, ''));
-          }}
+          generatedSummaryText={derivedExcerpt ? derivedExcerpt.replace(/…$/, '') : undefined}
+          onGeneratedSummaryUse={() => noteEdit(null)}
         />
       </div>
     </div>

@@ -19,7 +19,6 @@ import {
   recommendIceReport,
   rejectIceReport,
 } from '@/lib/actions/ice-reports';
-import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import {
   type IceReportIntakeRow,
   iceReportKindLabel,
@@ -83,7 +82,6 @@ function ModerationCard({
   );
   const [publicSummary, setPublicSummary] = useState(report.public_summary || '');
   const [rejectionReason, setRejectionReason] = useState(report.rejection_reason || '');
-  const publicSummaryCount = countPersistedGraphemes(stripReportHtml(publicSummary));
 
   const isFirstReview = report.status === 'received';
   const isSecondReview = report.status === 'needs_second_review';
@@ -193,7 +191,7 @@ function ModerationCard({
                 maxGraphemes={400}
                 measure={stripReportHtml}
               >
-                <Editor.Toolbar features={['emoji']} className="mb-1" />
+                <Editor.Toolbar features={['emoji', 'count']} className="mb-1" />
                 <Editor.Content
                   rows={4}
                   placeholder="Write a new, city-level summary. Do not copy the raw report."
@@ -201,7 +199,7 @@ function ModerationCard({
                 />
               </Editor.Root>
               <p className="mt-1 text-right font-mono text-[8px] font-bold text-muted-foreground">
-                {publicSummaryCount} reader-visible characters. Minimum 30.
+                Minimum 30 reader-visible characters.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">

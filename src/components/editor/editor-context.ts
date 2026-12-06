@@ -21,6 +21,8 @@ export type EditorContextValue = {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   /** Apply a next value, refusing an over-limit insertion without truncating. */
   commit: (next: string) => boolean;
+  /** Replace the whole value (generated copy, tidy) through the same rules. */
+  replace: (next: string) => boolean;
   /** Insert at the preserved selection; false means the limit refused it. */
   insertEmoji: (emoji: string) => boolean;
   /** Remember the caret/selection before a toolbar button can take focus. */
