@@ -85,7 +85,14 @@ export const newsletterInputSchema = z.object({
       `Summaries must be ${NEWSLETTER_LIMITS.description} characters or fewer`
     ),
   /** Plain-text full issue. A bulletin can still be summary-only. */
-  body: z.string().trim().max(NEWSLETTER_LIMITS.body).default(''),
+  body: z
+    .string()
+    .trim()
+    .refine(
+      (value) => isWithinGraphemeLimit(value, NEWSLETTER_LIMITS.body),
+      `Issue text must be ${NEWSLETTER_LIMITS.body} characters or fewer`
+    )
+    .default(''),
   /** Durable external copies, optional because older rows have neither. */
   pdf_url: optionalNewsletterUrl,
   archive_url: optionalNewsletterUrl,

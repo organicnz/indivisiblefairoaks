@@ -52,6 +52,15 @@ export type IceReportPublicRow = {
   expires_at: string;
 };
 
+/** Strip markup and control whitespace exactly as the intake schema does. */
+export function stripReportHtml(value: string) {
+  return value
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function iceReportKindLabel(kind: IceReportKind) {
   if (kind === 'detention') return 'Detention';
   if (kind === 'checkpoint') return 'Checkpoint';

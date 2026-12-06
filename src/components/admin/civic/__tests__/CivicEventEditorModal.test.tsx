@@ -90,4 +90,32 @@ describe('CivicEventEditorModal', () => {
     const titleInput = document.body.querySelector<HTMLInputElement>('#civic-event-title');
     expect(titleInput?.value).toBe('Weekly Community Organizing Call');
   });
+
+  it('closes only the emoji picker on Escape, leaving the civic dialog open', async () => {
+    await act(async () => {
+      root.render(
+        <CivicEventEditorModal isOpen={true} onClose={vi.fn()} event={null} onSaved={vi.fn()} />
+      );
+    });
+
+    const description = document.body.querySelector<HTMLTextAreaElement>(
+      '#civic-event-description'
+    );
+    if (!description) throw new Error('description editor did not render');
+    description.focus();
+
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[aria-label="Insert emoji"]')?.click();
+    });
+    expect(document.body.querySelector('[aria-label="Emoji picker"]')).not.toBeNull();
+
+    const search = document.body.querySelector<HTMLInputElement>('[aria-label="Search emoji"]');
+    if (!search) throw new Error('emoji search did not render');
+    await act(async () => {
+      search.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+    });
+
+    expect(document.body.querySelector('[aria-label="Emoji picker"]')).toBeNull();
+    expect(document.body.textContent).toContain('Create Civic Event');
+  });
 });

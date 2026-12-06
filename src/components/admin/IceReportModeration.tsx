@@ -12,17 +12,20 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
+import { Editor } from '@/components/editor';
+import { US_STATE_OPTIONS } from '@/components/ice-alerts/us-state-options';
 import {
   publishIceReportAction,
   recommendIceReport,
   rejectIceReport,
 } from '@/lib/actions/ice-reports';
+import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import {
+  type IceReportIntakeRow,
   iceReportKindLabel,
   iceReportStatusLabel,
-  type IceReportIntakeRow,
+  stripReportHtml,
 } from '@/lib/ice-report-shared';
-import { US_STATE_OPTIONS } from '@/components/ice-alerts/us-state-options';
 
 const inputClass =
   'mt-1 min-h-10 w-full border border-border bg-background px-2.5 py-1.5 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-foreground focus-visible:ring-2 focus-visible:ring-primary/40';
@@ -57,11 +60,7 @@ export function IceReportModeration({
   return (
     <div className="grid gap-4 xl:grid-cols-2">
       {reports.map((report) => (
-        <ModerationCard
-          key={report.id}
-          report={report}
-          currentAdminId={currentAdminId}
-        />
+        <ModerationCard key={report.id} report={report} currentAdminId={currentAdminId} />
       ))}
     </div>
   );
@@ -84,6 +83,7 @@ function ModerationCard({
   );
   const [publicSummary, setPublicSummary] = useState(report.public_summary || '');
   const [rejectionReason, setRejectionReason] = useState(report.rejection_reason || '');
+  const publicSummaryCount = countPersistedGraphemes(stripReportHtml(publicSummary));
 
   const isFirstReview = report.status === 'received';
   const isSecondReview = report.status === 'needs_second_review';
@@ -186,17 +186,21 @@ function ModerationCard({
               <label htmlFor={`public-summary-${report.id}`} className={labelClass}>
                 Public summary (30–400 characters)
               </label>
-              <textarea
+              <Editor.Root
                 id={`public-summary-${report.id}`}
                 value={publicSummary}
-                onChange={(event) => setPublicSummary(event.target.value)}
-                rows={4}
-                maxLength={400}
-                placeholder="Write a new, city-level summary. Do not copy the raw report."
-                className={`${inputClass} resize-y leading-relaxed`}
-              />
+                onChange={setPublicSummary}
+                maxGraphemes={400}
+              >
+                <Editor.Toolbar features={['emoji']} className="mb-1" />
+                <Editor.Content
+                  rows={4}
+                  placeholder="Write a new, city-level summary. Do not copy the raw report."
+                  className={`${inputClass} resize-y leading-relaxed`}
+                />
+              </Editor.Root>
               <p className="mt-1 text-right font-mono text-[8px] font-bold text-muted-foreground">
-                {publicSummary.length}/400
+                {publicSummaryCount} reader-visible characters. Minimum 30.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -216,7 +220,11 @@ function ModerationCard({
                 }
                 className="inline-flex min-h-9 items-center gap-1.5 border border-primary bg-primary px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-white transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
               >
-                {pending ? <LoaderCircle className="size-3 animate-spin" /> : <Check className="size-3" />}
+                {pending ? (
+                  <LoaderCircle className="size-3 animate-spin" />
+                ) : (
+                  <Check className="size-3" />
+                )}
                 Send to second reviewer
               </button>
             </div>
@@ -241,7 +249,11 @@ function ModerationCard({
                 title={isOwnDraft ? 'A different admin must approve this draft.' : undefined}
                 className="inline-flex min-h-9 items-center gap-1.5 border border-primary bg-primary px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-white transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-55"
               >
-                {pending ? <LoaderCircle className="size-3 animate-spin" /> : <Check className="size-3" />}
+                {pending ? (
+                  <LoaderCircle className="size-3 animate-spin" />
+                ) : (
+                  <Check className="size-3" />
+                )}
                 Approve and publish
               </button>
               {isOwnDraft ? (
@@ -292,13 +304,19 @@ function ModerationCard({
         </div>
 
         {error ? (
-          <p role="alert" className="flex items-start gap-2 border border-accent/40 bg-accent/10 p-2.5 text-[11px] leading-relaxed">
+          <p
+            role="alert"
+            className="flex items-start gap-2 border border-accent/40 bg-accent/10 p-2.5 text-[11px] leading-relaxed"
+          >
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden="true" />
             {error}
           </p>
         ) : null}
         {notice ? (
-          <p role="status" className="border border-primary/30 bg-primary/5 p-2.5 text-[11px] leading-relaxed">
+          <p
+            role="status"
+            className="border border-primary/30 bg-primary/5 p-2.5 text-[11px] leading-relaxed"
+          >
             {notice}
           </p>
         ) : null}

@@ -1,5 +1,7 @@
 import { Archive, FileText } from 'lucide-react';
 import { NewsFieldHeader } from '@/components/admin/news/NewsFieldHeader';
+import { Editor } from '@/components/editor';
+import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { NEWSLETTER_LIMITS } from '@/lib/newsletters';
 
 type NewsletterReaderFieldsProps = {
@@ -42,18 +44,22 @@ export function NewsletterReaderFields({
         <NewsFieldHeader
           label="Full issue text"
           htmlFor="civic-news-body"
-          count={`${body.length}/${NEWSLETTER_LIMITS.body} chars`}
+          count={`${countPersistedGraphemes(body)}/${NEWSLETTER_LIMITS.body} chars`}
         />
-        <textarea
+        <Editor.Root
           id="civic-news-body"
           value={body}
-          onChange={(event) => onBodyChange(event.target.value)}
-          maxLength={NEWSLETTER_LIMITS.body}
-          rows={10}
-          placeholder="Paste the full bulletin text here. Leave blank when a PDF or archive link already holds the complete issue."
-          aria-describedby="civic-news-body-help"
-          className="w-full resize-y rounded-sm border border-border bg-background px-3.5 py-2.5 text-sm font-medium leading-relaxed transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-        />
+          onChange={onBodyChange}
+          maxGraphemes={NEWSLETTER_LIMITS.body}
+        >
+          <Editor.Toolbar features={['emoji']} className="mb-1" />
+          <Editor.Content
+            rows={10}
+            placeholder="Paste the full bulletin text here. Leave blank when a PDF or archive link already holds the complete issue."
+            describedBy="civic-news-body-help"
+            className="w-full resize-y rounded-sm border border-border bg-background px-3.5 py-2.5 text-sm font-medium leading-relaxed transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+          />
+        </Editor.Root>
         <p
           id="civic-news-body-help"
           className="mt-1 text-[10px] leading-relaxed text-muted-foreground"

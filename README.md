@@ -157,6 +157,7 @@ scripts/          # Bun utilities (gen-types, ai-review, etc.)
 - **[docs/ci-secrets.md](./docs/ci-secrets.md)** — GitHub Actions inventory, and why `NEXT_PUBLIC_*` is a variable not a secret.
 - **[docs/ci-runners.md](./docs/ci-runners.md)** — the hosted runner map, the retired fleet's diagnostic history, and why a green runner list is not evidence a job ran.
 - **[docs/content-editor.md](./docs/content-editor.md)** — the block editor: model, autosave, undo, revisions, preview, and the invariants behind them.
+- **[docs/editor.md](./docs/editor.md)** — the shared plain/email editorial family: grapheme limits, caret-preserving emoji insertion, picker behavior, and the surfaces that use it.
 - **[docs/crm-operations.md](./docs/crm-operations.md)** — the broadcast state machine, what keeps test traffic out of real inboxes, and recovery from a stuck send.
 - **[docs/ice-source-crawl.md](./docs/ice-source-crawl.md)** — the approved-source crawler, the DOJ resumable cursor, and the audit/cleanup runbook for the private `ice-evidence` bucket.
 - **[docs/apex-cutover-runbook.md](./docs/apex-cutover-runbook.md)** — moving from `test.` to the apex, with verification and rollback.

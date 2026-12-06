@@ -1,11 +1,11 @@
 'use client';
 
 import { Sparkles, Wand2 } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { NewsFieldHeader } from '@/components/admin/news/NewsFieldHeader';
 import { NewsTextReview } from '@/components/admin/news/NewsTextReview';
 import { NewsTextStats } from '@/components/admin/news/NewsTextStats';
-import { countPersistedGraphemes } from '@/lib/editor/graphemes';
+import { Editor } from '@/components/editor';
 import { inspectNewsText } from '@/lib/news-text';
 import { cn } from '@/lib/utils';
 
@@ -56,27 +56,10 @@ export function NewsSummaryField({
   className,
 }: NewsSummaryFieldProps) {
   const { analysis, suggestions, tidied, canTidy } = inspectNewsText(value, { cardLength });
-  const [limitNotice, setLimitNotice] = useState<string | null>(null);
-  const [limitScope, setLimitScope] = useState({ value, maxGraphemes });
-  // A parent can replace the value (a saved row, a generated summary, a reset)
-  // while a refusal notice from the previous value is still on screen. Adjust
-  // the scope during render, React's supported pattern for derived state, so
-  // the notice is gone before the new value paints and cannot reappear if the
-  // parent later restores the old value.
-  if (limitScope.value !== value || limitScope.maxGraphemes !== maxGraphemes) {
-    setLimitScope({ value, maxGraphemes });
-    setLimitNotice(null);
-  }
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const selectionRef = useRef({ start: 0, end: 0 });
+  const [noticeKey, setNoticeKey] = useState(0);
   const helpId = `${id}-help`;
-  const limitId = `${id}-limit`;
   const reviewId = `${id}-review`;
   const describedBy = value.trim() ? `${helpId} ${reviewId}` : helpId;
-
-  const rememberSelection = (target: HTMLTextAreaElement) => {
-    selectionRef.current = { start: target.selectionStart, end: target.selectionEnd };
-  };
 
   return (
     <div className={cn(className)}>
@@ -87,62 +70,22 @@ export function NewsSummaryField({
         count={`${analysis.characters}/${maxGraphemes} characters`}
       />
 
-      <textarea
-        ref={textareaRef}
+      <Editor.Root
         id={id}
         value={value}
-        onSelect={(event) => rememberSelection(event.currentTarget)}
-        onClick={(event) => rememberSelection(event.currentTarget)}
-        onKeyDown={(event) => rememberSelection(event.currentTarget)}
-        onPaste={(event) => rememberSelection(event.currentTarget)}
-        onChange={(event) => {
-          const next = event.target.value;
-          // The server trims before it measures, so invisible leading/trailing
-          // whitespace must not spend the author's budget here either.
-          const nextCount = countPersistedGraphemes(next);
-          // Reject an over-limit edit instead of trimming it: a middle insertion
-          // would otherwise preserve the new character and silently drop the
-          // last existing one. Changes that reduce an already-over-limit value
-          // stay available so a legacy row can be repaired.
-          if (nextCount <= maxGraphemes || nextCount <= analysis.characters) {
-            setLimitNotice(null);
-            onChange(next);
-          } else {
-            // A rejection that changes nothing on screen reads as a broken
-            // textarea. Name the measured count and the ceiling instead.
-            setLimitNotice(
-              `That edit would be ${nextCount} characters. The limit is ${maxGraphemes}. Shorten the summary first.`
-            );
-            // React restores the controlled value after this handler. Restore
-            // the caret too, or a paste rejected at character zero leaves the
-            // cursor at the end of the old text and the next keystroke lands
-            // in the wrong place.
-            const selection = selectionRef.current;
-            queueMicrotask(() => {
-              const target = textareaRef.current;
-              if (!target) return;
-              const start = Math.min(selection.start, value.length);
-              const end = Math.min(selection.end, value.length);
-              target.setSelectionRange(start, end);
-            });
-          }
-        }}
-        rows={rows}
-        placeholder={placeholder}
-        required={required}
-        aria-describedby={limitNotice ? `${describedBy} ${limitId}` : describedBy}
-        className="w-full resize-y rounded-sm border border-border bg-background px-3.5 py-2.5 text-sm font-medium leading-relaxed transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-      />
-
-      {limitNotice ? (
-        <p
-          id={limitId}
-          role="status"
-          className="mt-1 text-[10px] font-bold leading-relaxed text-amber-700 dark:text-amber-300"
-        >
-          {limitNotice}
-        </p>
-      ) : null}
+        onChange={onChange}
+        maxGraphemes={maxGraphemes}
+        noticeKey={noticeKey}
+      >
+        <Editor.Toolbar features={['emoji']} className="mb-1" />
+        <Editor.Content
+          rows={rows}
+          placeholder={placeholder}
+          required={required}
+          describedBy={describedBy}
+          className="w-full resize-y rounded-sm border border-border bg-background px-3.5 py-2.5 text-sm font-medium leading-relaxed transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+        />
+      </Editor.Root>
 
       <div className="mt-1 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <p
@@ -163,7 +106,7 @@ export function NewsSummaryField({
             <button
               type="button"
               onClick={() => {
-                setLimitNotice(null);
+                setNoticeKey((key) => key + 1);
                 generatedSummary.onUse();
               }}
               className="inline-flex items-center gap-1 text-[10px] font-bold text-primary-ink transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-primary-on-dark"
@@ -175,7 +118,7 @@ export function NewsSummaryField({
           <button
             type="button"
             onClick={() => {
-              setLimitNotice(null);
+              setNoticeKey((key) => key + 1);
               onChange(tidied);
             }}
             disabled={!canTidy}

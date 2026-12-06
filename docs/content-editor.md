@@ -6,6 +6,11 @@
 A block editor for pages and posts, replacing the textarea. Zero new
 dependencies — everything is `src/lib/blocks` plus React.
 
+Plain-text and outbound-email surfaces (news summaries, bulletin bodies, ICE
+public summaries, civic copy and CRM email) use the smaller shared family in
+[`editor.md`](./editor.md). It is not the block model and does not serialize
+HTML; that separation is deliberate.
+
 ## Shape
 
 | Piece | File | Job |

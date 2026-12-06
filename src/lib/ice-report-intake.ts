@@ -1,10 +1,12 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
+import { countGraphemes, isWithinGraphemeLimit } from '@/lib/editor/graphemes';
 import { env } from '@/lib/env';
-import type {
-  IceReportIntakeRow,
-  IceReportKind,
-  IceReportPublicRow,
+import {
+  type IceReportIntakeRow,
+  type IceReportKind,
+  type IceReportPublicRow,
+  stripReportHtml,
 } from '@/lib/ice-report-shared';
 import { US_STATE_CODES } from '@/lib/rapid-city-match';
 
@@ -119,13 +121,7 @@ export function makeIceReportReference() {
   return iceReportReferenceFromBytes(crypto.getRandomValues(new Uint8Array(7)));
 }
 
-export function stripReportHtml(value: string) {
-  return value
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+export { stripReportHtml };
 
 /**
  * Reject content that has a high chance of identifying a person, vehicle, or
@@ -198,8 +194,14 @@ export const iceReportPublicSummarySchema = z
   .pipe(
     z
       .string()
-      .min(30, 'Write a public summary of at least 30 characters.')
-      .max(400, 'Keep the public summary under 400 characters.')
+      .refine(
+        (value) => countGraphemes(value) >= 30,
+        'Write a public summary of at least 30 characters.'
+      )
+      .refine(
+        (value) => isWithinGraphemeLimit(value, 400),
+        'Keep the public summary under 400 characters.'
+      )
       .refine((value) => !reportTextIssue(value), {
         message:
           'Remove links, email addresses, phone numbers, plate numbers, or other long numbers.',

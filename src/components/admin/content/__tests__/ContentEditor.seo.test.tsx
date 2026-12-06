@@ -102,6 +102,27 @@ describe('ContentEditor SEO meta fields', () => {
     expect(container.textContent).toContain('0/155');
   });
 
+  it('measures the meta title in graphemes, not UTF-16 code units', () => {
+    render();
+    const title = metaTitleInput();
+    act(() => {
+      setInputValue(title, '😀'.repeat(80));
+    });
+
+    // 160 UTF-16 units, 80 reader-visible characters; the old maxLength=80
+    // would have silently stopped at 40 emoji.
+    expect(title.value).toBe('😀'.repeat(80));
+    expect(container.textContent).toContain('80/60');
+
+    act(() => {
+      setInputValue(title, '😀'.repeat(81));
+    });
+    expect(title.value).toBe('😀'.repeat(80));
+    expect(container.querySelector('#content-meta-title-limit')?.textContent).toContain(
+      'limit is 80'
+    );
+  });
+
   it('shows meta fields in the search preview when set', () => {
     render();
     act(() => {

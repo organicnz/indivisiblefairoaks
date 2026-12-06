@@ -102,6 +102,20 @@ describe('newsletter contract', () => {
     ).toBe(false);
   });
 
+  it('counts the full-issue limit by grapheme, not UTF-16 code units', () => {
+    const family = '👨‍👩‍👧‍👦';
+    const body = family.repeat(NEWSLETTER_LIMITS.body);
+    expect(body.length).toBeGreaterThan(NEWSLETTER_LIMITS.body);
+
+    expect(newsletterInputSchema.safeParse({ ...base, body }).success).toBe(true);
+    expect(
+      newsletterInputSchema.safeParse({
+        ...base,
+        body: family.repeat(NEWSLETTER_LIMITS.body + 1),
+      }).success
+    ).toBe(false);
+  });
+
   it('rejects an unbounded topic list', () => {
     const parsed = newsletterInputSchema.safeParse({
       ...base,

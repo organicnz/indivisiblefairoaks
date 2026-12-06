@@ -261,6 +261,12 @@ export function segmentGraphemes(input: string): string[] {
 
 /** Number of grapheme clusters in `input`. */
 export function countGraphemes(input: string): number {
+  // Every ASCII code point is its own grapheme except CRLF (GB3). Editorial
+  // bodies are overwhelmingly ASCII, and this keeps a 100k-character bulletin
+  // from paying three full `Intl.Segmenter` passes on every keystroke.
+  if (/^[\u0020-\u007E\t\n\r]*$/.test(input)) {
+    return input.length - (input.match(/\r\n/g)?.length ?? 0);
+  }
   return segmentGraphemes(input).length;
 }
 

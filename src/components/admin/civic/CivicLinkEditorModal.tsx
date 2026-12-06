@@ -3,6 +3,7 @@
 import { Loader2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { Editor } from '@/components/editor';
 import {
   Dialog,
   DialogContent,
@@ -286,14 +287,14 @@ export function CivicLinkEditorModal({
             >
               Description *
             </label>
-            <textarea
-              id="link-description"
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Brief summary of why this civic resource is valuable to community organizers..."
-              className="w-full px-3.5 py-2 rounded-xl border border-border bg-background text-foreground text-sm focus:ring-2 focus:ring-primary focus:outline-none leading-relaxed"
-            />
+            <Editor.Root id="link-description" value={description} onChange={setDescription}>
+              <Editor.Toolbar features={['emoji']} className="mb-1" />
+              <Editor.Content
+                rows={3}
+                placeholder="Brief summary of why this civic resource is valuable to community organizers..."
+                className="w-full px-3.5 py-2 rounded-xl border border-border bg-background text-foreground text-sm focus:ring-2 focus:ring-primary focus:outline-none leading-relaxed"
+              />
+            </Editor.Root>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

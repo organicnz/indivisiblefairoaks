@@ -2,12 +2,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   getPublishedIceReports,
+  type IceReportStore,
   iceReportInputSchema,
+  iceReportPublicSummarySchema,
   iceReportReferenceFromBytes,
   isAcceptableObservedAt,
   reportTextIssue,
   stripReportHtml,
-  type IceReportStore,
 } from '@/lib/ice-report-intake';
 import { isSameOriginRequest } from '@/lib/same-origin';
 
@@ -19,8 +20,7 @@ function validReport(overrides: Record<string, unknown> = {}) {
     stateCode: 'CA',
     kind: 'enforcement',
     observedAt: new Date(Date.now() - 15 * 60 * 1_000).toISOString(),
-    summary:
-      'Several unmarked vehicles were seen near the intersection around 2 p.m. moving east.',
+    summary: 'Several unmarked vehicles were seen near the intersection around 2 p.m. moving east.',
     consent: true,
     company: '',
     ...overrides,
@@ -59,9 +59,22 @@ describe('ice report intake validation', () => {
   it('checks the observation window with a small future tolerance', () => {
     expect(isAcceptableObservedAt(new Date(NOW - 60_000).toISOString(), NOW)).toBe(true);
     expect(isAcceptableObservedAt(new Date(NOW + 6 * 60_000).toISOString(), NOW)).toBe(false);
-    expect(isAcceptableObservedAt(new Date(NOW - 24 * 60 * 60 * 1_000 - 1).toISOString(), NOW)).toBe(
-      false
-    );
+    expect(
+      isAcceptableObservedAt(new Date(NOW - 24 * 60 * 60 * 1_000 - 1).toISOString(), NOW)
+    ).toBe(false);
+  });
+
+  it('measures the public summary by grapheme at both limits', () => {
+    const family = '👨‍👩‍👧‍👦';
+    const minimum = family.repeat(30);
+    expect(minimum.length).toBeGreaterThan(30);
+    expect(iceReportPublicSummarySchema.safeParse(minimum).success).toBe(true);
+    expect(iceReportPublicSummarySchema.safeParse(family.repeat(29)).success).toBe(false);
+
+    const maximum = family.repeat(400);
+    expect(maximum.length).toBeGreaterThan(400);
+    expect(iceReportPublicSummarySchema.safeParse(maximum).success).toBe(true);
+    expect(iceReportPublicSummarySchema.safeParse(family.repeat(401)).success).toBe(false);
   });
 
   it('creates a seven-character private reference', () => {

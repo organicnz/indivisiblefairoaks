@@ -1,7 +1,9 @@
 'use client';
 
 import { Eye } from 'lucide-react';
+import { Editor } from '@/components/editor';
 import { CONTENT_TYPES, type ContentType } from '@/lib/content';
+import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { ContentExcerptField } from './ContentExcerptField';
 import { ContentImageInput } from './ContentImageInput';
 
@@ -46,6 +48,9 @@ export function ContentEditorSettingsPanel({
   onExcerptChange,
   onUseGeneratedSummary,
 }: ContentEditorSettingsPanelProps) {
+  const metaTitleCount = countPersistedGraphemes(metaTitle);
+  const metaDescriptionCount = countPersistedGraphemes(metaDescription);
+
   return (
     <aside className="space-y-4">
       <div className="space-y-3 rounded-2xl border border-border bg-surface-card p-5 shadow-xs">
@@ -140,44 +145,55 @@ export function ContentEditorSettingsPanel({
         <h2 className="font-display text-xs font-semibold tracking-[-0.01em] text-muted-foreground">
           SEO
         </h2>
-        <label className="block text-xs font-medium text-muted-foreground">
-          Meta title
-          <input
+        <div>
+          <Editor.Field
             id="content-meta-title"
-            type="text"
+            label="Meta title"
             value={metaTitle}
-            onChange={(e) => onMetaTitleChange(e.target.value)}
+            onChange={onMetaTitleChange}
             placeholder={title || 'Untitled page'}
-            maxLength={80}
-            className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
+            maxGraphemes={80}
+            emoji={false}
+            showCount={false}
+            labelClassName="block text-xs font-medium text-muted-foreground"
+            inputClassName="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
           />
           <span
             className={`mt-0.5 block text-right text-[11px] ${
-              metaTitle.length > 60 ? 'font-bold text-accent-red' : 'text-muted-foreground'
+              metaTitleCount > 60 ? 'font-bold text-accent-red' : 'text-muted-foreground'
             }`}
           >
-            {metaTitle.length}/60
+            {metaTitleCount}/60
           </span>
-        </label>
-        <label className="block text-xs font-medium text-muted-foreground">
-          Meta description
-          <textarea
+        </div>
+        <div>
+          <label
+            htmlFor="content-meta-description"
+            className="block text-xs font-medium text-muted-foreground"
+          >
+            Meta description
+          </label>
+          <Editor.Root
             id="content-meta-description"
             value={metaDescription}
-            onChange={(e) => onMetaDescriptionChange(e.target.value)}
-            placeholder={derivedExcerpt || 'No summary yet.'}
-            maxLength={200}
-            rows={3}
-            className="mt-1 w-full resize-none rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
-          />
+            onChange={onMetaDescriptionChange}
+            maxGraphemes={200}
+          >
+            <Editor.Toolbar features={['emoji']} className="mb-1" />
+            <Editor.Content
+              rows={3}
+              placeholder={derivedExcerpt || 'No summary yet.'}
+              className="w-full resize-none rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
+            />
+          </Editor.Root>
           <span
             className={`mt-0.5 block text-right text-[11px] ${
-              metaDescription.length > 155 ? 'font-bold text-accent-red' : 'text-muted-foreground'
+              metaDescriptionCount > 155 ? 'font-bold text-accent-red' : 'text-muted-foreground'
             }`}
           >
-            {metaDescription.length}/155
+            {metaDescriptionCount}/155
           </span>
-        </label>
+        </div>
       </div>
 
       {/*

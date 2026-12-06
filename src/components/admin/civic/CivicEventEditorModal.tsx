@@ -3,6 +3,7 @@
 import { Loader2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { Editor } from '@/components/editor';
 import {
   Dialog,
   DialogContent,
@@ -430,14 +431,18 @@ export function CivicEventEditorModal({
               >
                 Description & Agenda
               </label>
-              <textarea
+              <Editor.Root
                 id="civic-event-description"
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={3}
-                placeholder="Outline the meeting agenda, organizing goals, what to bring, etc."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background focus:ring-2 focus:ring-primary focus:outline-none font-medium transition-all resize-y"
-              />
+                onChange={setDescription}
+              >
+                <Editor.Toolbar features={['emoji']} className="mb-1" />
+                <Editor.Content
+                  rows={3}
+                  placeholder="Outline the meeting agenda, organizing goals, what to bring, etc."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background focus:ring-2 focus:ring-primary focus:outline-none font-medium transition-all resize-y"
+                />
+              </Editor.Root>
             </div>
 
             <div className="flex items-center gap-2 pt-2">

@@ -1,17 +1,10 @@
 'use client';
 
-import {
-  Code,
-  Eye,
-  Loader2,
-  Mail,
-  PenTool,
-  SendHorizonal,
-  Sparkles,
-} from 'lucide-react';
-import { parseBodyToBlocks } from '@/components/admin/crm/composer/parser';
+import { Code, Eye, Loader2, Mail, PenTool, SendHorizonal, Sparkles } from 'lucide-react';
 import { DevicePreviewFrame } from '@/components/admin/crm/composer/DevicePreviewFrame';
+import { parseBodyToBlocks } from '@/components/admin/crm/composer/parser';
 import { VisualComposerCanvas } from '@/components/admin/crm/composer/VisualComposerCanvas';
+import { Editor } from '@/components/editor';
 import type { ComposerBlock } from '@/types/unified';
 
 interface BroadcastMessageEditorProps {
@@ -128,19 +121,14 @@ export function BroadcastMessageEditor({
       {!previewMode ? (
         <div className="space-y-4">
           <div>
-            <label
-              htmlFor="broadcast-subject"
-              className="block text-[11px] font-black uppercase tracking-wider text-muted-foreground mb-1.5"
-            >
-              Subject Line
-            </label>
-            <input
+            <Editor.Field
               id="broadcast-subject"
-              type="text"
+              label="Subject Line"
               value={subject}
-              onChange={(e) => setSubject(e.target.value)}
+              onChange={setSubject}
               placeholder="e.g. Urgent Action: Stop H.R. 1 Rally at Carmichael Park"
-              className="w-full px-4 py-2.5 rounded-xl border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:border-primary text-sm font-bold text-foreground placeholder:font-normal placeholder:text-muted-foreground"
+              labelClassName="block text-[11px] font-black uppercase tracking-wider text-muted-foreground mb-1.5"
+              inputClassName="px-4 py-2.5 text-sm font-bold text-foreground placeholder:font-normal placeholder:text-muted-foreground"
             />
           </div>
 
@@ -160,22 +148,26 @@ export function BroadcastMessageEditor({
             >
               Message Body
             </label>
-            <textarea
+            <Editor.Root
               id="broadcast-body"
-              rows={10}
+              variant="email"
               value={body}
-              onChange={(e) => {
-                const next = e.target.value;
+              onChange={(next) => {
                 setBody(next);
                 setBlocks(parseBodyToBlocks(next));
               }}
-              placeholder="Dear Neighbor,&#10;&#10;Join us this Saturday at Carmichael Park as we rally for democracy...&#10;&#10;Here are the three ways to take immediate action..."
-              aria-describedby="broadcast-body-hint"
-              className="w-full px-4 py-3 rounded-xl border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:border-primary text-sm text-foreground leading-relaxed font-sans placeholder:text-muted-foreground"
-            />
+            >
+              <Editor.Toolbar features={['emoji']} className="mb-1" />
+              <Editor.Content
+                rows={10}
+                placeholder="Dear Neighbor,&#10;&#10;Join us this Saturday at Carmichael Park as we rally for democracy...&#10;&#10;Here are the three ways to take immediate action..."
+                describedBy="broadcast-body-hint"
+                className="w-full px-4 py-3 rounded-xl border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:border-primary text-sm text-foreground leading-relaxed font-sans placeholder:text-muted-foreground"
+              />
+            </Editor.Root>
             <p id="broadcast-body-hint" className="mt-1.5 text-[11px] text-muted-foreground">
-              Plain text / Markdown. Blank lines become paragraph breaks; URLs become
-              clickable in recipient email clients.
+              Plain text / Markdown. Blank lines become paragraph breaks; URLs become clickable in
+              recipient email clients.
             </p>
           </div>
         </div>
