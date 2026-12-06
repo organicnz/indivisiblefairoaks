@@ -80,8 +80,6 @@ type EditorContentProps = {
   rows?: number;
   placeholder?: string;
   required?: boolean;
-  minLength?: number;
-  name?: string;
   /** Overrides the root's disabled state when true. */
   disabled?: boolean;
   className?: string;
@@ -98,8 +96,6 @@ export function EditorContent({
   rows = 4,
   placeholder,
   required = false,
-  minLength,
-  name,
   disabled = false,
   className,
   describedBy,
@@ -133,8 +129,6 @@ export function EditorContent({
         rows={rows}
         placeholder={placeholder}
         required={required}
-        minLength={minLength}
-        name={name}
         disabled={isDisabled}
         aria-label={ariaLabel}
         aria-describedby={description}

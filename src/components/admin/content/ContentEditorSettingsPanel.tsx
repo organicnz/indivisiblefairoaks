@@ -48,7 +48,6 @@ export function ContentEditorSettingsPanel({
   onExcerptChange,
   onUseGeneratedSummary,
 }: ContentEditorSettingsPanelProps) {
-  const metaTitleCount = countPersistedGraphemes(metaTitle);
   const metaDescriptionCount = countPersistedGraphemes(metaDescription);
 
   return (
@@ -145,27 +144,25 @@ export function ContentEditorSettingsPanel({
         <h2 className="font-display text-xs font-semibold tracking-[-0.01em] text-muted-foreground">
           SEO
         </h2>
-        <div>
-          <Editor.Field
+        <label className="block text-xs font-medium text-muted-foreground">
+          Meta title
+          <input
             id="content-meta-title"
-            label="Meta title"
+            type="text"
             value={metaTitle}
-            onChange={onMetaTitleChange}
+            onChange={(e) => onMetaTitleChange(e.target.value)}
             placeholder={title || 'Untitled page'}
-            maxGraphemes={80}
-            emoji={false}
-            showCount={false}
-            labelClassName="block text-xs font-medium text-muted-foreground"
-            inputClassName="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
+            maxLength={80}
+            className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
           />
           <span
             className={`mt-0.5 block text-right text-[11px] ${
-              metaTitleCount > 60 ? 'font-bold text-accent-red' : 'text-muted-foreground'
+              metaTitle.length > 60 ? 'font-bold text-accent-red' : 'text-muted-foreground'
             }`}
           >
-            {metaTitleCount}/60
+            {metaTitle.length}/60
           </span>
-        </div>
+        </label>
         <div>
           <label
             htmlFor="content-meta-description"

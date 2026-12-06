@@ -1,8 +1,6 @@
 import { RotateCcw } from 'lucide-react';
 import type { RefObject } from 'react';
 import { NewsFieldHeader } from '@/components/admin/news/NewsFieldHeader';
-import { Editor } from '@/components/editor';
-import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { NEWSLETTER_LIMITS, slugifyNewsletter } from '@/lib/newsletters';
 
 type NewsletterBasicsFieldsProps = {
@@ -33,19 +31,18 @@ export function NewsletterBasicsFields({
           label="Bulletin title"
           htmlFor="civic-news-title"
           required
-          count={`${countPersistedGraphemes(title)}/${NEWSLETTER_LIMITS.title}`}
+          count={`${title.length}/${NEWSLETTER_LIMITS.title}`}
         />
-        <Editor.Field
+        <input
+          ref={titleInputRef}
           id="civic-news-title"
+          type="text"
           value={title}
-          onChange={onTitleChange}
-          maxGraphemes={NEWSLETTER_LIMITS.title}
-          emoji={false}
-          showCount={false}
-          inputRef={titleInputRef}
+          onChange={(event) => onTitleChange(event.target.value)}
+          maxLength={NEWSLETTER_LIMITS.title}
           placeholder="e.g. Summer Action Bulletin & Town Hall Recap"
           required
-          inputClassName="min-h-11 w-full rounded-sm border border-border bg-background px-3.5 py-2.5 text-sm font-semibold transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+          className="min-h-11 w-full rounded-sm border border-border bg-background px-3.5 py-2.5 text-sm font-semibold transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
         />
       </div>
 

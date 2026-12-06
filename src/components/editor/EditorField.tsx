@@ -1,13 +1,12 @@
 'use client';
 
-import { type ReactNode, type RefObject, useRef } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { EditorEmojiPicker } from './EditorEmojiPicker';
 import { useEditorSurface } from './use-editor-surface';
 
 type EditorFieldProps = {
-  /** Omit when the caller renders its own associated label/header. */
-  label?: string;
+  label: string;
   value: string;
   onChange: (next: string) => void;
   maxGraphemes?: number;
@@ -21,10 +20,6 @@ type EditorFieldProps = {
   className?: string;
   inputClassName?: string;
   labelClassName?: string;
-  /** Let a caller render its own SERP-budget count instead. */
-  showCount?: boolean;
-  /** Focus target for a parent that already owns the visible header. */
-  inputRef?: RefObject<HTMLInputElement | null>;
 };
 
 /**
@@ -47,17 +42,15 @@ export function EditorField({
   className,
   inputClassName,
   labelClassName,
-  showCount = true,
-  inputRef,
 }: EditorFieldProps) {
-  const inputRefLocal = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const surface = useEditorSurface({
     value,
     onChange,
     maxGraphemes,
     id,
     idPrefix: 'editor-field',
-    elementRef: inputRefLocal,
+    elementRef: inputRef,
   });
   const helpId = `${surface.editorId}-help`;
 
@@ -68,23 +61,18 @@ export function EditorField({
 
   return (
     <div className={className}>
-      {label ? (
-        <label
-          htmlFor={surface.editorId}
-          className={
-            labelClassName ??
-            'block text-[11px] font-black uppercase tracking-wider text-muted-foreground mb-1'
-          }
-        >
-          {label}
-        </label>
-      ) : null}
+      <label
+        htmlFor={surface.editorId}
+        className={
+          labelClassName ??
+          'block text-[11px] font-black uppercase tracking-wider text-muted-foreground mb-1'
+        }
+      >
+        {label}
+      </label>
       <div className="flex items-start gap-2">
         <input
-          ref={(node) => {
-            inputRefLocal.current = node;
-            if (inputRef) inputRef.current = node;
-          }}
+          ref={inputRef}
           id={surface.editorId}
           type="text"
           value={value}
@@ -107,28 +95,22 @@ export function EditorField({
         />
         {emoji ? <EditorEmojiPicker onSelect={surface.insertEmoji} disabled={disabled} /> : null}
       </div>
-      {showCount ? (
-        <div className="mt-1 flex items-start justify-between gap-3">
-          {help ? (
-            <p
-              id={helpId}
-              className="min-w-0 flex-1 text-[10px] leading-relaxed text-muted-foreground"
-            >
-              {help}
-            </p>
-          ) : (
-            <span />
-          )}
-          <span className="shrink-0 font-mono text-[10px] font-bold tabular-nums text-muted-foreground">
-            {surface.count}
-            {maxGraphemes !== undefined ? `/${maxGraphemes}` : ''}
-          </span>
-        </div>
-      ) : help ? (
-        <p id={helpId} className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
-          {help}
-        </p>
-      ) : null}
+      <div className="mt-1 flex items-start justify-between gap-3">
+        {help ? (
+          <p
+            id={helpId}
+            className="min-w-0 flex-1 text-[10px] leading-relaxed text-muted-foreground"
+          >
+            {help}
+          </p>
+        ) : (
+          <span />
+        )}
+        <span className="shrink-0 font-mono text-[10px] font-bold tabular-nums text-muted-foreground">
+          {surface.count}
+          {maxGraphemes !== undefined ? `/${maxGraphemes}` : ''}
+        </span>
+      </div>
       {surface.limitNotice ? (
         <p
           id={surface.limitNoticeId}

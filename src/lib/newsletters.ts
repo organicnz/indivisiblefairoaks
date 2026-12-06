@@ -70,14 +70,7 @@ export const newsletterInputSchema = z.object({
   slug: z.string().trim().max(NEWSLETTER_LIMITS.slug).optional(),
   /** The slug of the row being edited, never the row's new slug. */
   original_slug: z.string().trim().max(NEWSLETTER_LIMITS.slug).optional(),
-  title: z
-    .string()
-    .trim()
-    .min(1, 'Title is required')
-    .refine(
-      (value) => isWithinGraphemeLimit(value, NEWSLETTER_LIMITS.title),
-      `Titles must be ${NEWSLETTER_LIMITS.title} characters or fewer`
-    ),
+  title: z.string().trim().min(1, 'Title is required').max(NEWSLETTER_LIMITS.title),
   date_label: z
     .string()
     .trim()

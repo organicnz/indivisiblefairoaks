@@ -2,8 +2,6 @@
 
 import { CheckCircle2, LoaderCircle, LockKeyhole, TriangleAlert } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
-import { Editor } from '@/components/editor';
-import { stripReportHtml } from '@/lib/ice-report-shared';
 import { fetchWithTimeout } from '@/lib/service-fetch';
 import { solveIceAlertProof } from './proof-of-work';
 import { US_STATE_OPTIONS } from './us-state-options';
@@ -258,29 +256,24 @@ export function IceReportForm() {
         <label htmlFor="ice-report-summary" className={labelClass}>
           What did you observe? <span className="text-accent">*</span>
         </label>
-        <Editor.Root
+        <textarea
           id="ice-report-summary"
+          name="summary"
+          required
+          minLength={30}
+          maxLength={600}
+          rows={5}
           value={summary}
-          onChange={setSummary}
-          maxGraphemes={600}
-          measure={stripReportHtml}
-        >
-          <Editor.Toolbar features={['count']} className="mb-1" />
-          <Editor.Content
-            name="summary"
-            required
-            minLength={30}
-            rows={5}
-            describedBy="ice-report-summary-help"
-            placeholder="Describe the activity, direction of travel, and what you could safely see. Do not include names, faces, plates, addresses, or contact details."
-            className={`${inputClass} resize-y leading-relaxed`}
-          />
-        </Editor.Root>
+          onChange={(event) => setSummary(event.target.value)}
+          placeholder="Describe the activity, direction of travel, and what you could safely see. Do not include names, faces, plates, addresses, or contact details."
+          className={`${inputClass} resize-y leading-relaxed`}
+        />
         <div className="mt-1 flex flex-wrap items-start justify-between gap-2 text-[10px] leading-relaxed text-muted-foreground">
-          <p id="ice-report-summary-help" className="max-w-xl">
+          <p className="max-w-xl">
             City-level only. Do not include a street address, plate, name, face, immigration status,
             or anyone&apos;s contact details.
           </p>
+          <span className="font-mono font-bold">{summary.length}/600</span>
         </div>
       </div>
 
