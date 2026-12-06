@@ -20,6 +20,7 @@ import {
   summarizeIceCrawlTick,
   WATCHDOG_STALE_AFTER_MINUTES,
   watchdogExitCode,
+  writeWatchdogHeartbeat,
 } from '@/lib/ice-crawl-health';
 import {
   type IceCrawlStore,
@@ -1039,11 +1040,40 @@ describe('watchdog heartbeat', () => {
       stale: true,
       staleAfterMinutes: 45,
     });
-    expect(evaluateWatchdogHeartbeat({ last_run_at: 'not-a-date' }, NOW).stale).toBe(true);
+    expect(evaluateWatchdogHeartbeat({ last_run_at: 'not-a-date' }, NOW)).toEqual({
+      lastRunAt: null,
+      stale: true,
+      staleAfterMinutes: 45,
+    });
   });
 
   it('does not treat clock skew into the future as silence', () => {
     expect(evaluateWatchdogHeartbeat({ last_run_at: iso(5 * 60_000) }, NOW).stale).toBe(false);
+  });
+
+  it('upserts the singleton row with merge-duplicates and minimal return', async () => {
+    const calls: Array<{ path: string; init: unknown }> = [];
+    await writeWatchdogHeartbeat(async (path, init) => {
+      calls.push({ path, init });
+    }, iso(0));
+    expect(calls).toEqual([
+      {
+        path: 'ice_watchdog_state?on_conflict=id',
+        init: {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ id: 'watchdog', last_run_at: iso(0) }),
+        },
+      },
+    ]);
+  });
+
+  it('propagates a heartbeat write failure', async () => {
+    await expect(
+      writeWatchdogHeartbeat(async () => {
+        throw new Error('heartbeat unavailable');
+      }, iso(0))
+    ).rejects.toThrow('heartbeat unavailable');
   });
 });
 

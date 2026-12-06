@@ -40,8 +40,9 @@
  *
  * Every run that applies alerts also upserts the `watchdog` row in
  * `ice_watchdog_state`; `/api/health` reports it as `watchdog.lastRunAt` and
- * `stale` after 45 minutes. `--no-alerts` and `--install-only` are read-only or
- * delivery modes and deliberately do not write it.
+ * `stale` after 45 minutes. `--no-alerts` (alert-free) and `--install-only`
+ * (delivery) deliberately do not write it; `--no-alerts --trigger` can still
+ * wake the scanner without claiming the watchdog completed.
  */
 import {
   applyOperationalAlertPlan,
@@ -55,6 +56,7 @@ import {
   SOURCE_CRAWL_WINDOW_MINUTES,
   stalePipelineOwnerAction,
   watchdogExitCode,
+  writeWatchdogHeartbeat,
 } from '../src/lib/ice-crawl-health.ts';
 
 const supabaseUrl = (Bun.env.NEXT_PUBLIC_SUPABASE_URL ?? Bun.env.SUPABASE_URL ?? '')
@@ -381,14 +383,10 @@ if (!skipAlerts) {
   // The watchdog's own heartbeat, written even when the pipeline is unhealthy:
   // `stale` is about the verifier having stopped, not about the crawl. A failed
   // write is a failure of this run, not a silently missing heartbeat. The
-  // read-only modes above are deliberately outside this block so a delivery
-  // probe or a local look cannot make a dead scheduler look alive.
+  // alert-free and delivery modes above are deliberately outside this block so
+  // a delivery probe or a local check cannot make a dead scheduler look alive.
   try {
-    await rest('ice_watchdog_state?on_conflict=id', {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({ id: 'watchdog', last_run_at: runAt }),
-    });
+    await writeWatchdogHeartbeat((path, init) => rest(path, init), runAt);
   } catch (error) {
     failures.push(
       `watchdog heartbeat write failed: ${

@@ -405,12 +405,6 @@ function newestIso(values: Array<string | null>): string | null {
   return newest?.iso ?? null;
 }
 
-/**
- * A missing row means the health view itself is unavailable (usually a
- * migration that has not landed yet), which is `unknown`, not `stale`.
- * A present row with no successful tick is stale: the schedule exists and has
- * never produced a success.
- */
 /** The single row returned by `ice_watchdog_state`. */
 export type WatchdogHeartbeatRow = {
   last_run_at: string;
@@ -433,13 +427,42 @@ export function evaluateWatchdogHeartbeat(
 ): WatchdogHeartbeat {
   const lastRunAt = row?.last_run_at ?? null;
   const parsed = lastRunAt === null ? Number.NaN : Date.parse(lastRunAt);
+  const readable = Number.isFinite(parsed);
   return {
-    lastRunAt,
-    stale: !Number.isFinite(parsed) || nowMs - parsed > WATCHDOG_STALE_AFTER_MINUTES * 60_000,
+    lastRunAt: readable ? lastRunAt : null,
+    stale: !readable || nowMs - parsed > WATCHDOG_STALE_AFTER_MINUTES * 60_000,
     staleAfterMinutes: WATCHDOG_STALE_AFTER_MINUTES,
   };
 }
 
+/** The narrow slice of PostgREST the heartbeat needs. */
+export type WatchdogHeartbeatWriter = (
+  path: string,
+  init: { method: string; headers: Record<string, string>; body: string }
+) => Promise<unknown>;
+
+/**
+ * Upsert the single heartbeat row. The writer is a parameter so the payload and
+ * the failure path are testable without a server; the script passes its own
+ * service-role `rest`, so this adds neither a credential nor a provider call.
+ */
+export async function writeWatchdogHeartbeat(
+  write: WatchdogHeartbeatWriter,
+  runAt: string
+): Promise<void> {
+  await write('ice_watchdog_state?on_conflict=id', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ id: 'watchdog', last_run_at: runAt }),
+  });
+}
+
+/**
+ * A missing row means the health view itself is unavailable (usually a
+ * migration that has not landed yet), which is `unknown`, not `stale`.
+ * A present row with no successful tick is stale: the schedule exists and has
+ * never produced a success.
+ */
 export function evaluateIceCrawlHealth(
   row: IceCrawlHealthRow | null,
   now = Date.now(),

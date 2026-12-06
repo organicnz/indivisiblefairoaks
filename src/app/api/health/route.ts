@@ -78,29 +78,27 @@ async function readProviderCooling(): Promise<ProviderThrottleRow[]> {
 const readProviderCoolingCached = createTtlCache(readProviderCooling, 20_000);
 
 /**
- * The watchdog's own last completed run. A missing row, a failed read or an
- * unconfigured key are all `null`, which the evaluator reports as stale: the
- * verifier's liveness should fail closed, unlike the crawl view (whose failed
- * read must not be cached). This read never gates the database probe.
+ * The watchdog's own last completed run. A missing row or an unconfigured key
+ * is `null`, which the evaluator reports as stale; there is nothing to retry.
+ * A **failed read throws**: the caller memoizes a resolved value, and caching a
+ * `null` from a transient error would pin `watchdog.stale: true` for the whole
+ * window. The cache does not store a rejection, so the next request retries.
+ * This read never gates the database probe.
  */
 async function readWatchdogHeartbeat(): Promise<WatchdogHeartbeatRow | null> {
   const key = env.SUPABASE_SECRET_KEY;
   if (!key) return null;
-  try {
-    const res = await fetch(
-      `${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/ice_watchdog_state?select=last_run_at&id=eq.watchdog`,
-      {
-        headers: { apikey: key, Authorization: `Bearer ${key}` },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(4000),
-      }
-    );
-    if (!res.ok) return null;
-    const rows = (await res.json()) as WatchdogHeartbeatRow[];
-    return rows[0] ?? null;
-  } catch {
-    return null;
-  }
+  const res = await fetch(
+    `${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/ice_watchdog_state?select=last_run_at&id=eq.watchdog`,
+    {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(4000),
+    }
+  );
+  if (!res.ok) throw new Error(`watchdog heartbeat read failed: HTTP ${res.status}`);
+  const rows = (await res.json()) as WatchdogHeartbeatRow[];
+  return rows[0] ?? null;
 }
 
 const readWatchdogHeartbeatCached = createTtlCache(readWatchdogHeartbeat, 20_000);
