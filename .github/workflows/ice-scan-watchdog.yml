@@ -95,6 +95,11 @@ jobs:
           # quota and a non-quota failure can both be status 1.
           if [[ -f "$SUMMARY" ]]; then
             OWNER=$(jq -r '.ownerActions // empty' "$SUMMARY" 2>/dev/null)
+            # Exit 2 is exclusively "owner action, no failures". If the summary
+            # could not be read, the status still carries that one fact, so the
+            # issue channel is not silently skipped. Status 1 is ambiguous and
+            # is never guessed this way.
+            if [[ -z "$OWNER" && "$STATUS" == "2" ]]; then OWNER=1; fi
             if [[ -n "$OWNER" ]]; then echo "owner_actions=${OWNER}" >> "$GITHUB_OUTPUT"; fi
             OBSERVED=$(jq -r 'if .observed == true then "1" else "0" end' "$SUMMARY" 2>/dev/null)
             echo "observed=${OBSERVED}" >> "$GITHUB_OUTPUT"

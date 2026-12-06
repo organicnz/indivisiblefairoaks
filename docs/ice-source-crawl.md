@@ -245,8 +245,9 @@ first, so the limit rotates instead of re-crawling the same first row.
 the route. A gateway error, a disabled deployment, or a DNS/TLS failure leaves
 no `ice_crawl_ticks` row while the cron ledger stays green.
 
-The twenty-minute [`ice-scan-watchdog`](../.github/workflows/ice-scan-watchdog.yml)
-run already evaluates `ice_crawl_health` and upserts durable
+The [`ice-scan-watchdog`](../.github/workflows/ice-scan-watchdog.yml) run
+(scheduled every twenty minutes, though GitHub can delay a scheduled run for
+hours) already evaluates `ice_crawl_health` and upserts durable
 `ice_operational_alerts`; it now records a separate
 `crawl-dispatch-failed` fingerprint when the last attempt is older than the
 source-crawl window (or no attempt exists). The alert is available through the
@@ -268,7 +269,9 @@ issue is actually open. The workflow keeps the two bodies; the lifecycle is
 shared and unit-tested, so a fix to the search or the throttle cannot land in
 one channel and miss the other. Dispatch the workflow with `trigger: false` to
 run the whole check and alert path without waking the scanner — and therefore
-without spending provider calls — when auditing the channel.
+without spending provider calls — when auditing the channel. The schedule is
+best-effort: GitHub can delay a scheduled run for hours, which is why the drill
+is also the on-demand way to exercise it.
 
 **The trigger is retried only when the function did not answer.** A refused run
 is a response, not a transport failure: `ice-scan` returns `ok: false` with
