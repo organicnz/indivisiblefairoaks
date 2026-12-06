@@ -92,7 +92,7 @@ describe('insertLink', () => {
     ta.selectionStart = 0;
     ta.selectionEnd = 5;
 
-    expect(insertLink('ta7', 'https://indivisible.org', 'Visit')).toBe(true);
+    expect(insertLink('ta7', 'https://indivisible.org', 'Visit')).toEqual({ ok: true });
 
     expect(ta.value).toBe('<a href="https://indivisible.org">Visit</a> here');
   });
@@ -102,7 +102,7 @@ describe('insertLink', () => {
     ta.selectionStart = 0;
     ta.selectionEnd = 5;
 
-    expect(insertLink('ta8', '/events')).toBe(true);
+    expect(insertLink('ta8', '/events')).toEqual({ ok: true });
 
     expect(ta.value).toBe('<a href="/events">Click</a> here');
   });
@@ -112,7 +112,9 @@ describe('insertLink', () => {
     ta.selectionStart = 0;
     ta.selectionEnd = 8;
 
-    expect(insertLink('ta9', 'https://indivisible.org/?q="x"', '<Visit & learn>')).toBe(true);
+    expect(insertLink('ta9', 'https://indivisible.org/?q="x"', '<Visit & learn>')).toEqual({
+      ok: true,
+    });
 
     expect(ta.value).toBe(
       '<a href="https://indivisible.org/?q=&quot;x&quot;">&lt;Visit &amp; learn&gt;</a>'
@@ -124,7 +126,10 @@ describe('insertLink', () => {
     ta.selectionStart = 0;
     ta.selectionEnd = 8;
 
-    expect(insertLink('ta10', 'javascript:alert(1)', 'Visit')).toBe(false);
+    expect(insertLink('ta10', 'javascript:alert(1)', 'Visit')).toEqual({
+      ok: false,
+      reason: 'Only http and https links are allowed',
+    });
 
     expect(ta.value).toBe('Original');
   });
@@ -134,12 +139,19 @@ describe('insertLink', () => {
     ta.selectionStart = 0;
     ta.selectionEnd = 8;
 
-    expect(insertLink('ta11', 'https://example.org', 'Visit')).toBe(false);
+    expect(insertLink('ta11', 'https://example.org', 'Visit')).toEqual({
+      ok: false,
+      reason:
+        'Links to other sites are removed when the page is published. Link to a page on this site instead.',
+    });
 
     expect(ta.value).toBe('Original');
   });
 
-  it('returns false when the textarea no longer exists', () => {
-    expect(insertLink('missing', 'https://indivisible.org', 'Visit')).toBe(false);
+  it('explains that the textarea no longer exists', () => {
+    expect(insertLink('missing', 'https://indivisible.org', 'Visit')).toEqual({
+      ok: false,
+      reason: 'The editor field is no longer on the page.',
+    });
   });
 });

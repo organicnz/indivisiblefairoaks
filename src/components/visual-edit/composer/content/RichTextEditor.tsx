@@ -17,9 +17,8 @@ import {
   type InlineFormatCommand,
   InlineFormatToolbar,
 } from '@/components/visual-edit/InlineFormatToolbar';
-import { useFocusTrap } from '@/components/visual-edit/useFocusTrap';
+import { LinkEntryDialog, useLinkEntryDialog } from '@/components/visual-edit/LinkEntryDialog';
 import { stripTags } from '@/lib/blocks';
-import { validateLinkTarget } from '@/lib/trusted-links';
 import {
   applyInlineFormat,
   currentLinkHref,
@@ -78,94 +77,6 @@ function shortcutFor(event: ReactKeyboardEvent<HTMLElement>): InlineTextCommand 
   }
 }
 
-interface LinkDialogProps {
-  initialHref: string;
-  onApply: (href: string) => string | null;
-  onCancel: () => void;
-}
-
-/**
- * A small link form instead of `window.prompt`.
- *
- * The dialog is inline rather than absolute: the inspector is a narrow rail and
- * a floating panel would be clipped by its scroll container. The URL is
- * validated before it can enter the block's HTML, and the selection was
- * captured before this input took focus.
- */
-function LinkDialog({ initialHref, onApply, onCancel }: LinkDialogProps) {
-  const [href, setHref] = useState(initialHref);
-  const [error, setError] = useState<string | null>(null);
-  const inputId = useId();
-  const errorId = `${inputId}-error`;
-  const formRef = useRef<HTMLFormElement>(null);
-  /*
-   * Cancel and Apply both restore the editor with the selection captured before
-   * this form took focus. Returning to the toolbar afterwards would undo that.
-   */
-  const handleKeyDown = useFocusTrap({
-    containerRef: formRef,
-    onDismiss: onCancel,
-    restoreFocus: false,
-  });
-
-  return (
-    <form
-      ref={formRef}
-      role="dialog"
-      aria-label="Insert link"
-      tabIndex={-1}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const message = onApply(href);
-        if (message) setError(message);
-      }}
-      onKeyDown={handleKeyDown}
-      className="space-y-2 border-b border-white/10 bg-slate-950/95 px-2.5 py-2"
-    >
-      <label
-        htmlFor={inputId}
-        className="block text-[10px] font-bold uppercase tracking-wider text-slate-300"
-      >
-        Link URL
-      </label>
-      <input
-        id={inputId}
-        data-autofocus
-        type="text"
-        value={href}
-        onChange={(event) => {
-          setHref(event.target.value);
-          if (error) setError(null);
-        }}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? errorId : undefined}
-        placeholder="https://indivisiblefairoaks.org/page or /page"
-        className="w-full rounded-lg border border-white/15 bg-slate-900 px-2 py-1.5 text-xs text-white placeholder:text-white/30 focus:border-accent-gold/60 focus:outline-none focus:ring-1 focus:ring-accent-gold/40"
-      />
-      {error ? (
-        <p id={errorId} role="alert" className="text-[10px] font-medium text-rose-300">
-          {error}
-        </p>
-      ) : null}
-      <div className="flex items-center justify-end gap-1.5">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-bold text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
-        >
-          Cancel
-        </button>
-        <button
-          type="submit"
-          className="rounded-lg bg-accent-gold px-2.5 py-1 text-[10px] font-black text-ink-strong transition-colors hover:bg-accent-gold/90"
-        >
-          {initialHref ? 'Update link' : 'Insert link'}
-        </button>
-      </div>
-    </form>
-  );
-}
-
 interface RichTextToolbarProps {
   getEditor: () => HTMLElement | null;
   /** Receives the editor the command ran in, so a list can commit the right item. */
@@ -180,9 +91,7 @@ interface RichTextToolbarProps {
  * a list has one per item and the focused item is the target.
  */
 function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTextToolbarProps) {
-  const [link, setLink] = useState<{ editor: HTMLElement; initialHref: string } | null>(null);
   const [selectionFormat, setSelectionFormat] = useState<SelectionFormat>(EMPTY_SELECTION_FORMAT);
-  const capturedRange = useRef<Range | null>(null);
   const getEditorRef = useRef(getEditor);
   getEditorRef.current = getEditor;
 
@@ -206,38 +115,31 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
     };
   }, [syncSelectionFormat]);
 
-  const openLink = useCallback((editor: HTMLElement) => {
-    const range = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
-    capturedRange.current = range.cloneRange();
-    setLink({ editor, initialHref: currentLinkHref(editor, range) });
-  }, []);
-
-  const applyLink = useCallback(
-    (value: string): string | null => {
-      const target = validateLinkTarget(value);
-      if (!target.ok) return target.reason;
-      if (!link) return 'The link editor is no longer open.';
-      if (!link.editor.isConnected) return 'The editor is no longer on the page.';
-
-      insertLinkAtSelection(link.editor, target.href, capturedRange.current);
-      onCommit(link.editor);
-      capturedRange.current = null;
-      setLink(null);
+  const linkEntry = useLinkEntryDialog<{ editor: HTMLElement; range: Range }>({
+    onConfirm: (target, context) => {
+      if (!context.editor.isConnected) {
+        return { ok: false, reason: 'The editor is no longer on the page.' };
+      }
+      insertLinkAtSelection(context.editor, target.href, context.range);
+      onCommit(context.editor);
       syncSelectionFormat();
-      return null;
+      return { ok: true };
     },
-    [link, onCommit, syncSelectionFormat]
-  );
+    onCancel: (context) => {
+      if (!context.editor.isConnected) return;
+      focusRange(context.editor, context.range);
+      syncSelectionFormat();
+    },
+  });
 
-  const closeLink = useCallback(() => {
-    const target = link;
-    const range = capturedRange.current;
-    capturedRange.current = null;
-    setLink(null);
-    if (!target?.editor.isConnected) return;
-    focusRange(target.editor, range ?? rangeAtEnd(target.editor));
-    syncSelectionFormat();
-  }, [link, syncSelectionFormat]);
+  const openLink = useCallback(
+    (editor: HTMLElement) => {
+      const range = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
+      const captured = range.cloneRange();
+      linkEntry.open({ editor, range: captured }, { href: currentLinkHref(editor, captured) });
+    },
+    [linkEntry.open]
+  );
 
   const handleCommand = useCallback(
     (command: InlineFormatCommand) => {
@@ -301,8 +203,14 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
           'flex flex-wrap items-center gap-0.5 border-b border-white/10 bg-slate-900/70 px-2 py-1.5'
         }
       />
-      {link ? (
-        <LinkDialog initialHref={link.initialHref} onApply={applyLink} onCancel={closeLink} />
+      {linkEntry.isOpen ? (
+        <LinkEntryDialog
+          controller={linkEntry}
+          presentation="inline"
+          title="Insert link"
+          insertLabel="Insert link"
+          updateLabel="Update link"
+        />
       ) : null}
     </>
   );

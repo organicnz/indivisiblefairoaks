@@ -40,6 +40,26 @@ describe('visual rich-text content editors', () => {
 
   const serialized = () => container.querySelector('[data-testid="serialized"]')?.textContent ?? '';
 
+  const openLinkDialog = async (editor = contentEditor()) => {
+    selectContents(editor);
+    await act(async () => {
+      mousedown(container.querySelector('button[aria-label="Insert link"]'));
+    });
+    const dialog = container.querySelector<HTMLFormElement>('form[role="dialog"]');
+    const input = dialog?.querySelector<HTMLInputElement>('input');
+    if (!dialog || !input) throw new Error('expected the link dialog');
+    return { dialog, input };
+  };
+
+  const submitLink = async (dialog: HTMLFormElement, input: HTMLInputElement, href: string) => {
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setValue?.call(input, href);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      dialog.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+  };
+
   it.each([
     {
       label: 'paragraph',
@@ -274,28 +294,48 @@ describe('visual rich-text content editors', () => {
       root.render(<BlockHarness initial={{ id: 'p', type: 'paragraph', html: 'Civic action' }} />);
     });
 
-    const editor = contentEditor();
-    selectContents(editor);
-    await act(async () => {
-      mousedown(container.querySelector('button[aria-label="Insert link"]'));
-    });
-
-    const dialog = container.querySelector<HTMLFormElement>('form[role="dialog"]');
-    expect(dialog).not.toBeNull();
-    const input = dialog?.querySelector<HTMLInputElement>('input');
-    expect(input).not.toBeNull();
-    if (!dialog || !input) return;
-
-    await act(async () => {
-      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setValue?.call(input, 'https://indivisible.org/next');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      dialog.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    });
+    const { dialog, input } = await openLinkDialog();
+    await submitLink(dialog, input, 'https://indivisible.org/next');
 
     expect(serialized()).toContain(
       '<p><a href="https://indivisible.org/next">Civic action</a></p>'
     );
+    expect(container.querySelector('form[role="dialog"]')).toBeNull();
+  });
+
+  it('opens an existing anchor in the shared link dialog, prefilled, and updates its href', async () => {
+    await act(async () => {
+      root.render(
+        <BlockHarness
+          initial={{
+            id: 'link-update',
+            type: 'paragraph',
+            html: 'Read <a href="/events">Events</a> today',
+          }}
+        />
+      );
+    });
+
+    await act(async () => {
+      selectText(contentEditor(), 'Events');
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    await act(async () => {
+      mousedown(container.querySelector('button[aria-label="Edit link"]'));
+    });
+
+    const dialog = container.querySelector<HTMLFormElement>('form[role="dialog"]');
+    const input = dialog?.querySelector<HTMLInputElement>('input');
+    if (!dialog || !input) throw new Error('expected the edit-link dialog');
+    expect(input.value).toBe('/events');
+
+    await submitLink(dialog, input, 'https://indivisible.org/next');
+
+    expect(serialized()).toBe(
+      '<p>Read <a href="https://indivisible.org/next">Events</a> today</p>'
+    );
+    expect(container.querySelectorAll('a')).toHaveLength(1);
+    expect(serialized()).not.toContain('href="/events"');
     expect(container.querySelector('form[role="dialog"]')).toBeNull();
   });
 
@@ -305,15 +345,9 @@ describe('visual rich-text content editors', () => {
     });
 
     const editor = contentEditor();
-    selectContents(editor);
-    await act(async () => {
-      mousedown(container.querySelector('button[aria-label="Insert link"]'));
-    });
-
-    const dialog = container.querySelector<HTMLFormElement>('form[role="dialog"]');
-    const input = dialog?.querySelector<HTMLInputElement>('input');
+    const { dialog, input } = await openLinkDialog(editor);
     const submit = dialog?.querySelector<HTMLButtonElement>('button[type="submit"]');
-    if (!dialog || !input || !submit) throw new Error('expected the link dialog');
+    if (!submit) throw new Error('expected the link dialog submit');
 
     expect(document.activeElement).toBe(input);
 
@@ -340,21 +374,8 @@ describe('visual rich-text content editors', () => {
       root.render(<BlockHarness initial={{ id: 'p', type: 'paragraph', html: 'Civic action' }} />);
     });
 
-    selectContents(contentEditor());
-    await act(async () => {
-      mousedown(container.querySelector('button[aria-label="Insert link"]'));
-    });
-
-    const dialog = container.querySelector<HTMLFormElement>('form[role="dialog"]');
-    const input = dialog?.querySelector<HTMLInputElement>('input');
-    if (!dialog || !input) throw new Error('expected the link dialog');
-
-    await act(async () => {
-      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setValue?.call(input, 'javascript:alert(1)');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      dialog.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    });
+    const { dialog, input } = await openLinkDialog();
+    await submitLink(dialog, input, 'javascript:alert(1)');
 
     expect(container.textContent).toContain('Only http and https links are allowed');
     expect(serialized()).not.toContain('javascript:');
@@ -366,21 +387,8 @@ describe('visual rich-text content editors', () => {
       root.render(<BlockHarness initial={{ id: 'p', type: 'paragraph', html: 'Civic action' }} />);
     });
 
-    selectContents(contentEditor());
-    await act(async () => {
-      mousedown(container.querySelector('button[aria-label="Insert link"]'));
-    });
-
-    const dialog = container.querySelector<HTMLFormElement>('form[role="dialog"]');
-    const input = dialog?.querySelector<HTMLInputElement>('input');
-    if (!dialog || !input) throw new Error('expected the link dialog');
-
-    await act(async () => {
-      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setValue?.call(input, 'https://example.org/next');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      dialog.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    });
+    const { dialog, input } = await openLinkDialog();
+    await submitLink(dialog, input, 'https://example.org/next');
 
     expect(container.textContent).toContain(
       'Links to other sites are removed when the page is published.'
@@ -464,19 +472,8 @@ describe('visual rich-text content editors', () => {
     expect(items()).toEqual(['<strong>Vote now</strong>', 'Organize']);
 
     const second = container.querySelectorAll<HTMLElement>('[contenteditable="true"]')[1];
-    selectContents(second);
-    await act(async () => {
-      mousedown(container.querySelector('button[aria-label="Insert link"]'));
-    });
-    const dialog = container.querySelector<HTMLFormElement>('form[role="dialog"]');
-    const input = dialog?.querySelector<HTMLInputElement>('input');
-    if (!dialog || !input) throw new Error('expected the link dialog');
-    await act(async () => {
-      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setValue?.call(input, '/events');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      dialog.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    });
+    const { dialog, input } = await openLinkDialog(second);
+    await submitLink(dialog, input, '/events');
 
     // The link belongs to item 2, and item 1 keeps the formatting from before.
     expect(items()).toEqual(['<strong>Vote now</strong>', '<a href="/events">Organize</a>']);

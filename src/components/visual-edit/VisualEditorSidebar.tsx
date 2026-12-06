@@ -30,7 +30,7 @@ import {
   type VisualComposerInspectorProps,
 } from './VisualComposerInspector';
 import type { ModifiedBlockItem, ModifiedDataPointItem } from './VisualDiffModal';
-import type { ImageEditSession, InlineEditSession } from './VisualEditOverlay';
+import type { ImageEditSession, InlineEditSession, LinkModalRequest } from './VisualEditOverlay';
 
 const SIDEBAR_TAB_ORDER = ['composer', 'blocks', 'library'] as const;
 type SidebarTab = (typeof SIDEBAR_TAB_ORDER)[number];
@@ -114,12 +114,7 @@ export interface VisualEditorSidebarProps {
   inlineCounts: { chars: number; words: number };
   onCommitInlineEdit: (session: InlineEditSession) => void;
   onCancelInlineEdit: (session: InlineEditSession) => void;
-  onSetLinkModal: (state: {
-    textareaId: string | null;
-    url: string;
-    text: string;
-    editAnchor?: HTMLAnchorElement | null;
-  }) => void;
+  onSetLinkModal: (state: LinkModalRequest) => void;
   onToggleSlashMenu: () => void;
   onInlineTextUpdated: (text: string) => void;
 

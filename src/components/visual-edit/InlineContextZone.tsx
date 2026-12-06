@@ -1,20 +1,12 @@
 'use client';
 
-import {
-  Check,
-  Copy,
-  Database,
-  LayoutTemplate,
-  PenLine,
-  SlidersHorizontal,
-  X,
-} from 'lucide-react';
+import { Check, Copy, Database, LayoutTemplate, PenLine, SlidersHorizontal, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { CivicGhostwriter } from './CivicGhostwriter';
 import type { InlineFormatCommand } from './InlineFormatToolbar';
 import { applyInlineFormatCommand, InlineFormatToolbar } from './InlineFormatToolbar';
-import { CivicGhostwriter } from './CivicGhostwriter';
-import type { VisualEditorSidebarProps } from './VisualEditorSidebar';
 import type { InlineEditSession } from './VisualEditOverlay';
+import type { VisualEditorSidebarProps } from './VisualEditorSidebar';
 
 /**
  * Every command the inline-edit pill offers, in run order. This used to live in
@@ -41,7 +33,9 @@ const INLINE_FORMAT_COMMANDS: readonly InlineFormatCommand[] = [
 
 export type { DocumentLoadState } from './DocumentReadBanner';
 
-export function InlineContextZone(props: VisualEditorSidebarProps & { inlineSession: InlineEditSession }) {
+export function InlineContextZone(
+  props: VisualEditorSidebarProps & { inlineSession: InlineEditSession }
+) {
   const { inlineSession } = props;
   const composerIdx = inlineSession.blockIndex ?? props.activeBlockIndex ?? 0;
   const inlineWriteBlocked = props.documentLoadState !== 'ready';
@@ -177,15 +171,13 @@ export function InlineContextZone(props: VisualEditorSidebarProps & { inlineSess
         commands={formatCommands}
         onCommand={(command) => {
           if (command === 'link') {
-            props.onSetLinkModal({ textareaId: null, url: '', text: '' });
+            props.onSetLinkModal({ url: '' });
           } else if (command === 'editLink') {
             // `activeAnchor` is guaranteed non-null here: the command is only in
             // `formatCommands` when the session element is or contains an <a>.
             if (activeAnchor) {
               props.onSetLinkModal({
-                textareaId: null,
                 url: activeAnchor.getAttribute('href') ?? activeAnchor.href,
-                text: '',
                 editAnchor: activeAnchor,
               });
             }

@@ -127,9 +127,10 @@ constituent input from the editorial family.
 
 - **The rich block editor.** `ContentEditor`/`BlockEditor` still own `Block[]`,
   sanitized HTML, autosave, undo and revisions. Migrating them to
-  `Editor.Document` / `Editor.InlineRegion` requires an engine decision and a
-  shared rich link dialog. The existing rich link dialogs already validate
-  through `src/lib/trusted-links.ts`; issue #210 stays open for the engine.
+  `Editor.Document` / `Editor.InlineRegion` requires an engine decision. The
+  rich link flow is no longer part of that gap: `LinkEntryDialog` and
+  `useLinkEntryDialog` own the dialog and its state for both the composer and
+  the overlay. Issue #210 stays open for the engine migration.
 - **Shortcodes, skin tones, custom emoji and uploads.** These need a product
   choice (Erin / #193), not another local table.
 - **Browser-level admin verification.** The focused component and schema tests

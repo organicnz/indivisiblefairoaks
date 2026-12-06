@@ -64,7 +64,6 @@ import {
   undo as undoHistory,
 } from '@/lib/editor-history';
 import { saveDataPoint } from '@/lib/queries/civic-client';
-import { validateLinkTarget } from '@/lib/trusted-links';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
 import { extractBlocksFromDOM } from '@/lib/visual-edit/extract-blocks-from-dom';
 import {
@@ -119,7 +118,12 @@ import { clampFixedPanelPosition, type FixedPanelPosition } from './fixed-panel-
 import { focusEditorFallback } from './focusable';
 import { applyInlineFormatCommand, type InlineFormatCommand } from './InlineFormatToolbar';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
-import { LinkInsertDialog, type LinkModalState } from './LinkInsertDialog';
+import {
+  type LinkEntryConfirmResult,
+  LinkEntryDialog,
+  type LinkEntryTarget,
+  useLinkEntryDialog,
+} from './LinkEntryDialog';
 import { PageA11yAuditor } from './PageA11yAuditor';
 import { PageNavigatorDrawer } from './PageNavigatorDrawer';
 import { PageSettingsDialog } from './PageSettingsDialog';
@@ -127,7 +131,6 @@ import { RevisionsHistoryDialog } from './RevisionsHistoryDialog';
 import { SectionOverlayLayer } from './SectionOverlayLayer';
 import { SlashCommandMenu } from './SlashCommandMenu';
 import { SystemDiagnosticsDialog } from './SystemDiagnosticsDialog';
-import { insertLink, runTextareaFormatCommand } from './textareaFormat';
 import { useBeforeUnloadWarning } from './useBeforeUnloadWarning';
 import { useBlockDrag } from './useBlockDrag';
 import { type CopyRegionSaveResult, useBlockWriter } from './useBlockWriter';
@@ -197,6 +200,12 @@ export interface InlineEditSession {
   left: number;
 }
 
+/** What the overlay needs to remember while a link dialog is open. */
+export interface LinkModalRequest {
+  url: string;
+  editAnchor?: HTMLAnchorElement | null;
+}
+
 export interface ImageEditSession {
   element: HTMLImageElement;
   initialSrc: string;
@@ -246,19 +255,6 @@ const BLOCK_TYPE_OPTIONS: ReadonlyArray<{ type: Block['type']; label: string }> 
   { type: 'code', label: 'Code' },
   { type: 'divider', label: 'Divider' },
   { type: 'row', label: 'Row / Columns' },
-];
-
-/**
- * The section modal's paragraph toolbar. Deliberately narrower than the pill:
- * the field is a textarea of HTML, so list and block-format commands have no
- * selection to act on and would be controls that do nothing.
- */
-const _SECTION_MODAL_FORMAT_COMMANDS: readonly InlineFormatCommand[] = [
-  'bold',
-  'italic',
-  'code',
-  'strikethrough',
-  'link',
 ];
 
 export function VisualEditOverlay() {
@@ -973,11 +969,9 @@ export function VisualEditOverlay() {
   }, [contextMenu, describeUnsaveableDocument, closeContextMenu, documentLoadState]);
 
   // ── Link insertion dialog (replaces browser prompt) ─────────────────────
-  // `textareaId` is set when the dialog is opened from the section modal's
-  // textarea toolbar; null means it was opened from the inline contentEditable
-  // pill, which uses `execCommand('createLink')` instead of `wrapSelection`.
-  // `editAnchor` is set when editing an existing anchor's href (inline edit).
-  const [linkModal, setLinkModal] = useState<LinkModalState | null>(null);
+  // The dialog's draft, refusal and open/closed state live in the shared
+  // controller. `linkRangeRef` and `linkAnchorElementRef` are only the surface
+  // context the controller's actions need.
   /**
    * The contentEditable range captured before the link dialog takes focus.
    *
@@ -1066,6 +1060,32 @@ export function VisualEditOverlay() {
     focusEditorFallback();
   }, []);
 
+  const linkEntry = useLinkEntryDialog<LinkModalRequest>({
+    onConfirm: (target, request) => handleConfirmLink(target, request),
+    onCancel: (request) => handleLinkCancel(request),
+  });
+  /**
+   * The modal unmounts through Radix's focus scope, which can return focus to
+   * the page body. Put it back on the inline editor (or its stable fallback)
+   * after the commit, once the portal is gone.
+   */
+  const linkDialogWasOpenRef = useRef(false);
+  useEffect(() => {
+    const wasOpen = linkDialogWasOpenRef.current;
+    linkDialogWasOpenRef.current = linkEntry.isOpen;
+    if (!wasOpen || linkEntry.isOpen) return;
+    // Radix's focus scope releases on a later tick than this commit; the
+    // nested timer puts this focus after that release, not before it.
+    let innerTimer: number | undefined;
+    const timer = window.setTimeout(() => {
+      innerTimer = window.setTimeout(() => focusInlineEditorOrFallback(), 0);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      if (innerTimer !== undefined) window.clearTimeout(innerTimer);
+    };
+  }, [linkEntry.isOpen, focusInlineEditorOrFallback]);
+
   /**
    * Open the link dialog while remembering the inline selection it replaces.
    *
@@ -1073,31 +1093,14 @@ export function VisualEditOverlay() {
    * id, and an existing anchor is updated directly.
    */
   const openLinkModal = useCallback(
-    (state: LinkModalState) => {
-      linkRangeRef.current =
-        state.textareaId === null && !state.editAnchor ? captureInlineRange() : null;
+    (state: LinkModalRequest) => {
+      linkRangeRef.current = state.editAnchor ? null : captureInlineRange();
       linkAnchorElementRef.current = state.editAnchor
         ? (inlineSessionRef.current?.element ?? null)
         : null;
-      setLinkModal(state);
+      linkEntry.open(state, { href: state.url });
     },
-    [captureInlineRange]
-  );
-
-  const closeLinkModal = useCallback(
-    (restoreSelection = true) => {
-      if (restoreSelection) {
-        const anchorDetached =
-          linkAnchorElementRef.current !== null && !linkAnchorElementRef.current.isConnected;
-        if ((linkRangeRef.current && !restoreCapturedLinkRange()) || anchorDetached) {
-          focusInlineEditorOrFallback();
-        }
-      }
-      linkRangeRef.current = null;
-      linkAnchorElementRef.current = null;
-      setLinkModal(null);
-    },
-    [focusInlineEditorOrFallback, restoreCapturedLinkRange]
+    [captureInlineRange, linkEntry.open]
   );
 
   /** Run a slash command against the selection the palette replaced. */
@@ -1562,28 +1565,6 @@ export function VisualEditOverlay() {
   useEffect(() => {
     if (!enabled || !isAdmin) applyComposerDraft(null);
   }, [enabled, isAdmin, applyComposerDraft]);
-
-  /** Handle keyboard shortcuts in the editor. */
-  const _handleEditorShortcuts = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>, textareaId: string) => {
-      if (!(e.metaKey || e.ctrlKey)) return;
-      const shortcuts: Record<string, InlineFormatCommand> = {
-        b: 'bold',
-        i: 'italic',
-        u: 'underline',
-        k: 'link',
-      };
-      const command = shortcuts[e.key.toLowerCase()];
-      if (!command) return;
-      e.preventDefault();
-      if (command === 'link') {
-        openLinkModal({ textareaId, url: '', text: '' });
-      } else {
-        runTextareaFormatCommand(textareaId, command);
-      }
-    },
-    [openLinkModal]
-  );
 
   // Load content row and blocks when visual editing is turned on
   const loadContentData = useCallback(async () => {
@@ -4582,7 +4563,7 @@ export function VisualEditOverlay() {
         } else if (command) {
           e.preventDefault();
           if (command === 'link') {
-            openLinkModal({ textareaId: null, url: '', text: '' });
+            openLinkModal({ url: '' });
           } else {
             applyInlineFormatCommand(command);
           }
@@ -5660,16 +5641,27 @@ export function VisualEditOverlay() {
           ? 'Close the composer before restoring the unsaved copy.'
           : null);
 
-  function handleConfirmLink() {
-    if (!linkModal) return;
-    const target = validateLinkTarget(linkModal.url);
-    if (!target.ok) {
-      toast.error(target.reason);
-      return;
+  function clearLinkCapture() {
+    linkRangeRef.current = null;
+    linkAnchorElementRef.current = null;
+  }
+
+  function handleLinkCancel(_request: LinkModalRequest) {
+    const anchorDetached =
+      linkAnchorElementRef.current !== null && !linkAnchorElementRef.current.isConnected;
+    if ((linkRangeRef.current && !restoreCapturedLinkRange()) || anchorDetached) {
+      focusInlineEditorOrFallback();
     }
+    clearLinkCapture();
+  }
+
+  function handleConfirmLink(
+    target: LinkEntryTarget,
+    request: LinkModalRequest
+  ): LinkEntryConfirmResult {
     const url = target.href;
-    if (linkModal.editAnchor) {
-      const anchor = linkModal.editAnchor;
+    if (request.editAnchor) {
+      const anchor = request.editAnchor;
       const session = inlineSessionRef.current;
       const sessionElement = linkAnchorElementRef.current;
       if (
@@ -5680,9 +5672,13 @@ export function VisualEditOverlay() {
         !sessionElement.contains(anchor)
       ) {
         focusInlineEditorOrFallback();
-        closeLinkModal(false);
+        clearLinkCapture();
         toast.error('This link is no longer editable. Select it again to change its destination.');
-        return;
+        return {
+          ok: false,
+          reason: 'This link is no longer editable. Select it again to change its destination.',
+          keepOpen: false,
+        };
       }
       /*
        * Update only the DOM. `session.href` deliberately keeps the
@@ -5692,25 +5688,25 @@ export function VisualEditOverlay() {
        */
       anchor.href = url;
       void commitInlineEdit(session);
-    } else if (linkModal.textareaId) {
-      if (!insertLink(linkModal.textareaId, url, linkModal.text)) {
-        toast.error('The editor field is no longer on the page.');
-        return;
-      }
-    } else {
-      if (!linkRangeRef.current) {
-        toast.error('Place the cursor in the page before inserting a link.');
-        return;
-      }
-      if (!restoreCapturedLinkRange()) {
-        focusInlineEditorOrFallback();
-        closeLinkModal(false);
-        toast.error('The selected text is no longer editable. Select it again to add a link.');
-        return;
-      }
-      document.execCommand('createLink', false, url);
+      clearLinkCapture();
+      return { ok: true };
     }
-    closeLinkModal(false);
+    if (!linkRangeRef.current) {
+      return { ok: false, reason: 'Place the cursor in the page before inserting a link.' };
+    }
+    if (!restoreCapturedLinkRange()) {
+      focusInlineEditorOrFallback();
+      clearLinkCapture();
+      toast.error('The selected text is no longer editable. Select it again to add a link.');
+      return {
+        ok: false,
+        reason: 'The selected text is no longer editable. Select it again to add a link.',
+        keepOpen: false,
+      };
+    }
+    document.execCommand('createLink', false, url);
+    clearLinkCapture();
+    return { ok: true };
   }
 
   return (
@@ -5873,7 +5869,7 @@ export function VisualEditOverlay() {
             toast.info('Civic Ghostwriter AI ready — select text or click Ghostwriter');
           }}
           onInsertLink={() => {
-            runWithSlashSelection(() => openLinkModal({ textareaId: null, url: '', text: '' }));
+            runWithSlashSelection(() => openLinkModal({ url: '' }));
           }}
         />
       )}
@@ -6171,16 +6167,23 @@ export function VisualEditOverlay() {
         statusLoading={statusLoading}
         onProbe={() => probeBackendHealth()}
       />
-      {/* ── Link Insert Dialog (replaces browser prompt) ────────────────── */}
-      {linkModal && (
-        <LinkInsertDialog
-          modal={linkModal}
-          onUrlChange={(url) => setLinkModal((prev) => (prev ? { ...prev, url } : null))}
-          onTextChange={(text) => setLinkModal((prev) => (prev ? { ...prev, text } : null))}
-          onCancel={() => closeLinkModal()}
-          onConfirm={handleConfirmLink}
+      {/* ── Shared link entry dialog (replaces browser prompt) ───────────── */}
+      {linkEntry.isOpen && linkEntry.context ? (
+        <LinkEntryDialog
+          controller={linkEntry}
+          presentation="modal"
+          title={linkEntry.context.editAnchor ? 'Edit link' : 'Insert link'}
+          description={
+            linkEntry.context.editAnchor
+              ? 'Change the destination URL for this link.'
+              : 'Enter the destination URL for the selected text.'
+          }
+          editing={Boolean(linkEntry.context.editAnchor)}
+          quickRoutes
+          insertLabel="Insert link"
+          updateLabel={linkEntry.context.editAnchor ? 'Save link' : 'Update link'}
         />
-      )}
+      ) : null}
       {altTextModal && (
         <AltTextDialog
           value={altTextModal.value}

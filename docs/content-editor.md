@@ -20,7 +20,7 @@ HTML; that separation is deliberate.
 | Block UI | `.../BlockEditor.tsx` | One row per block: toolbar, slash menu, drag handle. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
 | Block inventory | `.../block-definitions.tsx` | The 11 insertable block types: labels, hints, search keywords. |
-| Links — the UI | `.../LinkPopover.tsx`, `.../RichTextEditor.tsx`, `.../LinkInsertDialog.tsx` | Toolbar, composer dialog and overlay form. Their confirm handlers call the shared rule. |
+| Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/visual-edit/LinkEntryDialog.tsx` | Toolbar popover plus the shared rich link dialog and its open/confirm/cancel controller, used by both the composer and the overlay. |
 | Links — **the rule** | `src/lib/trusted-links.ts` | `TRUSTED_DOMAINS`, `isTrustedHost`, `isTrustedLinkHref`, `untrustedLinkReason`. One source of truth. |
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
@@ -635,14 +635,18 @@ import it without pulling `sanitize-html` into a client bundle, and
 from the rule either. `src/lib/__tests__/trusted-links-parity.test.ts` asserts
 the two agree for every domain on the list, which is what makes adding one safe.
 
-The rich composer's `LinkDialog` and the visual overlay's link modal call the
-same function. They previously used a host-unaware `normalizeLinkTarget`, which
-accepted any `http(s)` host, so an author could insert a link to an untrusted
-site, see it live in the editor, and have the publish sanitizer silently delete
-it. Both dialogs now refuse that host at entry with the shared reason, and the
-textarea insertion path applies the same predicate. `RichTextEditor.test.tsx`,
+The rich composer and the visual overlay consume one shared
+`LinkEntryDialog` and `useLinkEntryDialog` from
+`src/components/visual-edit/LinkEntryDialog.tsx`. The controller owns the open,
+draft, refusal and confirm/cancel lifecycle; the component owns the inline and
+modal markup. Both surfaces previously used a host-unaware
+`normalizeLinkTarget`, which accepted any `http(s)` host, so an author could
+insert a link to an untrusted site, see it live in the editor, and have the
+publish sanitizer silently delete it. Now the shared dialog refuses that host
+at entry with the shared reason and stays open, and the textarea insertion
+helper returns that reason instead of a boolean. `RichTextEditor.test.tsx`,
 `VisualEditOverlay.inline-text.test.tsx` and `textareaFormat.test.ts` pin the
-refusal.
+refusal and the no-save rule.
 
 The predicate rejects lookalike hosts
 (`evil-indivisiblefairoaks.org`), protocol-relative `//evil.com`, and

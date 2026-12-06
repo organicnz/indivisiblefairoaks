@@ -159,6 +159,90 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     await mount();
   };
 
+  /** The link dialog is the same form for insert and edit; open it once here. */
+  const openLinkDialogFromToolbar = async () => {
+    const linkBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Insert link"]');
+    await act(async () => {
+      linkBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    const input = dialog?.querySelector<HTMLInputElement>('#link-url');
+    if (!dialog || !input) throw new Error('expected the link dialog');
+    return { dialog, input };
+  };
+
+  const activateHeading = async () => {
+    const heading = document.querySelector<HTMLElement>('h2');
+    if (!heading) throw new Error('expected the editable heading');
+    await act(async () => {
+      heading.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    return heading;
+  };
+
+  const openInlineLinkDialog = async () => {
+    const heading = await activateHeading();
+    return { heading, ...(await openLinkDialogFromToolbar()) };
+  };
+
+  const openExistingLinkDialog = async () => {
+    const anchor = document.querySelector<HTMLAnchorElement>('main a');
+    if (!anchor) throw new Error('expected the linked anchor');
+    await act(async () => {
+      anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    const editLink = container.querySelector<HTMLButtonElement>('button[aria-label="Edit link"]');
+    await act(async () => {
+      editLink?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    const input = dialog?.querySelector<HTMLInputElement>('#link-url');
+    if (!dialog || !input) throw new Error('expected the edit-link dialog');
+    return { anchor, dialog, input };
+  };
+
+  const selectHeadingText = (heading: HTMLElement) => {
+    const text = heading.firstChild;
+    if (!text) throw new Error('expected the heading text');
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  };
+
+  const cancelLinkDialog = async (dialog: HTMLElement) => {
+    const cancel = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.trim() === 'Cancel'
+    );
+    if (!cancel) throw new Error('expected the link dialog cancel button');
+    await act(async () => {
+      cancel.click();
+      // The overlay restores focus after Radix's focus scope releases.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+
+  const typeLinkValue = async (input: HTMLInputElement, value: string) => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      setValue?.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
+  const pressLinkEnter = async (input: HTMLInputElement) => {
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      input.dispatchEvent(enter);
+    });
+    return enter;
+  };
+
   it('makes a link inside the page editable instead of following it', async () => {
     await withLinkedPage();
 
@@ -272,34 +356,11 @@ describe('VisualEditOverlay — inline text and link editing', () => {
   it('persists an edited link destination to the paragraph that contains it', async () => {
     await withLinkedPage();
 
-    const anchor = document.querySelector<HTMLAnchorElement>('main a');
-    await act(async () => {
-      anchor?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    });
-
-    const editLink = container.querySelector<HTMLButtonElement>('button[aria-label="Edit link"]');
-    expect(editLink).not.toBeNull();
-
-    // The pill variant activates on mouse-down so the contentEditable
-    // selection does not collapse before the command runs.
-    await act(async () => {
-      editLink?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    });
-
-    const dialog = document.querySelector('[role="dialog"]');
+    const { dialog, input } = await openExistingLinkDialog();
     expect(dialog?.textContent).toContain('Edit link');
+    expect(input.value).toBe('/guide');
 
-    const input = dialog?.querySelector<HTMLInputElement>('#link-url');
-    expect(input?.value).toBe('/guide');
-
-    // React tracks the previous value on the DOM node, so assigning `.value`
-    // directly is discarded; the native setter plus an input event is the
-    // change React actually observes.
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-    await act(async () => {
-      setValue?.call(input, 'https://indivisible.org/new-guide');
-      input?.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await typeLinkValue(input, 'https://indivisible.org/new-guide');
 
     const save = dialog?.querySelector<HTMLButtonElement>('button[data-confirm]');
     await act(async () => {
@@ -318,28 +379,8 @@ describe('VisualEditOverlay — inline text and link editing', () => {
   it('refuses to edit a link whose anchor was replaced while the dialog was open', async () => {
     await withLinkedPage();
 
-    const anchor = document.querySelector<HTMLAnchorElement>('main a');
-    expect(anchor).not.toBeNull();
-    if (!anchor) throw new Error('expected the linked anchor');
-
-    await act(async () => {
-      anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    });
-
-    const editLink = container.querySelector<HTMLButtonElement>('button[aria-label="Edit link"]');
-    expect(editLink).not.toBeNull();
-    await act(async () => {
-      editLink?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    });
-
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    const input = dialog?.querySelector<HTMLInputElement>('#link-url');
-    if (!input) throw new Error('expected the link URL input');
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-    await act(async () => {
-      setValue?.call(input, 'https://indivisible.org/new-guide');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    const { anchor, dialog, input } = await openExistingLinkDialog();
+    await typeLinkValue(input, 'https://indivisible.org/new-guide');
 
     // A page refresh or re-render can replace the anchor that opened this
     // dialog. The dialog must not write to the detached node or a new session.
@@ -393,99 +434,36 @@ describe('VisualEditOverlay — inline text and link editing', () => {
   it('opens a link insert dialog instead of browser prompt when clicking the inline toolbar link button', async () => {
     await withPage();
 
-    const heading = document.querySelector('h2');
-    await act(async () => {
-      heading?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    });
-
-    const linkBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Insert link"]');
-    expect(linkBtn).not.toBeNull();
-
-    // The pill variant uses onMouseDown (not onClick) to prevent the
-    // contentEditable selection from collapsing before the command runs.
-    await act(async () => {
-      linkBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    });
-
-    const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog).not.toBeNull();
-    expect(dialog?.textContent).toContain('Insert link');
-    expect(dialog?.querySelector('input[type="url"]')).not.toBeNull();
-    expect(dialog?.querySelector('button[data-confirm]')).not.toBeNull();
+    const { dialog } = await openInlineLinkDialog();
+    expect(dialog.textContent).toContain('Insert link');
+    expect(dialog.querySelector('input[type="url"]')).not.toBeNull();
+    expect(dialog.querySelector('button[data-confirm]')).not.toBeNull();
   });
 
   it('keeps the link dialog open and reports an unsafe destination', async () => {
     await withPage();
+    saveContent.mockClear();
 
-    const heading = document.querySelector('h2');
-    await act(async () => {
-      heading?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    });
-
-    const linkBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Insert link"]');
-    await act(async () => {
-      linkBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    });
-
-    const dialog = document.querySelector('[role="dialog"]');
-    const input = dialog?.querySelector<HTMLInputElement>('#link-url');
-    expect(input).not.toBeNull();
-
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-    await act(async () => {
-      setValue?.call(input, 'javascript:alert(1)');
-      input?.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-
-    const enter = new KeyboardEvent('keydown', {
-      key: 'Enter',
-      bubbles: true,
-      cancelable: true,
-    });
-    await act(async () => {
-      input?.dispatchEvent(enter);
-    });
+    const { dialog, input } = await openInlineLinkDialog();
+    await typeLinkValue(input, 'javascript:alert(1)');
+    const enter = await pressLinkEnter(input);
 
     expect(enter.defaultPrevented).toBe(true);
-    expect(toast.error).toHaveBeenCalledWith('Only http and https links are allowed');
+    expect(dialog.textContent).toContain('Only http and https links are allowed');
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(saveContent).not.toHaveBeenCalled();
   });
 
   it('keeps the link dialog open and refuses an external host the sanitizer would delete', async () => {
     await withPage();
     saveContent.mockClear();
 
-    const heading = document.querySelector('h2');
-    await act(async () => {
-      heading?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    });
-
-    const linkBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Insert link"]');
-    await act(async () => {
-      linkBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    });
-
-    const dialog = document.querySelector('[role="dialog"]');
-    const input = dialog?.querySelector<HTMLInputElement>('#link-url');
-    if (!input) throw new Error('expected the link URL input');
-
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-    await act(async () => {
-      setValue?.call(input, 'https://example.org/new-guide');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-
-    const enter = new KeyboardEvent('keydown', {
-      key: 'Enter',
-      bubbles: true,
-      cancelable: true,
-    });
-    await act(async () => {
-      input.dispatchEvent(enter);
-    });
+    const { heading, dialog, input } = await openInlineLinkDialog();
+    await typeLinkValue(input, 'https://example.org/new-guide');
+    const enter = await pressLinkEnter(input);
 
     expect(enter.defaultPrevented).toBe(true);
-    expect(toast.error).toHaveBeenCalledWith(
+    expect(dialog.textContent).toContain(
       'Links to other sites are removed when the page is published. Link to a page on this site instead.'
     );
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
@@ -572,34 +550,10 @@ describe('VisualEditOverlay — inline text and link editing', () => {
   it('refuses a stale link range instead of creating a link elsewhere', async () => {
     await withPage();
 
-    const heading = document.querySelector('h2');
-    expect(heading).not.toBeNull();
-    if (!heading) throw new Error('expected the heading');
-    await act(async () => {
-      heading.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    });
-
-    const text = heading.firstChild;
-    expect(text).not.toBeNull();
-    const range = document.createRange();
-    range.selectNodeContents(text as Node);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-
-    const linkBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Insert link"]');
-    await act(async () => {
-      linkBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    });
-
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    const input = dialog?.querySelector<HTMLInputElement>('#link-url');
-    if (!input) throw new Error('expected the link URL input');
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-    await act(async () => {
-      setValue?.call(input, 'https://indivisible.org');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    const heading = await activateHeading();
+    selectHeadingText(heading);
+    const { dialog, input } = await openLinkDialogFromToolbar();
+    await typeLinkValue(input, 'https://indivisible.org');
 
     // Removing the edited element detaches the captured range and takes the
     // inline session's element out of the document while the dialog is open.
@@ -643,73 +597,35 @@ describe('VisualEditOverlay — inline text and link editing', () => {
   it('restores the inline selection when the link dialog is cancelled', async () => {
     await withPage();
 
-    const heading = document.querySelector('h2');
+    const heading = await activateHeading();
+    // jsdom only treats tabindex >= 0 as focusable; a browser also focuses
+    // the live contentEditable heading with its default tabIndex of -1.
+    heading.tabIndex = 0;
+    selectHeadingText(heading);
+    const { dialog } = await openLinkDialogFromToolbar();
+    window.getSelection()?.removeAllRanges();
+    await cancelLinkDialog(dialog);
+    // The overlay restores focus after the modal's focus scope releases.
     await act(async () => {
-      heading?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    });
-
-    const text = heading?.firstChild;
-    expect(text).not.toBeNull();
-    const range = document.createRange();
-    range.selectNodeContents(text as Node);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-
-    const linkBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Insert link"]');
-    await act(async () => {
-      linkBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    });
-    selection?.removeAllRanges();
-
-    const dialog = document.querySelector('[role="dialog"]');
-    const cancel = Array.from(dialog?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(
-      (button) => button.textContent?.trim() === 'Cancel'
-    );
-    expect(cancel).toBeDefined();
-    await act(async () => {
-      cancel?.click();
+      await new Promise((resolve) => setTimeout(resolve, 100));
     });
 
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(window.getSelection()?.toString()).toBe('Mission');
+    expect(document.activeElement).toBe(heading);
   });
 
   it('returns focus to the editor fallback when a cancelled link range is stale', async () => {
     await withPage();
 
-    const heading = document.querySelector('h2');
-    expect(heading).not.toBeNull();
-    if (!heading) throw new Error('expected the heading');
-    await act(async () => {
-      heading.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    });
-
-    const text = heading.firstChild;
-    expect(text).not.toBeNull();
-    const range = document.createRange();
-    range.selectNodeContents(text as Node);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-
-    const linkBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Insert link"]');
-    await act(async () => {
-      linkBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    });
-
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    const cancel = Array.from(dialog?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(
-      (button) => button.textContent?.trim() === 'Cancel'
-    );
-    expect(cancel).toBeDefined();
+    const heading = await activateHeading();
+    selectHeadingText(heading);
+    const { dialog } = await openLinkDialogFromToolbar();
 
     await act(async () => {
       heading.remove();
     });
-    await act(async () => {
-      cancel?.click();
-    });
+    await cancelLinkDialog(dialog);
 
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     const fallback = document.querySelector<HTMLElement>('[data-editor-focus-fallback]');

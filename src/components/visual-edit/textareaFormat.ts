@@ -1,16 +1,17 @@
 'use client';
 
 /**
- * Textarea-based inline format utilities for the section editor modal.
+ * Textarea-based inline format utilities.
  *
  * These operate on `<textarea>` elements by id, wrapping the current selection
  * in HTML tags. This is distinct from `InlineFormatToolbar`'s
  * `applyInlineFormatCommand`, which targets a live DOM selection
- * (`window.getSelection()`) on a `contentEditable` region.
+ * (`window.getSelection()`) on a `contentEditable` region. A textarea surface
+ * that accepts inline HTML can use these without adopting the block editor.
  *
- * Free of React so the overlay imports them as plain functions rather than
- * stable callbacks. No hooks inside, so `useCallback` wrapping is unnecessary
- * at module scope.
+ * Free of React so a caller imports them as plain functions rather than stable
+ * callbacks. No hooks inside, so `useCallback` wrapping is unnecessary at
+ * module scope.
  */
 
 import { validateLinkTarget } from '@/lib/trusted-links';
@@ -46,15 +47,19 @@ function escapeHtml(value: string): string {
  * Insert a link at the current cursor position in a textarea.
  *
  * The URL must satisfy the shared trusted-link rule, and both the URL and label
- * are escaped before entering the HTML value. Returns false when the textarea
- * is gone or the URL is not a trusted link target, so the caller can keep its
- * dialog open and explain the problem instead of silently discarding the edit.
+ * are escaped before entering the HTML value. A refusal carries the same reason
+ * the rest of the editor shows, rather than a bare boolean the caller has to
+ * translate or drop.
  */
-export function insertLink(textareaId: string, href: string, label = ''): boolean {
+export type InsertLinkResult = { ok: true } | { ok: false; reason: string };
+
+export function insertLink(textareaId: string, href: string, label = ''): InsertLinkResult {
   const textarea = document.getElementById(textareaId) as HTMLTextAreaElement | null;
-  if (!textarea) return false;
+  if (!textarea) {
+    return { ok: false, reason: 'The editor field is no longer on the page.' };
+  }
   const target = validateLinkTarget(href);
-  if (!target.ok) return false;
+  if (!target.ok) return { ok: false, reason: target.reason };
   const url = target.href;
 
   const start = textarea.selectionStart;
@@ -67,7 +72,7 @@ export function insertLink(textareaId: string, href: string, label = ''): boolea
   textarea.focus();
   const newPos = start + linkHtml.length;
   textarea.setSelectionRange(newPos, newPos);
-  return true;
+  return { ok: true };
 }
 
 /**
