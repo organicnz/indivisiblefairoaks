@@ -818,8 +818,8 @@ export type OperationalAlertWriter = (
 ) => Promise<unknown>;
 
 /**
- * Apply one plan: upsert every raised condition in place, then close every
- * observed-and-clear one.
+ * Apply one plan: insert or refresh every raised condition in place, then close
+ * every observed-and-clear one.
  *
  * This lives beside `planOperationalAlerts` so the decision and the write are
  * the same module and can be tested together. The writer is a parameter, which

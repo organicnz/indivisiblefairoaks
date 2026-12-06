@@ -142,17 +142,20 @@ describe('openIssue', () => {
     ]);
   });
 
-  it('stays quiet inside the throttle window', () => {
+  it('stays quiet inside the throttle window and floors the reported age', () => {
     const { calls, io, logs } = harness({
       'issue list': openIssueList(7),
-      'issue view': updatedAt('2026-12-06T11:00:00Z'),
+      // 5.9 hours: inside the window, and rounding to 6h would contradict the
+      // "not commenting" line.
+      'issue view': updatedAt('2026-12-06T06:06:00Z'),
     });
 
     const result = openIssue(options(), io);
 
     expect(result).toEqual({ action: 'throttled', number: 7 });
     expect(calls.some((args) => args[1] === 'comment')).toBe(false);
-    expect(logs.join('\n')).toContain('not commenting again yet');
+    expect(logs.join('\n')).toContain('updated 5h ago');
+    expect(logs.join('\n')).not.toContain('updated 6h ago');
   });
 
   it('does not comment on an unreadable updatedAt', () => {
@@ -176,6 +179,9 @@ describe('openIssue', () => {
     expect(result.action).toBe('created');
     expect(calls.some((args) => args[1] === 'create')).toBe(false);
     expect(logs.join('\n')).toContain('[dry-run] gh issue create');
+    // The dry run must not claim it did the write.
+    expect(logs.join('\n')).toContain('Would open');
+    expect(logs.join('\n')).not.toContain('Opened');
   });
 
   it('surfaces a gh failure instead of reporting success', () => {

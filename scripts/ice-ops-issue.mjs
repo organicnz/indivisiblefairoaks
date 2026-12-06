@@ -165,9 +165,9 @@ export function ageInHours(updatedAt, nowMs) {
 function write(gh, io, args, dryRun) {
   if (dryRun) {
     io.log(`[dry-run] gh ${args.join(' ')}`);
-    return;
+    return '';
   }
-  gh(args);
+  return gh(args);
 }
 
 export function openIssue(options, io) {
@@ -175,13 +175,17 @@ export function openIssue(options, io) {
   const existing = findOpenIssue(gh, options.repo, options.title);
 
   if (existing === null) {
-    write(
+    const url = write(
       gh,
       io,
       ['issue', 'create', '--repo', options.repo, '--title', options.title, '--body', options.body],
       options.dryRun
     );
-    io.log(`Opened "${options.title}".`);
+    io.log(
+      options.dryRun
+        ? `Would open "${options.title}".`
+        : `Opened "${options.title}"${url ? `: ${url}` : ''}.`
+    );
     return { action: 'created' };
   }
 
@@ -196,17 +200,21 @@ export function openIssue(options, io) {
     return { action: 'skipped', number: existing };
   }
   if (age < options.throttleHours) {
-    io.log(`Issue #${existing} was updated ${age.toFixed(0)}h ago; not commenting again yet.`);
+    io.log(`Issue #${existing} was updated ${Math.floor(age)}h ago; not commenting again yet.`);
     return { action: 'throttled', number: existing };
   }
 
-  write(
+  const url = write(
     gh,
     io,
     ['issue', 'comment', String(existing), '--repo', options.repo, '--body', options.body],
     options.dryRun
   );
-  io.log(`Commented on issue #${existing} (last updated ${age.toFixed(0)}h ago).`);
+  io.log(
+    options.dryRun
+      ? `Would comment on issue #${existing} (last updated ${Math.floor(age)}h ago).`
+      : `Commented on issue #${existing} (last updated ${Math.floor(age)}h ago)${url ? `: ${url}` : ''}.`
+  );
   return { action: 'commented', number: existing };
 }
 
@@ -224,7 +232,7 @@ export function closeIssue(options, io) {
     ['issue', 'close', String(existing), '--repo', options.repo, '--comment', options.comment],
     options.dryRun
   );
-  io.log(`Closed issue #${existing}.`);
+  io.log(options.dryRun ? `Would close issue #${existing}.` : `Closed issue #${existing}.`);
   return { action: 'closed', number: existing };
 }
 

@@ -79,10 +79,12 @@ jobs:
         run: |
           set +e
           SUMMARY="$RUNNER_TEMP/ice-health-summary.json"
-          if [[ "${SCAN_TRIGGER:-true}" == "false" ]]; then
-            SCAN_ARGS=()
-          else
-            SCAN_ARGS=(--trigger --require-runs --max-age-min 60 --crawl-age-min 45 --discovery-age-min 60)
+          # A drill omits only the wake, never the definition of fresh: dropping
+          # --require-runs would let a drill close the pipeline issue without
+          # checking that the scanner is still succeeding.
+          SCAN_ARGS=(--require-runs --max-age-min 60 --crawl-age-min 45 --discovery-age-min 60)
+          if [[ "${SCAN_TRIGGER:-true}" != "false" ]]; then
+            SCAN_ARGS=(--trigger "${SCAN_ARGS[@]}")
           fi
           bun scripts/check-ice-scan-health.mjs "${SCAN_ARGS[@]}" \
             --summary-file "$SUMMARY" > "$RUNNER_TEMP/ice-health.log" 2>&1
@@ -126,7 +128,7 @@ jobs:
           TITLE="ICE provider quota needs owner action"
           LOG="${RUNNER_TEMP}/ice-health.log"
           DETAILS=$(head -c 3500 "$LOG" 2>/dev/null || echo "no output was captured")
-          BODY=$(printf 'The ICE intake is serving, but a provider account needs its owner.\n\n```text\n%s\n```\n\nRun: %s/%s/actions/runs/%s\n\nThe durable `provider-quota-blocked` alert is also shown by `/api/health`. This issue closes on the first watchdog run with no owner action.\n' \
+          BODY=$(printf 'The ICE intake is serving, but a provider account needs its owner.\n\n```text\n%s\n```\n\nRun: %s/%s/actions/runs/%s\n\nThe durable `provider-quota-blocked` alert is also shown by `/api/health`. This issue closes on the first watchdog run that reads the provider state and sees no owner action.\n' \
             "$DETAILS" "${GITHUB_SERVER_URL}" "${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}")
           bun scripts/ice-ops-issue.mjs open --title "$TITLE" --body "$BODY"
 

@@ -356,7 +356,8 @@ with a working fallback is still reported.
 
 A durable alert is inserted with `first_seen_at` and `last_seen_at` from the
 same reading, and a conflicting insert is ignored so a refresh never moves the
-first sighting; the follow-up update advances only `last_seen_at`. That keeps
+first sighting; the follow-up update refreshes the message and details and
+advances `last_seen_at` without touching the first sighting. That keeps
 `first_seen_at <= last_seen_at` true even though the insert and the database
 default used to be two different clocks.
 
