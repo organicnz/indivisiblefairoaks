@@ -1,25 +1,20 @@
 'use client';
 
-import { ExternalLink, Link2, Trash2 } from 'lucide-react';
+import { ExternalLink, Link2, Unlink, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { validateLinkTarget } from '@/lib/trusted-links';
 
 interface Props {
-  /** Absolute or site-relative href. */
+  /** The href of the anchor under the author's selection, or ''. */
+  initialHref?: string;
   onApply: (href: string) => void;
-  onRemove: () => void;
-  /**
-   * The link button lives in the inline toolbar, which sits outside the
-   * contenteditable. Opening this popover moves focus out of the text, which
-   * collapses the Selection — so the parent stashes the Range and passes a
-   * restore function. Without it the link lands at the caret position instead
-   * of the selected words.
-   */
-  restoreSelection: () => void;
+  /** Present only when there is an existing link to remove. */
+  onRemoveLink?: () => void;
+  onCancel: () => void;
 }
 
 /**
- * Mirrors `sanitizeWPContent`'s trusted-domain rule, by importing it.
+ * The editor's copy of the trusted-domain rule.
  *
  * The sanitizer drops an untrusted href at render, so an external link entered
  * here would look correct in the editor and then silently vanish from the
@@ -28,7 +23,7 @@ interface Props {
  * its own one-entry list while the sanitizer allowed twelve. An author was told
  * their `actblue.com` link would be removed when it would have been kept.
  *
- * `untrustedLinkReason` is the shared function, so the wording and the rule
+ * `validateLinkTarget` is the shared function, so the wording and the rule
  * cannot drift apart either.
  */
 export function isLinkableHref(value: string): { ok: true } | { ok: false; reason: string } {
@@ -39,28 +34,34 @@ export function isLinkableHref(value: string): { ok: true } | { ok: false; reaso
 /**
  * Link editor for the inline toolbar.
  *
- * The editor previously had no way to create a link at all, which for a civic
- * site whose entire purpose is pointing people at other civic sites is a
- * functional hole rather than a missing nicety.
+ * It used to open blank however it was reached, so its "Add or edit link"
+ * label promised an edit that could not happen, and its trash icon only closed
+ * the popover — a link, once inserted, could not be changed or removed from
+ * this editor at all. It now starts from the anchor under the selection,
+ * updates it in place through the shared DOM layer, and offers **Remove link**
+ * only when there is one.
  */
-export function LinkPopover({ onApply, onRemove, restoreSelection }: Props) {
-  const [href, setHref] = useState('');
+export function LinkPopover({ initialHref = '', onApply, onRemoveLink, onCancel }: Props) {
+  const [href, setHref] = useState(initialHref);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const editing = initialHref.trim().length > 0;
 
   useEffect(() => {
+    // Select the existing href so typing replaces it, the same gesture as
+    // editing any other field. Without the select, the caret lands at the end
+    // and a new URL is appended to the old one.
     inputRef.current?.focus();
+    inputRef.current?.select();
   }, []);
 
   const submit = () => {
-    const result = isLinkableHref(href);
+    const result = validateLinkTarget(href);
     if (!result.ok) {
       setError(result.reason);
       return;
     }
-    // Put the caret back before the command runs; the popover stole it.
-    restoreSelection();
-    onApply(href.trim());
+    onApply(result.href);
   };
 
   return (
@@ -80,7 +81,10 @@ export function LinkPopover({ onApply, onRemove, restoreSelection }: Props) {
               e.preventDefault();
               submit();
             }
-            if (e.key === 'Escape') onRemove();
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              onCancel();
+            }
           }}
           placeholder="/contact or https://…"
           aria-label="Link URL"
@@ -89,21 +93,18 @@ export function LinkPopover({ onApply, onRemove, restoreSelection }: Props) {
         />
         <button
           type="button"
-          onMouseDown={(e) => {
-            e.preventDefault();
-            submit();
-          }}
+          onClick={submit}
           className="shrink-0 rounded-md px-2 py-1.5 text-xs font-bold text-primary dark:text-primary-on-dark transition-colors hover:bg-surface-card focus-visible:ring-2 focus-visible:ring-primary"
         >
           Apply
         </button>
         <button
           type="button"
-          onClick={onRemove}
+          onClick={onCancel}
           aria-label="Close link editor"
           className="shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:text-accent-red focus-visible:ring-2 focus-visible:ring-primary"
         >
-          <Trash2 size={14} aria-hidden="true" />
+          <X size={14} aria-hidden="true" />
         </button>
       </div>
       {error ? (
@@ -111,10 +112,23 @@ export function LinkPopover({ onApply, onRemove, restoreSelection }: Props) {
           {error}
         </p>
       ) : (
-        <p className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-          <ExternalLink size={11} aria-hidden="true" />
-          Links to other sites are removed on publish.
-        </p>
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+            <ExternalLink size={11} aria-hidden="true" />
+            Untrusted links are removed when the page is published.
+          </p>
+          {editing && onRemoveLink ? (
+            <button
+              type="button"
+              onClick={onRemoveLink}
+              aria-label="Remove link"
+              className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-accent-red transition-colors hover:bg-surface-card focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Unlink size={11} aria-hidden="true" />
+              Remove link
+            </button>
+          ) : null}
+        </div>
       )}
     </div>
   );

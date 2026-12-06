@@ -19,6 +19,12 @@ import {
   nextBlockId,
   stripTags,
 } from '@/lib/blocks';
+import {
+  currentLinkHref,
+  insertLinkAtSelection,
+  placeCaretAtEnd,
+  unlinkSelection,
+} from '@/lib/rich-text-dom';
 import { BlockBody } from './BlockBody';
 import { type BlockKind, definitionFor, searchBlocks } from './block-definitions';
 import { RowBlockCard } from './RowBlockCard';
@@ -86,9 +92,10 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
     left: number;
   } | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-  // The popover belongs to one block, so track which: a single shared boolean
-  // would open the toolbar on whichever block happened to render first.
-  const [linkEditorBlockId, setLinkEditorBlockId] = useState<string | null>(null);
+  // The link editor belongs to one block and carries the anchor's href, so
+  // "Add or edit link" opens on the link the author is standing in rather than
+  // on a blank field. A single shared boolean could open the wrong block.
+  const [linkEditor, setLinkEditor] = useState<{ blockId: string; href: string } | null>(null);
   /**
    * Drag-to-reorder. `dragIndex` is the block being moved and `dropIndex` is
    * where it would land. The previous build rendered a grip icon inside a
@@ -275,6 +282,70 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
       );
     },
     [structural]
+  );
+
+  // ── Link editing ─────────────────────────────────────────────────────────
+
+  const closeLinkEditor = useCallback(() => setLinkEditor(null), []);
+
+  /**
+   * Open the link editor for one block with the link under the author's
+   * selection prefilled.
+   *
+   * The range is captured before the popover's input takes focus, because
+   * focusing it collapses the Selection. Reading the href from that same range
+   * is what makes "edit" true: the control used to open a blank field even
+   * when the caret was already inside an anchor.
+   */
+  const openLinkEditor = useCallback((blockId: string) => {
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount > 0) {
+      savedRange.current = selection.getRangeAt(0).cloneRange();
+    }
+    const editor = blockRefs.current.get(blockId);
+    const range = savedRange.current;
+    setLinkEditor({
+      blockId,
+      href: editor && range ? currentLinkHref(editor, range) : '',
+    });
+  }, []);
+
+  /**
+   * Apply a link through the shared DOM layer, then commit it immediately.
+   *
+   * `execCommand('createLink')` could neither update an existing anchor in
+   * place nor link a collapsed caret; the shared helper does both. Committing
+   * with a `null` intent makes the link one discrete undo step and closes the
+   * 120 ms typing window, so a save immediately after the popover closes cannot
+   * miss it.
+   */
+  const applyLink = useCallback(
+    (blockId: string, href: string) => {
+      const editor = blockRefs.current.get(blockId);
+      if (editor) {
+        insertLinkAtSelection(editor, href, savedRange.current);
+        // The model is about to hold exactly what the DOM now holds, so keep
+        // the bridge's last-written value in step rather than leaving it at the
+        // pre-link HTML.
+        domHtml.current.set(blockId, editor.innerHTML);
+        update(blockId, { html: editor.innerHTML } as Partial<Block>, null);
+      }
+      setLinkEditor(null);
+    },
+    [update]
+  );
+
+  /** Remove the link under the captured selection, keeping its words. */
+  const removeLink = useCallback(
+    (blockId: string) => {
+      const editor = blockRefs.current.get(blockId);
+      if (editor && unlinkSelection(editor, savedRange.current)) {
+        domHtml.current.set(blockId, editor.innerHTML);
+        update(blockId, { html: editor.innerHTML } as Partial<Block>, null);
+      }
+      setLinkEditor(null);
+    },
+    [update]
   );
 
   // ── Block construction ──────────────────────────────────────────────────
@@ -494,11 +565,10 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
     }
 
     // Ctrl/Cmd+K: the keyboard route to a link, since the toolbar route needs a
-    // pointer selection. Stash the selection before the popover takes focus.
+    // pointer selection. The range is captured before the popover takes focus.
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      stashSelection();
-      setLinkEditorBlockId(block.id);
+      openLinkEditor(block.id);
       return;
     }
 
@@ -522,28 +592,16 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
     scheduleUpdate(block, html);
   };
 
-  const stashSelection = () => {
-    const selection = window.getSelection();
-    if (selection && selection.rangeCount > 0)
-      savedRange.current = selection.getRangeAt(0).cloneRange();
-  };
-
-  const restoreSelection = () => {
-    const range = savedRange.current;
-    if (!range) return;
-    const selection = window.getSelection();
-    if (!selection) return;
-    selection.removeAllRanges();
-    selection.addRange(range);
-  };
-
   const applyInline = (command: string, value?: string) => {
     // execCommand is deprecated but remains the only cross-browser way to apply
     // inline marks across an arbitrary Range without shipping a full rich-text
     // engine. The deprecated API is stable in every engine we target; the
     // alternative is a dependency, which this project does not take.
+    //
+    // Links no longer travel through this path: `applyLink` uses the shared
+    // Range helpers, which can prefill, update and remove an anchor. The
+    // selection is stashed when the link editor opens, not here.
     document.execCommand(command, false, value);
-    stashSelection();
   };
 
   const slashResults = slash ? searchBlocks(slash.query) : [];
@@ -700,10 +758,12 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
                   onKeyDown={onEditableKeyDown}
                   onUpdate={update}
                   onApplyInline={applyInline}
-                  onOpenLinkEditor={() => setLinkEditorBlockId(block.id)}
-                  onCloseLinkEditor={() => setLinkEditorBlockId(null)}
-                  linkEditorOpen={linkEditorBlockId === block.id}
-                  restoreSelection={restoreSelection}
+                  onOpenLinkEditor={() => openLinkEditor(block.id)}
+                  onCloseLinkEditor={closeLinkEditor}
+                  onApplyLink={(href) => applyLink(block.id, href)}
+                  onRemoveLink={() => removeLink(block.id)}
+                  linkEditorOpen={linkEditor?.blockId === block.id}
+                  linkEditorHref={linkEditor?.blockId === block.id ? linkEditor.href : ''}
                   onPickBlock={(kind, tone) => convert(index, kind, tone)}
                 />
               )}
@@ -746,15 +806,6 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
       </button>
     </div>
   );
-}
-
-function placeCaretAtEnd(el: HTMLElement) {
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  range.collapse(false);
-  const selection = window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
 }
 
 function isCaretInLastListItem(el: HTMLElement): boolean {

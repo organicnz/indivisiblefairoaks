@@ -8,14 +8,18 @@ export function InlineToolbar({
   onApply,
   onOpenLinkEditor,
   onCloseLinkEditor,
+  onApplyLink,
+  onRemoveLink,
   linkEditorOpen,
-  restoreSelection,
+  linkEditorHref,
 }: {
   onApply: (command: string, value?: string) => void;
   onOpenLinkEditor: () => void;
   onCloseLinkEditor: () => void;
+  onApplyLink: (href: string) => void;
+  onRemoveLink: () => void;
   linkEditorOpen: boolean;
-  restoreSelection: () => void;
+  linkEditorHref: string;
 }) {
   return (
     <div className="mb-1 flex items-center gap-1 rounded-lg border border-border bg-surface-muted p-1">
@@ -64,12 +68,10 @@ export function InlineToolbar({
       {linkEditorOpen && (
         <div className="min-w-0 flex-1">
           <LinkPopover
-            onApply={(href) => {
-              onApply('createLink', href);
-              onCloseLinkEditor();
-            }}
-            onRemove={onCloseLinkEditor}
-            restoreSelection={restoreSelection}
+            initialHref={linkEditorHref}
+            onApply={onApplyLink}
+            onRemoveLink={linkEditorHref ? onRemoveLink : undefined}
+            onCancel={onCloseLinkEditor}
           />
         </div>
       )}

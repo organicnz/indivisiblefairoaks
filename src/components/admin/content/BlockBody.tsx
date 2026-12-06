@@ -34,8 +34,11 @@ interface BodyProps {
   onApplyInline: (command: string, value?: string) => void;
   onOpenLinkEditor: () => void;
   onCloseLinkEditor: () => void;
+  onApplyLink: (href: string) => void;
+  onRemoveLink: () => void;
   linkEditorOpen: boolean;
-  restoreSelection: () => void;
+  /** The href of the anchor under the selection, or '' when there is none. */
+  linkEditorHref: string;
   onPickBlock: (kind: BlockKind, tone: CalloutTone) => void;
 }
 
@@ -52,8 +55,10 @@ export function BlockBody({
   onApplyInline,
   onOpenLinkEditor,
   onCloseLinkEditor,
+  onApplyLink,
+  onRemoveLink,
   linkEditorOpen,
-  restoreSelection,
+  linkEditorHref,
   onPickBlock,
 }: BodyProps) {
   const editableProps = {
@@ -469,8 +474,10 @@ export function BlockBody({
         onApply={onApplyInline}
         onOpenLinkEditor={onOpenLinkEditor}
         onCloseLinkEditor={onCloseLinkEditor}
+        onApplyLink={onApplyLink}
+        onRemoveLink={onRemoveLink}
         linkEditorOpen={linkEditorOpen}
-        restoreSelection={restoreSelection}
+        linkEditorHref={linkEditorHref}
       />
       {/*
         The block classes live on a wrapper so the editable element itself can

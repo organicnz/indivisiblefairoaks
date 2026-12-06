@@ -20,7 +20,7 @@ HTML; that separation is deliberate.
 | Block UI | `.../BlockEditor.tsx` | One row per block: toolbar, slash menu, drag handle. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
 | Block inventory | `.../block-definitions.tsx` | The 11 insertable block types: labels, hints, search keywords. |
-| Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/visual-edit/LinkEntryDialog.tsx` | Toolbar popover plus the shared rich link dialog and its open/confirm/cancel controller, used by both the composer and the overlay. |
+| Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/visual-edit/LinkEntryDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's editor prefills, updates and removes the anchor under the selection. |
 | Links — **the rule** | `src/lib/trusted-links.ts` | `TRUSTED_DOMAINS`, `isTrustedHost`, `isTrustedLinkHref`, `untrustedLinkReason`. One source of truth. |
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
@@ -648,6 +648,19 @@ helper returns that reason instead of a boolean. `RichTextEditor.test.tsx`,
 `VisualEditOverlay.inline-text.test.tsx` and `textareaFormat.test.ts` pin the
 refusal and the no-save rule.
 
+The block editor's inline link editor is the third surface, and it had the
+least honest control: its button said "Add or edit link" but always opened
+blank, and its trash icon only closed the popover, so an inserted link could
+never be changed or removed from this editor. It now reads the anchor under the
+selection with `currentLinkHref`, prefills its href, updates that anchor in
+place, offers **Remove link** only when there is one, and links the URL as its
+own text when the caret is collapsed — the Ctrl/Cmd+K case that previously did
+nothing. The DOM half lives in `src/lib/rich-text-dom.ts`, shared with the
+composer: wrapping, updating and unwrapping an anchor are one Range-based
+implementation instead of `execCommand('createLink')`, whose result varies by
+browser and cannot edit in place. A link is committed with a `null` undo
+intent, so it is one step and cannot be lost in the typing debounce.
+
 The predicate rejects lookalike hosts
 (`evil-indivisiblefairoaks.org`), protocol-relative `//evil.com`, and
 non-http schemes. `mailto:`, `tel:` and `#anchor` are allowed.
@@ -766,7 +779,8 @@ handle used to be a decorative `<span>`.
 - `__tests__/BlockEditor.test.tsx` — one editable per block, the type menu, conversion keeps the words, `unsupported` stays read-only and serializable
 - `__tests__/BlockEditor.debounce.test.tsx` — **needs two blocks inside one window to fail**; keeps both edits, Enter's new paragraph survives, conversion carries just-typed words, one intent per burst, and the key is order-independent
 - `__tests__/ContentImageInput.probe.test.tsx` — a typed URL is measured and re-emitted atomically; no probe for our own uploads, a half-typed URL, or a repeat; a failed probe changes nothing
-- `__tests__/BlockEditor.reorder.test.tsx` — drag, keyboard reorder, link entry
+- `__tests__/BlockEditor.reorder.test.tsx` — drag, keyboard reorder, and link prefill/update/removal/Ctrl+K insertion
+- `src/lib/__tests__/rich-text-dom.test.ts` — prefill, wrap, in-place update, collapsed-caret insertion, multi-link removal, stale and foreign ranges, remembered selections
 - `__tests__/BlockEditor.slash-menu.test.tsx` — opens and focuses; Arrow/Home/End; Enter and Tab accept with no mouse event; Escape and backdrop close; query narrowing; `aria-activedescendant`; the viewport-covering backdrop stays out of the tab order
 - `__tests__/ContentEditor.autosave.test.tsx` — the autosave contract
 - `__tests__/ContentEditor.undo.test.tsx` — undo grouping, whole-document restore

@@ -263,3 +263,187 @@ describe('BlockEditor link insertion', () => {
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
   });
 });
+
+/**
+ * The link button said "Add or edit link" for as long as it could only add:
+ * it always opened blank, and its trash icon only closed the popover. These pin
+ * the three behaviours that make "edit" true — prefill, in-place update and
+ * removal — plus the collapsed-caret case Ctrl+K advertises.
+ */
+describe('BlockEditor link editing', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetBlockIds();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    window.getSelection()?.removeAllRanges();
+    vi.useRealTimers();
+  });
+
+  const render = (html: string, onChange = vi.fn()) => {
+    act(() => {
+      root.render(<BlockEditor blocks={parseHtml(html)} onChange={onChange} />);
+    });
+    return onChange;
+  };
+
+  const editable = () => container.querySelector('[contenteditable="true"]') as HTMLElement;
+
+  const linkButton = () =>
+    [...container.querySelectorAll('button')].find(
+      (b) => b.getAttribute('aria-label') === 'Add or edit link'
+    );
+
+  const openLinkEditor = () => {
+    act(() => {
+      linkButton()?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+  };
+
+  const input = () =>
+    container.querySelector('input[aria-label="Link URL"]') as HTMLInputElement | null;
+
+  const setNativeValue = (el: HTMLInputElement, value: string) => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  const apply = (value: string) => {
+    const field = input();
+    if (!field) throw new Error('the link editor is not open');
+    act(() => setNativeValue(field, value));
+    act(() => {
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
+    });
+  };
+
+  const select = (needle: string) => {
+    const walker = document.createTreeWalker(editable(), NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node) {
+      const index = node.textContent?.indexOf(needle) ?? -1;
+      if (index >= 0) {
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + needle.length);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        return;
+      }
+      node = walker.nextNode();
+    }
+    throw new Error(`No text ${needle}`);
+  };
+
+  it('prefills the link under the selection, so Edit link can actually edit', () => {
+    render('<p>Read <a href="/events">events</a> now</p>');
+    select('events');
+    openLinkEditor();
+
+    expect(input()?.value).toBe('/events');
+    expect(container.querySelector('button[aria-label="Remove link"]')).not.toBeNull();
+  });
+
+  it('updates the existing anchor in place, without nesting a second link', () => {
+    const onChange = render('<p>Read <a href="/events">events</a> now</p>');
+    select('events');
+    openLinkEditor();
+    apply('/news');
+
+    const last = onChange.mock.calls.at(-1)?.[0] as Block[];
+    expect(last[0]).toMatchObject({
+      type: 'paragraph',
+      html: 'Read <a href="/news">events</a> now',
+    });
+    expect(container.querySelectorAll('a')).toHaveLength(1);
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('/news');
+    expect(input()).toBeNull();
+  });
+
+  it('removes the link without losing its words', () => {
+    const onChange = render('<p>Read <a href="/events">events</a> now</p>');
+    select('events');
+    openLinkEditor();
+
+    act(() => {
+      (container.querySelector('button[aria-label="Remove link"]') as HTMLButtonElement).click();
+    });
+
+    const last = onChange.mock.calls.at(-1)?.[0] as Block[];
+    expect(last[0]).toMatchObject({ type: 'paragraph', html: 'Read events now' });
+    expect(container.querySelector('a')).toBeNull();
+    expect(input()).toBeNull();
+  });
+
+  it('inserts the URL as the link text when Ctrl+K has no selection', () => {
+    const onChange = render('<p>Read </p>');
+    const element = editable();
+    const caret = document.createRange();
+    caret.selectNodeContents(element);
+    caret.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(caret);
+
+    act(() => {
+      element.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'k',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    apply('/events');
+
+    const last = onChange.mock.calls.at(-1)?.[0] as Block[];
+    expect(last[0]).toMatchObject({
+      type: 'paragraph',
+      html: 'Read <a href="/events">/events</a>',
+    });
+  });
+
+  it('refuses an untrusted host without changing the document', () => {
+    const onChange = render('<p>Read <a href="/events">events</a> now</p>');
+    select('events');
+    openLinkEditor();
+    apply('https://example.com');
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toMatch(
+      /removed when the page/i
+    );
+    expect(input()?.value).toBe('https://example.com');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('/events');
+  });
+
+  it('cancels on Escape without changing the document', () => {
+    const onChange = render('<p>Read <a href="/events">events</a> now</p>');
+    select('events');
+    openLinkEditor();
+
+    act(() => {
+      input()?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+
+    expect(input()).toBeNull();
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('/events');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});

@@ -1,4 +1,23 @@
+import {
+  anchorAtRange,
+  elementFor,
+  focusRange,
+  rangeAtEnd,
+  selectionRangeInEditor,
+  unwrapElement,
+} from '@/lib/rich-text-dom';
 import type { InlineFormatCommand } from '../../InlineFormatToolbar';
+
+export {
+  currentLinkHref,
+  focusRange,
+  insertLinkAtSelection,
+  placeCaretAtEnd,
+  rangeAtEnd,
+  rememberSelection,
+  selectionRangeInEditor,
+  unlinkSelection,
+} from '@/lib/rich-text-dom';
 
 /**
  * The inline commands the visual content editor offers.
@@ -36,82 +55,6 @@ const TAG_FOR_COMMAND: Record<InlineTagCommand, string> = {
   strikethrough: 's',
   code: 'code',
 };
-
-/** The element a node lives in, for the selection helpers below. */
-function elementFor(node: Node): HTMLElement | null {
-  if (node.nodeType === Node.ELEMENT_NODE) return node as HTMLElement;
-  return node.parentElement;
-}
-
-/**
- * The last range the admin made in each editor.
- *
- * Tabbing from the text to the format strip moves DOM focus, and a browser may
- * drop the live selection at that point. Remembering the range on the gestures
- * that create one — mouse-up, key-up, input, blur — lets a keyboard activation
- * format the text the admin selected rather than the caret at the end.
- */
-const lastRanges = new WeakMap<HTMLElement, Range>();
-
-function rangeStillBelongsTo(editor: HTMLElement, range: Range): boolean {
-  return (
-    editor.contains(range.commonAncestorContainer) && range.commonAncestorContainer.isConnected
-  );
-}
-
-/** Record a range as this editor's selection for a later toolbar activation. */
-export function rememberSelection(editor: HTMLElement, range?: Range | null): void {
-  const selected = range ?? selectionRangeInEditor(editor);
-  if (!selected || !rangeStillBelongsTo(editor, selected)) return;
-  lastRanges.set(editor, selected.cloneRange());
-}
-
-/**
- * The current selection, but only when it belongs to this editor.
- *
- * A toolbar click uses `mousedown` with `preventDefault`, so the selection is
- * still the one the admin made when this runs. If focus has moved to the
- * toolbar, the last range the editor remembered is used instead. A selection
- * that starts in a different field is refused rather than silently moved into
- * this editor.
- */
-export function selectionRangeInEditor(editor: HTMLElement): Range | null {
-  const selection = window.getSelection();
-  if (selection && selection.rangeCount > 0) {
-    const range = selection.getRangeAt(0);
-    if (editor.contains(range.commonAncestorContainer)) {
-      lastRanges.set(editor, range.cloneRange());
-      return range;
-    }
-  }
-
-  const remembered = lastRanges.get(editor);
-  if (remembered && rangeStillBelongsTo(editor, remembered)) return remembered.cloneRange();
-  return null;
-}
-
-/** A collapsed range at the end of the editor's content. */
-export function rangeAtEnd(editor: HTMLElement): Range {
-  const range = document.createRange();
-  range.selectNodeContents(editor);
-  range.collapse(false);
-  return range;
-}
-
-/** Focus the editor and put the selection back where the command left it. */
-export function focusRange(editor: HTMLElement, range: Range): void {
-  editor.focus({ preventScroll: true });
-  const selection = window.getSelection();
-  if (!selection) return;
-  selection.removeAllRanges();
-  selection.addRange(range);
-  lastRanges.set(editor, range.cloneRange());
-}
-
-/** Place the caret at the end, for a newly added list item or escaped link. */
-export function placeCaretAtEnd(editor: HTMLElement): void {
-  focusRange(editor, rangeAtEnd(editor));
-}
 
 /** Every text node touched by the range, in document order. */
 function textNodesInRange(editor: HTMLElement, range: Range): Text[] {
@@ -154,7 +97,7 @@ function tagsCarryingRange(editor: HTMLElement, range: Range, tagName: string): 
 /** The links that carry every selected character, or the caret's link. */
 function anchorsCarryingRange(editor: HTMLElement, range: Range): HTMLAnchorElement[] {
   if (range.collapsed) {
-    const anchor = closestAnchor(editor, range);
+    const anchor = anchorAtRange(editor, range);
     return anchor ? [anchor] : [];
   }
 
@@ -165,90 +108,6 @@ function anchorsCarryingRange(editor: HTMLElement, range: Range): HTMLAnchorElem
     if (!anchors.includes(anchor)) anchors.push(anchor);
   }
   return anchors;
-}
-
-/** Every link the range touches, for removing a link from part of a run. */
-function anchorsIntersectingRange(editor: HTMLElement, range: Range): HTMLAnchorElement[] {
-  if (range.collapsed) {
-    const anchor = closestAnchor(editor, range);
-    return anchor ? [anchor] : [];
-  }
-  return [...editor.querySelectorAll<HTMLAnchorElement>('a')].filter((anchor) =>
-    range.intersectsNode(anchor)
-  );
-}
-
-/** Move a tag's children into its parent and return a range over them. */
-function unwrapTag(tag: HTMLElement): Range | null {
-  const parent = tag.parentNode;
-  if (!parent) return null;
-  const first = tag.firstChild;
-  const last = tag.lastChild;
-  while (tag.firstChild) parent.insertBefore(tag.firstChild, tag);
-  parent.removeChild(tag);
-  if (!first || !last) return null;
-  const range = document.createRange();
-  range.setStartBefore(first);
-  range.setEndAfter(last);
-  return range;
-}
-
-/**
- * Apply one inline tag command to the editor's selection.
- *
- * `execCommand` is deliberately not used here. It is inconsistent across
- * browsers, unavailable in jsdom, and its output depends on the browser's
- * editing engine rather than the block model. A Range gives us the same
- * `strong` / `em` / `u` / `s` / `code` vocabulary the sanitizer allows, and the
- * resulting HTML is the value the block draft receives.
- */
-export function applyInlineFormat(editor: HTMLElement, command: InlineTagCommand): void {
-  const tagName = TAG_FOR_COMMAND[command];
-  const range = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
-
-  const active = tagsCarryingRange(editor, range, tagName);
-  if (active.length > 0) {
-    // The strip says this run is already formatted, so the command turns the
-    // format off. A caret inside the run is the same case — unwrapping is what
-    // stops a second tag being nested inside the first.
-    let restored: Range | null = null;
-    for (const tag of active) {
-      if (!tag.isConnected) continue;
-      const next = unwrapTag(tag);
-      if (next) restored = next;
-    }
-    focusRange(editor, restored ?? rangeAtEnd(editor));
-    return;
-  }
-
-  const tag = document.createElement(tagName);
-  if (range.collapsed) {
-    range.insertNode(tag);
-    const caret = document.createRange();
-    caret.setStart(tag, 0);
-    caret.collapse(true);
-    focusRange(editor, caret);
-    return;
-  }
-
-  tag.appendChild(range.extractContents());
-  range.insertNode(tag);
-  const selected = document.createRange();
-  selected.selectNodeContents(tag);
-  focusRange(editor, selected);
-}
-
-/** The link containing the range's start, when it belongs to this editor. */
-function closestAnchor(editor: HTMLElement, range: Range): HTMLAnchorElement | null {
-  const element = elementFor(range.startContainer);
-  const anchor = element?.closest('a') as HTMLAnchorElement | null;
-  if (anchor && editor.contains(anchor)) return anchor;
-  return null;
-}
-
-/** The href of the link under the selection, for prefilling the link dialog. */
-export function currentLinkHref(editor: HTMLElement, range: Range): string {
-  return closestAnchor(editor, range)?.getAttribute('href') ?? '';
 }
 
 /**
@@ -272,64 +131,48 @@ export function readSelectionFormat(editor: HTMLElement): SelectionFormat {
 }
 
 /**
- * Remove every link the selection touches while keeping its text and children.
+ * Apply one inline tag command to the editor's selection.
  *
- * Unwrapping, not deleting, is the point: a link is inline formatting like
- * bold, so the block's copy has to survive with only the anchor stripped. The
- * rest of the block HTML — bold, italic, surrounding text — is untouched.
+ * `execCommand` is deliberately not used here. It is inconsistent across
+ * browsers, unavailable in jsdom, and its output depends on the browser's
+ * editing engine rather than the block model. A Range gives us the same
+ * `strong` / `em` / `u` / `s` / `code` vocabulary the sanitizer allows, and the
+ * resulting HTML is the value the block draft receives.
  */
-export function unlinkSelection(editor: HTMLElement): boolean {
+export function applyInlineFormat(editor: HTMLElement, command: InlineTagCommand): void {
+  const tagName = TAG_FOR_COMMAND[command];
   const range = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
-  const anchors = anchorsIntersectingRange(editor, range);
-  if (anchors.length === 0) return false;
 
-  let restored: Range | null = null;
-  for (const anchor of anchors) {
-    if (!anchor.isConnected) continue;
-    const next = unwrapTag(anchor);
-    if (next) restored = next;
-  }
-  focusRange(editor, restored ?? rangeAtEnd(editor));
-  return true;
-}
-
-/** Focus immediately after an inserted or updated anchor. */
-function focusAfter(editor: HTMLElement, node: Node): void {
-  const range = document.createRange();
-  range.setStartAfter(node);
-  range.collapse(true);
-  focusRange(editor, range);
-}
-
-/**
- * Insert or update a link over the captured selection.
- *
- * The range is captured before the dialog opens, because focusing the URL
- * input destroys the live selection. If there was no selection, the href is
- * also the link text — the useful default for a pasted URL.
- */
-export function insertLinkAtSelection(
-  editor: HTMLElement,
-  href: string,
-  capturedRange: Range | null
-): void {
-  const range = capturedRange ?? selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
-  const existing = closestAnchor(editor, range);
-  if (existing) {
-    existing.setAttribute('href', href);
-    focusAfter(editor, existing);
+  const active = tagsCarryingRange(editor, range, tagName);
+  if (active.length > 0) {
+    // The strip says this run is already formatted, so the command turns the
+    // format off. A caret inside the run is the same case — unwrapping is what
+    // stops a second tag being nested inside the first.
+    let restored: Range | null = null;
+    for (const tag of active) {
+      if (!tag.isConnected) continue;
+      const next = unwrapElement(tag);
+      if (next) restored = next;
+    }
+    focusRange(editor, restored ?? rangeAtEnd(editor));
     return;
   }
 
-  const anchor = document.createElement('a');
-  anchor.setAttribute('href', href);
+  const tag = document.createElement(tagName);
   if (range.collapsed) {
-    anchor.textContent = href;
-  } else {
-    anchor.appendChild(range.extractContents());
+    range.insertNode(tag);
+    const caret = document.createRange();
+    caret.setStart(tag, 0);
+    caret.collapse(true);
+    focusRange(editor, caret);
+    return;
   }
-  range.insertNode(anchor);
-  focusAfter(editor, anchor);
+
+  tag.appendChild(range.extractContents());
+  range.insertNode(tag);
+  const selected = document.createRange();
+  selected.selectNodeContents(tag);
+  focusRange(editor, selected);
 }
 
 /** Insert plain text, turning newlines into `<br>` rather than block markup. */

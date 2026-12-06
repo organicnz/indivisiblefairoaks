@@ -147,6 +147,10 @@ export default defineConfig({
         'src/lib/content.ts',
         'src/lib/image-size.ts',
         'src/lib/trusted-links.ts',
+        // The shared contenteditable selection/link layer. Both rich editors
+        // call it, so wrap/update/unwrap behaviour is measured once rather than
+        // per component.
+        'src/lib/rich-text-dom.ts',
         'src/lib/own-media.ts',
         'src/lib/utils.ts',
         // Shared news and newsletter text processing. Ranking is split across
