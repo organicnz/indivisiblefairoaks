@@ -1,5 +1,6 @@
 import type { IceSourceReport } from './ice-crawl-types';
-import { contactSafeSourceReport } from './ice-source-report-publication';
+import type { SourceReportBody } from './ice-source-report-display';
+import { publicSourceReport } from './ice-source-report-publication';
 import type { IceSourceReportFilters } from './ice-source-report-search';
 
 export type IceSourceReportExportMeta = {
@@ -20,10 +21,23 @@ function optionalXml(tag: string, value: string | null | undefined) {
   return value == null ? `    <${tag} />` : `    <${tag}>${escapeXml(value)}</${tag}>`;
 }
 
+function descriptionXml(description: SourceReportBody | null): string[] {
+  if (!description) return ['    <description />'];
+  return [
+    '    <description>',
+    `      <kind>${escapeXml(description.kind)}</kind>`,
+    `      <label>${escapeXml(description.label)}</label>`,
+    `      <note>${escapeXml(description.note)}</note>`,
+    `      <text>${escapeXml(description.text)}</text>`,
+    '    </description>',
+  ];
+}
+
 /**
- * Export the same public projection shown in the archive. Source attribution,
- * publication time, and retrieval time are always retained; no private crawl
- * pages, raw HTML, or credentials enter the document.
+ * Export the same public projection shown in the archive, including the
+ * backend description. Source attribution, publication time, and retrieval
+ * time are always retained; no private crawl pages, raw HTML, or credentials
+ * enter the document.
  */
 export function serializeIceSourceReportsXml(
   reports: readonly IceSourceReport[],
@@ -48,7 +62,7 @@ export function serializeIceSourceReportsXml(
     lines.push(`  <filter name="city">${escapeXml(meta.filters.city)}</filter>`);
   }
 
-  for (const report of reports.map(contactSafeSourceReport)) {
+  for (const report of reports.map(publicSourceReport)) {
     lines.push('  <report>');
     lines.push(`    <id>${escapeXml(report.id)}</id>`);
     lines.push(`    <source_name>${escapeXml(report.source_name)}</source_name>`);
@@ -67,6 +81,7 @@ export function serializeIceSourceReportsXml(
     lines.push(`    <kind>${escapeXml(report.kind)}</kind>`);
     lines.push(`    <extraction_method>${escapeXml(report.extraction_method)}</extraction_method>`);
     lines.push(`    <published_at>${escapeXml(report.published_at)}</published_at>`);
+    lines.push(...descriptionXml(report.description));
     lines.push('  </report>');
   }
 

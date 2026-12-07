@@ -43,6 +43,29 @@ beforeEach(() => {
           refined_text: 'Digest 916-555-1212',
           refined_at: null,
         },
+        {
+          id: 'route-digest-row',
+          source_name: 'Stop ICE Alerts Network',
+          source_url: 'https://www.stopice.net/?alert=1',
+          source_title: null,
+          source_published_at: null,
+          source_retrieved_at: PAST,
+          title: 'Source report',
+          text_content:
+            'ICE Los Angeles arrested 12 people during an operation on Tuesday after a months-long investigation, the agency said.',
+          city: 'Los Angeles',
+          state_code: 'CA',
+          kind: 'enforcement',
+          extraction_method: 'feed',
+          dedupe_key: 'route-digest-row',
+          published_at: PAST,
+          publication_status: 'published',
+          provenance: 'crawl',
+          rights_status: 'confirmed',
+          refined_text:
+            'Federal immigration agents detained 12 people in Los Angeles on Tuesday during an operation, officials said. Investigators described the operation as the result of a six-month inquiry. No one was injured in the arrests, the agency said.',
+          refined_at: null,
+        },
       ],
     },
   }) as unknown as IceCrawlStore;
@@ -86,5 +109,22 @@ describe('GET /api/ice-source-reports', () => {
     expect(body.reports[0]?.description?.text).toContain('[phone number withheld]');
     expect(body.reports[0]?.description?.text).toContain('[email withheld]');
     expect(JSON.stringify(body.reports[0]?.description)).not.toContain('tipline@example.org');
+  });
+
+  it('serves a stored digest as the description', async () => {
+    const response = await GET(new Request('http://localhost/api/ice-source-reports?per_page=2'));
+    expect(response.status).toBe(200);
+
+    const body = (await response.json()) as {
+      reports: Array<{
+        id: string;
+        description: { kind: 'digest' | 'source'; label: string; text: string } | null;
+      }>;
+    };
+    const digest = body.reports.find((report) => report.id === 'route-digest-row');
+
+    expect(digest?.description?.kind).toBe('digest');
+    expect(digest?.description?.label).toBe('AI digest');
+    expect(digest?.description?.text).toContain('Federal immigration agents detained 12 people');
   });
 });

@@ -85,6 +85,35 @@ describe('source report XML export', () => {
     expect(xml).toContain('https://example.org/story');
   });
 
+  it('carries the backend description for the reading panel', () => {
+    const xml = serializeIceSourceReportsXml(
+      [
+        {
+          ...REPORT,
+          source_url: 'https://www.stopice.net/?alert=1',
+          text_content: 'ICE agents were seen near the courthouse.',
+        },
+      ],
+      {
+        generatedAt: '2026-11-16T20:00:00.000Z',
+        filters: { query: '', kind: 'all', stateCode: '', city: '' },
+      }
+    );
+
+    expect(xml).toContain('<description>');
+    expect(xml).toContain('<label>Source summary</label>');
+    expect(xml).toContain('<text>ICE agents were seen near the courthouse.</text>');
+  });
+
+  it('emits an empty description when no safe body can be published', () => {
+    const xml = serializeIceSourceReportsXml([REPORT], {
+      generatedAt: '2026-11-16T20:00:00.000Z',
+      filters: { query: '', kind: 'all', stateCode: '', city: '' },
+    });
+
+    expect(xml).toContain('<description />');
+  });
+
   it('emits empty optional elements instead of dropping fields', () => {
     const xml = serializeIceSourceReportsXml([{ ...REPORT, source_title: null, city: null }], {
       generatedAt: '2026-11-16T20:00:00.000Z',
