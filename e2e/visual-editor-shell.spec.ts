@@ -1,37 +1,28 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-
-const ADMIN_EMAIL = Bun.env.E2E_ADMIN_EMAIL;
-const ADMIN_PASSWORD = Bun.env.E2E_ADMIN_PASSWORD;
+import { ADMIN_EMAIL, ADMIN_PASSWORD, signInWithPassword } from './helpers/admin-auth';
 
 /**
  * Browser coverage for the visual editor shell's keyboard model.
  *
- * The seeded account is a real session but is not granted admin on the shared
- * project, and granting it is a database change this suite must not make. The
- * shell consults two admin responses before it will edit, so both are mocked
- * in the browser: the edit-context probe, and the saved-document read that
- * `documentReadRefusal()` gates inline editing on. The read answers with an
- * empty document, which is enough to open the canvas. This test exercises
- * native key delivery, focus movement, and the tab/panel wiring; it does not
- * replace the server-side authorization tests.
+ * The seeded account is a real MFA-enrolled admin, but the shell's two admin
+ * responses are still mocked in the browser: the edit-context probe, and the
+ * saved-document read that `documentReadRefusal()` gates inline editing on.
+ * That keeps this test about native key delivery, focus movement, and the
+ * tab/panel wiring instead of the shared project's current content rows. The
+ * read answers with an empty document, which is enough to open the canvas. It
+ * does not replace the server-side authorization tests.
  */
 test.describe('visual editor shell', () => {
   test.beforeEach(() => {
-    test.skip(
-      !ADMIN_EMAIL || !ADMIN_PASSWORD,
-      'set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD to run'
-    );
+    test.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, 'set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD to run');
   });
 
   test('editor-view tabs are keyboard operable and wired to their panels', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto('/login?next=/');
-    await page.locator('#auth-tab-password').click();
-    await page.locator('#login-email').fill(ADMIN_EMAIL as string);
-    await page.locator('#login-password').fill(ADMIN_PASSWORD as string);
-    await page.getByRole('button', { name: /^authenticate$/i }).click();
-    await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 20_000 });
+    // `/` is not an MFA-gated destination, so this sign-in stops at AAL1; that
+    // is the shell's real starting point, not a weakened admin session.
+    await signInWithPassword(page, '/');
 
     await page.route('**/api/admin/edit-context**', (route) =>
       route.fulfill({
@@ -139,9 +130,7 @@ test.describe('visual editor shell', () => {
       name: 'Direct in-place text editor controls',
     });
     await expect(inlineGroup).toBeVisible();
-    await expect(
-      inlineGroup.getByRole('toolbar', { name: 'Text formatting' })
-    ).toBeVisible();
+    await expect(inlineGroup.getByRole('toolbar', { name: 'Text formatting' })).toBeVisible();
 
     await page.keyboard.press('Escape');
     await expect(inlineGroup).toHaveCount(0);
@@ -154,9 +143,7 @@ test.describe('visual editor shell', () => {
     const serious = results.violations.filter((violation) =>
       ['serious', 'critical'].includes(violation.impact ?? '')
     );
-    expect(
-      serious.map((violation) => violation.id + ': ' + violation.help)
-    ).toEqual([]);
+    expect(serious.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
   });
 });
 

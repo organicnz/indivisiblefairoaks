@@ -1,22 +1,25 @@
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
 
 /**
  * Authenticated admin coverage. Seeded once per run through the site's own
- * password sign-in, then every admin surface asserts on the rendered page
- * instead of the login redirect.
+ * password sign-in and TOTP challenge, then every admin surface asserts on the
+ * rendered page instead of the login redirect.
  *
  * Requires E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD for an admin with a verified
- * TOTP factor on the target Supabase project. Without them, or with a legacy
- * non-MFA seed that the admin gate now redirects to enrollment, the whole suite
- * skips — admin browser coverage stays opt-in, and nothing in the gate silently
- * weakens.
+ * TOTP factor on the target Supabase project, plus E2E_ADMIN_TOTP_SECRET so the
+ * setup project can answer the challenge. Without them, or with a seed that the
+ * admin gate redirects to enrollment, the whole suite skips — admin browser
+ * coverage stays opt-in, and nothing in the gate silently weakens.
  */
 const ADMIN_EMAIL = Bun.env.E2E_ADMIN_EMAIL;
 const ADMIN_PASSWORD = Bun.env.E2E_ADMIN_PASSWORD;
 const STORAGE_STATE = path.join(import.meta.dirname, '.auth', 'admin.json');
+
+/** The editable inside the nth paragraph block on a content editor page. */
+const CONTENT_EDITABLE = 'li[data-block-type="paragraph"] [contenteditable="true"]';
 /**
  * Opt-in for the one test that writes data.
  *
@@ -30,6 +33,89 @@ const STORAGE_STATE = path.join(import.meta.dirname, '.auth', 'admin.json');
  */
 const ALLOW_DB_WRITES = Bun.env.E2E_ALLOW_DB_WRITES === '1';
 
+/** Select the first occurrence of `needle` in a paragraph block's editable. */
+async function selectBlockText(page: Page, blockIndex: number, needle: string): Promise<void> {
+  await page
+    .locator(CONTENT_EDITABLE)
+    .nth(blockIndex)
+    .evaluate((element, text) => {
+      const host = element as HTMLElement;
+      host.focus();
+      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const index = node.textContent?.indexOf(text) ?? -1;
+        if (index < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + text.length);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        return;
+      }
+      throw new Error(`No text ${text}`);
+    }, needle);
+}
+
+/** Select from the start of one text node through the end of another. */
+async function selectAcrossBlockText(
+  page: Page,
+  blockIndex: number,
+  startNeedle: string,
+  endNeedle: string
+): Promise<void> {
+  await page
+    .locator(CONTENT_EDITABLE)
+    .nth(blockIndex)
+    .evaluate(
+      (element, needles) => {
+        const host = element as HTMLElement;
+        host.focus();
+        const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+        const nodes: Text[] = [];
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.nodeType === Node.TEXT_NODE) nodes.push(node as Text);
+        }
+        const start = nodes.find((node) => node.data.includes(needles.start));
+        const end = nodes.find((node) => node.data.includes(needles.end));
+        if (!start || !end) {
+          throw new Error(`No text range ${needles.start}..${needles.end}`);
+        }
+        const range = document.createRange();
+        range.setStart(start, start.data.indexOf(needles.start));
+        range.setEnd(end, end.data.indexOf(needles.end) + needles.end.length);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      },
+      { start: startNeedle, end: endNeedle }
+    );
+}
+
+/** A selection that starts in the first paragraph and ends in the second. */
+async function selectAcrossBlocks(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const editors = [
+      ...document.querySelectorAll<HTMLElement>(
+        'li[data-block-type="paragraph"] [contenteditable="true"]'
+      ),
+    ];
+    const [first, second] = editors;
+    if (!first || !second) throw new Error('two paragraph blocks are required');
+    const start = first.firstChild;
+    const end = second.firstChild;
+    if (!(start instanceof Text) || !(end instanceof Text)) {
+      throw new Error('plain text blocks are required');
+    }
+    const range = document.createRange();
+    range.setStart(start, 0);
+    range.setEnd(end, end.data.length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  });
+}
+
 test.describe('admin surfaces with a seeded session', () => {
   test.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, 'set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD to run');
 
@@ -39,9 +125,8 @@ test.describe('admin surfaces with a seeded session', () => {
   // file before the setup project finishes.
   test.beforeEach(async () => {
     test.skip(
-      (await Bun.file(GRANT_MARKER).exists()) ||
-        (await Bun.file(MFA_ENROLLMENT_MARKER).exists()),
-      'seeded e2e-admin is missing the profiles grant or a verified TOTP factor — see the setup project output'
+      (await Bun.file(GRANT_MARKER).exists()) || (await Bun.file(MFA_ENROLLMENT_MARKER).exists()),
+      'seeded e2e-admin is missing the profiles grant, a verified TOTP factor or its secret — see the setup project output'
     );
   });
 
@@ -159,6 +244,145 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(page.locator('body')).not.toContainText('Sign in');
   });
 
+  test('a link can be added, edited, removed and inserted at a collapsed caret', async ({
+    page,
+  }) => {
+    await page.goto('/admin/content/new');
+    const blocks = page
+      .getByRole('list', { name: 'Page content blocks' })
+      .locator('li[data-block-type="paragraph"]');
+    const first = blocks.first();
+    const editable = first.locator('[contenteditable="true"]');
+    await expect(editable).toBeVisible({ timeout: 20_000 });
+
+    await editable.click();
+    await page.keyboard.type('Read about voting');
+    // Let BlockEditor's input debounce fold the typed HTML into the model
+    // before the link operation writes the same block.
+    await page.waitForTimeout(250);
+
+    await selectBlockText(page, 0, 'voting');
+    await first.getByRole('button', { name: 'Add or edit link' }).click();
+    const input = first.locator('input[aria-label="Link URL"]');
+    await expect(input).toBeVisible();
+    await input.fill('/events');
+    await first.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(first.locator('a[href="/events"]')).toHaveText('voting');
+    await expect(input).toHaveCount(0);
+
+    // Re-opening the editor over the anchor must prefill its href and update
+    // that anchor, not nest a second one.
+    await selectBlockText(page, 0, 'voting');
+    await first.getByRole('button', { name: 'Add or edit link' }).click();
+    await expect(input).toHaveValue('/events');
+    await input.fill('/news');
+    await first.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(first.locator('a')).toHaveCount(1);
+    await expect(first.locator('a')).toHaveAttribute('href', '/news');
+
+    await selectBlockText(page, 0, 'voting');
+    await first.getByRole('button', { name: 'Add or edit link' }).click();
+    await first.getByRole('button', { name: 'Remove link' }).click();
+    await expect(first.locator('a')).toHaveCount(0);
+    await expect(first).toContainText('Read about voting');
+
+    // Ctrl+K with no selection inserts the URL as the link's text.
+    await editable.click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Control+K');
+    await expect(input).toBeVisible();
+    await input.fill('/calendar');
+    await first.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(first.locator('a[href="/calendar"]')).toHaveText('/calendar');
+  });
+
+  test('an in-page target and a cross-block selection are refused with a visible reason', async ({
+    page,
+  }) => {
+    await page.goto('/admin/content/new');
+    const blockList = page.getByRole('list', { name: 'Page content blocks' });
+    const blocks = blockList.locator('li[data-block-type="paragraph"]');
+    const first = blocks.first();
+    const editable = first.locator('[contenteditable="true"]');
+    await expect(editable).toBeVisible({ timeout: 20_000 });
+
+    await editable.click();
+    await page.keyboard.type('Read events now');
+    await page.waitForTimeout(250);
+
+    // A named anchor can arrive in authored HTML; this is the same HTML a paste
+    // would produce. The editor's own input handler folds it into the block
+    // model, so the refusal is the component's, not a test-only branch.
+    await editable.evaluate((element) => {
+      element.innerHTML = 'Read <a href="/a" id="section">events</a> now';
+      element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+    });
+    await page.waitForTimeout(250);
+
+    await selectAcrossBlockText(page, 0, 'Read ', 'events');
+    await first.getByRole('button', { name: 'Add or edit link' }).click();
+    const input = first.locator('input[aria-label="Link URL"]');
+    await expect(input).toBeVisible();
+    await input.fill('/new');
+    await first.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(first.getByRole('alert')).toContainText(/in-page anchor/i);
+    await expect(first.locator('a')).toHaveAttribute('href', '/a');
+    await expect(input).toBeVisible();
+
+    // Focus is on Apply after the refusal, so Escape would land there rather
+    // than on the link field. Close the popover the way the pointer would.
+    await first.getByRole('button', { name: 'Close link editor' }).click();
+    await expect(input).toHaveCount(0);
+
+    // Two real blocks: Enter in the first creates the second, the same path an
+    // author uses. Then a range that crosses the block boundary is refused by
+    // the block that owns the link button, not silently appended there.
+    await editable.click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Beta');
+    await page.waitForTimeout(250);
+    await expect(blocks).toHaveCount(2);
+
+    await selectAcrossBlocks(page);
+    // The range really must start and end in different blocks; otherwise the
+    // refusal assertion below could pass for an unrelated selection.
+    const crossesBlocks = await page.evaluate(() => {
+      const range = window.getSelection()?.getRangeAt(0);
+      const editors = [
+        ...document.querySelectorAll<HTMLElement>(
+          'li[data-block-type="paragraph"] [contenteditable="true"]'
+        ),
+      ];
+      return Boolean(
+        range &&
+          editors[0]?.contains(range.startContainer) &&
+          editors[1]?.contains(range.endContainer)
+      );
+    });
+    expect(crossesBlocks).toBe(true);
+    const second = blocks.nth(1);
+    // Rebuilding the range programmatically leaves focus outside both blocks,
+    // so deliver the Ctrl+K keydown to the block that owns it. Focusing the
+    // editable first would collapse the cross-block range.
+    await second.locator('[contenteditable="true"]').dispatchEvent('keydown', {
+      key: 'k',
+      code: 'KeyK',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await expect(second.getByRole('status')).toContainText(
+      'Place the cursor in this block to add a link.'
+    );
+    await expect(second.locator('input[aria-label="Link URL"]')).toHaveCount(0);
+    await expect(blockList.locator('a')).toHaveCount(1);
+
+    // The notice is a live status, and focusing the block clears it.
+    await second.locator('[contenteditable="true"]').click();
+    await expect(second.getByRole('status')).toHaveText('');
+  });
+
   test('admin CRM page has no serious axe violations', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/admin/crm', { waitUntil: 'load' });
@@ -166,10 +390,21 @@ test.describe('admin surfaces with a seeded session', () => {
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       .analyze();
-    const serious = results.violations.filter((v) =>
-      ['serious', 'critical'].includes(v.impact ?? '')
-    );
-    expect(serious.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+    const serious = results.violations
+      .filter((v) => ['serious', 'critical'].includes(v.impact ?? ''))
+      .map((v) => ({
+        id: v.id,
+        help: v.help,
+        nodes: v.nodes.map((node) => ({
+          target: node.target,
+          html: node.html,
+          failureSummary: node.failureSummary,
+        })),
+      }));
+    // Zero is the assertion. The node detail is here so a finding names the
+    // element and the measured foreground/background, rather than only the
+    // axe rule that caught it.
+    expect(serious).toEqual([]);
   });
 });
 

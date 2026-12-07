@@ -296,9 +296,14 @@ the same suite, whose shard was cancelled at 22 minutes on `pool-ghrunner-2`,
 finished its longest job in 3m09s. The 16 skips are the four `auth.setup.ts`
 runs plus the credential-gated cases: the six seeded tests in
 `admin-authenticated.spec.ts`, five in `mfa-challenge.spec.ts`, and the seeded
-case in `visual-editor-shell.spec.ts`. This repository has no `E2E_ADMIN_*` or
-`E2E_MFA_*` secrets, so they skip by design rather than weakening an
-assertion — and the skips are not evidence that those surfaces pass.
+case in `visual-editor-shell.spec.ts`. At the time of that run the repository
+had no E2E admin secrets, so they skipped by design rather than weakening an
+assertion — and the skips were not evidence that those surfaces pass.
+
+**Status 2026-12-07:** the three `E2E_ADMIN_*` secrets now exist and the one
+MFA-enrolled admin fixture drives those 12 tests. The admin create/edit/delete
+test remains skipped because it writes a real CRM row and requires
+`E2E_ALLOW_DB_WRITES=1`; see [`ci-secrets.md`](./ci-secrets.md).
 
 From the build's start to the aggregate job's completion — the window used for
 every phase figure here — the phase took 20m43s of wall clock for 10m31s of job
@@ -1205,7 +1210,7 @@ queue long.
 | types | `bun --bun tsrs --noEmit` |
 | e2e build (pre-push) | `NEXT_E2E_BUILD=true bun run build` — the production build is `bun run build` without the flag |
 | peer deps | `bun scripts/check-peer-deps.mjs --all` |
-| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 146 specs (145 + no running tests) |
+| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 148 specs |
 
 A merge is only as trustworthy as the last full local run, so run all of them
 before merging anything that CI would otherwise have gated.

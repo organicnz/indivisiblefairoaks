@@ -77,6 +77,26 @@ Two things about that worth keeping:
 | `RUNNERS_TOKEN` | Fine-grained PAT | `runner-health.yml` (optional — falls back to `GITHUB_TOKEN`) |
 | `SENTRY_AUTH_TOKEN` | Sentry user token (`sntryu_`) | `ci.yml` build job — source-map upload only; never inlined, never read by runtime code. `next.config.ts` passes `undefined` for e2e builds so undeployed bundles never upload. Vercel builds read their own copy from Vercel env. |
 
+### Optional E2E admin fixture
+
+The authenticated Playwright specs skip when these are absent; they are kept as
+secrets because the password and TOTP seed are credentials for a test admin.
+
+| Name | Used by |
+|---|---|
+| `E2E_ADMIN_EMAIL` | `ci.yml` E2E jobs — MFA-enrolled admin on the test project |
+| `E2E_ADMIN_PASSWORD` | `ci.yml` E2E jobs — password for that admin |
+| `E2E_ADMIN_TOTP_SECRET` | `ci.yml` E2E jobs — base32 seed of its verified TOTP factor |
+
+`bun scripts/seed-e2e-users.mjs` creates or rotates the fixture and writes the
+values to the git-ignored `.env.local`; it prints the names, never the values.
+`e2e/helpers/admin-auth.ts` reads the TOTP seed only when `NEXT_E2E_BUILD=true`
+or `CI=true`, and application code never imports it. Re-enrolling the factor
+invalidates the secret, so rotate the GitHub secret in the same step.
+
+The one remaining skip in the admin suite is the CRM create/edit/delete test,
+which writes a real row and requires `E2E_ALLOW_DB_WRITES=1`.
+
 `SUPABASE_READ_ONLY_ACCESS_TOKEN` is for the read-only Management API checks
 only. The generated-types endpoint and the database-query endpoint both accept
 **Database Read** (queries run read-only), so a project-scoped PAT with that

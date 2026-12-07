@@ -1,8 +1,10 @@
 # Staging editor save test
 
-> Status: **blocked on environment**. The test harness exists, but this machine
-> has no isolated staging Supabase project, no admin credential, and no Docker
-> for a local stack. Do not work around it by granting admin on production.
+> Status: **the read-only admin suite now runs; the save test remains blocked on
+> environment.** One seeded MFA-enrolled admin drives the read-only browser
+> suites against the shared project. This save test still needs an isolated
+> staging Supabase project, which this machine does not have, and there is no
+> Docker for a local stack. Do not work around it by writing to production.
 
 ## Why the current "staging" host is not enough
 
@@ -15,10 +17,10 @@ suites are read-only and opt-in.
 
 | Piece | What it does | What it still needs |
 |---|---|---|
-| `e2e/auth.setup.ts` | Signs in through the real form and writes `e2e/.auth/admin.json`. | `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` for a non-MFA admin. |
+| `e2e/auth.setup.ts` | Signs in through the real form, answers the TOTP challenge, and writes `e2e/.auth/admin.json`. | `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` / `E2E_ADMIN_TOTP_SECRET` for an MFA-enrolled admin. |
 | `e2e/admin-authenticated.spec.ts` | Reads `/admin/crm`, `/admin/content`, broadcasts, a11y. | The same session; skips without it. |
 | `e2e/admin-content.spec.ts` | Proves logged-out users never see CMS rows. | Nothing — this half runs today. |
-| `scripts/seed-e2e-users.mjs` | Find-or-creates the two e2e auth users, rotates passwords, writes `.env.local`. | It **cannot** grant `is_admin`; the trigger blocks it (see below). |
+| `scripts/seed-e2e-users.mjs` | Find-or-creates the MFA-enrolled e2e admin, rotates its password and TOTP factor, writes `.env.local`. | It **cannot** grant `is_admin`; the trigger blocks it (see below). |
 | `e2e/.auth/no-admin-grant` | Marker written when sign-in works but the grant is missing. | Removed by a successful setup run. |
 
 ## The admin grant is deliberately not API-settable
@@ -63,7 +65,7 @@ an app action, or a script that can point at production.
    SUPABASE_SECRET_KEY=<staging secret key>
    NEXT_PUBLIC_SENTRY_DSN=
    ```
-5. Seed the auth users (this writes `E2E_ADMIN_*` into the same `.env.local`):
+5. Seed the MFA-enrolled admin (this writes `E2E_ADMIN_*` including the TOTP secret into the same `.env.local`):
    ```bash
    bun scripts/seed-e2e-users.mjs
    ```
@@ -121,10 +123,14 @@ refusal is visible, and no request failed in the browser console.
 
 - `docker` is absent, so `supabase start` cannot run.
 - `.env.local` contains only the production project; there is no staging ref.
-- No `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` exists, and `e2e/.auth/no-admin-grant`
-  records the missing grant.
-- Granting admin to the existing production e2e user is a production data
-  change and has not been done.
+- There is no isolated staging project, so there is nowhere safe to save test
+  content; the seeded e2e admin is on the shared project and the read-only suite
+  must not write there.
+- A missing profiles grant still writes `e2e/.auth/no-admin-grant` and skips the
+  read-only admin suite; the local seed has the grant, the staging project does
+  not exist yet.
+- Granting admin to an existing production e2e user is a production data change
+  and must not be the unblock.
 
 To unblock: create the staging project and put its keys in a staging checkout
 (not in this one), then run the steps above. No credential needs to be pasted

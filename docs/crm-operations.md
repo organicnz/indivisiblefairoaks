@@ -519,19 +519,19 @@ never a literal — and broadcast-adjacent callers pass the origin explicitly.
 
 `e2e/admin-authenticated.spec.ts` drives the CRM and the content editor through a
 real sign-in, seeded once per run and stored as a Playwright `storageState`. It
-requires `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` for a **non-MFA-enrolled** admin
-on the target Supabase project, and `test.skip`s without them.
-
-That admin must not be MFA-enrolled: an AAL2 requirement would redirect the suite
-away from every admin route it means to drive.
+requires `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` for an **MFA-enrolled** admin on
+the target Supabase project, plus `E2E_ADMIN_TOTP_SECRET`. The setup project
+answers the admin gate's TOTP challenge; the tests then reuse the AAL2 session.
+The same fixture drives `e2e/mfa-challenge.spec.ts` — see
+[`mfa.md`](./mfa.md). Without the three values the suites `test.skip`.
 
 **The create/edit/delete test also needs `E2E_ALLOW_DB_WRITES=1`.** Staging and
 production share one Supabase project, so that test writes to the real
 constituent directory, and a failure mid-test leaves an
 `e2e-directory-*@example.com` row behind. `isE2EMode()` blocks sends, not
 writes, so credentials alone are not enough. The other admin tests are
-read-only and run once the credentials exist. The MFA step-up path has its own
-spec and its own seeded admin — see [`mfa.md`](./mfa.md).
+read-only and run once the fixtures exist. The content-editor link tests drive a
+new, unsaved page, so they do not create a row.
 
 **A skipped auth suite is not a passing suite.** Without the seeds, `/admin` and
 `/auth/mfa` have no browser coverage at all, and `sendBlockedInE2E()` is what

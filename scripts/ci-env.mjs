@@ -143,16 +143,12 @@ export const SECRETS = {
   /**
    * Seeded admin credentials for the authenticated e2e suite.
    *
-   * Two roles, deliberately, because they exercise gates that are mutually
-   * exclusive in the product:
+   * One account, not two. Admin pages require a verified TOTP factor, so a
+   * non-MFA admin can no longer reach them; the same MFA-enrolled admin drives
+   * `/admin`, `/auth/mfa` and the content editor. The setup project answers the
+   * challenge and writes the storage state the admin suite consumes.
    *
-   *   - the plain admin has **no** MFA factor. Every admin route resolves, so
-   *     the CRM can be driven end to end.
-   *   - the MFA admin has a **verified TOTP factor** whose seed secret is in
-   *     `E2E_MFA_TOTP_SECRET`. AAL1 sessions get bounced to `/auth/mfa`, which
-   *     is the only way to cover the step-up path.
-   *
-   * All optional, and all absent by default. Both specs `test.skip` rather than
+   * All optional, and all absent by default. The specs `test.skip` rather than
    * weaken an assertion, so an unseeded project skips instead of failing — and
    * a skipped auth suite must never be read as a passing one, which is why
    * these are declared here rather than discovered at 3am.
@@ -161,32 +157,24 @@ export const SECRETS = {
    */
   E2E_ADMIN_EMAIL: {
     required: false,
-    note: 'Non-MFA-enrolled admin on the test project. Enables e2e/admin-authenticated.spec.ts.',
+    note: 'MFA-enrolled admin on the test project. Enables the auth setup, admin-authenticated and mfa-challenge specs.',
   },
   E2E_ADMIN_PASSWORD: {
     required: false,
-    note: 'Password for E2E_ADMIN_EMAIL. Must not be enrolled in MFA, or the admin gate redirects.',
-  },
-  E2E_MFA_ADMIN_EMAIL: {
-    required: false,
-    note: 'Admin with one verified TOTP factor. Enables e2e/mfa-challenge.spec.ts.',
-  },
-  E2E_MFA_ADMIN_PASSWORD: {
-    required: false,
-    note: 'Password for E2E_MFA_ADMIN_EMAIL.',
+    note: 'Password for E2E_ADMIN_EMAIL. The setup answers the admin gate\'s required TOTP challenge.',
   },
   /**
-   * Base32 TOTP seed for `E2E_MFA_ADMIN_EMAIL`'s only factor.
+   * Base32 TOTP seed for the admin fixture's verified factor.
    *
-   * The spec derives each current code locally (HMAC-SHA1 over the 30-second
-   * counter) rather than shelling to a provisioning service, so the suite holds
-   * no dependency and no network round trip. A real enrollment would have this
-   * value only once, at QR-scan time — which is why it has to be seeded, not
-   * captured.
+   * `e2e/helpers/admin-auth.ts` derives each current code locally (HMAC-SHA1
+   * over the 30-second counter) and refuses to read the value outside the e2e
+   * build or CI. A real enrollment reveals the secret once, at QR-scan time, so
+   * it has to be seeded rather than captured. Re-enrolling the factor
+   * invalidates this value.
    */
-  E2E_MFA_TOTP_SECRET: {
+  E2E_ADMIN_TOTP_SECRET: {
     required: false,
-    note: 'Base32 secret of the MFA test factor. Without it the step-up spec skips.',
+    note: 'Base32 secret of the admin fixture\'s verified TOTP factor. Test-only; never read by app code.',
   },
   /**
    * Sentry user auth token. Build-time only: the Sentry Next.js plugin reads it

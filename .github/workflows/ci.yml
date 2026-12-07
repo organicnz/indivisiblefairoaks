@@ -906,15 +906,15 @@ jobs:
           # 1..4, the measured partition in e2e/shards.ts. Empty would run the
           # whole suite in one job; a value outside 1..4 throws at config load.
           E2E_SHARD: ${{ matrix.shard }}
-          # Seeded admin sessions, so /admin and /auth/mfa stop being the two
-          # surfaces with no browser coverage. Both specs test.skip when these
-          # are absent rather than weakening an assertion, so an unseeded project
-          # runs the rest of the suite unchanged. Declared in scripts/ci-env.mjs.
+          # Seeded admin session, so /admin and /auth/mfa stop being the two
+          # surfaces with no browser coverage. One MFA-enrolled admin is used by
+          # the setup project, the admin suite and the step-up suite; the TOTP
+          # secret is read only by e2e/helpers/admin-auth.ts in the e2e build.
+          # All three are optional so an unseeded project skips rather than
+          # weakening an assertion; declared in scripts/ci-env.mjs.
           E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
           E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
-          E2E_MFA_ADMIN_EMAIL: ${{ secrets.E2E_MFA_ADMIN_EMAIL }}
-          E2E_MFA_ADMIN_PASSWORD: ${{ secrets.E2E_MFA_ADMIN_PASSWORD }}
-          E2E_MFA_TOTP_SECRET: ${{ secrets.E2E_MFA_TOTP_SECRET }}
+          E2E_ADMIN_TOTP_SECRET: ${{ secrets.E2E_ADMIN_TOTP_SECRET }}
           # Per-test durations for the next rebalance of e2e/shards.ts. The
           # upload below runs with `if: always()`, so a failed shard still
           # contributes measured weights.

@@ -1,4 +1,11 @@
 import { expect, test } from '@playwright/test';
+import {
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
+  fillTotpCode,
+  readAdminTotpSecret,
+  signInWithPassword,
+} from './helpers/admin-auth';
 import { generateTotp, msRemainingInStep } from './helpers/totp';
 
 /**
@@ -11,14 +18,16 @@ import { generateTotp, msRemainingInStep } from './helpers/totp';
  * there produces a volunteer who signs in correctly and is then denied their own
  * account, with no error anywhere in the repository to explain it.
  *
- * Requires a seeded admin on the target Supabase project with one verified TOTP
- * factor. Without the four E2E_MFA_* values this suite skips rather than
+ * Uses the same seeded admin as `e2e/admin-authenticated.spec.ts`: an admin with
+ * one verified TOTP factor. The admin gate already requires that factor, so a
+ * second non-MFA account would be a parallel auth path rather than extra
+ * coverage. Without all three E2E_ADMIN_* values this suite skips rather than
  * weakening an assertion, so an unseeded project runs everything else unchanged.
  * A skipped suite is not a passing suite; treat it as an uncovered path.
  */
-const EMAIL = Bun.env.E2E_MFA_ADMIN_EMAIL;
-const PASSWORD = Bun.env.E2E_MFA_ADMIN_PASSWORD;
-const SECRET = Bun.env.E2E_MFA_TOTP_SECRET;
+const EMAIL = ADMIN_EMAIL;
+const PASSWORD = ADMIN_PASSWORD;
+const SECRET = readAdminTotpSecret();
 
 test.describe('MFA step-up challenge without a seeded session', () => {
   /**
@@ -40,15 +49,13 @@ test.describe('MFA step-up challenge without a seeded session', () => {
 test.describe('MFA step-up challenge', () => {
   test.skip(
     !EMAIL || !PASSWORD || !SECRET,
-    'set E2E_MFA_ADMIN_EMAIL, E2E_MFA_ADMIN_PASSWORD and E2E_MFA_TOTP_SECRET to run'
+    'set E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD and E2E_ADMIN_TOTP_SECRET to run'
   );
 
   test.beforeEach(async ({ page }) => {
-    await page.goto('/login?next=/account?tab=settings');
-    await page.locator('#auth-tab-password').click();
-    await page.locator('#login-email').fill(EMAIL as string);
-    await page.locator('#login-password').fill(PASSWORD as string);
-    await page.getByRole('button', { name: /^authenticate$/i }).click();
+    // The account page is the gated destination; signing in at `/login` must
+    // yield AAL1 and let the destination gate, not the form, start the step-up.
+    await signInWithPassword(page, '/account?tab=settings');
   });
 
   /**
@@ -71,12 +78,10 @@ test.describe('MFA step-up challenge', () => {
   test('a valid code upgrades the session and the gated page renders', async ({ page }) => {
     await page.waitForURL(/\/auth\/mfa/, { timeout: 20_000 });
 
-    // A code is only valid for the remainder of its 30-second window. Computing
-    // one near the end of a step and then typing it races the expiry, which is a
-    // flaky failure that looks like a product bug.
-    const remaining = msRemainingInStep();
-    test.skip(remaining < 5_000, 'too close to a code rollover to type reliably');
-    await page.locator('#code').fill(await generateTotp(SECRET as string));
+    // `fillTotpCode` waits out a rollover instead of this test skipping near
+    // one. A code with a second left is a flaky failure that looks like a
+    // product bug, and a skip is not a passing assertion.
+    await fillTotpCode(page, SECRET as string);
 
     await page.getByRole('button', { name: /verify & continue/i }).click();
     await page.waitForURL(/\/account/, { timeout: 20_000 });
@@ -98,12 +103,10 @@ test.describe('MFA step-up challenge', () => {
   test('a wrong code is reported and does not navigate', async ({ page }) => {
     await page.waitForURL(/\/auth\/mfa/, { timeout: 20_000 });
 
-    const remaining = msRemainingInStep();
-    test.skip(remaining < 5_000, 'too close to a code rollover to type reliably');
-
     // A neighbouring time step is inside GoTrue's accepted skew, so it cannot
     // stand in for a wrong code. Use a code for a step far enough away to be
-    // rejected outright.
+    // rejected outright. No rollover skip: the wrong code is wrong regardless
+    // of where the clock is in its window.
     const wrong = await generateTotp(SECRET as string, -5);
     await page.locator('#code').fill(wrong);
     await page.getByRole('button', { name: /verify & continue/i }).click();

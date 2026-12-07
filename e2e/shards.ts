@@ -31,10 +31,12 @@ export const MAX_SHARD_IMBALANCE = 1.25;
  * per-file worker startup add 3–4 s per shard; they are roughly constant and
  * deliberately not part of the weights.
  *
- * The three credential-gated specs (`admin-authenticated`, `mfa-challenge`,
- * `visual-editor-shell`) are weighted at what their skip costs here: this
- * repository has no `E2E_ADMIN_*` / `E2E_MFA_*` secrets. Re-measure if those
- * secrets are added.
+ * The three authenticated specs (`admin-authenticated`, `mfa-challenge`,
+ * `visual-editor-shell`) now run against the one seeded MFA-enrolled admin
+ * fixture. Their weights are browser-time estimates from the local run on
+ * 2026-12-07; the next CI run's JSON artifact is the source for a re-measure.
+ * The admin create/edit/delete test inside `admin-authenticated` stays skipped
+ * unless `E2E_ALLOW_DB_WRITES=1`, and contributes no time on the default run.
  */
 export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'a11y.spec.ts': 90.4,
@@ -59,10 +61,10 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'header-content.spec.ts': 1.5,
   'newsletter-filter.spec.ts': 1.4,
   'api-health.spec.ts': 1.3,
-  'admin-authenticated.spec.ts': 1.1,
+  'admin-authenticated.spec.ts': 20.0,
   'primary-nav-order.spec.ts': 1.1,
-  'visual-editor-shell.spec.ts': 1.0,
-  'mfa-challenge.spec.ts': 0.6,
+  'visual-editor-shell.spec.ts': 4.0,
+  'mfa-challenge.spec.ts': 10.0,
 };
 
 /**

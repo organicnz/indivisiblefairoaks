@@ -243,7 +243,7 @@ export function CRMPanelContactTimeline({
                         </p>
                       )}
                       {act.created_at && (
-                        <p className="text-[10px] text-muted-foreground/70 mt-1.5">
+                        <p className="text-[10px] text-muted-foreground mt-1.5">
                           {new Date(act.created_at).toLocaleDateString()}
                         </p>
                       )}

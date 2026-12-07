@@ -248,16 +248,19 @@ through a seeded admin rather than a local one.
 neither, despite having a dedicated suite — a suite that exists is not a gate
 that runs.
 
-### The e2e spec needs five seeded secrets
+### The e2e spec shares one seeded admin
 
-`E2E_MFA_ADMIN_EMAIL`, `E2E_MFA_ADMIN_PASSWORD`, `E2E_MFA_TOTP_SECRET` (plus the
-plain `E2E_ADMIN_*` pair for the non-MFA admin). All optional; the spec
-`test.skip`s when they are absent rather than weakening an assertion.
+`E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD` and `E2E_ADMIN_TOTP_SECRET`. There is one
+account, not two: admin pages require a verified TOTP factor, so a non-MFA admin
+cannot reach them. The same MFA-enrolled admin drives the setup project, the
+authenticated admin suite and this step-up suite. All three are optional; the
+specs `test.skip` when they are absent rather than weakening an assertion.
 
-`E2E_MFA_TOTP_SECRET` is a base32 seed and is the most sensitive of the five: it is
-a *current* credential for an admin account at every 30-second step, with no
-expiry. A real enrollment reveals it exactly once, at QR-scan time, which is why
-it must be seeded and not captured.
+`E2E_ADMIN_TOTP_SECRET` is a base32 seed and is the most sensitive of the three:
+it is a *current* credential for an admin account at every 30-second step, with
+no expiry. A real enrollment reveals it exactly once, at QR-scan time, which is
+why it must be seeded and not captured. `e2e/helpers/admin-auth.ts` reads it only
+when `NEXT_E2E_BUILD=true` or `CI=true`; application code never imports it.
 
 The codes are derived locally — HMAC-SHA1 over the 30-second counter, ~20 lines in
 `e2e/helpers/totp.ts`, no dependency and no network call. The RFC 6238 SHA-1

@@ -411,6 +411,30 @@ describe('rich-text DOM selection and links', () => {
     other.remove();
   });
 
+  it('refuses a cross-block range even after this editor remembered its caret', () => {
+    editor.innerHTML = 'Mine';
+    // Creating or focusing a block stores its caret. That must not turn a
+    // later cross-block selection into a collapsed range at the end of it.
+    placeCaretAtEnd(editor);
+    const other = document.createElement('div');
+    other.setAttribute('contenteditable', 'true');
+    other.textContent = 'Theirs';
+    document.body.appendChild(other);
+
+    const across = document.createRange();
+    across.setStart(editor.firstChild as Text, 0);
+    across.setEnd(other.firstChild as Text, 6);
+    select(across);
+    expect(selectionRangeInEditor(editor)).toBeNull();
+    expect(selectionRangeInEditor(other)).toBeNull();
+
+    // A live selection wholly in the other editor is refused as well, even
+    // though this editor still remembers where its own caret was.
+    select(rangeIn(other.firstChild as Text, 0, 6));
+    expect(selectionRangeInEditor(editor)).toBeNull();
+    other.remove();
+  });
+
   it('does nothing when the environment has no selection object', () => {
     editor.innerHTML = 'Text';
     const spy = vi.spyOn(window, 'getSelection').mockReturnValue(null);

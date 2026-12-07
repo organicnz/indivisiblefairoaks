@@ -58,6 +58,17 @@ export function selectionRangeInEditor(editor: HTMLElement): Range | null {
       lastRanges.set(editor, range.cloneRange());
       return range;
     }
+    /*
+     * A live range that touches this editor without being contained in it
+     * crosses a block boundary. Refuse it: falling back to the caret this
+     * editor remembered would silently move the author's cross-block selection
+     * into this block. A non-collapsed range wholly in another editor is an
+     * explicit choice there for the same reason. Only an absent or collapsed
+     * selection falls back, which is the case where tabbing to the toolbar lost
+     * the author's range.
+     */
+    if (range.intersectsNode(editor)) return null;
+    if (!range.collapsed) return null;
   }
 
   const remembered = lastRanges.get(editor);

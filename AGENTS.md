@@ -1654,7 +1654,7 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
      against Next.js (`next start`) and the mock server for memory.
 - **The local lefthook gates are therefore the real gates**, and they do run on
   every push: 40 pre-commit guards, then lint → unit → coverage → types → build →
-  peer-deps → 146 Playwright specs (145 + no running tests). Migrations and Edge Functions are **not**
+  peer-deps → 148 Playwright specs. Migrations and Edge Functions are **not**
   deployed by hand: `supabase.yml` is the only delivery path and a push touching
   `supabase/**` is its trigger, so the fix and the deploy are one action. It pushed
   migrations to the hosted project at 20:56 on 2026-10-04 while its sibling
@@ -2115,19 +2115,19 @@ Deliberately left undone. None block the apex cutover.
    before that fix still hold `Choir` next to `choir`. The remainder is the
    one-time `UPDATE … lower(tags)`, a data change that belongs to the chapter,
    not to a deploy.
-7. **The admin surfaces need their seeded sessions to have browser coverage.**
-   `e2e/admin-authenticated.spec.ts` drives a real password sign-in into a stored
-   session and `e2e/mfa-challenge.spec.ts` drives the step-up handshake, but both
-   `test.skip` unless their credentials are set — and nothing sets them, because
-   that needs two seeded users on the target Supabase project. The MFA suite needs
-   **two** roles, and they are mutually exclusive: a non-MFA-enrolled admin (so
-   `/admin` resolves at all) and an admin with one verified TOTP factor plus its
-   `E2E_MFA_TOTP_SECRET` (so an AAL1 session can be bounced to `/auth/mfa`). The
-   five secrets are declared in `scripts/ci-env.mjs` and registered in
-   `scripts/secrets-registry.mjs`, so the audit sees them rather than finding five
-   undeclared names. Until they exist, the CRM mutation path, the contact editor's
-   optimistic-concurrency handshake and the AAL2 upgrade are unit-tested only —
-   and a skipped suite must never be read as a passing one.
+7. **The admin surfaces have seeded browser coverage.** One MFA-enrolled admin
+   fixture drives the setup project, `e2e/admin-authenticated.spec.ts` and
+   `e2e/mfa-challenge.spec.ts`; a non-MFA admin is no longer usable because the
+   admin gate requires AAL2. The setup signs in, answers the TOTP challenge, and
+   stores the AAL2 session. The admin suite now also drives the content editor's
+   link flows in a real browser: add, edit in place, remove, collapsed-caret
+   insertion, the in-page-target refusal and the cross-block refusal. The three
+   `E2E_ADMIN_*` secrets (email, password, base32 TOTP seed) are declared in
+   `scripts/ci-env.mjs` and registered in `scripts/secrets-registry.mjs`; the TOTP
+   seed is read only by `e2e/helpers/admin-auth.ts` inside the e2e build or CI.
+   The one remaining skip in that suite is the CRM create/edit/delete test, which
+   writes a real row and is gated on `E2E_ALLOW_DB_WRITES=1`; a skipped suite must
+   never be read as a passing one.
 8. **Pre-existing CMS images still carry no `width` / `height`.** New and edited
     images are measured from their bytes at upload, and a hand-typed URL is
     measured client-side, so nothing added from here on shifts. The content

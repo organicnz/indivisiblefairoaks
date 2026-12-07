@@ -13,15 +13,10 @@ import path from 'node:path';
 export const GRANT_MARKER = path.join(import.meta.dirname, '..', '.auth', 'no-admin-grant');
 
 /**
- * Written when e2e-admin signs in but has no verified TOTP factor.
- *
- * Admin pages now require enrollment, so the legacy non-MFA seed can no longer
- * reach the rendered admin surfaces. The setup reports that as an incomplete
+ * Written when e2e-admin signs in but the fixture cannot answer its TOTP gate:
+ * a verified factor is absent, or the factor exists and
+ * E2E_ADMIN_TOTP_SECRET is unset. The setup reports that as an incomplete
  * fixture and skips the browser admin suite rather than weakening the gate.
+ * Removed when the setup reaches the rendered admin surfaces.
  */
-export const MFA_ENROLLMENT_MARKER = path.join(
-  import.meta.dirname,
-  '..',
-  '.auth',
-  'no-admin-mfa'
-);
+export const MFA_ENROLLMENT_MARKER = path.join(import.meta.dirname, '..', '.auth', 'no-admin-mfa');

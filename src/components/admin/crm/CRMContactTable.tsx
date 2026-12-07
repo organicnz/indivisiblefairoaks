@@ -349,7 +349,7 @@ export function CRMContactTable({
                         </span>
                       ) : (
                         <span
-                          className="text-muted-foreground/70"
+                          className="text-muted-foreground"
                           title="No inbound or outbound contact has been recorded"
                         >
                           Never
