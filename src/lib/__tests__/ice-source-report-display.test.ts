@@ -209,7 +209,7 @@ describe('source report digest policy', () => {
 });
 
 describe('source report reading-panel wiring', () => {
-  const card = read('src/components/ice-alerts/WebReportsSection.tsx');
+  const card = read('src/components/ice-alerts/web-reports/WebReportCard.tsx');
 
   it('renders the backend description and the exact-or-approximate location', () => {
     expect(card).toContain('report.description');

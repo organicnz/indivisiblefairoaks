@@ -83,4 +83,17 @@ describe('GET /api/ice-source-reports/export', () => {
     expect(body.reports[0]?.description?.text).toContain('[phone number withheld]');
     expect(JSON.stringify(body.reports[0]?.description)).not.toContain('tipline@example.org');
   });
+
+  it('serves the description in the default XML export', async () => {
+    const response = await GET(
+      new Request('http://localhost/api/ice-source-reports/export?format=xml')
+    );
+
+    expect(response.status).toBe(200);
+    const xml = await response.text();
+    expect(xml).toContain('<description>');
+    expect(xml).toContain('<label>Source summary</label>');
+    expect(xml).toContain('[phone number withheld]');
+    expect(xml).not.toContain('tipline@example.org');
+  });
 });

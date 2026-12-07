@@ -49,9 +49,7 @@ route or read-time model call. The public JSON feed, JSON export, and XML
 export carry the same `sourceReportBody` projection as `description`, so a
 consumer renders the AI digest or the labeled publisher summary without
 re-running the safety policy; the archive and homepage cards read that field
-instead of recomputing it. Approved short-alert feeds keep the publisher's own
-summary by policy, so those descriptions are labeled `Source summary` rather
-than `AI digest`.
+instead of recomputing it.
 
 The persisted queue is `ice_crawl_frontier`; the run history is
 `ice_crawl_ticks`. Nationwide discovery is separate: it queues candidates for

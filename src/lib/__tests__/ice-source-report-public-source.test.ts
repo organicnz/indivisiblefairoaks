@@ -93,6 +93,17 @@ describe('public source report description', () => {
     expect(JSON.stringify(report.description)).not.toContain('tipline@example.org');
   });
 
+  it('keeps a stored digest valid after contact redaction', () => {
+    const source = `${SOURCE} Residents can call 916-555-1212 with information.`;
+    const digest = `${DIGEST}\n\nResidents can call 916-555-1212 with information.`;
+
+    const report = publicSourceReport(row({ text_content: source, refined_text: digest }));
+
+    expect(report.description?.kind).toBe('digest');
+    expect(report.description?.text).toContain('[phone number withheld]');
+    expect(report.description?.text).not.toContain('916-555-1212');
+  });
+
   it('returns a null description when no safe body can be published', () => {
     expect(
       publicSourceReport(

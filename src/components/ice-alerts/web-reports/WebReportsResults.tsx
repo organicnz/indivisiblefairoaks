@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
-import { WebReportCard } from '@/components/ice-alerts/WebReportsSection';
+import { WebReportCard } from '@/components/ice-alerts/web-reports/WebReportCard';
 import type { IceSourceReport } from '@/lib/ice-crawl-types';
 import { publicSourceReport } from '@/lib/ice-source-report-publication';
 import {
