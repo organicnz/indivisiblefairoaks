@@ -69,15 +69,26 @@ async function submitPasswordForm(page: Page, next: string): Promise<void> {
  * the measured 2.7 s on an idle machine, and it is not enough headroom on a
  * two-worker run: the MFA suite timed out here once.
  */
-async function waitForAuthCookie(page: Page): Promise<void> {
+async function waitForAuthCookie(page: Page, timeout: number): Promise<void> {
   await expect
     .poll(
       async () =>
         (await page.context().cookies()).some((cookie) => /^sb-.*-auth-token/.test(cookie.name)),
-      { timeout: 15_000, message: 'the Supabase auth cookie was not committed after sign-in' }
+      { timeout, message: 'the Supabase auth cookie was not committed after sign-in' }
     )
     .toBe(true);
 }
+
+/**
+ * A gated route every seeded fixture is shut out of when signed out: an AAL1
+ * admin is sent to the MFA challenge, an AAL2 admin gets the page, and a dead
+ * session is sent to `/login`.
+ *
+ * A fixed probe, not the caller's destination, because `visual-editor-shell`
+ * signs in with `next = '/'` and a public route answers `/` whether the session
+ * works or not.
+ */
+const SESSION_PROBE = '/account?tab=settings';
 
 /**
  * Wait until the server accepts the committed session, not just until the jar
@@ -91,14 +102,14 @@ async function waitForAuthCookie(page: Page): Promise<void> {
  * (`/auth/mfa`) is an accepted AAL1 session, and a caller that needs AAL2
  * asserts the challenge itself.
  */
-async function waitForServerAcceptance(page: Page, next: string): Promise<void> {
+async function waitForServerAcceptance(page: Page, timeout: number): Promise<void> {
   await expect
     .poll(
       async () => {
-        const response = await page.request.get(next);
+        const response = await page.request.get(SESSION_PROBE);
         return new URL(response.url()).pathname;
       },
-      { timeout: 15_000, message: `the server did not accept the session at ${next}` }
+      { timeout, message: `the server did not accept the session at ${SESSION_PROBE}` }
     )
     .not.toBe('/login');
 }
@@ -122,9 +133,15 @@ export async function signInWithPassword(page: Page, next = '/admin'): Promise<v
   await submitPasswordForm(page, next);
 
   for (let attempt = 1; ; attempt += 1) {
+    // The retry gets smaller budgets on purpose. A genuine double failure has
+    // to report its own error inside the 60 s test timeout, and the measured
+    // sign-in is 2.5–3.4 s, so only a failing poll ever reaches these numbers:
+    // 15 + 15 s, then 6 + 8 s, plus two form submissions.
+    const cookieBudget = attempt === 1 ? 15_000 : 6_000;
+    const acceptanceBudget = attempt === 1 ? 15_000 : 8_000;
     try {
-      await waitForAuthCookie(page);
-      await waitForServerAcceptance(page, next);
+      await waitForAuthCookie(page, cookieBudget);
+      await waitForServerAcceptance(page, acceptanceBudget);
       return;
     } catch (error) {
       if (attempt >= 2) throw error;

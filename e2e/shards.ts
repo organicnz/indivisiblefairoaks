@@ -80,13 +80,6 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
 export const ADMIN_SESSION_SPECS = ['admin-authenticated.spec.ts'] as const;
 
 /**
- * Whether a selected set of specs needs the setup project.
- *
- * A null selection is a full local run, which includes the admin suite. A
- * shard that does not select it omits the setup project entirely, rather than
- * running the credential and TOTP flow for a storage file nothing reads.
- */
-/**
  * Does this spec path name a spec the declaration lists?
  *
  * Playwright reports a spec as a path (`**\/admin-authenticated.spec.ts` in
@@ -98,6 +91,13 @@ function namesSpec(file: string, spec: string): boolean {
   return file === spec || file.endsWith(`/${spec}`);
 }
 
+/**
+ * Whether a selected set of specs needs the setup project.
+ *
+ * A null selection is a full local run, which includes the admin suite. A
+ * shard that does not select it omits the setup project entirely, rather than
+ * running the credential and TOTP flow for a storage file nothing reads.
+ */
 export function needsAdminSession(specFiles: readonly string[] | null): boolean {
   if (specFiles === null) return true;
   return specFiles.some((file) => ADMIN_SESSION_SPECS.some((spec) => namesSpec(file, spec)));
