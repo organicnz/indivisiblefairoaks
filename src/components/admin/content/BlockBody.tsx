@@ -34,13 +34,15 @@ interface BodyProps {
   onApplyInline: (command: string, value?: string) => void;
   onOpenLinkEditor: () => void;
   onCloseLinkEditor: () => void;
-  onApplyLink: (href: string) => void;
+  onApplyLink: (href: string) => string | null;
   onRemoveLink: () => void;
   linkEditorOpen: boolean;
   /** The href of the anchor under the selection, or '' when there is none. */
   linkEditorHref: string;
   /** Why the editor could not open for this block, when it could not. */
   linkNotice?: string | null;
+  /** Clear that notice once the author is working in the block again. */
+  onDismissLinkNotice?: () => void;
   onPickBlock: (kind: BlockKind, tone: CalloutTone) => void;
 }
 
@@ -62,6 +64,7 @@ export function BlockBody({
   linkEditorOpen,
   linkEditorHref,
   linkNotice,
+  onDismissLinkNotice,
   onPickBlock,
 }: BodyProps) {
   const editableProps = {
@@ -72,6 +75,7 @@ export function BlockBody({
     className: INLINE_CLASS,
     onInput: (e: FormEvent<HTMLElement>) => onInput(e, block),
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => onKeyDown(e, block, index),
+    onFocus: onDismissLinkNotice,
     role: 'textbox',
     'aria-multiline': true,
   };

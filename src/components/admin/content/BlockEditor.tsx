@@ -270,8 +270,15 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
 
   // ── Link editing ─────────────────────────────────────────────────────────
 
-  const { linkEditor, linkRefusal, openLinkEditor, closeLinkEditor, applyLink, removeLink } =
-    useBlockLinkEditor({ blockRefs, domHtml, update });
+  const {
+    linkEditor,
+    linkRefusal,
+    openLinkEditor,
+    closeLinkEditor,
+    applyLink,
+    removeLink,
+    clearLinkRefusal,
+  } = useBlockLinkEditor({ blockRefs, domHtml, update });
 
   // ── Block construction ──────────────────────────────────────────────────
   const makeBlock = useCallback((kind: BlockKind, tone: CalloutTone = 'info'): Block => {
@@ -690,6 +697,7 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
                   linkEditorOpen={linkEditor?.blockId === block.id}
                   linkEditorHref={linkEditor?.blockId === block.id ? linkEditor.href : ''}
                   linkNotice={linkRefusal?.blockId === block.id ? linkRefusal.message : null}
+                  onDismissLinkNotice={clearLinkRefusal}
                   onPickBlock={(kind, tone) => convert(index, kind, tone)}
                 />
               )}

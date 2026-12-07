@@ -6,6 +6,7 @@ import {
   currentLinkHref,
   focusRange,
   insertLinkAtSelection,
+  linkInsertionRefusal,
   placeCaretAtEnd,
   selectionRangeInEditor,
   unlinkSelection,
@@ -49,6 +50,7 @@ export function useBlockLinkEditor({ blockRefs, domHtml, update }: Options) {
     },
     [domHtml, update]
   );
+  const clearLinkRefusal = useCallback(() => setRefusal(null), []);
 
   const closeLinkEditor = useCallback(() => {
     if (linkEditor) {
@@ -57,9 +59,9 @@ export function useBlockLinkEditor({ blockRefs, domHtml, update }: Options) {
         pendingFocus.current = { blockId: linkEditor.blockId, range: savedRange.current };
       }
     }
-    setRefusal(null);
+    clearLinkRefusal();
     setLinkEditor(null);
-  }, [blockRefs, linkEditor]);
+  }, [blockRefs, clearLinkRefusal, linkEditor]);
 
   const openLinkEditor = useCallback(
     (blockId: string) => {
@@ -76,27 +78,31 @@ export function useBlockLinkEditor({ blockRefs, domHtml, update }: Options) {
         setRefusal({ blockId, message: 'Place the cursor in this block to add a link.' });
         return;
       }
-      setRefusal(null);
+      clearLinkRefusal();
       savedRange.current = range.cloneRange();
       setLinkEditor({ blockId, href: currentLinkHref(editor, range) });
     },
-    [blockRefs]
+    [blockRefs, clearLinkRefusal]
   );
 
   const applyLink = useCallback(
     (blockId: string, href: string) => {
       const editor = blockRefs.current.get(blockId);
-      if (editor) {
-        insertLinkAtSelection(editor, href, savedRange.current);
-        // The model is about to hold exactly what the DOM now holds, so keep
-        // the bridge's last-written value in step rather than leaving it at the
-        // pre-link HTML.
-        commitEditor(blockId, editor);
+      if (!editor) return null;
+      const refusal = linkInsertionRefusal(editor, savedRange.current);
+      if (refusal) return refusal;
+      if (!insertLinkAtSelection(editor, href, savedRange.current)) {
+        return 'That selection cannot take a link.';
       }
-      setRefusal(null);
+      // The model is about to hold exactly what the DOM now holds, so keep the
+      // bridge's last-written value in step rather than leaving it at the
+      // pre-link HTML.
+      commitEditor(blockId, editor);
+      clearLinkRefusal();
       setLinkEditor(null);
+      return null;
     },
-    [blockRefs, commitEditor]
+    [blockRefs, clearLinkRefusal, commitEditor]
   );
 
   const removeLink = useCallback(
@@ -105,10 +111,10 @@ export function useBlockLinkEditor({ blockRefs, domHtml, update }: Options) {
       if (editor && unlinkSelection(editor, savedRange.current)) {
         commitEditor(blockId, editor);
       }
-      setRefusal(null);
+      clearLinkRefusal();
       setLinkEditor(null);
     },
-    [blockRefs, commitEditor]
+    [blockRefs, clearLinkRefusal, commitEditor]
   );
 
   /*
@@ -137,5 +143,6 @@ export function useBlockLinkEditor({ blockRefs, domHtml, update }: Options) {
     closeLinkEditor,
     applyLink,
     removeLink,
+    clearLinkRefusal,
   };
 }

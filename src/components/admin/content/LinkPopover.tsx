@@ -7,7 +7,8 @@ import { validateLinkTarget } from '@/lib/trusted-links';
 interface Props {
   /** The href of the anchor under the author's selection, or ''. */
   initialHref?: string;
-  onApply: (href: string) => void;
+  /** Returns a reason to keep the field open, or null when the link landed. */
+  onApply: (href: string) => string | null;
   /** Present only when there is an existing link to remove. */
   onRemoveLink?: () => void;
   onCancel: () => void;
@@ -49,7 +50,8 @@ export function LinkPopover({ initialHref = '', onApply, onRemoveLink, onCancel 
       setError(result.reason);
       return;
     }
-    onApply(result.href);
+    const refusal = onApply(result.href);
+    if (refusal) setError(refusal);
   };
 
   return (

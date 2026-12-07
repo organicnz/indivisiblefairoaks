@@ -46,6 +46,26 @@ const applyLinkIn = (container: HTMLElement, value: string) => {
   });
 };
 
+/** Select from the start of one text node through the end of another. */
+const selectAcrossIn = (editor: HTMLElement, startNeedle: string, endNeedle: string) => {
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  let node = walker.nextNode();
+  while (node) {
+    nodes.push(node as Text);
+    node = walker.nextNode();
+  }
+  const start = nodes.find((candidate) => candidate.textContent === startNeedle);
+  const end = nodes.find((candidate) => candidate.textContent === endNeedle);
+  if (!start || !end) throw new Error(`No text ${startNeedle}..${endNeedle}`);
+  const range = document.createRange();
+  range.setStart(start, 0);
+  range.setEnd(end, end.length);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+};
+
 /** Select the first text node containing `needle` in an editable. */
 const selectTextIn = (editor: HTMLElement, needle: string) => {
   const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
@@ -356,6 +376,8 @@ describe('BlockEditor link editing', () => {
 
   const linkButton = () => linkButtonIn(container);
   const input = () => linkInputIn(container);
+  const statusTexts = () =>
+    [...container.querySelectorAll('[role="status"]')].map((node) => node.textContent);
   const openLinkEditor = () => openLinkEditorIn(container);
   const apply = (value: string) => applyLinkIn(container, value);
   const select = (needle: string) => selectTextIn(editable(), needle);
@@ -506,25 +528,7 @@ describe('BlockEditor link editing', () => {
 
   it('wraps a selection that runs through a link into one destination', () => {
     const onChange = render('<p>Click <a href="/a">here</a> now</p>');
-    const walker = document.createTreeWalker(editable(), NodeFilter.SHOW_TEXT);
-    const nodes = [
-      ...(function* () {
-        let node = walker.nextNode();
-        while (node) {
-          yield node as Text;
-          node = walker.nextNode();
-        }
-      })(),
-    ];
-    const start = nodes.find((node) => node.textContent === 'Click ');
-    const end = nodes.find((node) => node.textContent === 'here');
-    if (!start || !end) throw new Error('fixture text not found');
-    const range = document.createRange();
-    range.setStart(start, 0);
-    range.setEnd(end, end.length);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
+    selectAcrossIn(editable(), 'Click ', 'here');
 
     openLinkEditor();
     expect(input()?.value).toBe('');
@@ -534,6 +538,20 @@ describe('BlockEditor link editing', () => {
     const last = onChange.mock.calls.at(-1)?.[0] as Block[];
     expect(last[0]).toMatchObject({ type: 'paragraph', html: '<a href="/b">Click here</a> now' });
     expect(container.querySelectorAll('a')).toHaveLength(1);
+  });
+
+  it('refuses a selection that crosses a named anchor with text', () => {
+    const onChange = render('<p>Read <a href="/a" id="section">events</a> now</p>');
+    selectAcrossIn(editable(), 'Read ', 'events');
+    openLinkEditor();
+    expect(input()?.value).toBe('');
+
+    apply('/new');
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/in-page anchor/i);
+    expect(input()).not.toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('/a');
   });
 
   it('refuses a range that spans two blocks instead of appending to one', () => {
@@ -557,8 +575,10 @@ describe('BlockEditor link editing', () => {
 
     expect(input()).toBeNull();
     expect(container.querySelectorAll('a')).toHaveLength(0);
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      'Place the cursor in this block to add a link.'
-    );
+    expect(statusTexts()).toContain('Place the cursor in this block to add a link.');
+
+    second.tabIndex = 0;
+    act(() => second.focus());
+    expect(statusTexts().every((text) => !text)).toBe(true);
   });
 });

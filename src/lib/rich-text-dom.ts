@@ -152,30 +152,33 @@ function isTargetAnchor(anchor: HTMLAnchorElement): boolean {
   return anchor.hasAttribute('name') || anchor.hasAttribute('id');
 }
 
-/** An anchor with no words, target or media has nothing to link. */
-function hasLinkContent(anchor: HTMLAnchorElement): boolean {
+/** Text or media: what a reader can see or click inside an anchor. */
+function hasTextOrMedia(anchor: HTMLAnchorElement): boolean {
   return (
     Boolean(anchor.textContent?.trim()) ||
-    isTargetAnchor(anchor) ||
-    anchor.hasAttribute('aria-label') ||
     anchor.querySelector('img, svg, video, audio, iframe, picture') !== null
   );
+}
+
+/** An anchor with no words, target or accessible name has nothing to link. */
+function hasLinkContent(anchor: HTMLAnchorElement): boolean {
+  return hasTextOrMedia(anchor) || isTargetAnchor(anchor) || anchor.hasAttribute('aria-label');
 }
 
 /**
  * Remove only the anchors this insertion emptied.
  *
- * `before` holds the anchors that were already empty, so an unrelated empty
- * anchor survives the operation. Targets are never removed: a named or id
- * anchor is content even when it has no text.
+ * `before` holds the anchors that were already empty, and `keep` holds the
+ * markers lifted out of the selection. An unrelated empty anchor survives, and
+ * a named/id anchor is content even when it has no text.
  */
 function removeEmptiedAnchors(
   editor: HTMLElement,
   before: Set<HTMLAnchorElement>,
-  keep: HTMLAnchorElement
+  keep: Set<HTMLAnchorElement>
 ): void {
   for (const candidate of editor.querySelectorAll('a')) {
-    if (candidate === keep || before.has(candidate) || hasLinkContent(candidate)) continue;
+    if (keep.has(candidate) || before.has(candidate) || hasLinkContent(candidate)) continue;
     candidate.remove();
   }
 }
@@ -212,6 +215,32 @@ function focusAfter(editor: HTMLElement, node: Node): void {
   focusRange(editor, range);
 }
 
+const TARGET_WRAP_REFUSAL =
+  'That selection crosses an in-page anchor with linked text. Link the text on either side of it instead.';
+
+/**
+ * A named/id anchor with its own text cannot join one new link without either
+ * losing the target or moving its visible text out of order. Editing it in
+ * place is fine; wrapping a wider selection across it is not.
+ */
+function contentTargetIntersects(editor: HTMLElement, range: Range): boolean {
+  const existing = anchorAtRange(editor, range);
+  if (existing && anchorCarriesRange(editor, range, existing)) return false;
+  if (range.collapsed) return false;
+  return [...editor.querySelectorAll('a')].some(
+    (anchor) => isTargetAnchor(anchor) && hasTextOrMedia(anchor) && range.intersectsNode(anchor)
+  );
+}
+
+/** Why a link cannot be applied over this selection, or null when it can. */
+export function linkInsertionRefusal(
+  editor: HTMLElement,
+  capturedRange: Range | null
+): string | null {
+  const range = usableRange(editor, capturedRange) ?? rangeAtEnd(editor);
+  return contentTargetIntersects(editor, range) ? TARGET_WRAP_REFUSAL : null;
+}
+
 /**
  * Insert or update a link over the captured selection.
  *
@@ -219,22 +248,30 @@ function focusAfter(editor: HTMLElement, node: Node): void {
  * keeps the whole link and does not nest a second `<a>` inside the first. Any
  * wider selection is a wrap: anchors inside the extracted content are unwrapped
  * first, so the result is one anchor rather than invalid nested markup that the
- * sanitizer would split into two different destinations. Named/id targets are
- * lifted out instead, because they mark a destination rather than text. With no
- * selection, the href is also the link text — the useful default for a pasted
- * URL, and the only way Ctrl/⌘+K can create a link without a pointer selection.
+ * sanitizer would split into two different destinations. Empty markers — named
+ * targets, icon-only anchors, an empty link that was already there — have no
+ * text to unwrap, so they are lifted out instead of deleted. A named/id anchor
+ * with its own text is refused rather than reordered.
+ *
+ * Returns false when the selection crosses a content-bearing in-page target, in
+ * which case nothing changed. Callers that can show the reason should ask
+ * `linkInsertionRefusal` first. With no selection, the href is also the link
+ * text — the useful default for a pasted URL, and the only way Ctrl/⌘+K can
+ * create a link without a pointer selection.
  */
 export function insertLinkAtSelection(
   editor: HTMLElement,
   href: string,
   capturedRange: Range | null
-): void {
+): boolean {
   const range = usableRange(editor, capturedRange) ?? rangeAtEnd(editor);
+  if (contentTargetIntersects(editor, range)) return false;
+
   const existing = anchorAtRange(editor, range);
   if (existing && anchorCarriesRange(editor, range, existing)) {
     existing.setAttribute('href', href);
     focusAfter(editor, existing);
-    return;
+    return true;
   }
 
   const anchor = document.createElement('a');
@@ -250,10 +287,12 @@ export function insertLinkAtSelection(
       [...editor.querySelectorAll('a')].filter((candidate) => !hasLinkContent(candidate))
     );
     const fragment = range.extractContents();
-    const targets: HTMLAnchorElement[] = [];
+    const markers: HTMLAnchorElement[] = [];
     for (const nested of fragment.querySelectorAll('a')) {
-      if (isTargetAnchor(nested)) {
-        targets.push(nested);
+      if (!hasTextOrMedia(nested)) {
+        // Empty markers cannot be nested inside the new link, and unwrapping
+        // them would delete a target or an icon. Lift them out intact.
+        markers.push(nested);
         nested.remove();
       } else {
         unwrapElement(nested);
@@ -262,12 +301,11 @@ export function insertLinkAtSelection(
     anchor.appendChild(fragment);
     range.insertNode(anchor);
 
-    // A target inside the selection is lifted out: it must not be nested inside
-    // another anchor, and deleting it would break every existing in-page link.
-    for (const target of targets) anchor.before(target);
-    removeEmptiedAnchors(editor, emptyBefore, anchor);
+    for (const marker of markers) anchor.before(marker);
+    removeEmptiedAnchors(editor, emptyBefore, new Set([anchor, ...markers]));
   }
   focusAfter(editor, anchor);
+  return true;
 }
 
 /**

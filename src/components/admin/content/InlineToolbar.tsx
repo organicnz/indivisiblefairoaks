@@ -17,7 +17,7 @@ export function InlineToolbar({
   onApply: (command: string, value?: string) => void;
   onOpenLinkEditor: () => void;
   onCloseLinkEditor: () => void;
-  onApplyLink: (href: string) => void;
+  onApplyLink: (href: string) => string | null;
   onRemoveLink: () => void;
   linkEditorOpen: boolean;
   linkEditorHref: string;
@@ -84,10 +84,16 @@ export function InlineToolbar({
           />
         </div>
       )}
+      {/*
+        Always mounted: some screen readers do not announce a live region that
+        appears with its text. The visible copy is separate so the notification
+        can stay out of the toolbar's layout when there is nothing to say.
+      */}
+      <p role="status" className="sr-only">
+        {linkNotice ?? ''}
+      </p>
       {linkNotice ? (
-        <p role="status" className="basis-full px-1 text-[11px] text-muted-foreground">
-          {linkNotice}
-        </p>
+        <p className="basis-full px-1 text-[11px] text-muted-foreground">{linkNotice}</p>
       ) : null}
     </div>
   );

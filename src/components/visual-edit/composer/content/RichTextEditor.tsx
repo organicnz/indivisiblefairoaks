@@ -29,6 +29,7 @@ import {
   insertLineBreakAtSelection,
   insertLinkAtSelection,
   insertPlainTextAtSelection,
+  linkInsertionRefusal,
   placeCaretAtEnd,
   rangeAtEnd,
   readSelectionFormat,
@@ -120,6 +121,8 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
       if (!context.editor.isConnected) {
         return { ok: false, reason: 'The editor is no longer on the page.' };
       }
+      const refusal = linkInsertionRefusal(context.editor, context.range);
+      if (refusal) return { ok: false, reason: refusal };
       insertLinkAtSelection(context.editor, target.href, context.range);
       onCommit(context.editor);
       syncSelectionFormat();

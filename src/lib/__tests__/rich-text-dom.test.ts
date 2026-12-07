@@ -4,6 +4,7 @@ import {
   anchorAtRange,
   currentLinkHref,
   insertLinkAtSelection,
+  linkInsertionRefusal,
   placeCaretAtEnd,
   rememberSelection,
   selectionRangeInEditor,
@@ -150,6 +151,53 @@ describe('rich-text DOM selection and links', () => {
     expect(editor.querySelectorAll('a')).toHaveLength(1);
     expect(editor.querySelector('a')?.getAttribute('href')).toBe('/new');
     expect(editor.querySelector('a')?.textContent).toBe('One and Two');
+  });
+
+  it('keeps a pre-existing empty anchor that the selection covers', () => {
+    editor.innerHTML = 'Click <a href="/empty"></a>here now';
+    const range = document.createRange();
+    range.setStart(textNode('Click '), 0);
+    range.setEnd(textNode('here'), 4);
+
+    expect(insertLinkAtSelection(editor, '/new', range)).toBe(true);
+
+    expect(editor.querySelector('a[href="/empty"]')).not.toBeNull();
+    expect(editor.querySelector('a[href="/new"]')?.textContent).toBe('Click here');
+  });
+
+  it('keeps selected icon-only anchors with no text, media or accessible name', () => {
+    editor.innerHTML = 'Click <a class="icon-social"></a>and <a aria-label="Social"></a>here';
+    const range = document.createRange();
+    range.setStart(textNode('Click '), 0);
+    range.setEnd(textNode('here'), 4);
+
+    insertLinkAtSelection(editor, '/new', range);
+
+    expect(editor.querySelector('a.icon-social')).not.toBeNull();
+    expect(editor.querySelector('a[aria-label="Social"]')).not.toBeNull();
+    expect(editor.querySelector('a[href="/new"]')?.textContent).toBe('Click and here');
+  });
+
+  it('refuses to reorder a named anchor that has its own text', () => {
+    editor.innerHTML = 'Read <a href="/a" id="section">events</a> now';
+    const range = document.createRange();
+    range.setStart(textNode('Read '), 0);
+    range.setEnd(textNode('events'), 4);
+
+    expect(linkInsertionRefusal(editor, range)).toMatch(/in-page anchor/i);
+    expect(insertLinkAtSelection(editor, '/new', range)).toBe(false);
+    expect(editor.innerHTML).toBe('Read <a href="/a" id="section">events</a> now');
+  });
+
+  it('still edits a named anchor when the selection is wholly inside it', () => {
+    editor.innerHTML = 'Read <a href="/a" id="section">events</a> now';
+    const anchor = editor.querySelector('a') as HTMLAnchorElement;
+    const range = rangeIn(textNode('events'), 1, 5);
+
+    expect(linkInsertionRefusal(editor, range)).toBeNull();
+    expect(insertLinkAtSelection(editor, '/new', range)).toBe(true);
+    expect(anchor.getAttribute('href')).toBe('/new');
+    expect(anchor.getAttribute('id')).toBe('section');
   });
 
   it('lifts a selected in-page target out instead of deleting it', () => {

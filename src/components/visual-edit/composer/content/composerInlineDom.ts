@@ -12,6 +12,7 @@ export {
   currentLinkHref,
   focusRange,
   insertLinkAtSelection,
+  linkInsertionRefusal,
   placeCaretAtEnd,
   rangeAtEnd,
   rememberSelection,

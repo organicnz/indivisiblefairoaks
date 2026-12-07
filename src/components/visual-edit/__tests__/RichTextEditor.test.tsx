@@ -303,6 +303,39 @@ describe('visual rich-text content editors', () => {
     expect(container.querySelector('form[role="dialog"]')).toBeNull();
   });
 
+  it('keeps the link dialog open when the selection crosses a named anchor with text', async () => {
+    await act(async () => {
+      root.render(
+        <BlockHarness
+          initial={{
+            id: 'link-target',
+            type: 'paragraph',
+            html: 'Read <a href="/a" id="section">events</a> today',
+          }}
+        />
+      );
+    });
+
+    const editor = contentEditor();
+    await act(async () => {
+      selectAcross(editor, 'Read', 'events');
+    });
+    await act(async () => {
+      mousedown(container.querySelector('button[aria-label="Insert link"]'));
+    });
+
+    const dialog = container.querySelector<HTMLFormElement>('form[role="dialog"]');
+    const input = dialog?.querySelector<HTMLInputElement>('input');
+    if (!dialog || !input) throw new Error('expected the link dialog');
+
+    await submitLink(dialog, input, '/new');
+
+    expect(dialog.isConnected).toBe(true);
+    expect(dialog.textContent).toMatch(/in-page anchor/i);
+    expect(serialized()).toContain('href="/a"');
+    expect(serialized()).not.toContain('href="/new"');
+  });
+
   it('opens an existing anchor in the shared link dialog, prefilled, and updates its href', async () => {
     await act(async () => {
       root.render(
@@ -757,6 +790,20 @@ function findTextNode(editor: HTMLElement, text: string): { node: Text; index: n
     node = walker.nextNode();
   }
   throw new Error(`expected to find "${text}" in the editor`);
+}
+
+/** Select from the start of one run through the end of another. */
+function selectAcross(editor: HTMLElement, startText: string, endText: string) {
+  const start = findTextNode(editor, startText);
+  const end = findTextNode(editor, endText);
+  const range = document.createRange();
+  range.setStart(start.node, start.index);
+  range.setEnd(end.node, end.index + endText.length);
+  const selection = window.getSelection();
+  if (!selection) throw new Error('expected a selection');
+  selection.removeAllRanges();
+  selection.addRange(range);
+  dispatchSelectionGesture(editor);
 }
 
 /** Selects one run of text by its content, so formatting can be toggled. */
