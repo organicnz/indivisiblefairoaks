@@ -915,6 +915,11 @@ jobs:
           E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
           E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
           E2E_ADMIN_TOTP_SECRET: ${{ secrets.E2E_ADMIN_TOTP_SECRET }}
+          # Admin pages perform server-side Supabase reads with this key. The
+          # job-level env has only the public values, so without it `/admin/crm`
+          # renders the error boundary before the MFA challenge. Server-only:
+          # `playwright.config.ts` passes it to `next start`, never to a page.
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           # Per-test durations for the next rebalance of e2e/shards.ts. The
           # upload below runs with `if: always()`, so a failed shard still
           # contributes measured weights.

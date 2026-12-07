@@ -209,6 +209,10 @@ export default defineConfig({
         NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:
           process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? '',
+        // Admin pages perform server-side reads with the service key. It is
+        // server-only; the client bundle never sees it. Without it `/admin/crm`
+        // renders the error boundary before the MFA challenge.
+        SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY ?? '',
         E2E_PLACEHOLDER_ENV: process.env.E2E_PLACEHOLDER_ENV ?? '',
         // The suite submits the form many times from one IP; keep prod's 3/10min out of the way.
         CONTACT_RATE_LIMIT_MAX: '1000',

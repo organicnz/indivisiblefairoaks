@@ -2124,7 +2124,9 @@ Deliberately left undone. None block the apex cutover.
    insertion, the in-page-target refusal and the cross-block refusal. The three
    `E2E_ADMIN_*` secrets (email, password, base32 TOTP seed) are declared in
    `scripts/ci-env.mjs` and registered in `scripts/secrets-registry.mjs`; the TOTP
-   seed is read only by `e2e/helpers/admin-auth.ts` inside the e2e build or CI.
+   seed is read by `e2e/helpers/admin-auth.ts` inside the e2e build or CI, and by
+   the local seed script to step up before rotating the factor. The configured
+   project is not necessarily isolated — staging and production share one here.
    The one remaining skip in that suite is the CRM create/edit/delete test, which
    writes a real row and is gated on `E2E_ALLOW_DB_WRITES=1`; a skipped suite must
    never be read as a passing one.

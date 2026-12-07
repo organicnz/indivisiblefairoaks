@@ -153,11 +153,13 @@ export const SECRETS = {
    * a skipped auth suite must never be read as a passing one, which is why
    * these are declared here rather than discovered at 3am.
    *
-   * These are credentials for the *test* Supabase project, not production.
+   * These are E2E-only credentials for the configured Supabase project, not a
+   * production admin. The project is not necessarily isolated: staging and
+   * production share one in this repository, so treat the fixture as privileged.
    */
   E2E_ADMIN_EMAIL: {
     required: false,
-    note: 'MFA-enrolled admin on the test project. Enables the auth setup, admin-authenticated and mfa-challenge specs.',
+    note: 'MFA-enrolled admin on the configured Supabase project. Enables the auth setup, admin-authenticated and mfa-challenge specs.',
   },
   E2E_ADMIN_PASSWORD: {
     required: false,
@@ -174,7 +176,7 @@ export const SECRETS = {
    */
   E2E_ADMIN_TOTP_SECRET: {
     required: false,
-    note: 'Base32 secret of the admin fixture\'s verified TOTP factor. Test-only; never read by app code.',
+    note: 'Base32 secret of the admin fixture\'s verified TOTP factor. Read by e2e/helpers/admin-auth.ts in the e2e build/CI, and by scripts/seed-e2e-users.mjs locally to step up before rotating the factor. Never read by app code.',
   },
   /**
    * Sentry user auth token. Build-time only: the Sentry Next.js plugin reads it

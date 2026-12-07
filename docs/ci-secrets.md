@@ -88,11 +88,19 @@ secrets because the password and TOTP seed are credentials for a test admin.
 | `E2E_ADMIN_PASSWORD` | `ci.yml` E2E jobs — password for that admin |
 | `E2E_ADMIN_TOTP_SECRET` | `ci.yml` E2E jobs — base32 seed of its verified TOTP factor |
 
-`bun scripts/seed-e2e-users.mjs` creates or rotates the fixture and writes the
-values to the git-ignored `.env.local`; it prints the names, never the values.
-`e2e/helpers/admin-auth.ts` reads the TOTP seed only when `NEXT_E2E_BUILD=true`
-or `CI=true`, and application code never imports it. Re-enrolling the factor
-invalidates the secret, so rotate the GitHub secret in the same step.
+`E2E_SEED_ALLOW_REMOTE=1 bun scripts/seed-e2e-users.mjs` creates or rotates the
+fixture and writes the values to the git-ignored `.env.local`; it prints the
+names, never the values. The opt-in is required for a non-loopback project
+because the script rotates an admin password and TOTP factor. `e2e/helpers/admin-auth.ts`
+reads the TOTP seed only when `NEXT_E2E_BUILD=true` or `CI=true`, and application
+code never imports it; the seed script also reads it locally to step up before
+rotating the factor. Re-enrolling the factor invalidates the secret, so rotate
+the GitHub secret in the same step.
+
+The E2E job also needs the existing `SUPABASE_SECRET_KEY`: `/admin` performs
+server-side Supabase reads with it, and without it the page renders the error
+boundary before the MFA challenge. The setup skips the admin suite when that key
+is absent rather than pretending the surface passed.
 
 The one remaining skip in the admin suite is the CRM create/edit/delete test,
 which writes a real row and requires `E2E_ALLOW_DB_WRITES=1`.

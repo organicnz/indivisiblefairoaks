@@ -260,7 +260,8 @@ specs `test.skip` when they are absent rather than weakening an assertion.
 it is a *current* credential for an admin account at every 30-second step, with
 no expiry. A real enrollment reveals it exactly once, at QR-scan time, which is
 why it must be seeded and not captured. `e2e/helpers/admin-auth.ts` reads it only
-when `NEXT_E2E_BUILD=true` or `CI=true`; application code never imports it.
+when `NEXT_E2E_BUILD=true` or `CI=true`; the local seed script also reads it to
+step up before rotating the factor. Application code never imports it.
 
 The codes are derived locally — HMAC-SHA1 over the 30-second counter, ~20 lines in
 `e2e/helpers/totp.ts`, no dependency and no network call. The RFC 6238 SHA-1

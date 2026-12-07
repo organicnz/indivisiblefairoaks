@@ -31,7 +31,11 @@ import { generateTotp, msRemainingInStep } from '../e2e/helpers/totp.ts';
  * E2E_ALLOW_DB_WRITES: the write test creates a row in the real constituent
  * directory, and that switch stays a separate opt-in.
  *
- * Usage: bun scripts/seed-e2e-users.mjs
+ * Usage: E2E_SEED_ALLOW_REMOTE=1 bun scripts/seed-e2e-users.mjs
+ *
+ * The opt-in is required for any non-loopback Supabase URL: this script creates
+ * auth factors and rotates an admin password, so it must never be pointed at a
+ * project by an inherited `.env.local` alone.
  */
 
 // `loadEnvLocal` rather than `process.loadEnvFile`: the latter is a Node
@@ -52,6 +56,22 @@ for (const [name, value] of [
     console.error(`Missing ${name} — add it to .env.local first.`);
     process.exit(1);
   }
+}
+
+// The suite's staging and production target share one Supabase project in this
+// repository, so a loopback check is not enough to prove isolation. Require an
+// explicit confirmation before writing an auth factor or rotating a password
+// on anything remote; never let an inherited .env.local choose the target.
+const configuredHost = new URL(SUPABASE_URL).hostname;
+const isLoopback =
+  configuredHost === 'localhost' || configuredHost === '127.0.0.1' || configuredHost === '::1';
+if (!isLoopback && Bun.env.E2E_SEED_ALLOW_REMOTE !== '1') {
+  console.error(
+    `Refusing to seed ${configuredHost}: this rotates the admin password and TOTP factor. ` +
+      'Confirm the configured project is the disposable target, then set ' +
+      'E2E_SEED_ALLOW_REMOTE=1 for this run.'
+  );
+  process.exit(1);
 }
 
 const ADMIN = {

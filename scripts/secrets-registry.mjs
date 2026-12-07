@@ -455,10 +455,11 @@ export const REGISTRY = {
    * and `/auth/mfa` had no browser coverage at all.
    *
    * `privileged`, and deliberately so — possession is sign-in as an
-   * administrator on the test project, which is full read/write on the CRM and
-   * the order table. They must be credentials for a *test* Supabase project. A
-   * production admin's password here would make the test suite a way to reach
-   * production, and the suite has outbound network access on a shared runner.
+   * administrator on the configured Supabase project, which is full read/write
+   * on the CRM and the order table. Use dedicated E2E credentials; this
+   * repository's staging and production share one database, so the fixture is
+   * not database-isolated. A production admin's password here would make the
+   * test suite a way to reach production.
    *
    * All three are optional. The specs `test.skip` when they are absent rather
    * than weakening an assertion, so an unseeded repository runs the rest of the
@@ -470,7 +471,7 @@ export const REGISTRY = {
     owner: OWNERS['repo-maintainer'],
     stores: ['github-secret'],
     note:
-      'MFA-enrolled admin on the test Supabase project. Enables the auth setup, ' +
+      'MFA-enrolled admin on the configured Supabase project. Enables the auth setup, ' +
       'e2e/admin-authenticated.spec.ts and e2e/mfa-challenge.spec.ts, the only ' +
       'browser coverage for /admin and the AAL2 step-up. `profiles.is_admin` ' +
       'must be true for this user.',
@@ -497,10 +498,11 @@ export const REGISTRY = {
     owner: OWNERS['repo-maintainer'],
     stores: ['github-secret'],
     note:
-      'Base32 secret of the admin fixture\'s TOTP factor. Read only by ' +
-      'e2e/helpers/admin-auth.ts in the e2e build or CI. The helper derives each ' +
-      'code locally (HMAC-SHA1 over the 30-second counter) — no provisioning ' +
-      'service, no network call. Re-enrolling the factor invalidates this value.',
+      'Base32 secret of the admin fixture\'s TOTP factor. Read by ' +
+      'e2e/helpers/admin-auth.ts in the e2e build or CI, and by the local seed ' +
+      'script to step up before rotating the factor. The helper derives each code ' +
+      'locally (HMAC-SHA1 over the 30-second counter) — no provisioning service, ' +
+      'no network call. Re-enrolling the factor invalidates this value.',
   },
 
   // ── Edge Function runtime ─────────────────────────────────────────────────

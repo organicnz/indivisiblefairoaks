@@ -65,9 +65,9 @@ an app action, or a script that can point at production.
    SUPABASE_SECRET_KEY=<staging secret key>
    NEXT_PUBLIC_SENTRY_DSN=
    ```
-5. Seed the MFA-enrolled admin (this writes `E2E_ADMIN_*` including the TOTP secret into the same `.env.local`):
+5. Seed the MFA-enrolled admin (this writes `E2E_ADMIN_*` including the TOTP secret into the same `.env.local`). The opt-in confirms the staging URL above is the target:
    ```bash
-   bun scripts/seed-e2e-users.mjs
+   E2E_SEED_ALLOW_REMOTE=1 bun scripts/seed-e2e-users.mjs
    ```
 6. Apply the trigger-bypass SQL above, then confirm:
    ```sql

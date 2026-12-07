@@ -117,7 +117,10 @@ async function selectAcrossBlocks(page: Page): Promise<void> {
 }
 
 test.describe('admin surfaces with a seeded session', () => {
-  test.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, 'set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD to run');
+  test.skip(
+    !ADMIN_EMAIL || !ADMIN_PASSWORD || !Bun.env.SUPABASE_SECRET_KEY,
+    'set E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD and SUPABASE_SECRET_KEY to run'
+  );
 
   // The setup project skips (rather than failing) when the seed lacks the
   // profiles grant, so the suite must skip too instead of failing on the

@@ -35,10 +35,34 @@ async function markIncompleteFixture(message: string): Promise<void> {
   await Bun.write(MFA_ENROLLMENT_MARKER, `${message}\n`);
 }
 
+/**
+ * Fail on the app's error boundary instead of timing out on admin copy.
+ *
+ * A missing server credential renders `src/app/error.tsx`, which contains no
+ * MFA challenge and no directory, so the body assertion below would spend its
+ * full 15 seconds and report a copy mismatch. The boundary's own data point is
+ * a structural marker, and the body is included for the actual server error.
+ */
+function assertNotErrorBoundary(text: string, stage: string): void {
+  if (/something snapped/i.test(text)) {
+    throw new Error(
+      `The admin fixture reached the application error boundary ${stage}. ` +
+        'The E2E web server could not perform the admin page server reads; check ' +
+        'SUPABASE_SECRET_KEY (and the NEXT_PUBLIC_SUPABASE_* values) in its env. ' +
+        `Page text: ${text.replace(/\s+/g, ' ').slice(0, 500)}`
+    );
+  }
+}
+
 setup.describe('seeded admin session', () => {
   setup.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, 'set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD to run');
 
   setup('sign in as the seeded admin', async ({ page }) => {
+    if (!Bun.env.SUPABASE_SECRET_KEY) {
+      await markIncompleteFixture('seeded e2e-admin requires SUPABASE_SECRET_KEY for admin reads');
+      setup.skip(true, 'SUPABASE_SECRET_KEY is not configured — admin pages cannot render');
+      return;
+    }
     const totpSecret = readAdminTotpSecret();
 
     await signInWithPassword(page, '/admin');
@@ -50,11 +74,12 @@ setup.describe('seeded admin session', () => {
     // redirect can paint the challenge before the router updates the URL, and
     // an early `page.url().includes('/auth/mfa')` check missed it.
     await expect(page.locator('body')).toContainText(
-      /security check|no authenticator app|constituent directory|enable 2fa|administrator privileges required/i,
+      /security check|no authenticator app|constituent directory|enable 2fa|administrator privileges required|something snapped/i,
       { timeout: 15_000 }
     );
     // biome-ignore lint/performance/useDomNodeTextContent: this classifies rendered copy; textContent would also match hidden script/RSC payloads.
     let pageText = await page.locator('body').innerText();
+    assertNotErrorBoundary(pageText, 'after sign-in');
 
     if (pageText.includes('No authenticator app is set up')) {
       await markIncompleteFixture('seeded e2e-admin has no verified TOTP factor');
@@ -77,6 +102,7 @@ setup.describe('seeded admin session', () => {
       await page.goto('/admin/crm');
       // biome-ignore lint/performance/useDomNodeTextContent: same rendered-copy rule as above.
       pageText = await page.locator('body').innerText();
+      assertNotErrorBoundary(pageText, 'after the MFA challenge');
     }
 
     // A missing grant redirects to `/account?error=admin_required`. Treat only
