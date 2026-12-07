@@ -1052,8 +1052,8 @@ each heap cap (before the Sentry integration landed):
 The Sentry plugin adds roughly 300–500 MB on top — 2122 and 2310 MB across two
 runs, both exiting 0. That moves the peak from "under the 2048 MB container
 ceiling with swap to spare" to over it, so the self-hosted build's margin, such
-as it was, is gone. Local and Vercel builds are unaffected; only the 887 MB
-host ever needed that margin.
+as it was, is gone. Local builds are unaffected; only the 887 MB host ever
+needed that margin.
 
 Two things follow, and the first one is the useful one.
 

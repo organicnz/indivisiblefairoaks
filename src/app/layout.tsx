@@ -72,7 +72,7 @@ const fraunces = localFont({
 });
 
 export const metadata: Metadata = {
-  // Derived from env so the apex cutover is a Vercel env change. Previously
+  // Derived from env so the apex cutover is an environment change. Previously
   // hardcoded, which meant staging shipped apex canonicals for every page.
   metadataBase: new URL(SITE_URL),
   title: {

@@ -1033,9 +1033,10 @@ when the live route answers
 **and** that the host has the secret, because an unset secret answers
 `Webhook secret not configured.` first.
 
-It addresses the Vercel project by id (`prj_8RtMjuARvtBuUnepj9oEVyovXyb5`, team
-`organicnz2222`). The local `.vercel/project.json` points at a stale project in
-another team, which is why the `vercel` CLI reports the codebase as unlinked.
+The legacy script addressed the Vercel project by id
+(`prj_8RtMjuARvtBuUnepj9oEVyovXyb5`, team `organicnz2222`). The local
+`.vercel/project.json` points at a stale project in another team, which is why
+the `vercel` CLI reports the codebase as unlinked.
 **At the apex cutover, `PATCH` the webhook's `endpoint` to the apex.**
 
 ## Each send carries an idempotency key

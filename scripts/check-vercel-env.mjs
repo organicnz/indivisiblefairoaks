@@ -23,8 +23,8 @@
 
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ALL_SECRETS, ALL_VARS, CI_ONLY, SECRETS, VARS } from './vercel-env.mjs';
 import { ALL_NAMES as EDGE_SECRET_NAMES } from '../supabase/functions/secrets.manifest.mjs';
+import { ALL_SECRETS, ALL_VARS, CI_ONLY, SECRETS, VARS } from './vercel-env.mjs';
 
 const LIST_ONLY = process.argv.includes('--list');
 
@@ -90,7 +90,7 @@ if (LIST_ONLY) {
     if (meta.example) console.log(`      e.g. ${meta.example}`);
     if (meta.note) console.log(`      ${meta.note}`);
   }
-  console.log('\nCI-only — must NOT be set in the Vercel project');
+  console.log('\nCI-only — must NOT be set in production');
   for (const [name, note] of Object.entries(CI_ONLY)) {
     console.log(`  ${name}\n      ${note}`);
   }
@@ -147,7 +147,7 @@ if (example) {
     problems.push(
       `.env.example declares ${name}, which is CI-only` +
         `\n    it is a test switch. Keeping it in the template a human copies from is` +
-        `\n    how it ends up set in the Vercel project, where it would route real` +
+        `\n    how it ends up set in production, where it would route real` +
         `\n    traffic into a test harness. Remove it from .env.example.`
     );
   }

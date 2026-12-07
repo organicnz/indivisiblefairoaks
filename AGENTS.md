@@ -1379,15 +1379,15 @@ crons.
 
 ---
 
-## Secrets & configuration — four stores, one reconciler
+## Secrets & configuration — three live stores, one reconciler
 
-Credentials and runtime config live in four independent places, each with a
-declared contract and a pre-commit checker. Full inventory:
+Credentials and runtime config live in three live places, each with a declared
+contract and a pre-commit checker, plus the legacy Vercel store. Full inventory:
 [`docs/secrets-and-config.md`](./docs/secrets-and-config.md).
 
 | Store | Declared in | Checked by |
 |---|---|---|
-| Vercel environment variables | `scripts/vercel-env.mjs` | `scripts/check-vercel-env.mjs` |
+| Host environment (`.env.local`) | `scripts/vercel-env.mjs` (contract) | `scripts/check-vercel-env.mjs` |
 | Supabase Edge Function secrets | `supabase/functions/secrets.manifest.mjs` | `scripts/check-edge-secrets.mjs` + `supabase.yml` |
 | GitHub Actions secrets + variables | `scripts/ci-env.mjs` | `scripts/check-ci-env.mjs` |
 | Supabase Vault | *unused, deliberately* | — |

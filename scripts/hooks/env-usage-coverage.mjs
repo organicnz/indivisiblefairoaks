@@ -88,7 +88,7 @@ if (violations.length > 0) {
   console.log('');
   console.log('   Add the key to .env.example (and a value to .env.local).');
   console.log('   Secrets live in the Supabase Vault / edge secrets and in');
-  console.log('   Vercel Env Variables for the app — .env.example is the');
+  console.log('   the host environment for the app — .env.example is the');
   console.log('   contract every environment must honour.');
   console.log('');
   process.exit(1);

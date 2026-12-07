@@ -6,7 +6,7 @@
  * The project has three declared contracts, each excellent at answering
  * "does the manifest agree with the code":
  *
- *   - `scripts/vercel-env.mjs`                 → Vercel project
+ *   - `scripts/vercel-env.mjs`                 → host environment contract
  *   - `scripts/ci-env.mjs`                     → GitHub Actions
  *   - `supabase/functions/secrets.manifest.mjs` → Edge Functions
  *

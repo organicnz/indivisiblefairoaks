@@ -111,7 +111,7 @@ Every probe returns a **status**, and `unreachable` is reported as its own findi
 class. It is never folded into an empty list.
 
 This is not theoretical caution. During development, with a token that cannot read
-the project:
+the legacy project, back when Vercel served the app:
 
 ```
 $ vercel env ls
