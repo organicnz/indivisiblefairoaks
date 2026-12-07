@@ -49,7 +49,6 @@
     "secrets:baseline": "bun scripts/secrets-audit.mjs --update-baseline",
     "auth:check": "bun scripts/check-auth-redirects.mjs --live",
     "vercel:env:sync": "bun scripts/sync-vercel-env.mjs",
-    "vercel:target:check": "bun scripts/vercel-target-preflight.mjs",
     "snap": "bun scripts/snap.mjs",
     "palette": "bun scripts/palette.mjs",
     "token-sweep": "bun scripts/token-sweep.mjs"

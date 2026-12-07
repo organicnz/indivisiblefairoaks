@@ -124,8 +124,8 @@ on:
 # Per-run groups on push mean a newer commit queues behind a run already
 # testing an earlier commit instead of killing it. That is deliberate: a
 # cancelled run never reports whether the commit it was testing was good.
-# Deployments (`deploy-vercel.yml`, `supabase.yml`) are separate workflows and
-# never share this group, so nothing here can cancel a delivery.
+# The Supabase workflow is separate and never shares this group, so nothing
+# here can cancel a delivery.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -152,10 +152,8 @@ env:
   # `.mise.toml`, `package.json` engines, the Containerfile and every other
   # workflow; `scripts/check-bun-version.mjs` fails on drift.
   #
-  # Vercel production still runs the Bun 1.4 line: `vercel.json` sets
-  # `"bunVersion": "1.4.x"`, the only values Vercel accepts (`1.4.x`/`1.x`).
-  # CI and the self-hosted image use the exact release; `bun.lock` pins the
-  # dependency graph in both places.
+  # CI and the self-hosted Podman image — the serving path — use the exact
+  # release; `bun.lock` pins the dependency graph in both places.
   BUN_VERSION: "1.4.5"
 
 jobs:
@@ -695,8 +693,9 @@ jobs:
   # pipeline, and making it gate merges would put the slowest job on the critical
   # path of every PR.
   #   - the e2e-flagged build itself (NEXT_E2E_BUILD + CONTACT_SUBMISSION_TEST_MODE).
-  #     Vercel previews are production-mode; pointing E2E at one would send real
-  #     broadcasts and real email to real constituents. See docs/ci-separation-plan.md.
+  #     A deployed host runs in production mode; pointing E2E at one would send
+  #     real broadcasts and real email to real constituents. See
+  #     docs/ci-separation-plan.md.
   #   - this job off the required-checks path (see the old build comment below).
   # The e2e bundle disables Turbopack's persistent build cache for the throwaway
   # bundle (there is no warm cache in a fresh CI VM); the build command, minifier
@@ -957,133 +956,3 @@ jobs:
       - name: Confirm both halves passed
         run: echo "Next build and the full Playwright suite both passed."
 
-  # ── 5. Vercel deployment confirmation ─────────────────────────────────────
-  # Ownership: Vercel builds and deploys the Next.js app. This job builds
-  # nothing, deploys nothing, and triggers nothing — it asks Vercel what
-  # happened, then checks the one thing a build log cannot: whether the
-  # deployed app reaches the database.
-  #
-  # It replaces a job that slept a fixed 90 s and curled a *guessed* host
-  # (vars.NEXT_PUBLIC_SITE_URL, with a hardcoded staging fallback and an entire
-  # branch detecting that the apex 302s to Google Sites). Four defects came from
-  # guessing: the 90 s was a guess at build duration, the host was a guess, a
-  # failure carried no attribution, and it could not say which build it probed.
-  # Asking Vercel removes all four.
-  #
-  # Stage 2 (/api/health) is retained deliberately. It fetches
-  # products?select=id&limit=1 from Supabase, so it proves the deployed app can
-  # reach the database with production env values. "READY" means the code
-  # compiled — it does not mean the site works.
-  #
-  # Full boundary and rationale: docs/ci-separation-plan.md
-  #
-  # NOTE: a CLI deploy-vercel job used to live here. Removed: it only produced
-  # spare preview duplicates while production shipped via git, doubled upload
-  # consumption, and the free-tier upload API rate-limited it into permanent
-  # red. Do not re-add it. This job reads the REST API instead, which is the
-  # only shape that works without `vercel link` state (the CLI aborts on CI).
-  #
-  # GitHub-hosted x64: this job is a sleep-poll over HTTPS plus two file
-  # writes, and needs no host state. Push-only, because a pull request has not
-  # shipped anything.
-  vercel-deploy:
-    name: Vercel Deployment
-    runs-on: ubuntu-latest
-    # Deliberately NOT `needs: [build]`. This observes Vercel's deploy, which
-    # has its own lifecycle; waiting on our build only gave it a reason to be
-    # stale. Push-only, because a pull request has not shipped anything, and
-    # main-only because a feature-branch push is not a production deploy.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    # A build we do not control, so the ceiling must exceed a slow one. The old
-    # 5-minute cap was the wrong shape for a ~3-4 minute deploy that runs longer
-    # under load: it killed the job instead of reporting a state.
-    timeout-minutes: 15
-    # The site URL is configuration, not attacker input, but it still crosses
-    # into a shell. Passing it through the environment keeps the quoting rules
-    # in one place and lets zizmor prove there is no template expansion in any
-    # `run:` block here.
-    env:
-      SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-          no-cache: true
-
-      # No dependency install: small scripts on the built-in fetch. That is
-      # what makes the job cheap enough to keep — the old one needed nothing
-      # either, but occupied a runner for a fixed sleep.
-      #
-      # Check for the account block BEFORE the deploy verifier. That verifier
-      # probes /api/health and would exit 1 on Vercel's 402 before the smoke
-      # step could emit the distinct owner-action report. `--block-only` uses
-      # the same classifier: exit 2 plus the summary/annotation on the marker,
-      # exit 0 for every other response. It adds no gate on the normal path.
-      - name: Detect the Vercel account block
-        run: |
-          code=0
-          bun scripts/smoke-archive-2026.mjs \
-            --site-url="$SITE_URL" \
-            --block-only \
-            --summary-path="$GITHUB_STEP_SUMMARY" || code=$?
-          # Each Actions step gets its own summary file, so a later step cannot
-          # read this one. Print it here, in the same step, before re-exiting
-          # with the script's status; the status is unchanged.
-          if [ "$code" -eq 2 ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
-            echo "--- Vercel block summary ---"
-            cat "$GITHUB_STEP_SUMMARY"
-            echo "--- end Vercel block summary ---"
-          fi
-          exit "$code"
-
-      - name: Confirm the deployment
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-        run: bun scripts/check-vercel-deploy.mjs --sha=${{ github.sha }} --out=vercel-logs --site-url="$SITE_URL"
-
-      # READY proves the build compiled; it says nothing about page content.
-      # Run the same payload-boundary gate the manual deploy workflow runs, but
-      # only after the production host reports this exact commit, so a lagging
-      # alias cannot smoke the previous build. The script retries settling
-      # 404/5xx responses and fails loudly with the offending key prefix.
-      #
-      # Exit 0 is verified, exit 1 is a real smoke/wrong-SHA failure, and exit 2
-      # is Vercel's account-level DEPLOYMENT_DISABLED block. Exit 2 is still a
-      # failure (never a pass), but the script writes a distinct
-      # $GITHUB_STEP_SUMMARY and ::error:: annotation naming the owner action and
-      # docs/ops/vercel-deployment-blocked.md. Do not add continue-on-error here:
-      # that would hide both this block and a genuine deploy regression.
-      - name: Smoke-check the voter payload boundary
-        run: |
-          code=0
-          bun scripts/smoke-archive-2026.mjs \
-            --site-url="$SITE_URL" \
-            --expect-sha=${{ github.sha }} \
-            --summary-path="$GITHUB_STEP_SUMMARY" || code=$?
-          if [ "$code" -eq 2 ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
-            echo "--- Vercel block summary ---"
-            cat "$GITHUB_STEP_SUMMARY"
-            echo "--- end Vercel block summary ---"
-          fi
-          exit "$code"
-
-      # Every production deploy leaves its evidence: the scrubbed full build
-      # log plus a summary (state, verdict, tail). `always()` because an ERROR
-      # deploy is when the log matters most; `continue-on-error` because a
-      # flaky upload must never flip a READY verdict red or hide an ERROR.
-      # The verdict lives in the step above — this step only publishes.
-      - name: Upload Vercel build log
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: vercel-build-${{ github.sha }}
-          path: vercel-logs/
-          if-no-files-found: warn
-          retention-days: 7

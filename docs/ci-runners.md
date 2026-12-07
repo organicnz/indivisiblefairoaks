@@ -49,8 +49,7 @@ targeting `main` force the full scope, including docs-only changes: a branch or
 PR gate that silently skips the heavy jobs based on the changed-file list is a
 gate that can report green while measuring a subset. On `main` pushes, the
 docs-only skip remains for changes that cannot affect runtime behavior; every
-required check is produced before a PR can merge. `Vercel Deployment` is still
-main-only; a feature-branch push is not a production deploy.
+required check is produced before a PR can merge.
 
 ## Historical: the self-hosted fleet
 
@@ -376,9 +375,11 @@ parse to 89.3 / 91.3 / 78.1 / 79.8 s — 338.5 s for 123 passed and 16 skipped,
 0 unexpected, 0 flaky — a 1.08× heaviest-to-mean ratio, inside the 1.25× guard.
 
 Every repository job in `ci.yml` is green on `5e06ec34`, `3c034e47` and
-`799ab970`. The only red job in that workflow is `Vercel Deployment`: the
-external service answers `HTTP 402` with `DEPLOYMENT_DISABLED` (a fair-use
-block), which is not a repository check. The separate `Runner Health` workflow
+`799ab970`. The only red job in that workflow was `Vercel Deployment`: the
+external service answered `HTTP 402` with `DEPLOYMENT_DISABLED` (a fair-use
+block), which is not a repository check. The job was removed on 2026-12-07 when
+the app moved to the self-hosted host
+([`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)). The separate `Runner Health` workflow
 also failed on `3c034e47` at `Verify pool registration` on `pool-ghrunner-1`;
 that is fleet state, tracked by that workflow rather than here.
 

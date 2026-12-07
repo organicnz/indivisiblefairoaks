@@ -27,9 +27,8 @@ checker, not for Playwright, not for the scripts.
 `package.json` declares `"engines": { "bun": "1.4.5" }` and **no `node`
 engine** — the absence is the declaration. The toolchain, CI and the
 self-hosted image all run the released Bun `1.4.5` (`.mise.toml`,
-`BUN_VERSION`, `Containerfile`); Vercel production runs the `1.4.x` line,
-because its Bun runtime accepts only `1.4.x` and `1.x`. See "The toolchain and
-CI run one pinned Bun; production runs the 1.4 line".
+`BUN_VERSION`, `Containerfile`) — including the self-hosted host that serves the
+app. See "The toolchain, CI and production run one pinned Bun".
 
 **Three things make this work, and each is load-bearing:**
 
@@ -762,7 +761,7 @@ not obvious: **the deployed app runs on two runtimes, and neither is Node.**
 
 | Surface | Runtime | Node.js? |
 |---|---|---|
-| Serverless functions — route handlers, ISR renders | Bun 1.4.x (`bunVersion` in `vercel.json`) | no |
+| Route handlers and ISR renders | Bun 1.4.5 (`bun --bun next start` in the Podman image) | no |
 | Routing middleware (`middleware.ts`) | Edge — V8, no Node compatibility layer | no |
 | Build, type check, unit tests, e2e, every script | Bun | no |
 
@@ -823,7 +822,7 @@ auto-confirm, which Bun has no equivalent for and never needs, so it is
 dropped; and `--bun` is added, so a package cannot silently fall back to a
 Node runtime that does not exist.
 
-### The toolchain and CI run one pinned Bun; production runs the 1.4 line
+### The toolchain, CI and production run one pinned Bun
 
 **The developer toolchain, CI and the self-hosted image all run the released
 Bun `1.4.5`.** The developer pin is in `.mise.toml`:
@@ -848,20 +847,18 @@ failed at `setup-bun` before running a test; a retry was the only way to a
 green run. A canary also changes without a commit. A released version is
 immutable, so a rerun tests the same runtime and a failure names the commit.
 
-**Production runs the 1.4 line, not the channel.** `vercel.json` sets
-`"bunVersion": "1.4.x"`, and Vercel's Bun runtime accepts only `"1.4.x"` and
-`"1.x"`. So:
+**Production is the same release, not a channel.** The app is served from the
+self-hosted Podman image, which builds and runs `1.4.5` from the `Containerfile`:
 
 | Where | Bun | Why |
 |---|---|---|
 | Developer machine | `1.4.5` | `.mise.toml`; the same runtime the lockfile was resolved with |
 | CI | `1.4.5` | `BUN_VERSION`; exact release, not a channel |
-| Self-hosted Podman image | `1.4.5` | `Containerfile` build and runtime stages |
-| Vercel production | `1.4.x` | the only values Vercel's Bun runtime accepts |
+| Production (self-hosted Podman) | `1.4.5` | `Containerfile` build and runtime stages; the serving path |
 
-The only remaining divergence is Vercel's patch selection inside `1.4.x`. The
-artifact is installed and built on the exact release here, and `bun.lock`
-pins the dependency graph in both places.
+There is no hosted runtime with its own patch selection any more — the Vercel
+deployment and its `vercel-deploy` job were removed on 2026-12-07 — so nothing
+can diverge from the pin. `bun.lock` pins the dependency graph in every case.
 
 ### The project is typed against Bun, not against Node
 
@@ -1342,6 +1339,12 @@ mobile widths, stacks are vertical and tap targets are at least 44px.
 
 ## Vercel Free-Tier Conservation Mode
 
+Vercel stopped serving this app on 2026-12-07, when the deployment moved to the
+self-hosted Podman host ([`docs/ops/self-hosted-backend.md`](docs/ops/self-hosted-backend.md)).
+This section records the free-tier constraints the caching and rate-limit
+values were chosen under. Those values are still the defaults; the reasoning is
+kept as the record of why, not as a plan to return.
+
 The team shares one Fluid Active CPU pool (4 hrs / rolling 30 days). **Do not revert these settings without checking the Usage dashboard first.**
 
 | Setting | Value | Reason |
@@ -1355,15 +1358,17 @@ The team shares one Fluid Active CPU pool (4 hrs / rolling 30 days). **Do not re
 | Checkout rate limit | 10/min/IP | Stripe fraud + CPU protection |
 | Contact rate limit | 3/10min/IP | Anon-key flood protection |
 | Pre-push e2e | Playwright when push touches runtime surfaces | Delivery gate without punishing docs-only pushes |
-| Function runtime | `bunVersion: "1.4.x"` in `vercel.json` | The serverless functions — route handlers, ISR renders — run on Bun. `"1.4.x"` is the Rust rewrite — `"1.x"` resolves to 1.3.14, the version with the reported Next 16.3 build failure. **This does not cover the middleware**, which runs on the Edge runtime — see [Three runtimes, none of them Node](#three-runtimes-none-of-them-node). It is the only form Vercel accepts for the Bun 1.4 line; CI and the self-hosted image pin `1.4.5` exactly |
-| Build command | `bun run --bun next build` | Vercel requires the Bun runtime for the build when the functions run on Bun and the app uses ISR. This app does — every route carries `revalidate: 900` |
+| Function runtime | `bun --bun next start` in the Podman image | Route handlers and ISR renders run on Bun 1.4.5. **This does not cover the middleware**, which runs on the Edge runtime — see [Three runtimes, none of them Node](#three-runtimes-none-of-them-node). CI and the image pin the same exact release |
+| Build command | `bun run --bun next build` | `--bun` is what stops Next's CLI being handed to a Node interpreter; the build and the server both run on Bun, and every route carries `revalidate: 900` |
 
 When the project moves to Vercel Pro, revisit `cacheLife: "minutes"` for price and stock freshness.
 
-**The plan constrains configuration, not just performance.** A `vercel.json` with
-a `* * * * *` cron failed the *build*, not just the schedule: the free tier
-rejects sub-daily cron expressions, so the deployment for `c6ebb3ff` never
-completed and `main` was left undeployable. It was reverted in `47c12542`.
+**The hosted plan constrained configuration, not just performance.** (Historical:
+this was Vercel's free tier, before the move to the self-hosted host.) A
+`vercel.json` with a `* * * * *` cron failed the *build*, not just the schedule:
+the free tier rejected sub-daily cron expressions, so the deployment for
+`c6ebb3ff` never completed and `main` was left undeployable. It was reverted in
+`47c12542`.
 
 Nothing local catches this — the pre-push gate ran the full suite, the build and
 112 e2e, all green, because the fault is a hosted-plan constraint rather than a

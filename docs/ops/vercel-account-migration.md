@@ -1,9 +1,12 @@
 # Moving the project to another Vercel account
 
-> **Status (2026-12-02): not the chosen path.** `test.indivisiblefairoaks.org`
-> now serves from the owner's backend through a dedicated Cloudflare Tunnel
-> ([`self-hosted-backend.md`](./self-hosted-backend.md)). This document is kept
-> for a future Vercel account move, not as the current deployment plan.
+> **Status (2026-12-07): historical.** `test.indivisiblefairoaks.org` serves
+> from the owner's backend through a dedicated Cloudflare Tunnel
+> ([`self-hosted-backend.md`](./self-hosted-backend.md)). Vercel no longer
+> builds or serves the app, and the pieces this runbook drives were removed:
+> `vercel.json`, `scripts/vercel-target-preflight.mjs`, the `deploy-vercel.yml`
+> and `ops-vercel-production.yml` workflows, and the `vercel-deploy` CI job.
+> The commands below are kept as a record and no longer run.
 
 **The code does not need to change.** The Vercel project and team are read from
 repository variables (`vars.VERCEL_PROJECT_ID`, `vars.VERCEL_ORG_ID`), the
