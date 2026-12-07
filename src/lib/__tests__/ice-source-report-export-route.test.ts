@@ -24,7 +24,7 @@ function row(index: number) {
     source_name: index === 0 ? 'Example News 916–555–1212' : 'Example News',
     source_url:
       index === 0
-        ? 'https://example.com/ice?note=clean&note=tipline@example.org'
+        ? 'https://www.stopice.net/?note=clean&note=tipline@example.org'
         : 'https://example.com/ice',
     source_title: null,
     source_published_at: null,
@@ -65,7 +65,10 @@ describe('GET /api/ice-source-reports/export', () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
       total: number;
-      reports: Array<{ id: string }>;
+      reports: Array<{
+        id: string;
+        description: { kind: 'digest' | 'source'; label: string; text: string } | null;
+      }>;
     };
     expect(body.total).toBe(1005);
     expect(body.reports).toHaveLength(1005);
@@ -76,5 +79,8 @@ describe('GET /api/ice-source-reports/export', () => {
     expect(serialized).not.toContain('tipline@example.org');
     expect(serialized).toContain('[phone number withheld]');
     expect(serialized).toContain('[email withheld]');
+    expect(body.reports[0]?.description?.kind).toBe('source');
+    expect(body.reports[0]?.description?.text).toContain('[phone number withheld]');
+    expect(JSON.stringify(body.reports[0]?.description)).not.toContain('tipline@example.org');
   });
 });

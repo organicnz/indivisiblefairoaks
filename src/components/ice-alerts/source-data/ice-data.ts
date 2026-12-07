@@ -26,6 +26,10 @@ export const FIELDS = [
   ['refined_text', 'The AI digest generated at ingestion for a crawled report.'],
   ['refined_at', 'When the crawled report digest was generated.'],
   ['summary', 'The discovery pipeline AI summary, when available.'],
+  [
+    'description',
+    'Backend-projected reading body: kind, label, note, and text. Null when no safe body can be published.',
+  ],
   ['city', 'City or named area, when the source states one.'],
   ['state_code', 'Two-letter U.S. state code, when available.'],
   ['kind', 'enforcement, detention, checkpoint, or other.'],

@@ -3,12 +3,15 @@ import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import { CopyRegion } from '@/components/cms/CopyRegion';
 import { visitorReportPlace } from '@/lib/geo/visitor-place';
-import { type IceSourceReport, iceSourceKindLabel } from '@/lib/ice-crawl-types';
+import { iceSourceKindLabel } from '@/lib/ice-crawl-types';
 import { redactSourceReportContacts } from '@/lib/ice-source-report-contact';
-import { sourceReportBody } from '@/lib/ice-source-report-display';
 import { sourceReportIncidentLocation } from '@/lib/ice-source-report-location-display';
 import { sourceReportPlaceLabel } from '@/lib/ice-source-report-place';
-import { contactSafeSourceUrl } from '@/lib/ice-source-report-publication';
+import {
+  contactSafeSourceUrl,
+  type PublicSourceReport,
+  publicSourceReport,
+} from '@/lib/ice-source-report-publication';
 import { readWebReports } from '@/lib/ice-source-report-reader';
 import {
   iceSourceReportArchiveHref,
@@ -110,7 +113,7 @@ export async function WebReportsSection() {
             )}
             <div className="mt-6 grid gap-4 lg:grid-cols-2">
               {reports.map((report) => (
-                <WebReportCard key={report.id} report={report} />
+                <WebReportCard key={report.id} report={publicSourceReport(report)} />
               ))}
             </div>
           </>
@@ -120,7 +123,7 @@ export async function WebReportsSection() {
   );
 }
 
-export function WebReportCard({ report }: { report: IceSourceReport }) {
+export function WebReportCard({ report }: { report: PublicSourceReport }) {
   const place = sourceReportPlaceLabel(report.city, report.state_code);
   const displayTitle = iceSourceReportDisplayTitle(report);
   const rawSourceTitle = report.source_title?.normalize('NFKC').replace(/\s+/g, ' ').trim() ?? '';
@@ -129,7 +132,7 @@ export function WebReportCard({ report }: { report: IceSourceReport }) {
     : '';
   const showSourceTitle = Boolean(safeSourceTitle) && safeSourceTitle !== displayTitle;
   const location = sourceReportIncidentLocation(report);
-  const body = sourceReportBody(report);
+  const body = report.description;
   const sourceUrl = contactSafeSourceUrl(report.source_url);
 
   return (

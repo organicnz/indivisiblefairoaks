@@ -45,7 +45,10 @@ Public display keeps the incident location the source published — the exact
 street address or intersection when present, otherwise the street name or
 city/state approximation — and redacts phone numbers and email addresses.
 Headlines are not generalized by address, and there is no on-demand refine
-route or read-time model call.
+route or read-time model call. The public JSON feed and export carry the same
+`sourceReportBody` projection as `description`, so a consumer renders the AI
+digest or the labeled publisher summary without re-running the safety policy;
+the archive and homepage cards read that field instead of recomputing it.
 
 The persisted queue is `ice_crawl_frontier`; the run history is
 `ice_crawl_ticks`. Nationwide discovery is separate: it queues candidates for

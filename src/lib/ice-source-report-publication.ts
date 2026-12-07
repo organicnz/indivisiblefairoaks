@@ -1,5 +1,6 @@
 import type { IceSourceReport } from './ice-crawl-types';
 import { redactSourceReportContacts, sourceReportHasContacts } from './ice-source-report-contact';
+import { type SourceReportBody, sourceReportBody } from './ice-source-report-display';
 
 /**
  * Publication is its own boundary: sanitize every free-text field and refuse a
@@ -25,6 +26,21 @@ export function contactSafeSourceUrl(value: string): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * The public feed contract: the contact-safe row plus one description a reader
+ * can render without re-running digest validation, the publisher-summary
+ * fallback, or the location and contact policy. `null` means no safe body can
+ * be published for this row.
+ */
+export type PublicSourceReport = IceSourceReport & {
+  description: SourceReportBody | null;
+};
+
+export function publicSourceReport(report: IceSourceReport): PublicSourceReport {
+  const safe = contactSafeSourceReport(report);
+  return { ...safe, description: sourceReportBody(safe) };
 }
 
 export function contactSafeSourceReport(report: IceSourceReport): IceSourceReport {

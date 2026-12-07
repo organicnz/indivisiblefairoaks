@@ -25,7 +25,7 @@ beforeEach(() => {
         {
           id: 'route-contact-row',
           source_name: 'News desk 916–555–1212 tipline@example.org',
-          source_url: 'https://example.com/ice?id=7&note=clean&note=tipline@example.org',
+          source_url: 'https://www.stopice.net/?id=7&note=clean&note=tipline@example.org',
           source_title: 'Report 916‑555‑1212',
           source_published_at: null,
           source_retrieved_at: PAST,
@@ -63,6 +63,12 @@ describe('GET /api/ice-source-reports', () => {
         refined_text: string | null;
         city: string | null;
         summary: string | null;
+        description: {
+          kind: 'digest' | 'source';
+          label: string;
+          note: string;
+          text: string;
+        } | null;
       }>;
     };
     const serialized = JSON.stringify(body);
@@ -73,8 +79,12 @@ describe('GET /api/ice-source-reports', () => {
     expect(serialized).not.toContain('916—555—1212');
     expect(serialized).not.toContain('916-555-1212');
     expect(serialized).not.toContain('tipline@example.org');
-    expect(serialized).toContain('https://example.com/ice?id=7');
+    expect(serialized).toContain('https://www.stopice.net/?id=7');
     expect(serialized).toContain('[phone number withheld]');
     expect(serialized).toContain('[email withheld]');
+    expect(body.reports[0]?.description?.kind).toBe('source');
+    expect(body.reports[0]?.description?.text).toContain('[phone number withheld]');
+    expect(body.reports[0]?.description?.text).toContain('[email withheld]');
+    expect(JSON.stringify(body.reports[0]?.description)).not.toContain('tipline@example.org');
   });
 });

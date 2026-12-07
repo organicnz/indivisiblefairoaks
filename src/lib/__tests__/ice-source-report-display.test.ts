@@ -211,8 +211,8 @@ describe('source report digest policy', () => {
 describe('source report reading-panel wiring', () => {
   const card = read('src/components/ice-alerts/WebReportsSection.tsx');
 
-  it('renders the shared body projection and the exact-or-approximate location', () => {
-    expect(card).toContain('sourceReportBody');
+  it('renders the backend description and the exact-or-approximate location', () => {
+    expect(card).toContain('report.description');
     expect(card).toContain('sourceReportIncidentLocation');
     expect(card).toContain('Exact location');
     expect(card).toContain('Approximate location');
