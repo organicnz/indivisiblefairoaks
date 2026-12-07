@@ -107,8 +107,13 @@ export function needsAdminSession(specFiles: readonly string[] | null): boolean 
  * flow nothing consumes.
  *
  * The scan matches the property form (`storageState:`) and the shorthand
- * (`{ storageState }`), the two shapes an options object can use. Prose in a
- * docblock that merely names the option is therefore not a false positive.
+ * (`{ storageState }`) — the two shapes this repository's specs use. It is a
+ * text scan, not a parse, and the comment says so: a spec that spread the
+ * option in (`test.use({ ...options })`) or received it from a helper is
+ * invisible to it, and a comment written as `// storageState: …` would match.
+ * Both directions fail loudly at config load with the file named, which is the
+ * property that matters — the alternative is a storage-state ENOENT on a shard
+ * that never ran the setup project.
  *
  * Called by `playwright.config.ts` on load, next to `assertPartitionCovers()`,
  * with every spec's source read from disk.

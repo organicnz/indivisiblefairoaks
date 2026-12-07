@@ -539,11 +539,12 @@ the hoisted one, and the gate still reports 58 and 78 relationships.
 Playwright is launched as `bun node_modules/@playwright/test/cli.js`, and its
 workers are spawned with `process.execPath` — so the worker process is Bun
 (verified: `Bun.version` and `process.versions.bun` both report 1.4.4 inside a
-spec). That is why the specs read `Bun.env` and `Bun.file` directly, and why
-`e2e/auth.setup.ts` writes its storage state with `Bun.write` — which creates
-the parent directory on the way, so the explicit `mkdir` went away. Playwright's
-own `storageState({ path })` also creates the parent directory (verified), so
-that `mkdir` was never needed at all.
+spec). That is why the specs read `Bun.env` and `Bun.file` directly — the
+fixture markers are written and read with `Bun.write` and `Bun.file`, and
+`Bun.write` creates the parent directory on the way. The admin storage state
+itself is written by Playwright's own `page.context().storageState({ path })`,
+which creates the parent directory too (verified), so the explicit `mkdir` that
+used to sit there was never needed at all.
 
 **Bun loads `.env` and `.env.local` natively.** Nineteen scripts imported
 `dotenv` and called `dotenv.config({ path: ... })`, and `dotenv` was **never
