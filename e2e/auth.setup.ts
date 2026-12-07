@@ -115,6 +115,7 @@ setup.describe('seeded admin session', () => {
     if (pageText.includes('No authenticator app is set up')) {
       await skipIncompleteFixture({
         reason: 'seeded e2e-admin has no verified TOTP factor — seed one first',
+        markerText: 'seeded e2e-admin has no verified TOTP factor',
       });
       return;
     }

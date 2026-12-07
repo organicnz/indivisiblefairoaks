@@ -106,16 +106,16 @@ export function needsAdminSession(specFiles: readonly string[] | null): boolean 
  * direction matters too: a stale entry makes some shard pay for a sign-in/TOTP
  * flow nothing consumes.
  *
- * The scan looks for the object-property form (`storageState:`), which is the
- * only shape a spec uses. Prose in a docblock is therefore not a false
- * positive.
+ * The scan matches the property form (`storageState:`) and the shorthand
+ * (`{ storageState }`), the two shapes an options object can use. Prose in a
+ * docblock that merely names the option is therefore not a false positive.
  *
  * Called by `playwright.config.ts` on load, next to `assertPartitionCovers()`,
  * with every spec's source read from disk.
  */
 export function assertAdminSessionSpecs(specSources: ReadonlyMap<string, string>): void {
   const usesStorageState = [...specSources]
-    .filter(([, source]) => /storageState\s*:/.test(source))
+    .filter(([, source]) => /storageState\s*[:,}]/.test(source))
     .map(([file]) => file);
 
   const undeclared = usesStorageState.filter(
@@ -146,7 +146,7 @@ export function assertAdminSessionSpecs(specSources: ReadonlyMap<string, string>
     throw new Error(
       'E2E admin session contract is broken — the wrong shards would start or skip the setup project:\n' +
         problems.map((problem) => `  ${problem}`).join('\n') +
-        '\nFix e2e/shards.ts so ADMIN_SESSION_SPECS matches the specs that call test.use({ storageState }).'
+        '\nFix e2e/shards.ts so ADMIN_SESSION_SPECS matches the specs that set `storageState`.'
     );
   }
 }

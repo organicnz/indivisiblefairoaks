@@ -390,8 +390,13 @@ test.describe('admin surfaces with a seeded session', () => {
     // in the public a11y sweep and has no serious violations, so an AAL1 or
     // expired session would otherwise produce a green scan of the login page
     // and an `AGENTS.md` claim about `/admin/crm` coverage that nothing tested.
+    //
+    // The heading, not `body.toContainText`: `/login` ships
+    // `"admin.crm.title":"Constituent directory"` in its RSC flight payload, so
+    // a body text match passes there too. The rendered `h1` is on the admin page
+    // only.
     await expect(page).toHaveURL(/\/admin\/crm/);
-    await expect(page.locator('body')).toContainText(/constituent directory/i);
+    await expect(page.getByRole('heading', { name: /constituent directory/i })).toBeVisible();
     await page.waitForTimeout(500);
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
