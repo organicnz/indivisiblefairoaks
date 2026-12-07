@@ -370,6 +370,11 @@ backend key (`NEXT_PUBLIC_SUPABASE_URL`,
 `CRON_SECRET`). Optional integrations (Resend, Sentry, PostHog, VAPID) may be
 absent.
 
+When the deploy is green, warm the ICE feed once:
+`gh workflow run warm-ice-feed.yml`. The workflow is dispatch-only — the hosting
+platform that used to emit a deployment event no longer serves the app — and
+the first request after a restart would otherwise pay the cold render.
+
 ### Federal-lane invariant
 
 The deploy is not complete until this passes against the public host:

@@ -507,8 +507,8 @@ describe('stalePipelineOwnerAction', () => {
     const actions = stalePipelineOwnerAction(health).join('\n');
 
     expect(actions).toMatch(/has not reached the app/);
-    expect(actions).toMatch(/DEPLOYMENT_DISABLED/);
-    expect(actions).toMatch(/docs\/ops\/vercel-deployment-blocked\.md/);
+    expect(actions).toMatch(/down tunnel/);
+    expect(actions).toMatch(/docs\/ops\/self-hosted-backend\.md/);
     expect(actions).toMatch(/pg_cron reports the enqueue as succeeded/);
   });
 

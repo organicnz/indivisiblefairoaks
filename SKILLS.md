@@ -109,7 +109,7 @@ Entry: `.agents/skills/deploy-to-vercel/SKILL.md`
 Project-specific context:
 - `VERCEL_TOKEN` should be in GitHub Secrets only — never in `.env.local` or committed files.
 - `VERCEL_PROJECT_ID` and `VERCEL_ORG_ID` are in `.vercel/project.json`.
-- There is no `daily-compat.yml`; the file is `.github/workflows/ci.yml`, and its CLI `deploy-vercel` job was **removed on purpose** (spare previews, doubled upload consumption, the free tier's `api-upload-free` rate limit). Do not re-add it. Token-based CLI usage belongs in `secret-audit.yml`, which holds `VERCEL_TOKEN` and `SUPABASE_ACCESS_TOKEN`.
+- There is no Vercel deploy job: production is the self-hosted Podman host ([`docs/ops/self-hosted-backend.md`](./docs/ops/self-hosted-backend.md)), and the CLI job, `vercel.json` and the manual Vercel workflows were removed on 2026-12-07. Token-based CLI usage is limited to `secret-audit.yml` reading the env store, which holds `VERCEL_TOKEN` and `SUPABASE_ACCESS_TOKEN`.
 
 Entry: `.agents/skills/vercel-cli-with-tokens/SKILL.md`
 

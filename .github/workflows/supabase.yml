@@ -698,9 +698,9 @@ jobs:
       # secrets and the pg_cron rows it just wrote.
       #
       # It deliberately does not gate on pipeline freshness. Freshness depends
-      # on production answering the scheduled HTTP call, and a blocked
-      # deployment (Vercel 402 DEPLOYMENT_DISABLED) or an undeployed release
-      # rejects every call and records no crawl tick — so a freshness gate here
+      # on production answering the scheduled HTTP call, and a stopped
+      # container, a down tunnel or a release that is not running rejects every
+      # call and records no crawl tick — so a freshness gate here
       # would be permanently red for a reason this workflow cannot fix, and
       # `Migration History` (a `workflow_run` on *successful* Supabase runs)
       # could never report for any migration. The same check runs as a hard

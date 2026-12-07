@@ -21,7 +21,7 @@ gh api repos/organicnz/indivisiblefairoaks/actions/runners
 |---|---|---|
 | `Lint & Types` | `ubuntu-24.04-arm` | linux-arm64 coverage: zizmor's `linux-arm64` asset, `tsrs`, Biome, oxlint |
 | every other CI job | `ubuntu-latest` | x64, 4 vCPU / 16 GiB |
-| `Schema checks (trusted)`, `Supabase`, `deploy-vercel`, scheduled audits | `ubuntu-latest` | no host state or private network |
+| `Schema checks (trusted)`, `Supabase`, scheduled audits | `ubuntu-latest` | no host state or private network |
 | `Runner Health` | `[self-hosted, linux]` | it probes the fleet itself; it queues while the fleet is empty, by design |
 
 Both standard images are **4 vCPU / 16 GiB**. `ubuntu-24.04-arm` is a versioned

@@ -1,15 +1,17 @@
 name: Warm ICE feed
 
-# Vercel promotes a production deployment before it reports `success` to
-# GitHub. This workflow spends the first upstream fetch after that promotion,
-# so a visitor does not pay the 13.6s cold rebuild.
+# The self-hosted host serves the first request after a restart from a cold
+# Next render; this workflow spends that fetch so a visitor does not pay it.
 #
-# `deployment_status` is emitted by the Vercel GitHub app. GitHub-hosted is
-# deliberate here: the job is one HTTPS request and must not wait behind the
-# hosted runner queue.
+# It used to trigger on `deployment_status`, emitted by the Vercel GitHub app.
+# Vercel stopped serving this app on 2026-12-07, so there is no such event any
+# more: dispatch this from the "Deploy an update" runbook
+# (docs/ops/self-hosted-backend.md) once the new container reports healthy.
+#
+# GitHub-hosted is deliberate here: the job is one HTTPS request and must not
+# wait behind the hosted runner queue.
 
 on:
-  deployment_status:
   workflow_dispatch:
 
 permissions: {}
@@ -21,11 +23,6 @@ concurrency:
 jobs:
   warm:
     name: Warm /api/ice-rapid
-    if: >
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.deployment_status.state == 'success' &&
-       (github.event.deployment_status.environment == 'Production' ||
-        github.event.deployment.environment == 'Production'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -45,10 +42,9 @@ jobs:
             elapsed=$(curl -sS --compressed --max-time 60 \
               -D "$headers" -o "$body" -w '%{time_total}' "$endpoint" || true)
             code=$(awk 'toupper($1) ~ /^HTTP\// { code = $2 } END { print code + 0 }' "$headers")
-            cache=$(awk 'BEGIN { IGNORECASE = 1 } /^x-vercel-cache:/ { gsub(/\r/, "", $2); value = $2 } END { print value }' "$headers")
             alerts=$(jq -r '(.alerts // []) | length' "$body" 2>/dev/null || echo 0)
 
-            echo "attempt=$attempt HTTP=$code time=${elapsed}s cache=${cache:-unknown} alerts=$alerts"
+            echo "attempt=$attempt HTTP=$code time=${elapsed}s alerts=$alerts"
 
             if [ "$code" = "200" ] && [ "$alerts" -ge 1 ]; then
               second_headers=$(mktemp)
@@ -56,19 +52,18 @@ jobs:
               second_elapsed=$(curl -sS --compressed --max-time 30 \
                 -D "$second_headers" -o "$second_body" -w '%{time_total}' "$endpoint" || true)
               second_code=$(awk 'toupper($1) ~ /^HTTP\// { code = $2 } END { print code + 0 }' "$second_headers")
-              second_cache=$(awk 'BEGIN { IGNORECASE = 1 } /^x-vercel-cache:/ { gsub(/\r/, "", $2); value = $2 } END { print value }' "$second_headers")
               second_alerts=$(jq -r '(.alerts // []) | length' "$second_body" 2>/dev/null || echo 0)
 
-              echo "warm HTTP=$second_code time=${second_elapsed}s cache=${second_cache:-unknown} alerts=$second_alerts"
+              echo "warm HTTP=$second_code time=${second_elapsed}s alerts=$second_alerts"
 
               if [ "$second_code" != "200" ] || [ "$second_alerts" -lt 1 ]; then
                 echo "::error::The warm ICE feed did not return a usable payload"
                 exit 1
               fi
 
-              # The edge cache is the point of this job. A second request that
-              # is still rebuilding the upstream feed means the warm path did
-              # not take, even if the payload itself was valid.
+              # The cache is the point of this job. A second request that is
+              # still rebuilding the upstream feed means the warm path did not
+              # take, even if the payload itself was valid.
               awk -v t="$second_elapsed" 'BEGIN { exit !(t < 5) }' || {
                 echo "::error::The warm ICE feed still took ${second_elapsed}s on the second request"
                 exit 1

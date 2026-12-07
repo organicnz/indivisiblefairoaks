@@ -595,10 +595,10 @@ export function stalePipelineOwnerAction(health: IceCrawlHealthEvaluation): stri
       actions.push(
         `The scheduled source crawl has not reached the app for ${age} (limit ` +
           `${health.sourceCrawl.windowMinutes}m) while pg_cron reports the enqueue as ` +
-          'succeeded. Check that production is actually serving: a blocked deployment ' +
-          '(Vercel 402 DEPLOYMENT_DISABLED) or an undeployed release rejects every ' +
-          'scheduled call and leaves no crawl tick. Owner action: restore the ' +
-          'deployment (docs/ops/vercel-deployment-blocked.md), then re-run the watchdog.'
+          'succeeded. Check that production is actually serving: a stopped container, ' +
+          'a down tunnel or a release that is not running rejects every scheduled ' +
+          'call and leaves no crawl tick. Owner action: bring the host back ' +
+          '(docs/ops/self-hosted-backend.md), then re-run the watchdog.'
       );
     } else {
       actions.push(

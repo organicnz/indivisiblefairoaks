@@ -1577,8 +1577,8 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   runners API. `ci.yml` keeps the branch-scoped group with
   `cancel-in-progress: true` for pull requests, and keys push runs by unique
   run id so a newer commit queues behind a run already testing an earlier one
-  instead of cancelling it; `deploy-vercel.yml` and `supabase.yml` are separate
-  and never cancel.
+  instead of cancelling it; `supabase.yml` is a separate workflow and never
+  cancels.
 - **Workflow security is a gate, not a review habit.** `bun run check:workflows`
   runs zizmor 1.33.1 over `.github/workflows` in `Lint & Types`, from a pinned
   release archive whose SHA-256 is recorded in the script. Template expansion in

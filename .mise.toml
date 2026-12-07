@@ -13,9 +13,8 @@
 # keeps this pin, `package.json` engines, the Containerfile and every workflow
 # in step.
 #
-# Production still runs Vercel's Bun 1.4 line (`vercel.json` sets
-# `"bunVersion": "1.4.x"`; Vercel accepts only `"1.4.x"` and `"1.x"`). The
-# artifact is built and tested on the exact release here; production runs the
-# same minor line. See AGENTS.md, "The toolchain and CI run one pinned Bun".
+# Production runs this same release from the self-hosted Podman image; there
+# is no hosted runtime with its own patch selection any more. See AGENTS.md,
+# "The toolchain, CI and production run one pinned Bun".
 [tools]
 "npm:bun" = "1.4.5"
