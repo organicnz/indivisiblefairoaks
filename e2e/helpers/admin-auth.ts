@@ -48,33 +48,97 @@ export function readAdminTotpSecret(): string | null {
  * The wait is on the pathname, not the full URL: `?next=/admin` itself contains
  * `/admin`, so a full-string match would resolve before sign-in completed.
  */
+async function submitPasswordForm(page: Page, next: string): Promise<void> {
+  await page.goto(`/login?next=${encodeURIComponent(next)}`);
+  await page.locator('#auth-tab-password').click();
+  await page.locator('#login-email').fill(ADMIN_EMAIL as string);
+  await page.locator('#login-password').fill(ADMIN_PASSWORD as string);
+  // The submit button, not the "Existing Personnel? Sign In" mode toggle in
+  // the footer — /sign in/i matches the toggle, which flips the form into
+  // sign-up mode and never navigates.
+  await page.getByRole('button', { name: /^authenticate$/i }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 20_000 });
+}
+
+/**
+ * Wait for the session cookie the server will read.
+ *
+ * The client router can update the pathname before supabase-js commits the
+ * cookie. A server navigation issued in that window carries no cookie and 307s
+ * back to `/login` — the CI shard saw exactly that. Ten seconds is four times
+ * the measured 2.7 s on an idle machine, and it is not enough headroom on a
+ * two-worker run: the MFA suite timed out here once.
+ */
+async function waitForAuthCookie(page: Page): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        (await page.context().cookies()).some((cookie) => /^sb-.*-auth-token/.test(cookie.name)),
+      { timeout: 15_000, message: 'the Supabase auth cookie was not committed after sign-in' }
+    )
+    .toBe(true);
+}
+
+/**
+ * Wait until the server accepts the committed session, not just until the jar
+ * holds a cookie.
+ *
+ * The two are different: a cold or rate-limited GoTrue `getUser` makes a gated
+ * route bounce to `/login` while the cookie is already present, and the helper
+ * returned before that happened. Asking the server — through the same context,
+ * so the same cookie jar — is the only postcondition that matches what the
+ * callers then assert. `/login` is the failure; the MFA challenge
+ * (`/auth/mfa`) is an accepted AAL1 session, and a caller that needs AAL2
+ * asserts the challenge itself.
+ */
+async function waitForServerAcceptance(page: Page, next: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get(next);
+        return new URL(response.url()).pathname;
+      },
+      { timeout: 15_000, message: `the server did not accept the session at ${next}` }
+    )
+    .not.toBe('/login');
+}
+
+/**
+ * Sign in as the seeded admin and return only once the session works.
+ *
+ * The form submission is not retried — a failed navigation means the form, the
+ * copy or the credentials are wrong, and repeating it would only hide that. The
+ * two postconditions are retried once, because a lost race with a loaded GoTrue
+ * is not a product failure: the second attempt starts from a fresh `/login`
+ * and must still satisfy both.
+ */
 export async function signInWithPassword(page: Page, next = '/admin'): Promise<void> {
   if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
     throw new Error(
       'E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD must be set for the seeded admin fixture'
     );
   }
-  await page.goto(`/login?next=${encodeURIComponent(next)}`);
-  await page.locator('#auth-tab-password').click();
-  await page.locator('#login-email').fill(ADMIN_EMAIL);
-  await page.locator('#login-password').fill(ADMIN_PASSWORD);
-  // The submit button, not the "Existing Personnel? Sign In" mode toggle in
-  // the footer — /sign in/i matches the toggle, which flips the form into
-  // sign-up mode and never navigates.
-  await page.getByRole('button', { name: /^authenticate$/i }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 20_000 });
 
-  // The client router can update the pathname before supabase-js commits the
-  // session cookie. A server navigation issued in that window carries no cookie
-  // and 307s back to /login — the CI shard saw exactly that. Wait for the
-  // cookie the server will read, not merely the client URL.
-  await expect
-    .poll(
-      async () =>
-        (await page.context().cookies()).some((cookie) => /^sb-.*-auth-token/.test(cookie.name)),
-      { timeout: 10_000, message: 'the Supabase auth cookie was not committed after sign-in' }
-    )
-    .toBe(true);
+  await submitPasswordForm(page, next);
+
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await waitForAuthCookie(page);
+      await waitForServerAcceptance(page, next);
+      return;
+    } catch (error) {
+      if (attempt >= 2) throw error;
+      console.warn(
+        `[e2e] sign-in did not settle (${(error as Error).message}); retrying once from /login`
+      );
+      // Drop whatever the first attempt left behind. `/login` redirects an
+      // authenticated visitor, so retrying with the old cookie would land on
+      // the destination with no form to fill — a worse failure than the one
+      // being retried.
+      await page.context().clearCookies();
+      await submitPasswordForm(page, next);
+    }
+  }
 }
 
 /**

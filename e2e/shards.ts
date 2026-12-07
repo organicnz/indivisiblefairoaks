@@ -86,11 +86,21 @@ export const ADMIN_SESSION_SPECS = ['admin-authenticated.spec.ts'] as const;
  * shard that does not select it omits the setup project entirely, rather than
  * running the credential and TOTP flow for a storage file nothing reads.
  */
+/**
+ * Does this spec path name a spec the declaration lists?
+ *
+ * Playwright reports a spec as a path (`**\/admin-authenticated.spec.ts` in
+ * `testMatch`, a plain filename on disk), so both spellings have to match. One
+ * predicate, because the declaration's consumer and its guard must agree on
+ * what "declared" means.
+ */
+function namesSpec(file: string, spec: string): boolean {
+  return file === spec || file.endsWith(`/${spec}`);
+}
+
 export function needsAdminSession(specFiles: readonly string[] | null): boolean {
   if (specFiles === null) return true;
-  return specFiles.some((file) =>
-    ADMIN_SESSION_SPECS.some((spec) => file === spec || file.endsWith(`/${spec}`))
-  );
+  return specFiles.some((file) => ADMIN_SESSION_SPECS.some((spec) => namesSpec(file, spec)));
 }
 
 /**
@@ -124,7 +134,7 @@ export function assertAdminSessionSpecs(specSources: ReadonlyMap<string, string>
     .map(([file]) => file);
 
   const undeclared = usesStorageState.filter(
-    (file) => !ADMIN_SESSION_SPECS.some((spec) => file === spec || file.endsWith(`/${spec}`))
+    (file) => !ADMIN_SESSION_SPECS.some((spec) => namesSpec(file, spec))
   );
   const stale = ADMIN_SESSION_SPECS.filter((spec) => !usesStorageState.includes(spec));
   const unassigned = ADMIN_SESSION_SPECS.filter(
