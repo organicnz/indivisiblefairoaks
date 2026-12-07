@@ -1,12 +1,7 @@
 import { connection, NextResponse } from 'next/server';
-import {
-  getIceCrawlStore,
-  getPublishedSourceReportCount,
-  getPublishedSourceReports,
-} from '@/lib/ice-crawl-store';
-import type { IceSourceReport } from '@/lib/ice-crawl-types';
 import { serializeIceSourceReportsXml } from '@/lib/ice-source-report-export';
-import { publicSourceReport } from '@/lib/ice-source-report-publication';
+import { getPublicSourceReportReader } from '@/lib/ice-source-report-public-read';
+import type { PublicSourceReport } from '@/lib/ice-source-report-publication';
 import { parseIceSourceReportFilters } from '@/lib/ice-source-report-search';
 
 export const maxDuration = 60;
@@ -42,8 +37,8 @@ export async function GET(request: Request) {
   }
 
   const filters = parseIceSourceReportFilters(url.searchParams);
-  const store = getIceCrawlStore();
-  if (!store) {
+  const reader = getPublicSourceReportReader();
+  if (!reader) {
     return errorJson(
       503,
       'not-configured',
@@ -52,7 +47,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const total = await getPublishedSourceReportCount(store, filters);
+    const total = await reader.count(filters);
     if (total > MAX_EXPORT_ROWS) {
       return errorJson(
         413,
@@ -61,9 +56,9 @@ export async function GET(request: Request) {
       );
     }
 
-    const reports: IceSourceReport[] = [];
+    const reports: PublicSourceReport[] = [];
     for (let offset = 0; offset < total; offset += CHUNK_SIZE) {
-      const chunk = await getPublishedSourceReports(store, CHUNK_SIZE, offset, filters);
+      const chunk = await reader.rows(CHUNK_SIZE, offset, filters);
       if (chunk.length === 0) break;
       reports.push(...chunk);
     }
@@ -88,7 +83,7 @@ export async function GET(request: Request) {
             filters,
             attribution:
               'Source text remains attributed to its original publisher. Reports are not independently verified by Indivisible Fair Oaks-Carmichael. Do not use this data to identify, locate, or harass any person.',
-            reports: reports.map(publicSourceReport),
+            reports,
           },
           null,
           2

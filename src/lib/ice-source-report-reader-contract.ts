@@ -1,8 +1,8 @@
-import type { IceSourceReport } from './ice-crawl-types';
+import type { PublicSourceReport } from './ice-source-report-publication';
 import type { IceSourceReportFilters } from './ice-source-report-search';
 
 export type WebReportsResult = {
-  reports: IceSourceReport[];
+  reports: PublicSourceReport[];
   total: number;
   unavailable: boolean;
   localCount: number;

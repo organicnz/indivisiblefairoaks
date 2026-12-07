@@ -1,6 +1,5 @@
-import type { IceSourceReport } from './ice-crawl-types';
 import type { SourceReportBody } from './ice-source-report-display';
-import { publicSourceReport } from './ice-source-report-publication';
+import type { PublicSourceReport } from './ice-source-report-publication';
 import type { IceSourceReportFilters } from './ice-source-report-search';
 
 export type IceSourceReportExportMeta = {
@@ -40,7 +39,7 @@ function descriptionXml(description: SourceReportBody | null): string[] {
  * enter the document.
  */
 export function serializeIceSourceReportsXml(
-  reports: readonly IceSourceReport[],
+  reports: readonly PublicSourceReport[],
   meta: IceSourceReportExportMeta
 ) {
   const lines = [
@@ -62,7 +61,7 @@ export function serializeIceSourceReportsXml(
     lines.push(`  <filter name="city">${escapeXml(meta.filters.city)}</filter>`);
   }
 
-  for (const report of reports.map(publicSourceReport)) {
+  for (const report of reports) {
     lines.push('  <report>');
     lines.push(`    <id>${escapeXml(report.id)}</id>`);
     lines.push(`    <source_name>${escapeXml(report.source_name)}</source_name>`);

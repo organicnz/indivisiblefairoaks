@@ -1,9 +1,5 @@
-import {
-  getIceCrawlStore,
-  getPublishedSourceReportCount,
-  getPublishedSourceReports,
-  listIceCrawlSources,
-} from '@/lib/ice-crawl-store';
+import { getIceCrawlStore, listIceCrawlSources } from '@/lib/ice-crawl-store';
+import { getPublicSourceReportReader } from '@/lib/ice-source-report-public-read';
 
 export type SourceHealth = {
   label: string;
@@ -79,14 +75,15 @@ export function statusClass(value: string | null) {
 
 export async function readData() {
   const store = getIceCrawlStore();
-  if (!store) {
+  const reader = getPublicSourceReportReader(store);
+  if (!store || !reader) {
     return { total: 0, latestRetrievedAt: null, sources: [] as SourceHealth[] };
   }
 
   try {
     const [total, latest, sources] = await Promise.all([
-      getPublishedSourceReportCount(store),
-      getPublishedSourceReports(store, 1),
+      reader.count(),
+      reader.rows(1),
       listIceCrawlSources(store),
     ]);
 

@@ -1,5 +1,6 @@
 import type { IceSourceReport } from './ice-crawl-types';
 import { E2E_SOURCE_REPORTS } from './ice-source-report-e2e-fixture';
+import { publicSourceReports } from './ice-source-report-publication';
 import type { IceSourceReportFilters } from './ice-source-report-search';
 
 export const PER_PAGE = 20;
@@ -32,7 +33,11 @@ function matches(report: IceSourceReport, filters: IceSourceReportFilters) {
  * `NEXT_E2E_BUILD=true`.
  */
 export async function readArchive(page: number, filters: IceSourceReportFilters) {
-  const reports = E2E_SOURCE_REPORTS.filter((report) => matches(report, filters));
+  // Filter raw rows so search still matches the stored text, then project once
+  // before anything can reach the same card component the live archive uses.
+  const reports = publicSourceReports(
+    E2E_SOURCE_REPORTS.filter((report) => matches(report, filters))
+  );
   const total = reports.length;
   const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
   const current = Math.min(page, totalPages);

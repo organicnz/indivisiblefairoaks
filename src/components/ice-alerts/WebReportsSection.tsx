@@ -4,7 +4,6 @@ import { connection } from 'next/server';
 import { CopyRegion } from '@/components/cms/CopyRegion';
 import { WebReportCard } from '@/components/ice-alerts/web-reports/WebReportCard';
 import { visitorReportPlace } from '@/lib/geo/visitor-place';
-import { publicSourceReport } from '@/lib/ice-source-report-publication';
 import { readWebReports } from '@/lib/ice-source-report-reader';
 import { iceSourceReportArchiveHref } from '@/lib/ice-source-report-search';
 
@@ -98,7 +97,7 @@ export async function WebReportsSection() {
             )}
             <div className="mt-6 grid gap-4 lg:grid-cols-2">
               {reports.map((report) => (
-                <WebReportCard key={report.id} report={publicSourceReport(report)} />
+                <WebReportCard key={report.id} report={report} />
               ))}
             </div>
           </>

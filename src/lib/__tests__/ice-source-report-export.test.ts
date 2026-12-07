@@ -5,6 +5,7 @@ import {
   escapeIceSourceReportXml,
   serializeIceSourceReportsXml,
 } from '@/lib/ice-source-report-export';
+import { publicSourceReport } from '@/lib/ice-source-report-publication';
 
 const REPORT: IceSourceReport = {
   id: 'report-1',
@@ -29,13 +30,15 @@ const REPORT: IceSourceReport = {
   discovery_id: null,
 };
 
+const PUBLIC_REPORT = publicSourceReport(REPORT);
+
 describe('source report XML export', () => {
   it('escapes XML metacharacters', () => {
     expect(escapeIceSourceReportXml(`<&>"'`)).toBe('&lt;&amp;&gt;&quot;&apos;');
   });
 
   it('includes attribution fields and readable source text', () => {
-    const xml = serializeIceSourceReportsXml([REPORT], {
+    const xml = serializeIceSourceReportsXml([PUBLIC_REPORT], {
       generatedAt: '2026-11-16T20:00:00.000Z',
       filters: {
         query: 'sacramento',
@@ -58,7 +61,7 @@ describe('source report XML export', () => {
   it('withholds contacts from every exported free-text field', () => {
     const xml = serializeIceSourceReportsXml(
       [
-        {
+        publicSourceReport({
           ...REPORT,
           source_name: 'News desk 916–555–1212 tipline@example.org',
           source_url: 'https://example.org/story?note=clean&note=tipline@example.org',
@@ -68,7 +71,7 @@ describe('source report XML export', () => {
           refined_text: 'Digest 916-555-1212',
           city: 'Vista 916-555-1212',
           summary: 'Summary tipline@example.org',
-        },
+        }),
       ],
       {
         generatedAt: '2026-11-16T20:00:00.000Z',
@@ -88,11 +91,11 @@ describe('source report XML export', () => {
   it('carries the backend description for the reading panel', () => {
     const xml = serializeIceSourceReportsXml(
       [
-        {
+        publicSourceReport({
           ...REPORT,
           source_url: 'https://www.stopice.net/?alert=1',
           text_content: 'ICE agents were seen near the courthouse.',
-        },
+        }),
       ],
       {
         generatedAt: '2026-11-16T20:00:00.000Z',
@@ -106,7 +109,7 @@ describe('source report XML export', () => {
   });
 
   it('emits an empty description when no safe body can be published', () => {
-    const xml = serializeIceSourceReportsXml([REPORT], {
+    const xml = serializeIceSourceReportsXml([PUBLIC_REPORT], {
       generatedAt: '2026-11-16T20:00:00.000Z',
       filters: { query: '', kind: 'all', stateCode: '', city: '' },
     });
@@ -115,10 +118,13 @@ describe('source report XML export', () => {
   });
 
   it('emits empty optional elements instead of dropping fields', () => {
-    const xml = serializeIceSourceReportsXml([{ ...REPORT, source_title: null, city: null }], {
-      generatedAt: '2026-11-16T20:00:00.000Z',
-      filters: { query: '', kind: 'all', stateCode: '', city: '' },
-    });
+    const xml = serializeIceSourceReportsXml(
+      [publicSourceReport({ ...REPORT, source_title: null, city: null })],
+      {
+        generatedAt: '2026-11-16T20:00:00.000Z',
+        filters: { query: '', kind: 'all', stateCode: '', city: '' },
+      }
+    );
 
     expect(xml).toContain('<source_title />');
     expect(xml).toContain('<city />');

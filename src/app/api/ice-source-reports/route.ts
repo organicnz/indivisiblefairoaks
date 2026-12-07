@@ -1,10 +1,5 @@
 import { connection, NextResponse } from 'next/server';
-import {
-  getIceCrawlStore,
-  getPublishedSourceReportCount,
-  getPublishedSourceReports,
-} from '@/lib/ice-crawl-store';
-import { publicSourceReport } from '@/lib/ice-source-report-publication';
+import { getPublicSourceReportReader } from '@/lib/ice-source-report-public-read';
 import { parseIceSourceReportFilters } from '@/lib/ice-source-report-search';
 
 export const maxDuration = 30;
@@ -41,8 +36,8 @@ export async function GET(request: Request) {
   const perPage = positiveInt(url.searchParams.get('per_page'), DEFAULT_PER_PAGE, MAX_PER_PAGE);
   const requestedPage = positiveInt(url.searchParams.get('page'), 1, Number.MAX_SAFE_INTEGER);
 
-  const store = getIceCrawlStore();
-  if (!store) {
+  const reader = getPublicSourceReportReader();
+  if (!reader) {
     return json(
       {
         ok: false,
@@ -54,13 +49,10 @@ export async function GET(request: Request) {
   }
 
   try {
-    const total = await getPublishedSourceReportCount(store, filters);
+    const total = await reader.count(filters);
     const totalPages = Math.max(1, Math.ceil(total / perPage));
     const page = Math.min(requestedPage, totalPages);
-    const reports =
-      total > 0
-        ? await getPublishedSourceReports(store, perPage, (page - 1) * perPage, filters)
-        : [];
+    const reports = total > 0 ? await reader.rows(perPage, (page - 1) * perPage, filters) : [];
 
     return json({
       ok: true,
@@ -73,7 +65,7 @@ export async function GET(request: Request) {
       filters,
       attribution:
         'Source text remains attributed to its original publisher. Reports are not independently verified by Indivisible Fair Oaks-Carmichael. Do not use this data to identify, locate, or harass any person.',
-      reports: reports.map(publicSourceReport),
+      reports,
     });
   } catch {
     return json(

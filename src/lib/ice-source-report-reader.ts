@@ -1,8 +1,4 @@
-import {
-  getIceCrawlStore,
-  getPublishedSourceReportCount,
-  getPublishedSourceReports,
-} from './ice-crawl-store';
+import { getPublicSourceReportReader } from './ice-source-report-public-read';
 import { rankWebReports } from './ice-source-report-ranking';
 import type { WebReportsReader } from './ice-source-report-reader-contract';
 
@@ -16,14 +12,14 @@ import type { WebReportsReader } from './ice-source-report-reader-contract';
  * module graph.
  */
 export const readWebReports: WebReportsReader = async (place) => {
-  const store = getIceCrawlStore();
-  if (!store) return { reports: [], total: 0, unavailable: true, localCount: 0 };
+  const reader = getPublicSourceReportReader();
+  if (!reader) return { reports: [], total: 0, unavailable: true, localCount: 0 };
   try {
     const [nationwide, total, stateReports, cityReports] = await Promise.all([
-      getPublishedSourceReports(store),
-      getPublishedSourceReportCount(store),
-      place ? getPublishedSourceReports(store, 12, 0, { ...place, city: '' }) : [],
-      place?.city ? getPublishedSourceReports(store, 12, 0, place) : [],
+      reader.rows(12),
+      reader.count(),
+      place ? reader.rows(12, 0, { ...place, city: '' }) : [],
+      place?.city ? reader.rows(12, 0, place) : [],
     ]);
     return {
       ...rankWebReports({ cityReports, stateReports, nationwide }),

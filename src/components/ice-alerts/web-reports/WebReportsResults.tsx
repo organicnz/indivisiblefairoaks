@@ -1,15 +1,14 @@
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { WebReportCard } from '@/components/ice-alerts/web-reports/WebReportCard';
-import type { IceSourceReport } from '@/lib/ice-crawl-types';
-import { publicSourceReport } from '@/lib/ice-source-report-publication';
+import type { PublicSourceReport } from '@/lib/ice-source-report-publication';
 import {
   type IceSourceReportFilters,
   iceSourceReportArchiveHref,
 } from '@/lib/ice-source-report-search';
 
 type WebReportsResultsProps = {
-  reports: IceSourceReport[];
+  reports: PublicSourceReport[];
   filters: IceSourceReportFilters;
   current: number;
   totalPages: number;
@@ -25,7 +24,7 @@ export function WebReportsResults({
     <>
       <div className="mt-8 grid gap-4 lg:grid-cols-2">
         {reports.map((report) => (
-          <WebReportCard key={report.id} report={publicSourceReport(report)} />
+          <WebReportCard key={report.id} report={report} />
         ))}
       </div>
 

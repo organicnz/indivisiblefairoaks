@@ -1,9 +1,5 @@
-import {
-  getIceCrawlStore,
-  getPublishedSourceReportCount,
-  getPublishedSourceReports,
-} from '@/lib/ice-crawl-store';
-import type { IceSourceReport } from '@/lib/ice-crawl-types';
+import { getPublicSourceReportReader } from '@/lib/ice-source-report-public-read';
+import type { PublicSourceReport } from '@/lib/ice-source-report-publication';
 import type { IceSourceReportFilters } from '@/lib/ice-source-report-search';
 
 export const PER_PAGE = 20;
@@ -18,21 +14,17 @@ export function readPage(params: Record<string, string | string[] | undefined>) 
 }
 
 export async function readArchive(page: number, filters: IceSourceReportFilters) {
-  const store = getIceCrawlStore();
-  if (!store) return { reports: [] as IceSourceReport[], total: 0, totalPages: 1, current: 1 };
+  const reader = getPublicSourceReportReader();
+  if (!reader) {
+    return { reports: [] as PublicSourceReport[], total: 0, totalPages: 1, current: 1 };
+  }
   try {
-    const total = await getPublishedSourceReportCount(store, filters);
+    const total = await reader.count(filters);
     const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
     const current = Math.min(page, totalPages);
-    const reports = await getPublishedSourceReports(
-      store,
-      PER_PAGE,
-      (current - 1) * PER_PAGE,
-      filters
-    );
+    const reports = await reader.rows(PER_PAGE, (current - 1) * PER_PAGE, filters);
     return { reports, total, totalPages, current };
   } catch {
-    return { reports: [] as IceSourceReport[], total: 0, totalPages: 1, current: 1 };
+    return { reports: [] as PublicSourceReport[], total: 0, totalPages: 1, current: 1 };
   }
 }
-

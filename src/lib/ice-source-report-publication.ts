@@ -43,6 +43,11 @@ export function publicSourceReport(report: IceSourceReport): PublicSourceReport 
   return { ...safe, description: sourceReportBody(safe) };
 }
 
+/** Project a page of rows once; the public reader and the E2E fixture share it. */
+export function publicSourceReports(rows: readonly IceSourceReport[]): PublicSourceReport[] {
+  return rows.map(publicSourceReport);
+}
+
 export function contactSafeSourceReport(report: IceSourceReport): IceSourceReport {
   const safe = (value: string | null | undefined) =>
     value == null ? null : redactSourceReportContacts(value);

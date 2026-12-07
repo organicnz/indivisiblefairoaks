@@ -1,4 +1,5 @@
 import type { IceSourceReport } from './ice-crawl-types';
+import { publicSourceReports } from './ice-source-report-publication';
 import { rankWebReports } from './ice-source-report-ranking';
 import type { WebReportsReader } from './ice-source-report-reader-contract';
 
@@ -92,19 +93,21 @@ export const E2E_SOURCE_REPORTS: IceSourceReport[] = [
   }),
 ];
 
+const E2E_PUBLIC_SOURCE_REPORTS = publicSourceReports(E2E_SOURCE_REPORTS);
+
 export const readWebReports: WebReportsReader = async (place) => {
   const cityReports = place?.city
-    ? E2E_SOURCE_REPORTS.filter(
+    ? E2E_PUBLIC_SOURCE_REPORTS.filter(
         (report) => report.state_code === place.stateCode && report.city === place.city
       )
     : [];
   const stateReports = place
-    ? E2E_SOURCE_REPORTS.filter((report) => report.state_code === place.stateCode)
+    ? E2E_PUBLIC_SOURCE_REPORTS.filter((report) => report.state_code === place.stateCode)
     : [];
 
   return {
-    ...rankWebReports({ cityReports, stateReports, nationwide: E2E_SOURCE_REPORTS }),
-    total: E2E_SOURCE_REPORTS.length,
+    ...rankWebReports({ cityReports, stateReports, nationwide: E2E_PUBLIC_SOURCE_REPORTS }),
+    total: E2E_PUBLIC_SOURCE_REPORTS.length,
     unavailable: false,
   };
 };

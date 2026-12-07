@@ -5,7 +5,7 @@ import type { IceSourceReport } from './ice-crawl-types';
  * Community publishers lead within each geographic tier. The sort is stable,
  * so the existing newest-first order inside each tier is preserved.
  */
-export function prioritizeCommunityReports(reports: readonly IceSourceReport[]): IceSourceReport[] {
+export function prioritizeCommunityReports<T extends IceSourceReport>(reports: readonly T[]): T[] {
   return [...reports].sort((left, right) =>
     compareCommunityPublishers(left.source_url, right.source_url)
   );
@@ -17,15 +17,15 @@ export function prioritizeCommunityReports(reports: readonly IceSourceReport[]):
  * Deduplicating by id prevents a state report from appearing twice when the
  * city query already returned it.
  */
-export function rankWebReports({
+export function rankWebReports<T extends IceSourceReport>({
   cityReports,
   stateReports,
   nationwide,
   limit = 12,
 }: {
-  cityReports: readonly IceSourceReport[];
-  stateReports: readonly IceSourceReport[];
-  nationwide: readonly IceSourceReport[];
+  cityReports: readonly T[];
+  stateReports: readonly T[];
+  nationwide: readonly T[];
   limit?: number;
 }) {
   const local = [
