@@ -1,6 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { ADMIN_EMAIL, ADMIN_PASSWORD, signInWithPassword } from './helpers/admin-auth';
+import {
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
+  completeMfaChallenge,
+  readAdminTotpSecret,
+  signInWithPassword,
+} from './helpers/admin-auth';
+
+const TOTP_SECRET = readAdminTotpSecret();
 
 /**
  * Browser coverage for the visual editor shell's keyboard model.
@@ -15,14 +23,26 @@ import { ADMIN_EMAIL, ADMIN_PASSWORD, signInWithPassword } from './helpers/admin
  */
 test.describe('visual editor shell', () => {
   test.beforeEach(() => {
-    test.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, 'set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD to run');
+    test.skip(
+      !ADMIN_EMAIL || !ADMIN_PASSWORD || !TOTP_SECRET || !Bun.env.SUPABASE_SECRET_KEY,
+      'set E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD, E2E_ADMIN_TOTP_SECRET and SUPABASE_SECRET_KEY to run'
+    );
   });
 
   test('editor-view tabs are keyboard operable and wired to their panels', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    // `/` is not an MFA-gated destination, so this sign-in stops at AAL1; that
-    // is the shell's real starting point, not a weakened admin session.
+    // The shell is an admin surface: its context API requires AAL2 even though
+    // `/` itself is public. Signing in alone leaves an AAL1 session, which the
+    // API correctly answers with 403 and the fallback server action turns into
+    // an MFA redirect. Step up first so the editor is exercised, not the gate.
     await signInWithPassword(page, '/');
+    await page.goto('/auth/mfa?next=%2F');
+    await page.waitForURL((url) => url.pathname === '/' || url.pathname === '/auth/mfa', {
+      timeout: 20_000,
+    });
+    if (new URL(page.url()).pathname === '/auth/mfa') {
+      await completeMfaChallenge(page, TOTP_SECRET as string);
+    }
 
     await page.route('**/api/admin/edit-context**', (route) =>
       route.fulfill({

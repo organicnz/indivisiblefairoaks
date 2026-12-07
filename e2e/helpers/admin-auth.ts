@@ -50,6 +50,18 @@ export async function signInWithPassword(page: Page, next = '/admin'): Promise<v
   // sign-up mode and never navigates.
   await page.getByRole('button', { name: /^authenticate$/i }).click();
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 20_000 });
+
+  // The client router can update the pathname before supabase-js commits the
+  // session cookie. A server navigation issued in that window carries no cookie
+  // and 307s back to /login — the CI shard saw exactly that. Wait for the
+  // cookie the server will read, not merely the client URL.
+  await expect
+    .poll(
+      async () =>
+        (await page.context().cookies()).some((cookie) => /^sb-.*-auth-token/.test(cookie.name)),
+      { timeout: 10_000, message: 'the Supabase auth cookie was not committed after sign-in' }
+    )
+    .toBe(true);
 }
 
 /**
