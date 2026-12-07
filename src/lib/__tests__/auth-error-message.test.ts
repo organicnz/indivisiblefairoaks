@@ -28,8 +28,23 @@ describe('describeAuthFailure', () => {
 
     expect(failure.cooldownSeconds).toBeNull();
     expect(failure.message).toContain('hourly authentication email limit');
-    expect(failure.message).toContain('use a password');
+    expect(failure.message).toContain('use password sign-in');
     expect(failure.message).not.toContain('rate limit exceeded');
+  });
+
+  it('does not offer a password to a reset or sign-up flow', () => {
+    const reset = describeAuthFailure(
+      authError('over_email_send_rate_limit', 'email rate limit exceeded'),
+      'reset'
+    );
+    expect(reset.message).toContain('hourly authentication email limit');
+    expect(reset.message).not.toContain('password');
+
+    const signup = describeAuthFailure(
+      authError('over_email_send_rate_limit', 'email rate limit exceeded'),
+      'sign-up'
+    );
+    expect(signup.message).toContain('create the account with a password');
   });
 
   it('handles the general request limiter separately', () => {

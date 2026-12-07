@@ -10,14 +10,21 @@
  * by inviting a retry, so the description carries the cooldown the form should
  * enforce.
  */
+export type AuthAction = 'sign-in' | 'reset' | 'sign-up';
+
 type AuthFailureDescription = {
   message: string;
   /** Seconds to keep an email action disabled; null when waiting does not help. */
   cooldownSeconds: number | null;
 };
 
-const PROJECT_EMAIL_LIMIT =
-  'This site has reached its hourly authentication email limit. Please try again later, or use a password instead.';
+const PROJECT_EMAIL_LIMIT: Record<AuthAction, string> = {
+  'sign-in':
+    'This site has reached its hourly authentication email limit. Please try again later, or use password sign-in.',
+  reset: 'This site has reached its hourly authentication email limit. Please try again later.',
+  'sign-up':
+    'This site has reached its hourly authentication email limit. Please try again later, or create the account with a password.',
+};
 const REQUEST_LIMIT = 'Too many attempts. Please wait a moment and try again.';
 const GENERIC_FAILURE = 'The request failed. Please try again.';
 
@@ -34,7 +41,10 @@ function cooldown(seconds: number): number {
   return Math.min(3600, Math.max(1, Math.floor(seconds)));
 }
 
-export function describeAuthFailure(error: unknown): AuthFailureDescription {
+export function describeAuthFailure(
+  error: unknown,
+  action: AuthAction = 'sign-in'
+): AuthFailureDescription {
   const { code, message } = read(error);
   const wait = /after (\d+) seconds?/i.exec(message);
 
@@ -52,7 +62,7 @@ export function describeAuthFailure(error: unknown): AuthFailureDescription {
     // The project-wide ceiling is hourly, and GoTrue does not include a
     // Retry-After. A short client timer here would re-enable the action while
     // the quota is still exhausted, so the copy carries the guidance instead.
-    return { message: PROJECT_EMAIL_LIMIT, cooldownSeconds: null };
+    return { message: PROJECT_EMAIL_LIMIT[action], cooldownSeconds: null };
   }
 
   if (code === 'over_request_rate_limit' || /request rate limit/i.test(message)) {

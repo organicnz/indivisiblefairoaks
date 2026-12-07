@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DataPoint } from '@/components/ui/DataPoint';
 import { useDataPoints } from '@/hooks/useDataPoints';
-import { describeAuthFailure } from '@/lib/auth-error-message';
+import { type AuthAction, describeAuthFailure } from '@/lib/auth-error-message';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
 
@@ -56,8 +56,8 @@ export function LoginForm() {
     return () => window.clearTimeout(timer);
   }, [cooldownUntil]);
 
-  const reportAuthFailure = (error: unknown) => {
-    const failure = describeAuthFailure(error);
+  const reportAuthFailure = (error: unknown, action: AuthAction = 'sign-in') => {
+    const failure = describeAuthFailure(error, action);
     if (failure.cooldownSeconds) {
       setCooldownUntil(Date.now() + failure.cooldownSeconds * 1000);
     }
@@ -182,7 +182,7 @@ export function LoginForm() {
         router.refresh();
       }
     } catch (error: unknown) {
-      reportAuthFailure(error);
+      reportAuthFailure(error, authMethod === 'otp' ? 'sign-in' : isSignUp ? 'sign-up' : 'sign-in');
     } finally {
       setLoading(false);
     }
@@ -213,12 +213,12 @@ export function LoginForm() {
       });
 
       if (error) {
-        reportAuthFailure(error);
+        reportAuthFailure(error, 'reset');
       } else {
         setMessage({ type: 'success', text: '✅ Password reset link sent to your email.' });
       }
     } catch (error) {
-      reportAuthFailure(error);
+      reportAuthFailure(error, 'reset');
     } finally {
       setLoading(false);
     }
