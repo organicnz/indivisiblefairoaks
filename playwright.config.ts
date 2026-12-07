@@ -1,7 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig, devices, type ReporterDescription } from '@playwright/test';
 import * as ports from './e2e/helpers/ports';
-import { assertCostModel, assertPartitionCovers, specFilesForShard } from './e2e/shards';
+import {
+  assertCostModel,
+  assertPartitionCovers,
+  needsAdminSession,
+  specFilesForShard,
+} from './e2e/shards';
 
 /**
  * Load `.env.local`, without a dotenv dependency; CI injects real env instead.
@@ -98,6 +103,7 @@ const shardSpecs =
   Number.isInteger(configuredShard) && configuredShard > 0
     ? specFilesForShard(configuredShard)
     : null;
+const needsAdminSetup = needsAdminSession(shardSpecs);
 
 // A new spec file that is missing from the partition would run in no shard and
 // the gate would still be green. Refuse to start instead.
@@ -162,16 +168,19 @@ export default defineConfig({
   // build of it.
   globalSetup: './e2e/global-setup.ts',
   projects: [
-    // Writes e2e/.auth/admin.json for the suites that assert on rendered admin
-    // surfaces. A setup project rather than a beforeAll hook: a hook that
-    // writes the file its own describe consumes via test.use cannot bootstrap
-    // itself (see e2e/auth.setup.ts).
-    { name: 'setup', testMatch: /.*\.setup\.ts/ },
+    // Writes e2e/.auth/admin.json for the one spec that consumes it. It is
+    // included only for the shard that selects that spec: the other shards
+    // have no use for the session and used to repeat the sign-in/TOTP flow,
+    // which is where the only observed setup flake lived. A setup project
+    // rather than a beforeAll hook: a hook that writes the file its own
+    // describe consumes via test.use cannot bootstrap itself (see
+    // e2e/auth.setup.ts).
+    ...(needsAdminSetup ? [{ name: 'setup', testMatch: /.*\.setup\.ts/ }] : []),
     {
       name: 'chromium',
       testMatch: shardSpecs ?? /\.spec\.ts$/,
       use: { ...devices['Desktop Chrome'] },
-      dependencies: ['setup'],
+      dependencies: needsAdminSetup ? ['setup'] : [],
     },
     ...(includeOptionalMobileBrowsers
       ? [
@@ -179,13 +188,13 @@ export default defineConfig({
             name: 'webkit-mobile',
             testMatch: shardSpecs ?? /\.spec\.ts$/,
             use: { ...devices['iPhone 13'] },
-            dependencies: ['setup'],
+            dependencies: needsAdminSetup ? ['setup'] : [],
           },
           {
             name: 'chromium-android',
             testMatch: shardSpecs ?? /\.spec\.ts$/,
             use: { ...devices['Pixel 7'] },
-            dependencies: ['setup'],
+            dependencies: needsAdminSetup ? ['setup'] : [],
           },
         ]
       : []),

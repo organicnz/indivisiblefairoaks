@@ -27,14 +27,17 @@ export const MAX_SHARD_IMBALANCE = 1.25;
  *
  * Run `46499917950` (2026-11-30, `pool-backend`), summed from the `list`
  * reporter: 26 spec files and 322.0 s of test time from the 123 tests that ran
- * (16 more skipped, and a skip contributes no time). The setup project and
- * per-file worker startup add 3–4 s per shard; they are roughly constant and
+ * (16 more skipped, and a skip contributes no time). The setup project adds
+ * 3–4 s only to the shard that selects `admin-authenticated.spec.ts`; per-file
+ * worker startup adds 3–4 s per shard. They are roughly constant and
  * deliberately not part of the weights.
  *
  * The three authenticated specs (`admin-authenticated`, `mfa-challenge`,
  * `visual-editor-shell`) now run against the one seeded MFA-enrolled admin
- * fixture. Their weights are browser-time estimates from the local run on
- * 2026-12-07; the next CI run's JSON artifact is the source for a re-measure.
+ * fixture. Only `admin-authenticated.spec.ts` reads the storage state written
+ * by the setup project; the other two sign in directly. Their weights are
+ * browser-time estimates from the local run on 2026-12-07; the next CI run's
+ * JSON artifact is the source for a re-measure.
  * The admin create/edit/delete test inside `admin-authenticated` stays skipped
  * unless `E2E_ALLOW_DB_WRITES=1`, and contributes no time on the default run.
  */
@@ -66,6 +69,29 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'visual-editor-shell.spec.ts': 4.0,
   'mfa-challenge.spec.ts': 10.0,
 };
+
+/**
+ * Specs that consume the storage state written by `e2e/auth.setup.ts`.
+ *
+ * `mfa-challenge.spec.ts` and `visual-editor-shell.spec.ts` also use the seeded
+ * admin, but they sign in through the form themselves; only the authenticated
+ * admin suite opens a context with `storageState`.
+ */
+export const ADMIN_SESSION_SPECS = ['admin-authenticated.spec.ts'] as const;
+
+/**
+ * Whether a selected set of specs needs the setup project.
+ *
+ * A null selection is a full local run, which includes the admin suite. A
+ * shard that does not select it omits the setup project entirely, rather than
+ * running the credential and TOTP flow for a storage file nothing reads.
+ */
+export function needsAdminSession(specFiles: readonly string[] | null): boolean {
+  if (specFiles === null) return true;
+  return specFiles.some((file) =>
+    ADMIN_SESSION_SPECS.some((spec) => file === spec || file.endsWith(`/${spec}`))
+  );
+}
 
 /**
  * The spec files each shard runs. The comment on each group is its total from

@@ -226,8 +226,8 @@ verify_enabled = false
 
 That is the **local CLI stack only** — the hosted project has its own settings in
 the dashboard. It means the entire MFA flow is unreachable against a local
-database, which is why `e2e/mfa-challenge.spec.ts` drives the hosted test project
-through a seeded admin rather than a local one.
+database, which is why `e2e/mfa-challenge.spec.ts` drives the hosted Supabase
+project through a seeded admin rather than a local one.
 
 ---
 
@@ -252,9 +252,10 @@ that runs.
 
 `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD` and `E2E_ADMIN_TOTP_SECRET`. There is one
 account, not two: admin pages require a verified TOTP factor, so a non-MFA admin
-cannot reach them. The same MFA-enrolled admin drives the setup project, the
-authenticated admin suite and this step-up suite. All three are optional; the
-specs `test.skip` when they are absent rather than weakening an assertion.
+cannot reach them. The same MFA-enrolled admin drives the authenticated admin
+suite and this step-up suite; the setup project obtains its session only in the
+shard that selects the admin suite. All three are optional; the specs
+`test.skip` when they are absent rather than weakening an assertion.
 
 `E2E_ADMIN_TOTP_SECRET` is a base32 seed and is the most sensitive of the three:
 it is a *current* credential for an admin account at every 30-second step, with

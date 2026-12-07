@@ -40,8 +40,8 @@ async function markIncompleteFixture(message: string): Promise<void> {
  *
  * A missing server credential renders `src/app/error.tsx`, which contains no
  * MFA challenge and no directory, so the body assertion below would spend its
- * full 15 seconds and report a copy mismatch. The boundary's own data point is
- * a structural marker, and the body is included for the actual server error.
+ * full 15 seconds and report a copy mismatch. The boundary's rendered headline
+ * is the marker; the body is included for the actual server error.
  */
 function assertNotErrorBoundary(text: string, stage: string): void {
   if (/something snapped/i.test(text)) {

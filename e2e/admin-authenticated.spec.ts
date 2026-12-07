@@ -1,6 +1,7 @@
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import { ADMIN_EMAIL, ADMIN_PASSWORD } from './helpers/admin-auth';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
 
 /**
@@ -14,8 +15,6 @@ import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
  * admin gate redirects to enrollment, the whole suite skips — admin browser
  * coverage stays opt-in, and nothing in the gate silently weakens.
  */
-const ADMIN_EMAIL = Bun.env.E2E_ADMIN_EMAIL;
-const ADMIN_PASSWORD = Bun.env.E2E_ADMIN_PASSWORD;
 const STORAGE_STATE = path.join(import.meta.dirname, '.auth', 'admin.json');
 
 /** The editable inside the nth paragraph block on a content editor page. */

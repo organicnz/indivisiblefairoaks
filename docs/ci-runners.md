@@ -303,7 +303,9 @@ assertion — and the skips were not evidence that those surfaces pass.
 **Status 2026-12-07:** the three `E2E_ADMIN_*` secrets now exist and the one
 MFA-enrolled admin fixture drives those 12 tests. The admin create/edit/delete
 test remains skipped because it writes a real CRM row and requires
-`E2E_ALLOW_DB_WRITES=1`; see [`ci-secrets.md`](./ci-secrets.md).
+`E2E_ALLOW_DB_WRITES=1`; see [`ci-secrets.md`](./ci-secrets.md). The setup
+project now runs only in the shard that selects `admin-authenticated.spec.ts`
+(currently 4/4); shards 1–3 no longer repeat the sign-in/TOTP flow.
 
 From the build's start to the aggregate job's completion — the window used for
 every phase figure here — the phase took 20m43s of wall clock for 10m31s of job

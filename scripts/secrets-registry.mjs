@@ -273,17 +273,18 @@ export const REGISTRY = {
       're-enable exactly that.',
   },
 
-  // ── Next.js server secrets ────────────────────────────────────────────────
-  // Read only by the Node runtime. Never inlined, never in the bundle.
+  // ── Server secrets ────────────────────────────────────────────────────────
+  // Read only by the server runtime. Never inlined, never in the bundle.
 
   SUPABASE_SECRET_KEY: {
     exposure: EXPOSURE.privileged,
     owner: OWNERS['repo-maintainer'],
     stores: ['vercel-secret', 'github-secret'],
     note:
-      'Bypasses RLS on the entire database. Stored in GitHub *only* for the ' +
-      'scheduled WALL-E refresh workflow, which is the single job scoped to hold ' +
-      'it. Widening that scope makes the row-level security model decorative.',
+      'Bypasses RLS on the entire database. Stored in GitHub for the scheduled ' +
+      'WALL-E refresh workflow and the E2E job that renders admin pages with ' +
+      'server-side reads; both are server-side and scoped. Widening that scope ' +
+      'makes the row-level security model decorative.',
   },
   RESEND_API_KEY: {
     exposure: EXPOSURE.server,

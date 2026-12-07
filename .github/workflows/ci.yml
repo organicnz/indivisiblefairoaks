@@ -908,8 +908,10 @@ jobs:
           E2E_SHARD: ${{ matrix.shard }}
           # Seeded admin session, so /admin and /auth/mfa stop being the two
           # surfaces with no browser coverage. One MFA-enrolled admin is used by
-          # the setup project, the admin suite and the step-up suite; the TOTP
-          # secret is read only by e2e/helpers/admin-auth.ts in the e2e build.
+          # the setup project, the admin suite and the step-up suite. The setup
+          # project runs only in the shard that selects the admin suite. The TOTP
+          # secret is read by e2e/helpers/admin-auth.ts in the e2e build/CI and by
+          # the local seed script when it rotates the factor.
           # All three are optional so an unseeded project skips rather than
           # weakening an assertion; declared in scripts/ci-env.mjs.
           E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}

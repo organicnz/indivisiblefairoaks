@@ -68,7 +68,7 @@ Full rules: `.agents/skills/vercel-composition-patterns/AGENTS.md`
 Project-specific context:
 - The skill fetches live guidelines from `vercel-labs/web-interface-guidelines`. Internet access required.
 - Pair with WCAG contrast checks: `--primary-ink` (#1e3a8a) on white passes AA; raw lime (#D1FF00) on white fails — do not use it for text.
-- The a11y regression gate (`e2e/a11y.spec.ts`) uses `@axe-core/playwright` over 12 public routes. `/admin` is excluded — the auth-gated surfaces have no seeded session, so the editor and the CRM have no automated a11y coverage at all. New public routes should be added to that suite.
+- The a11y regression gate (`e2e/a11y.spec.ts`) uses `@axe-core/playwright` over 12 public routes. `/admin` is excluded from that public-route scan; the seeded admin suite adds axe coverage for `/admin/crm` and the visual-edit overlay. New public routes should be added to that suite.
 
 Entry: `.agents/skills/web-design-guidelines/SKILL.md`
 

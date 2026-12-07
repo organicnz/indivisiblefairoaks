@@ -107,7 +107,7 @@ export const SECRETS = {
   /** New-style service-role key. Grants full RLS-bypass on the database. */
   SUPABASE_SECRET_KEY: {
     required: true,
-    note: 'Full bypass of RLS. walle-refresh only — never expose to the client.',
+    note: 'Full bypass of RLS. Used by the scheduled walle-refresh workflow and the admin E2E server reads — never expose to the client.',
   },
   /** Fine-grained PAT for the self-hosted runner fleet. */
   RUNNERS_TOKEN: {

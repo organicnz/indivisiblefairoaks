@@ -113,7 +113,7 @@ on every surface: the script reduction is measured on the map, and the
 editor/CRM surfaces remain unmeasured. Re-measure before changing the flag;
 the method, both sessions and the reproduction command are in
 [`benchmarks/react-compiler/`](./benchmarks/react-compiler/). The compiled
-Playwright suite (124 passed, 12 intentional skips) and the
+Playwright suite (147 passed, 1 intentional skip) and the
 compiler-independent unit suite (384 files / 5,478 tests) passed on the shipped
 tree.
 
@@ -126,9 +126,9 @@ check, not the presence of the flag.
 
 The Rust path is experimental and only works with Turbopack. It has a known
 dev-only Fast Refresh memo-cache reset gap (vercel/next.js#100085); production
-builds are unaffected. The 12 skipped e2e tests are the credential-gated
-admin/MFA suites, so the editor/CRM compiler behavior on those surfaces is
-unit-covered but not browser-covered until their accounts are configured.
+builds are unaffected. The one remaining skip is the CRM create/edit/delete
+write test (it needs `E2E_ALLOW_DB_WRITES=1`); the seeded admin/MFA suites now
+run, so the editor and CRM surfaces are browser-covered too.
 
 ### The `typescript` package is a shim, and the build type-checks with `tsrs`
 
@@ -2529,7 +2529,7 @@ README/AGENTS/CLAUDE docs, ProductCard + Gallery design hardening, end-to-end QA
 **Phase 5 — Stack Hardening** ✅
 - Error telemetry: `error_reports` table (anon insert-only RLS) + rate-limited `/api/report-error` wired into `error.tsx` / `global-error.tsx`. Both boundaries now also file to Sentry (`indivisiblefairoaks-web` project) via `Sentry.captureException` — dual reporting, neither channel replaces the other; the SDK stays disabled wherever no DSN is set.
 - Full-text search: weighted `tsvector` generated columns + GIN indexes + ranked RPC (`search_content`); `/search` uses FTS with ILIKE fallback.
-- A11y regression gate: `@axe-core/playwright` over 12 public routes; serious/critical violations fail CI. `/admin` is excluded — the auth-gated surfaces have no seeded session, so the editor and the CRM have no automated a11y coverage at all.
+- A11y regression gate: `@axe-core/playwright` over 12 public routes; serious/critical violations fail CI. `/admin` is excluded from that public-route scan; the seeded admin suite adds axe coverage for `/admin/crm` and the visual-edit overlay.
 - Contrast remediation: `--primary-ink` token for lime-on-light text; lime-bg CTAs use dark text; raw lime reserved for dark non-text accents.
 - Bundle hygiene: removed dead `mime-types`; React Query devtools dev-only gated.
 - Cart crash fix: `env.ts` was spreading `process.env` (empty client stub → ZodError). Public vars now use dotted property access (inlined by bundler); spreads are server-only.

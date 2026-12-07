@@ -73,7 +73,7 @@ Two things about that worth keeping:
 | `SUPABASE_READ_ONLY_ACCESS_TOKEN` | Scoped PAT — one project, Database Read | Optional preferred token for `schema-check-trusted.yml` migration-history and schema-hygiene checks, `supabase.yml` types job, and `supabase-type-freshness.yml` |
 | `SUPABASE_DB_PASSWORD` | Database role password | `supabase.yml` — advisory-lock migration path |
 | `SUPABASE_POOLER_URL` | Supavisor connection string | `supabase.yml` — pooled migration path |
-| `SUPABASE_SECRET_KEY` | Service-role key (**bypasses RLS**) | `walle-refresh.yml` |
+| `SUPABASE_SECRET_KEY` | Service-role key (**bypasses RLS**) | `walle-refresh.yml`, `ci.yml` E2E server reads |
 | `RUNNERS_TOKEN` | Fine-grained PAT | `runner-health.yml` (optional — falls back to `GITHUB_TOKEN`) |
 | `SENTRY_AUTH_TOKEN` | Sentry user token (`sntryu_`) | `ci.yml` build job — source-map upload only; never inlined, never read by runtime code. `next.config.ts` passes `undefined` for e2e builds so undeployed bundles never upload. Vercel builds read their own copy from Vercel env. |
 
@@ -84,7 +84,7 @@ secrets because the password and TOTP seed are credentials for a test admin.
 
 | Name | Used by |
 |---|---|
-| `E2E_ADMIN_EMAIL` | `ci.yml` E2E jobs — MFA-enrolled admin on the test project |
+| `E2E_ADMIN_EMAIL` | `ci.yml` E2E jobs — MFA-enrolled admin on the configured Supabase project |
 | `E2E_ADMIN_PASSWORD` | `ci.yml` E2E jobs — password for that admin |
 | `E2E_ADMIN_TOTP_SECRET` | `ci.yml` E2E jobs — base32 seed of its verified TOTP factor |
 
@@ -119,9 +119,10 @@ the canonical project selected and only **Database → Read** enabled.
 ### The one that will hurt you
 
 `SUPABASE_SECRET_KEY` grants full bypass of RLS on the entire database. It is
-scoped to a single scheduled workflow that refreshes a stored procedure. If it
-leaks, the entire row-level security model is decorative. Treat a rotation as
-urgent, not optional.
+used server-side by the scheduled workflow that refreshes a stored procedure
+and by the E2E web server that renders admin pages. If it leaks, the entire
+row-level security model is decorative. Treat a rotation as urgent, not
+optional.
 
 ---
 
