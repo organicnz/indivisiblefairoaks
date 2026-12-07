@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DataPoint } from '@/components/ui/DataPoint';
 import { useDataPoints } from '@/hooks/useDataPoints';
+import { describeAuthFailure } from '@/lib/auth-error-message';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
 
@@ -22,6 +23,7 @@ export function LoginForm() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isSignUp, setIsSignUp] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [cooldownUntil, setCooldownUntil] = useState(0);
 
   const supabaseRef = useRef<Promise<SupabaseClient> | null>(null);
   const getSupabase = useCallback(() => {
@@ -38,6 +40,27 @@ export function LoginForm() {
     return supabaseRef.current;
   }, []);
   const router = useRouter();
+
+  // Supabase owns the email cooldown; the form only mirrors it. Clearing the
+  // timestamp re-enables the action without another request.
+  useEffect(() => {
+    if (cooldownUntil === 0) return;
+    const remaining = cooldownUntil - Date.now();
+    if (remaining <= 0) {
+      setCooldownUntil(0);
+      return;
+    }
+    const timer = window.setTimeout(() => setCooldownUntil(0), remaining);
+    return () => window.clearTimeout(timer);
+  }, [cooldownUntil]);
+
+  const reportAuthFailure = (error: unknown) => {
+    const failure = describeAuthFailure(error);
+    if (failure.cooldownSeconds) {
+      setCooldownUntil(Date.now() + failure.cooldownSeconds * 1000);
+    }
+    setMessage({ type: 'error', text: `❌ ${failure.message}` });
+  };
 
   // Check URL error parameters on mount
   useEffect(() => {
@@ -151,11 +174,7 @@ export function LoginForm() {
         router.refresh();
       }
     } catch (error: unknown) {
-      if (error instanceof Error) {
-        setMessage({ type: 'error', text: `❌ ${error.message}` });
-      } else {
-        setMessage({ type: 'error', text: '❌ An unknown error occurred.' });
-      }
+      reportAuthFailure(error);
     } finally {
       setLoading(false);
     }
@@ -182,15 +201,12 @@ export function LoginForm() {
       });
 
       if (error) {
-        setMessage({ type: 'error', text: `❌ ${error.message}` });
+        reportAuthFailure(error);
       } else {
         setMessage({ type: 'success', text: '✅ Password reset link sent to your email.' });
       }
     } catch (error) {
-      setMessage({
-        type: 'error',
-        text: `❌ ${error instanceof Error ? error.message : 'An unknown error occurred.'}`,
-      });
+      reportAuthFailure(error);
     } finally {
       setLoading(false);
     }
@@ -364,7 +380,8 @@ export function LoginForm() {
                         <button
                           type="button"
                           onClick={handleResetPassword}
-                          className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary-ink transition-colors hover:text-foreground"
+                          disabled={cooldownUntil > 0}
+                          className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary-ink transition-colors hover:text-foreground disabled:opacity-50"
                         >
                           <DataPoint initialData={dataPoints} name="login.form.forgot_btn">
                             Forgot?
@@ -397,7 +414,7 @@ export function LoginForm() {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || ((authMethod === 'otp' || isSignUp) && cooldownUntil > 0)}
                 className="group flex min-h-12 w-full items-center justify-center gap-4 border border-primary bg-primary py-4 text-[11px] font-bold uppercase tracking-[0.2em] text-white transition-colors hover:bg-primary-dark disabled:opacity-50"
               >
                 {loading ? (

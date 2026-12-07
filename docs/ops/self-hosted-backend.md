@@ -438,6 +438,19 @@ Absent, and their consequences:
 The app uses the hosted Supabase project; content and admin actions are real,
 not sandboxed.
 
+## Auth email quota
+
+Magic links are sent by the hosted Supabase Auth service, not by this
+container. The project-wide ceiling is `rate_limit_email_sent`: the built-in
+sender is limited to 2 emails per hour, and saving custom SMTP through the
+Management API can leave the project at 2 even though the dashboard would set
+30. A `429 over_email_send_rate_limit` with `email rate limit exceeded` is that
+quota, not a broken SMTP server; the same code with `you can only request this
+after N seconds` is the per-address cooldown. Raise the ceiling at
+Authentication → Rate Limits (or `PATCH /v1/projects/<ref>/config/auth` with
+`rate_limit_email_sent`), then wait for the current window before retrying.
+The login form names both cases and holds the email action for the cooldown.
+
 ## Health and the crawl
 
 `/api/health` reports the database, the deployed commit and the crawl state.

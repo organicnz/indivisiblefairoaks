@@ -1,0 +1,72 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { describeAuthFailure } from '@/lib/auth-error-message';
+
+function authError(code: string, message: string) {
+  return Object.assign(new Error(message), { code, status: 429 });
+}
+
+describe('describeAuthFailure', () => {
+  it('names the per-address wait instead of echoing the raw SDK message', () => {
+    const failure = describeAuthFailure(
+      authError(
+        'over_email_send_rate_limit',
+        'For security purposes, you can only request this after 46 seconds.'
+      )
+    );
+
+    expect(failure).toEqual({
+      message: 'Please wait 46 seconds before requesting another sign-in link.',
+      cooldownSeconds: 46,
+    });
+  });
+
+  it('explains the project-wide email quota and imposes a retry cooldown', () => {
+    const failure = describeAuthFailure(
+      authError('over_email_send_rate_limit', 'email rate limit exceeded')
+    );
+
+    expect(failure.cooldownSeconds).toBe(60);
+    expect(failure.message).toContain('sign-in email limit');
+    expect(failure.message).not.toContain('rate limit exceeded');
+  });
+
+  it('handles the general request limiter separately', () => {
+    const failure = describeAuthFailure(authError('over_request_rate_limit', 'Request rate limit'));
+
+    expect(failure.message).toContain('Too many sign-in attempts');
+    expect(failure.cooldownSeconds).toBe(60);
+  });
+
+  it('explains an address excluded by the built-in sender', () => {
+    const failure = describeAuthFailure(
+      authError('email_address_not_authorized', 'Email address not authorized')
+    );
+
+    expect(failure.message).toContain('not authorized');
+    expect(failure.cooldownSeconds).toBeNull();
+  });
+
+  it('explains invalid addresses and disabled sign-ups', () => {
+    expect(describeAuthFailure(authError('email_address_invalid', 'Invalid email')).message).toBe(
+      "That email address doesn't look valid. Check it and try again."
+    );
+    expect(describeAuthFailure(authError('signup_disabled', 'Signups not allowed')).message).toBe(
+      'New account sign-ups are disabled. Sign in with an existing account.'
+    );
+  });
+
+  it('keeps a useful message from any other auth error', () => {
+    expect(describeAuthFailure(new Error('Invalid login credentials'))).toEqual({
+      message: 'Invalid login credentials',
+      cooldownSeconds: null,
+    });
+  });
+
+  it('falls back when the thrown value carries no message', () => {
+    expect(describeAuthFailure({ status: 500 })).toEqual({
+      message: 'The sign-in request failed. Please try again.',
+      cooldownSeconds: null,
+    });
+  });
+});
