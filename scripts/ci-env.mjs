@@ -65,13 +65,13 @@ export const VARIABLES = {
 export const SECRETS = {
   /**
    * Bearer secret for the tokenless cron routes. The same value must exist in
-   * Vercel Production: the route compares the header against it, and pg_cron
-   * reads it from Vault to call those routes. It lives here so the break-glass
-   * ops workflow can write it to Vercel when the self-hosted fleet is down.
+   * the host environment: the route compares the header against it, and pg_cron
+   * reads it from Vault to call those routes. It lives here so the secret audit
+   * can compare the CI copy against the host contract.
    */
   CRON_SECRET: {
     required: true,
-    note: 'Must equal Vercel Production CRON_SECRET; pg_cron stores the same value in Vault for the ICE crawl and alert jobs.',
+    note: 'Must equal the host CRON_SECRET; pg_cron stores the same value in Vault for the ICE crawl and alert jobs.',
   },
   /** Supabase Management API PAT — deploys edge functions, applies migrations. */
   SUPABASE_ACCESS_TOKEN: {
@@ -119,8 +119,8 @@ export const SECRETS = {
    * consumer, which is the state the secret audit was built to surface: a
    * credential in a store, referenced by nothing, discoverable only by reading
    * the dashboard. `.github/workflows/secret-audit.yml` is that consumer — it
-   * is the only way to read the Vercel environment, and Vercel is the one store
-   * that actually serves requests.
+   * is the only way to read the Vercel environment, which is a legacy store now
+   * that the self-hosted host serves requests.
    */
   VERCEL_TOKEN: {
     required: true,
@@ -187,7 +187,7 @@ export const SECRETS = {
    */
   SENTRY_AUTH_TOKEN: {
     required: true,
-    note: 'sntryu_ user token. Used by the ci.yml build job; Vercel builds read their own copy from Vercel env.',
+    note: 'sntryu_ user token. Used by the ci.yml build job; the host image reads its own copy from the rendered environment.',
   },
 };
 

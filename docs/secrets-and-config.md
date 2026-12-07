@@ -1,16 +1,17 @@
-# Secrets & Configuration — all four stores
+# Secrets & Configuration — the stores
 
 Every credential and piece of runtime configuration in this project lives in one
-of **four** places. They are independent, they drift independently, and until now
-only one of them was documented.
+of **three live places, plus one legacy store**. They are independent, they drift
+independently, and until now only one of them was documented.
 
 | # | Store | What lives there | Declared in | Enforced by |
 |---|---|---|---|---|
-| 1 | **Vercel** environment variables | The Next.js app's runtime config — the store that actually serves requests | `scripts/vercel-env.mjs` | `scripts/check-vercel-env.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
+| 1 | **Host `.env.local`** (self-hosted Podman) | The Next.js app's runtime config — the store that actually serves requests, rendered by `scripts/render-backend-env.mjs` | `scripts/vercel-env.mjs` (contract) | `scripts/check-vercel-env.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
+| — | **Vercel** environment (legacy) | What production read before the November 2026 cutover. Vercel stopped serving on 2026-12-07; a write here does not reach production | `scripts/vercel-env.mjs` | read-only audit only |
 | 2 | **Supabase Edge Function** secrets | Values read by Deno functions. `supabase functions deploy` ships code **only** | `supabase/functions/secrets.manifest.mjs` | `scripts/check-edge-secrets.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
 | 3 | **GitHub Actions** secrets + variables | CI-only credentials and the public `NEXT_PUBLIC_*` build env | `scripts/ci-env.mjs` | `scripts/check-ci-env.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
 | 4 | **Supabase Vault** | *Unused* | — | — |
-| — | `.env.local` | Local dev only. Template is `.env.example` | `.env.example` | `env-integrity` hook (pre-existing) |
+| — | `.env.local` (developer) | Local dev values, rendered to the host by `render-backend-env.mjs`. Template is `.env.example` | `.env.example` | `env-integrity` hook (pre-existing) |
 
 Plus one cross-cutting file that none of the stores can express on their own:
 
@@ -184,11 +185,19 @@ no code reads it — which is exactly why it is pure liability.
 
 ---
 
-## 1. Vercel
+## 1. Host environment, and the legacy Vercel store
 
-The store that actually matters — a mistake here is a production incident, not a
-red pipeline. Also the hardest to audit from a checkout, because
-`vercel env ls` needs the CLI authenticated against the project.
+The host's `.env.local` is the store that actually matters — a mistake here is a
+production incident, not a red pipeline. It is rendered from the developer file
+by `scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org`,
+filtered to the contract in `scripts/vercel-env.mjs`, and copied to the host at
+mode `600` (see [`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)).
+
+Vercel's environment store is **legacy**. Vercel stopped serving this app on
+2026-12-07, so `vercel env add` changes a store production does not read. It is
+still readable for the audit, and the tables below still describe the contract.
+
+### Variables (Plain)
 
 ### Variables (Project → Settings → Environment Variables → **Plain**)
 
@@ -216,15 +225,16 @@ appears in `.env.example`, because that file is what people copy.
 
 ### Verify what is actually set
 
-The checker validates the *code* side offline. To confirm the live project
-matches, run this with the CLI authenticated:
+The checker validates the *code* side offline. To confirm the host matches, read
+only the **names** (never the values) from the rendered contract and the host
+file:
 
 ```bash
-vercel env ls production
+bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org | cut -d= -f1 | sort
+ssh backend 'grep -o "^[A-Z_]*=" /home/organic/dev/indivisiblefairoaks/.env.local | tr -d = | sort'
 ```
 
-Compare against `bun scripts/check-vercel-env.mjs --list`. That comparison is
-manual by necessity — it needs network and project auth.
+Compare the two lists against `bun scripts/check-vercel-env.mjs --list`.
 
 ---
 
@@ -303,7 +313,7 @@ duplicate cannot drift unnoticed.
 
 Accepted in `scripts/secrets-baseline.json`, ordered by blast radius.
 
-### Done: the Vercel project was empty
+### Done: the Vercel project was empty (historical — before the self-hosted cutover)
 
 The Vercel project had **zero** environment variables. Every required value the
 app reads was absent, so the one store that actually serves requests was entirely

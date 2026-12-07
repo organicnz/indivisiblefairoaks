@@ -1,5 +1,12 @@
 # Vercel deployment blocked (`DEPLOYMENT_DISABLED`)
 
+> **Historical (2026-12-07).** Vercel no longer builds or serves this app: the
+> `Vercel Deployment` job, both manual Vercel workflows and `vercel.json` were
+> removed, and production is the self-hosted Podman host
+> ([`self-hosted-backend.md`](./self-hosted-backend.md)). The 402 described below
+> cannot occur for this repository any more; the document is kept as the record.
+> To prove recovery, use the host check in `Confirm recovery` below.
+
 This runbook covers the case where the post-deploy smoke check reaches Vercel
 but never reaches the application, because Vercel has disabled the deployment
 at the account/team level. It is **not** a code failure and must not be handled
@@ -156,9 +163,8 @@ and any real regression behind it.
 
 ## Confirm recovery
 
-These checks now prove the tunnel, not Vercel; read the `Vercel Deployment` job
-to decide whether the team block lifted. They become Vercel checks again only
-after a cutback. Run them from the repository root after that cutback:
+These checks prove the host and the tunnel. The `Vercel Deployment` job they
+used to name no longer exists. Run them from the repository root:
 
 ```bash
 curl -sSI https://test.indivisiblefairoaks.org/ | grep -iE '^HTTP/|^x-vercel-error:'
@@ -170,12 +176,8 @@ bun scripts/smoke-archive-2026.mjs \
 # Expect exit 0 and "Archive smoke check passed."
 ```
 
-Then confirm the next `Vercel Deployment` job in the `CI` workflow is green
-and its summary names a matching live commit.
-
-After the 2026-12-02 tunnel cutover, the `curl` above proves the **public host**,
-not that Vercel recovered: the host no longer resolves to Vercel. Read the
-`Vercel Deployment` job itself to decide whether the team block has lifted.
+The `--expect-sha` run is the recovery proof: the host answers with the commit
+under test, or it does not.
 
 If the host serves **200 with the wrong SHA**, the account block has cleared
 but the deploy is stale or broken: that is a code/deployment failure (exit 1),

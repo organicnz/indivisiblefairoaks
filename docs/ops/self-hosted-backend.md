@@ -523,14 +523,9 @@ ssh backend 'DIGEST=$(podman image inspect localhost/indivisible-web:rollback --
 The digest drop-in is updated only after a successful build; the old container
 keeps serving until the restart.
 
-### Back to Vercel
-
-Update the `test` CNAME back to the previous Vercel target (read it from the
-DNS history; it is intentionally not recorded here) with `proxied: false`.
-The Vercel team block is still in place, so this restores the old 402, not
-service.
-
-The apex and `www` were never changed and need no rollback.
+There is no Vercel rollback. The deployment lane, `vercel.json` and both manual
+Vercel workflows were removed on 2026-12-07, and the team block was never
+lifted; the previous image in the section above is the rollback.
 
 ## Checklist
 

@@ -1416,8 +1416,8 @@ bun run vercel:env:sync     # populate Vercel from .env.local (--apply to write)
 
 The audit is read-only by construction — no mutation path, because a linter that
 can delete a live credential is a liability. It prints the fix command for each
-finding. `sync-vercel-env.mjs` is the separate, deliberate counterpart: the audit
-decides what *should* be true, the sync applies what it can *source*.
+finding. `sync-vercel-env.mjs` was that counterpart while Vercel served the app;
+it is legacy now — the host environment is rendered by `render-backend-env.mjs`.
 
 **Only `.env.local` and Vault are readable out.** The Supabase edge secret store
 and the GitHub secret store are **write-only by platform design** — `supabase
