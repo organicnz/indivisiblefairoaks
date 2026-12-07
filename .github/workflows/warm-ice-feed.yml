@@ -4,8 +4,8 @@ name: Warm ICE feed
 # Next render; this workflow spends that fetch so a visitor does not pay it.
 #
 # It used to trigger on `deployment_status`, emitted by the Vercel GitHub app.
-# Vercel stopped serving this app on 2026-12-07, so there is no such event any
-# more: dispatch this from the "Deploy an update" runbook
+# Vercel stopped serving this app at the 2026-12-02 cutover, so there is no such
+# event any more: dispatch this from the "Deploy an update" runbook
 # (docs/ops/self-hosted-backend.md) once the new container reports healthy.
 #
 # GitHub-hosted is deliberate here: the job is one HTTPS request and must not

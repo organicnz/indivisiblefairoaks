@@ -7,7 +7,7 @@ independently, and until now only one of them was documented.
 | # | Store | What lives there | Declared in | Enforced by |
 |---|---|---|---|---|
 | 1 | **Host `.env.local`** (self-hosted Podman) | The Next.js app's runtime config — the store that actually serves requests, rendered by `scripts/render-backend-env.mjs` | `scripts/vercel-env.mjs` (contract) | `scripts/check-vercel-env.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
-| — | **Vercel** environment (legacy) | What production read before the November 2026 cutover. Vercel stopped serving on 2026-12-07; a write here does not reach production | `scripts/vercel-env.mjs` | read-only audit only |
+| — | **Vercel** environment (legacy) | What production read before the 2026-12-02 cutover. Vercel stopped serving then; the deploy lane was deleted on 2026-12-07, and a write here does not reach production | `scripts/vercel-env.mjs` | read-only audit only |
 | 2 | **Supabase Edge Function** secrets | Values read by Deno functions. `supabase functions deploy` ships code **only** | `supabase/functions/secrets.manifest.mjs` | `scripts/check-edge-secrets.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
 | 3 | **GitHub Actions** secrets + variables | CI-only credentials and the public `NEXT_PUBLIC_*` build env | `scripts/ci-env.mjs` | `scripts/check-ci-env.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
 | 4 | **Supabase Vault** | *Unused* | — | — |
@@ -194,8 +194,9 @@ by `scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.o
 filtered to the contract in `scripts/vercel-env.mjs`, and copied to the host at
 mode `600` (see [`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)).
 
-Vercel's environment store is **legacy**. Vercel stopped serving this app on
-2026-12-07, so `vercel env add` changes a store production does not read. It is
+Vercel's environment store is **legacy**. Vercel stopped serving this app at
+the 2026-12-02 cutover, so `vercel env add` changes a store production does not
+read. It is
 still readable for the audit, and the tables below still describe the contract.
 
 ### Variables (Plain)

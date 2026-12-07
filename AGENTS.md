@@ -1339,8 +1339,9 @@ mobile widths, stacks are vertical and tap targets are at least 44px.
 
 ## Vercel Free-Tier Conservation Mode
 
-Vercel stopped serving this app on 2026-12-07, when the deployment moved to the
-self-hosted Podman host ([`docs/ops/self-hosted-backend.md`](docs/ops/self-hosted-backend.md)).
+Vercel stopped serving this app at the 2026-12-02 cutover to the self-hosted
+Podman host ([`docs/ops/self-hosted-backend.md`](docs/ops/self-hosted-backend.md));
+the deploy lane itself was deleted on 2026-12-07.
 This section records the free-tier constraints the caching and rate-limit
 values were chosen under. Those values are still the defaults; the reasoning is
 kept as the record of why, not as a plan to return.

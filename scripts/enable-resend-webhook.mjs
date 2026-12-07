@@ -1,8 +1,8 @@
 // Legacy: writes the retired Vercel environment store.
 //
-// Vercel stopped serving this app on 2026-12-07; the host reads its env from
-// the rendered `.env.local` (`scripts/render-backend-env.mjs`). Retained for the
-// historical cutover.
+// Vercel stopped serving this app at the 2026-12-02 cutover; the host reads its
+// env from the rendered `.env.local` (`scripts/render-backend-env.mjs`). Retained
+// for the historical cutover.
 //
 // Finishes wiring the Resend delivery-event webhook.
 //

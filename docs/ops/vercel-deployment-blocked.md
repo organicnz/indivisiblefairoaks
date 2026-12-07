@@ -43,18 +43,18 @@ host. `POST /v13/deployments` returns HTTP 402 with:
 {"error":{"code":"resource_creation_blocked","message":"Your Team exceeded our fair use limits and has been blocked.","link":"http://vercel.link/fair-use","action":"Learn More"}}
 ```
 
-The CI job `Vercel Deployment` reaches the
-`Detect the Vercel account block` step and exits with code **2**, with a step
+The CI job `Vercel Deployment` reached the
+`Detect the Vercel account block` step and exited with code **2**, with a step
 summary and an annotation titled:
 
 ```text
 Vercel deployment blocked — DEPLOYMENT_DISABLED
 ```
 
-The preflight runs before `Confirm the deployment` because that verifier probes
+The preflight ran before `Confirm the deployment` because that verifier probes
 `/api/health` and would otherwise fail first with a generic `HTTP 402` and skip
-the smoke step. It uses the same classifier and exits 0 for every non-block
-response, so it adds no gate on the normal path.
+the smoke step. It used the same classifier and exited 0 for every non-block
+response, so it added no gate on the normal path.
 
 On failure the job also prints the runner's actual `$GITHUB_STEP_SUMMARY` into
 the job log, so the owner-action block is auditable without a signed-in

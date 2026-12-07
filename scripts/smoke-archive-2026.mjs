@@ -14,8 +14,9 @@
  *      same regression as a rendered card: it puts copy on the wrong page and
  *      grows the payload that narrowing the fetch removed.
  *
- * This script is the post-deploy half. It runs after the deploy workflow has
- * proved the host serves the requested commit, so a stale alias cannot pass it.
+ * This script is the post-deploy half. It runs after the deploy runbook has
+ * proved the host serves the requested commit, so a stale container cannot pass
+ * it.
  * It does not replace the unit tests: those pin the components, this pins the
  * page that production actually serves.
  *

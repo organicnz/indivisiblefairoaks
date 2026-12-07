@@ -397,9 +397,9 @@ Check one thing first: is `/admin` showing the amber **E2E test build** banner
 (`src/app/admin/layout.tsx`)? It renders whenever `isE2EMode()` is true, and it is
 the difference between "the CRM is broken" and "this deployment has the test
 harness's environment variables set". The fix for the second is to remove
-`CONTACT_SUBMISSION_TEST_MODE` / `NEXT_E2E_BUILD` from the Vercel project — they
-are a property of Playwright's spawned server and should never be environment
-variables a human sets. Do not delete the banner: without it the same failure
+`CONTACT_SUBMISSION_TEST_MODE` / `NEXT_E2E_BUILD` from the host environment —
+they are a property of Playwright's spawned server and should never be
+environment variables a human sets. Do not delete the banner: without it the same failure
 reports itself as a broken product.
 
 ## Tags are stored lowercase, everywhere
@@ -481,8 +481,8 @@ response, so a lost timeline is visible rather than inferred from a green row.
 
 | Variable | Where | Why |
 |---|---|---|
-| `CRM_BROADCAST_FUNCTION_URL` | Vercel env (**var**, not secret) | Without it, a queued broadcast never goes out and the UI says so. It is a plain URL, not a credential, so it belongs in **Plain**. |
-| `SUPABASE_SECRET_KEY` | Vercel env (secret) | Service-role auth for the sender. Bypasses RLS. |
+| `CRM_BROADCAST_FUNCTION_URL` | host `.env.local` (**plain**, not secret) | Without it, a queued broadcast never goes out and the UI says so. It is a plain URL, not a credential. |
+| `SUPABASE_SECRET_KEY` | host `.env.local` (secret) | Service-role auth for the sender. Bypasses RLS. |
 | `APP_URL` | Edge Function secret | Used for the unsubscribe URL. Must not be the pre-cutover apex. |
 
 **Setting the variable alone was not the fix, and never could have been.**

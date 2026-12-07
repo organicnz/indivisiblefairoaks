@@ -2,9 +2,10 @@
 /**
  * Legacy: populate the Vercel project from credentials held locally.
  *
- * Vercel stopped serving this app on 2026-12-07. Production reads the host's
- * `.env.local`, rendered by `scripts/render-backend-env.mjs`; running `--apply`
- * here writes a store production does not read.
+ * Vercel stopped serving this app at the 2026-12-02 cutover; the deploy lane
+ * was deleted on 2026-12-07. Production reads the host's `.env.local`, rendered
+ * by `scripts/render-backend-env.mjs`; running `--apply` here writes a store
+ * production does not read.
  *
  *   bun scripts/sync-vercel-env.mjs              # dry run, prints the plan
  *   bun scripts/sync-vercel-env.mjs --apply      # write

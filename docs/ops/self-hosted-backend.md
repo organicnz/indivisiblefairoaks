@@ -532,7 +532,7 @@ lifted; the previous image in the section above is the rollback.
 - [ ] `systemctl --user status indivisible-web.service indivisible-cloudflared.service`
 - [ ] `podman ps` shows both containers healthy/active
 - [ ] `curl -sS http://127.0.0.1:3001/api/health` → `ok` and the expected commit
-- [ ] `curl -sSI https://test.indivisiblefairoaks.org/` → 200, no Vercel error
+- [ ] `curl -sSI https://test.indivisiblefairoaks.org/` → 200 from the host
 - [ ] `podman logs indivisible-cloudflared` shows four connections and the
       `indivisible-web:3000` ingress
 - [ ] apex and `www` still 302 to Google Sites
