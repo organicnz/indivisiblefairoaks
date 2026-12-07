@@ -131,6 +131,10 @@ export default defineConfig({
         // generator both read this object; pure data, fully covered.
         'src/lib/editor/grapheme-classes.ts',
         'src/lib/rate-limit.ts',
+        // Supabase Auth's per-address cooldown and project-wide email quota
+        // share one 429 code; the login form's retry loop depends on telling
+        // them apart. Pure, so it can be measured like the rate limiter.
+        'src/lib/auth-error-message.ts',
         'src/lib/theme.ts',
         'src/lib/visual-edit-document.ts',
         'src/lib/visual-edit-events.ts',

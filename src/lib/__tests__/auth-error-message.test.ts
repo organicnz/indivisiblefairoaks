@@ -56,6 +56,38 @@ describe('describeAuthFailure', () => {
     );
   });
 
+  it('explains a disabled email provider under either GoTrue code', () => {
+    for (const code of ['email_provider_disabled', 'otp_disabled']) {
+      expect(describeAuthFailure(authError(code, 'Provider disabled')).message).toBe(
+        'Email sign-in is currently disabled for this site.'
+      );
+    }
+  });
+
+  it('uses the singular for a one-second cooldown', () => {
+    expect(
+      describeAuthFailure(
+        authError(
+          'over_email_send_rate_limit',
+          'For security purposes, you can only request this after 1 second.'
+        )
+      ).message
+    ).toBe('Please wait 1 second before requesting another sign-in link.');
+  });
+
+  it('recognizes the project quota from the message when no code is attached', () => {
+    expect(describeAuthFailure(new Error('email rate limit exceeded')).message).toContain(
+      'sign-in email limit'
+    );
+  });
+
+  it('falls back for a thrown non-object', () => {
+    expect(describeAuthFailure(null)).toEqual({
+      message: 'The sign-in request failed. Please try again.',
+      cooldownSeconds: null,
+    });
+  });
+
   it('keeps a useful message from any other auth error', () => {
     expect(describeAuthFailure(new Error('Invalid login credentials'))).toEqual({
       message: 'Invalid login credentials',
