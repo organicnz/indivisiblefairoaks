@@ -288,6 +288,17 @@ pre-commit:
       glob: "src/**/*.{ts,tsx}"
       run: bun scripts/hooks/env-usage-coverage.mjs {staged_files}
 
+    # ── 30b. Public source-report read boundary ───────────────────────────────
+    # Body: scripts/check-public-report-boundary.mjs
+    # The archive, homepage, feed, exports, and summary all read through one
+    # projected boundary. The raw store readers remain for the boundary and
+    # admin code, and a new public consumer importing one of them directly is
+    # a contact leak nothing else in the gate would catch.
+    public-report-boundary:
+      priority: 40
+      glob: "src/**/*.{ts,tsx}"
+      run: bun scripts/check-public-report-boundary.mjs
+
     # ── 29. Lockfile pairing ──────────────────────────────────────────────────
     # Body: scripts/hooks/lockfile-pair.mjs
     lockfile-pair:

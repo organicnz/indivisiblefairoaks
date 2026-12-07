@@ -429,6 +429,14 @@ jobs:
       - name: Cache tag wiring
         run: bun scripts/check-cache-tag-wiring.mjs
 
+      # The archive, homepage, feed, city summary, and both exports read
+      # report rows through one contact-safe boundary. The store's raw readers
+      # still exist for the boundary and admin code, and a new public consumer
+      # importing one directly is a contact leak the type system cannot see.
+      # Static and token-free, so it also runs on fork PRs.
+      - name: Public report boundary
+        run: bun scripts/check-public-report-boundary.mjs
+
       # The local full gate ran both of these, but CI did not. A gate that only
       # exists on a laptop stops being true on the runner. They are static and
       # token-free, so they also run on fork PRs.

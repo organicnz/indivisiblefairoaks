@@ -13,7 +13,6 @@ import {
   countExhaustedIceCrawlDiscoveries,
   countReviewableIceCrawlDiscoveries,
   getIceCrawlStore,
-  getPublishedSourceReports,
   getSourceReportPublicationSummary,
   type IceCrawlDiscoveryOrder,
   type IceCrawlStore,
@@ -28,6 +27,8 @@ import type {
   IceCrawlSource,
 } from '@/lib/ice-crawl-types';
 import { parseIceDiscoveryAutoPublish } from '@/lib/ice-discovery-publication';
+import { getPublicSourceReportReader } from '@/lib/ice-source-report-public-read';
+import type { PublicSourceReport } from '@/lib/ice-source-report-publication';
 
 export const instant = false;
 
@@ -64,7 +65,7 @@ export default async function AdminIceCrawlPage({
     awaitingRightsCount: 0,
     rightsConfirmedDraftCount: 0,
   };
-  let publicPreview: Awaited<ReturnType<typeof getPublishedSourceReports>> = [];
+  let publicPreview: PublicSourceReport[] = [];
   const autoPublish = parseIceDiscoveryAutoPublish(env.ICE_DISCOVERY_AUTO_PUBLISH);
   let loadError = false;
   let discoveryLoadError = false;
@@ -112,10 +113,13 @@ export default async function AdminIceCrawlPage({
       unconfirmed = [];
     }
     try {
-      // Admin-only operational preview: raw rows never leave this authenticated page.
+      // Admin-only operational preview through the public boundary: the same
+      // contact-safe rows and backend description a visitor receives, so this
+      // panel cannot drift from the public archive.
+      const reader = getPublicSourceReportReader(crawlerStore);
       const [summary, publicRows, drafts] = await Promise.all([
         getSourceReportPublicationSummary(crawlerStore),
-        getPublishedSourceReports(crawlerStore, 5),
+        reader ? reader.rows(5) : [],
         listRightsConfirmedDrafts(crawlerStore, 10),
       ]);
       publicationSummary = summary;
