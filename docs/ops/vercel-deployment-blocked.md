@@ -188,19 +188,10 @@ If the host serves **402 without `DEPLOYMENT_DISABLED`**, treat it as an
 ordinary application/deployment failure (exit 1); inspect the response and the
 application before assuming an account block.
 
-## Where the classification lives
+## Where the classification lived
 
-- `scripts/smoke-archive-2026.mjs`
-  - `isVercelDeploymentBlock()` — exact `x-vercel-error: DEPLOYMENT_DISABLED`
-    marker on any status, or a 402 whose body carries the marker.
-  - `classifyDeploymentProbe()` — `ready` / `wrong-commit` /
-    `vercel-account-blocked` / `unavailable`.
-  - `--block-only` — the pre-verifier check used by CI: one `/api/health`
-    probe, exit 2 on the block marker, exit 0 otherwise.
-  - `reportVercelDeploymentBlock()` — writes the step summary and annotation,
-    names Vercel team `organicnz2222`, and links this runbook.
-  - exit code **2** for the account block; the summary and annotation carry the
-    owner action and this runbook path.
-- `scripts/__tests__/smoke-archive-2026.test.mjs` — no-network tests for the
-  correct SHA, the wrong SHA, the 402/header block, the 402/body block, a 5xx
-  with the header, a bare 402, and the summary/annotation contents.
+The smoke tool no longer models this block: the taxonomy
+(`isVercelDeploymentBlock`, the `VERCEL_BLOCK_*` constants,
+`reportVercelDeploymentBlock`, the `--block-only` preflight and exit code `2`)
+was deleted with the Vercel deployment lane on 2026-12-07. The tool now has two
+outcomes, pass (`0`) and failure (`1`), and a 402 is an ordinary failure.

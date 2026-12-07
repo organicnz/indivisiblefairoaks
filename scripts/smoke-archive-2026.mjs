@@ -35,15 +35,6 @@
  *   1  any assertion, link or fetch failed — the output names which
  *   1  the script itself could not fetch a page (reported separately)
  *   1  the host serves a different commit than --expect-sha (never a pass)
- *   2  Vercel is serving its account-level DEPLOYMENT_DISABLED block; this is
- *      not a code failure and the summary/annotation names the owner action
- *
- * Exit 2 exists so the account block cannot hide a wrong-SHA deploy. It is
- * still a failure — the check never silently passes — but it is a different
- * failure with a different owner. Only the marker Vercel actually emits is
- * classified: an exact `x-vercel-error: DEPLOYMENT_DISABLED` header on any
- * status, or a 402 whose body carries the same marker. A bare 402 is ordinary
- * failure, because an application-level payment error must not be excused.
  *
  * Usage:
  *   bun scripts/smoke-archive-2026.mjs --site-url=https://test.indivisiblefairoaks.org
@@ -53,10 +44,10 @@
  * been bitten by a guessed origin, and a smoke check that quietly probes the
  * wrong host is worse than one that refuses to start.
  *
- * `--expect-sha` is the CI mode. It polls `/api/health` until the host reports
- * that commit before inspecting any page, so a lagging production alias cannot
- * smoke the previous build. The manual deploy workflow asserts the SHA in its
- * own step and omits the flag; its behaviour is otherwise unchanged.
+ * `--expect-sha` is the deployment mode. It polls `/api/health` until the host
+ * reports that commit before inspecting any page, so a lagging container or
+ * tunnel cannot smoke the previous build. The deploy runbook passes the SHA it
+ * just built.
  *
  * Requests retry 404/408/425/429/5xx and network errors with a short backoff,
  * because a fresh alias can answer 404 or 5xx for a few seconds while it
@@ -73,14 +64,6 @@ const RETRY_DELAYS_MS = [2_000, 4_000, 8_000];
 const HEALTH_POLL_INTERVAL_MS = 5_000;
 const HEALTH_BUDGET_MS = 120_000;
 
-export const EXIT_VERCEL_ACCOUNT_BLOCKED = 2;
-export const VERCEL_BLOCK_ERROR = 'DEPLOYMENT_DISABLED';
-export const VERCEL_BLOCK_TEAM = 'organicnz2222';
-export const VERCEL_FAIR_USE_URL = 'http://vercel.link/fair-use';
-export const VERCEL_BLOCK_RUNBOOK = 'docs/ops/vercel-deployment-blocked.md';
-const VERCEL_RESOURCE_BLOCK_CODE = 'resource_creation_blocked';
-const VERCEL_BLOCK_RUNBOOK_URL = `https://github.com/organicnz/indivisiblefairoaks/blob/main/${VERCEL_BLOCK_RUNBOOK}`;
-
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A status worth retrying while a deployment settles. */
@@ -88,36 +71,11 @@ function retryableStatus(status) {
   return status === 404 || status === 408 || status === 425 || status === 429 || status >= 500;
 }
 
-/** The marker Vercel uses for an account-level disabled deployment. */
-function hasDeploymentDisabledMarker(value) {
-  return new RegExp(`\\b${VERCEL_BLOCK_ERROR}\\b`, 'i').test(String(value ?? ''));
-}
-
-/**
- * Is this response Vercel's account-level deployment block?
- *
- * The header is authoritative and works for any status Vercel chooses. A 402
- * is accepted only when its body carries the marker too, so a generic payment
- * error from the application is not misclassified as an owner-action block.
- * If Vercel ever returns a 5xx instead of 402, the header still classifies it;
- * no broad status range is treated as a block.
- */
-export function isVercelDeploymentBlock({ status, vercelError = '', body = '' } = {}) {
-  if (hasDeploymentDisabledMarker(vercelError)) return true;
-  return status === 402 && hasDeploymentDisabledMarker(body);
-}
-
 /**
  * Classify one health probe. Pure, so all three outcomes are unit-testable
  * without a network call.
  */
-export function classifyDeploymentProbe(
-  { status, commit = null, vercelError = '', body = '' } = {},
-  expectSha
-) {
-  if (isVercelDeploymentBlock({ status, vercelError, body })) {
-    return { outcome: 'vercel-account-blocked', status, vercelError, body };
-  }
+export function classifyDeploymentProbe({ status, commit = null } = {}, expectSha) {
   if (status === 200 && commit === expectSha) return { outcome: 'ready', commit };
   if (status === 200) return { outcome: 'wrong-commit', commit };
   return { outcome: 'unavailable', status };
@@ -345,15 +303,7 @@ async function fetchText(fetchImpl, url, { delays = RETRY_DELAYS_MS, sleep = def
         redirect: 'follow',
         signal: AbortSignal.timeout(30_000),
       });
-      lastResponse = {
-        status: res.status,
-        contentType: res.headers.get('content-type') ?? '',
-        vercelError: res.headers.get('x-vercel-error') ?? '',
-        body: await res.text(),
-      };
-      // A marker is terminal: retrying a 5xx that Vercel already labelled as a
-      // disabled deployment would only delay the owner-action report.
-      if (isVercelDeploymentBlock(lastResponse)) return lastResponse;
+      lastResponse = { status: res.status, body: await res.text() };
       if (!retryableStatus(res.status) || attempt === delays.length) return lastResponse;
     } catch (error) {
       lastError = error;
@@ -453,20 +403,13 @@ async function waitForCommit(
         redirect: 'follow',
         signal: AbortSignal.timeout(10_000),
       });
-      const vercelError = res.headers.get('x-vercel-error') ?? '';
-      let body = '';
       let commit = null;
       if (res.status === 200) {
         const payload = await res.json().catch(() => null);
         commit = payload?.deployment?.commit ?? null;
-      } else {
-        body = await res.text().catch(() => '');
       }
-      const probe = classifyDeploymentProbe({ status: res.status, commit, vercelError, body }, expectSha);
+      const probe = classifyDeploymentProbe({ status: res.status, commit }, expectSha);
       if (probe.outcome === 'ready') return { ok: true, commit: probe.commit, probe, attempts };
-      if (probe.outcome === 'vercel-account-blocked') {
-        return { ok: false, commit: null, probe, attempts };
-      }
       lastProbe = probe;
     } catch (error) {
       lastProbe = { outcome: 'unavailable', status: null, detail: error?.message ?? String(error) };
@@ -478,88 +421,6 @@ async function waitForCommit(
   return { ok: false, commit: null, probe: lastProbe, attempts };
 }
 
-/** Append to the GitHub step summary without truncating earlier steps. */
-async function appendStepSummary(summaryPath, markdown) {
-  let existing = '';
-  try {
-    existing = await Bun.file(summaryPath).text();
-  } catch {
-    // The file does not exist yet; the first write is the whole summary.
-  }
-  await Bun.write(summaryPath, existing + markdown);
-}
-
-/** Escape a value for a GitHub Actions workflow command. */
-function annotationValue(value) {
-  return String(value).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-}
-
-/**
- * Report the account-level block as its own failure mode.
- *
- * Returns exit 2 rather than 0. The check is not passing; it is saying that
- * the host never reached the application, so no SHA or page assertion was
- * evaluated. The summary and annotation carry the owner action and runbook
- * path so this cannot be mistaken for a code regression.
- */
-async function reportVercelDeploymentBlock({
-  siteUrl,
-  status,
-  vercelError = '',
-  summaryPath = Bun.env.GITHUB_STEP_SUMMARY,
-  log = console.log,
-  error = console.error,
-}) {
-  const header = String(vercelError).trim();
-  const signal = header ? `x-vercel-error: ${header}` : `body marker: ${VERCEL_BLOCK_ERROR}`;
-  const detail = `${siteUrl} returned HTTP ${status} with ${signal}.`;
-  const owner =
-    `Vercel fair-use block (${VERCEL_RESOURCE_BLOCK_CODE}). As owner of Vercel team ${VERCEL_BLOCK_TEAM}, ` +
-    `upgrade that team to Pro or use Vercel's fair-use support route at ${VERCEL_FAIR_USE_URL}, then redeploy main.`;
-
-  log('\n⛔ Vercel deployment blocked — fair-use owner action required (not a code failure)');
-  log(`   ${detail}`);
-  log(`   Owner action: ${owner}`);
-  log(`   Runbook: ${VERCEL_BLOCK_RUNBOOK}`);
-  error(
-    `::error title=Vercel deployment blocked — ${VERCEL_BLOCK_ERROR}::${annotationValue(
-      `${detail} Owner action: ${owner} Runbook: ${VERCEL_BLOCK_RUNBOOK}`
-    )}`
-  );
-
-  if (summaryPath) {
-    const markdown = [
-      `## Vercel deployment blocked — ${VERCEL_BLOCK_ERROR}`,
-      '',
-      '**This is not a code failure.** The post-deploy smoke check did not run against the app because Vercel is not serving it.',
-      '',
-      `- Site: \`${siteUrl}\``,
-      `- Response: \`HTTP ${status}\``,
-      `- Signal: \`${signal}\``,
-      `- Vercel team: \`${VERCEL_BLOCK_TEAM}\` (the GitHub repository owner is the separate org \`organicnz\`)`,
-      '',
-      '### Owner action (required)',
-      '',
-      `Vercel's deployment API returns \`${VERCEL_RESOURCE_BLOCK_CODE}\`: "Your Team exceeded our fair use limits and has been blocked." This is a fair-use block, not a billing cap.`,
-      '',
-      `1. As owner of Vercel team \`${VERCEL_BLOCK_TEAM}\`, upgrade that team to Pro or use Vercel's fair-use support route at <${VERCEL_FAIR_USE_URL}>.`,
-      '2. Redeploy `main` after Vercel lifts the block.',
-      '',
-      `Runbook: [\`${VERCEL_BLOCK_RUNBOOK}\`](${VERCEL_BLOCK_RUNBOOK_URL})`,
-      '',
-      'This is not a pass, and the SHA assertion remains unchanged.',
-      '',
-    ].join('\n');
-    try {
-      await appendStepSummary(summaryPath, markdown);
-    } catch (cause) {
-      error(`::warning::could not write the Vercel block summary (${cause?.message ?? cause}).`);
-    }
-  }
-
-  return EXIT_VERCEL_ACCOUNT_BLOCKED;
-}
-
 export async function main(argv = process.argv.slice(2), deps = {}) {
   const siteUrlArg = argv.find((arg) => arg.startsWith('--site-url='))?.slice('--site-url='.length);
   if (!siteUrlArg) {
@@ -568,9 +429,6 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   }
   const siteUrl = siteUrlArg.replace(/\/+$/, '');
   const expectSha = argv.find((arg) => arg.startsWith('--expect-sha='))?.slice('--expect-sha='.length);
-  const summaryPathArg = argv
-    .find((arg) => arg.startsWith('--summary-path='))
-    ?.slice('--summary-path='.length);
   const healthBudgetArg = argv
     .find((arg) => arg.startsWith('--health-budget-ms='))
     ?.slice('--health-budget-ms='.length);
@@ -580,20 +438,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   const error = deps.error ?? console.error;
   const sleep = deps.sleep ?? defaultSleep;
   const retryDelays = deps.retryDelays ?? RETRY_DELAYS_MS;
-  const summaryPath = deps.summaryPath ?? (summaryPathArg || undefined);
   const failures = [];
-
-  const blockExit = async (response) => {
-    if (!isVercelDeploymentBlock(response)) return null;
-    return reportVercelDeploymentBlock({
-      siteUrl,
-      status: response.status,
-      vercelError: response.vercelError,
-      summaryPath,
-      log,
-      error,
-    });
-  };
 
   if (!Number.isFinite(healthBudgetMs) || healthBudgetMs < 0) {
     error('✖  --health-budget-ms must be a non-negative number of milliseconds.');
@@ -610,16 +455,6 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
       sleep,
     });
     if (!live.ok) {
-      if (isVercelDeploymentBlock(live.probe)) {
-        return reportVercelDeploymentBlock({
-          siteUrl,
-          status: live.probe.status,
-          vercelError: live.probe.vercelError,
-        summaryPath,
-          log,
-          error,
-        });
-      }
       error(
         `✖  ${siteUrl} is serving ${describeProbe(live.probe)}, not ${expectSha}. Refusing to smoke a different build.`
       );
@@ -630,8 +465,6 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
 
   const requestOptions = { delays: retryDelays, sleep };
   const archive = await fetchText(fetchImpl, `${siteUrl}/archive`, requestOptions);
-  const archiveBlock = await blockExit(archive);
-  if (archiveBlock !== null) return archiveBlock;
   if (archive.status !== 200) {
     failures.push(`/archive returned HTTP ${archive.status}`);
   } else {
@@ -649,8 +482,6 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   }
 
   const voterInfo = await fetchText(fetchImpl, `${siteUrl}/voter-info`, requestOptions);
-  const voterInfoBlock = await blockExit(voterInfo);
-  if (voterInfoBlock !== null) return voterInfoBlock;
   if (voterInfo.status !== 200) {
     failures.push(`/voter-info returned HTTP ${voterInfo.status}`);
   } else {

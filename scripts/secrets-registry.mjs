@@ -161,7 +161,7 @@ export const ROTATION_INTERVALS = {
  */
 export const REGISTRY = {
   // ── Public configuration ─────────────────────────────────────────────────
-  // Correctly in Vercel *Plain* and GitHub *Variables*. Exposure is `public`
+  // Correctly plain in the host environment and in GitHub *Variables*. Exposure is `public`
   // because the value is in the client bundle, not because it is harmless to
   // publish — the prefix is the mechanism, and the audit enforces that any
   // `NEXT_PUBLIC_*` name is classified `public` and lives in a vars store.
@@ -412,7 +412,7 @@ export const REGISTRY = {
       'until the live audit was built — a credential in a store, referenced by ' +
       'nothing, discoverable only by opening a dashboard. ' +
       '`.github/workflows/secret-audit.yml` is now that consumer: it is the only way to ' +
-      'read the Vercel environment, and Vercel is the one store that serves requests.',
+      'read the legacy Vercel environment, which no longer serves requests.',
   },
   RUNNERS_TOKEN: {
     exposure: EXPOSURE.privileged,

@@ -123,8 +123,8 @@ full sign-in was not exercised, so do not claim the session flow is verified.
 
 ```bash
 curl -sSI https://test.indivisiblefairoaks.org/ \
-  | grep -iE '^HTTP/|^server:|^x-vercel-error:'
-# HTTP/2 200, server: cloudflare, no x-vercel-error
+  | grep -iE '^HTTP/|^server:'
+# HTTP/2 200, server: cloudflare
 
 curl -sS https://test.indivisiblefairoaks.org/api/health
 # status ok, database up, deployment.commit <deployed SHA>, crawl ok, alerts []
@@ -435,8 +435,8 @@ Absent, and their consequences:
 | `SENTRY_AUTH_TOKEN` | No source-map upload during the build. |
 | `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | PostHog journey events are off. |
 
-The app shares the hosted Supabase project with the Vercel deployment; content
-and admin actions are real, not sandboxed.
+The app uses the hosted Supabase project; content and admin actions are real,
+not sandboxed.
 
 ## Health and the crawl
 

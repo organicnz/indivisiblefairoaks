@@ -1392,8 +1392,8 @@ declared contract and a pre-commit checker. Full inventory:
 | Supabase Vault | *unused, deliberately* | — |
 
 - **`NEXT_PUBLIC_*` is public by construction** — Next inlines it into the client
-  bundle. It belongs in Vercel *Plain* and GitHub *Variables*, never in a Secrets
-  store. Two real bugs came from getting this wrong.
+  bundle. It belongs in the host environment (plain) and GitHub *Variables*,
+  never in a Secrets store. Two real bugs came from getting this wrong.
 - **Vault is the wrong tool here.** Every consumer needs the value at cold start
   without a database round trip. Vault only applies if a Postgres function or
   trigger needs a secret.
@@ -1676,8 +1676,8 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   runner cannot push the fix and `--local` would need a stack no job runs.
   `Install ICE scan schedule` runs `check-ice-scan-health.mjs --install-only`:
   the Vault secrets and pg_cron rows it writes are the gate, while pipeline
-  freshness is reported with the owner action (a blocked Vercel deployment
-  rejects every scheduled call and records no crawl tick) and stays a hard
+  freshness is reported with the owner action (a stopped container or a down
+  tunnel rejects every scheduled call and records no crawl tick) and stays a hard
   failure in `ice-scan-watchdog.yml` every 20 minutes. A required check that
   can never pass is not a gate, and `src/lib/__tests__/ci-gate-wiring.test.ts`
   pins the split.
@@ -2428,11 +2428,11 @@ CRM send paths are *refused in code*: `sendCRMBroadcast`,
 to Resend and there is no redirect for them. That matters the moment e2e gains a
 seeded admin session. Any new send path needs the second mechanism;
 
-**The e2e flags must never reach a Vercel environment.** `isE2EMode()` requires
+**The e2e flags must never reach a production deployment.** `isE2EMode()` requires
 both `CONTACT_SUBMISSION_TEST_MODE` and `NEXT_E2E_BUILD`, and Playwright sets
-both only on the server process it spawns. If either ever appears in a Vercel
-env var, that deployment becomes a site where CRM sends silently fail and the
-contact form posts to a mock — with no UI signal. The admin layout now renders
+both only on the server process it spawns. If either ever appears in a
+production environment variable, that deployment becomes a site where CRM sends
+silently fail and the contact form posts to a mock — with no UI signal. The admin layout now renders
 a loud amber banner whenever `isE2EMode()` is true, so an accidental e2e build
 announces itself to the first admin who loads `/admin` rather than reading as
 a broken CRM. The two vars themselves are never a "config knob" anyone should

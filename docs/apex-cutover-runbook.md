@@ -1,5 +1,11 @@
 # Apex Cutover Plan — `indivisiblefairoaks.org`
 
+> **Historical (2026-12-07).** This plan was written for the Vercel-hosted
+> deployment, which no longer exists. The app is served by the self-hosted
+> Podman host ([`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md));
+> the apex and `www` still 302 to the legacy Google Site. The Vercel steps
+> below are a record, not a current runbook.
+
 **Status:** preflight review complete on 2026-11-14. **DNS has not been changed.**
 The hosted Supabase auth configuration could not be verified without a management
 token; see §2. All other states below were observed directly.

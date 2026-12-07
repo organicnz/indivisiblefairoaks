@@ -495,7 +495,7 @@ describe('crawlDispatchMissing', () => {
 describe('stalePipelineOwnerAction', () => {
   it('blames the deployment when the scheduled call never reached the app', () => {
     // The 2026-11-28 shape: pg_cron reports succeeded, nothing records a tick,
-    // and a 402 DEPLOYMENT_DISABLED is what the cron call actually hit.
+    // and the host was not serving the request.
     const health = evaluateIceCrawlHealth(
       healthRow({
         last_source_crawl_at: '2026-11-26T06:30:00Z',

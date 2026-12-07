@@ -153,7 +153,7 @@ scripts/          # Bun utilities (gen-types, ai-review, etc.)
 
 - **[AGENTS.md](./AGENTS.md)** — architecture guide, coding rules, deferred upgrades, and agent skill index. Primary reference for AI agents and new contributors.
 - **[SKILLS.md](./SKILLS.md)** — project-specific usage guide for each installed agent skill.
-- **[docs/secrets-and-config.md](./docs/secrets-and-config.md)** — all four configuration stores (Vercel, Supabase edge secrets, GitHub Actions, Vault) and which value belongs in each.
+- **[docs/secrets-and-config.md](./docs/secrets-and-config.md)** — the configuration stores (host `.env.local`, Supabase edge secrets, GitHub Actions, Vault), the legacy Vercel store, and which value belongs in each.
 - **[docs/ci-secrets.md](./docs/ci-secrets.md)** — GitHub Actions inventory, and why `NEXT_PUBLIC_*` is a variable not a secret.
 - **[docs/ci-runners.md](./docs/ci-runners.md)** — the hosted runner map, the retired fleet's diagnostic history, and why a green runner list is not evidence a job ran.
 - **[docs/content-editor.md](./docs/content-editor.md)** — the block editor: model, autosave, undo, revisions, preview, and the invariants behind them.

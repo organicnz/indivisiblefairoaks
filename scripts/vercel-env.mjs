@@ -1,19 +1,21 @@
 /**
- * Declared contract for Vercel environment variables.
+ * Declared contract for the app's runtime environment.
  *
- * This is the FOURTH and most consequential configuration store, and it was
- * entirely undocumented. There are three others:
+ * The contract is consumed twice: `scripts/render-backend-env.mjs` renders the
+ * host's `.env.local` from it, and the read-only audit compares the legacy
+ * Vercel store against it. The name predates the move to the self-hosted host —
+ * the host is the store that serves requests now.
+ *
+ * There are three other stores:
  *
  *   1. GitHub Actions       → scripts/ci-env.mjs
  *   2. Supabase edge secrets → supabase/functions/secrets.manifest.mjs
  *   3. Supabase Vault        → not used (environment injection is correct at this size)
- *   4. Vercel                → this file
  *
- * Vercel is the one that actually serves requests, so a mistake here is a
- * production incident rather than a red pipeline. It is also the hardest to
- * audit from the repository: `vercel env ls` needs the CLI authenticated against
- * the project, which a checkout does not have. So the contract is declared here
- * and checked offline against the code by `scripts/check-vercel-env.mjs`.
+ * A mistake here is a production incident rather than a red pipeline. It is
+ * also the hardest store to audit from the repository, which is why the
+ * contract is declared here and checked offline against the code by
+ * `scripts/check-vercel-env.mjs`.
  *
  * ## secrets vs vars in Vercel
  *

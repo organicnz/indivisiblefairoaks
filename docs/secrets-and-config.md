@@ -165,8 +165,9 @@ that no offline guard can see and it sat wrong for weeks (#161).
 
 **1. `NEXT_PUBLIC_*` is public by construction.** Next inlines it into the client
 bundle at build time. The repository may be private; the *built JavaScript* is
-served to everyone. These belong in Vercel **Plain** and in GitHub **Variables**,
-never in either Secrets store. Two real bugs came from getting this wrong — both
+served to everyone. These belong in the host environment (plain) and in GitHub
+**Variables**, never in either Secrets store. Two real bugs came from getting
+this wrong — both
 `ci.yml` variants, where a fork PR built against placeholder credentials.
 
 **2. Vault is the wrong tool here.** It is available and unused, and that is
@@ -215,7 +216,7 @@ still readable for the audit, and the tables below still describe the contract.
 | `SUPABASE_SECRET_KEY` | **Bypasses RLS on the entire database.** The most damaging value here; a leak makes the row-level security model decorative. |
 | `RESEND_API_KEY` | Contact form notifications. |
 
-### Must **not** be set in Vercel
+### Must **not** be set in production
 
 `NEXT_E2E_BUILD`, `CONTACT_SUBMISSION_TEST_MODE`, `CONTACT_FUNCTION_URL`,
 `NEXT_SKIP_ENV_VALIDATION` are CI-only test switches. The checker fails if one
@@ -314,7 +315,7 @@ Accepted in `scripts/secrets-baseline.json`, ordered by blast radius.
 ### Done: the Vercel project was empty (historical — before the self-hosted cutover)
 
 The Vercel project had **zero** environment variables. Every required value the
-app reads was absent, so the one store that actually serves requests was entirely
+app reads was absent, so the store production read was entirely
 unconfigured. Eight of the nine required values already existed in `.env.local`,
 so `scripts/sync-vercel-env.mjs` (`bun run vercel:env:sync`) wrote them in one
 pass — dry run first, values never printed, `--no-sensitive` on the public half.
@@ -330,8 +331,9 @@ which would have made the tool lie:
 - The CLI blocks on an open stdin and hangs silently. `spawn` with
   `stdio: ['ignore', …]` replaces `execFile` for writes.
 
-`scripts/sync-vercel-env.mjs` is the deliberate counterpart to the read-only
-audit: the audit decides what *should* be true, this applies what it can *source*.
+`scripts/sync-vercel-env.mjs` was the deliberate counterpart to the read-only
+audit while Vercel served the app; it is legacy now. The host environment is
+rendered by `render-backend-env.mjs`.
 
 ### Blocked: two stores cannot be read out, by platform design
 
@@ -400,14 +402,13 @@ The `indivisiblefairoaks-web` (`javascript-nextjs`) project exists in the
 `organicnz` Sentry org, `SENTRY_AUTH_TOKEN` is in GitHub Secrets, and the repo
 integration is merged: SDK init in all three runtimes, dual reporting from both
 error boundaries, CSP allowlist entry, and both manifests declared. What remains
-is two Vercel variables — the Vercel CLI is unauthenticated on this machine, so
-this is a dashboard step (or `vercel login` first):
+is two host environment values — add them to `.env.local` and re-render the host
+with `render-backend-env.mjs`:
 
 - `NEXT_PUBLIC_SENTRY_DSN` as **Plain**, Production + Preview. Value: the DSN at
   `https://organicnz.sentry.io/settings/projects/indivisiblefairoaks-web/keys/`.
-  Plain, not Secret — the client SDK ships it in the bundle, and `vercel env
-  add` stores Sensitive by default (the `--no-sensitive` lesson from the sync
-  script above applies verbatim here).
+  Plain, not Secret — the client SDK ships it in the bundle, so it is public
+  configuration and must not be classified as a secret.
 - `SENTRY_AUTH_TOKEN` as **Secret**, Production + Preview (build-time
   source-map upload only; never inlined).
 

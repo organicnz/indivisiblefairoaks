@@ -115,7 +115,8 @@ export const SECRETS = {
     note: 'Falls back to GITHUB_TOKEN. Needed only for runner-management API calls that the default token cannot make.',
   },
   /**
-   * Vercel deploy token. Held in the repository since 2026-09-04 with no
+   * Vercel API token for the read-only env audit. Held in the repository
+   * since 2026-09-04 with no
    * consumer, which is the state the secret audit was built to surface: a
    * credential in a store, referenced by nothing, discoverable only by reading
    * the dashboard. `.github/workflows/secret-audit.yml` is that consumer — it

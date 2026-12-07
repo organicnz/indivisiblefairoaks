@@ -93,11 +93,12 @@ Full rules: `.agents/skills/vercel-react-view-transitions/AGENTS.md`
 **Load when:** deploying the app or creating a preview deployment.
 
 Project-specific context:
-- The project is linked — `.vercel/project.json` exists. Skip the link step.
-- Production branch is `main`. Always deploy as **preview** unless explicitly asked for production.
-- Git push is the preferred method (triggers CI gates before Vercel builds).
-- Do not push directly to `main` — use a branch and PR.
-- Vercel free-tier conservation applies: see the Conservation Mode section in `AGENTS.md`.
+- Vercel is **not** the deployment target. Production is the self-hosted Podman
+  host behind a Cloudflare tunnel; see
+  [`docs/ops/self-hosted-backend.md`](./docs/ops/self-hosted-backend.md). The
+  Vercel deploy lane was removed on 2026-12-07.
+- Do not add a Vercel deploy step back to CI. The CLI is retained only for the
+  read-only env audit.
 
 Entry: `.agents/skills/deploy-to-vercel/SKILL.md`
 
