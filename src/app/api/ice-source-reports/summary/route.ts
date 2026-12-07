@@ -1,7 +1,5 @@
 import { connection, NextResponse } from 'next/server';
-import { getIceCrawlStore, getPublishedSourceReportCitySummary } from '@/lib/ice-crawl-store';
-import { redactSourceReportContacts } from '@/lib/ice-source-report-contact';
-import { contactSafeSourceUrl } from '@/lib/ice-source-report-publication';
+import { getPublicSourceReportReader } from '@/lib/ice-source-report-public-read';
 import {
   iceSourceReportCityLevelTitle,
   normalizeIceSourceReportCity,
@@ -43,8 +41,8 @@ export async function GET(request: Request) {
     );
   }
 
-  const store = getIceCrawlStore();
-  if (!store) {
+  const reader = getPublicSourceReportReader();
+  if (!reader) {
     return json(
       {
         ok: false,
@@ -57,7 +55,8 @@ export async function GET(request: Request) {
   }
 
   try {
-    const { total, recent } = await getPublishedSourceReportCitySummary(store, city, stateCode, 6);
+    const filters = { query: '', kind: 'all' as const, stateCode, city };
+    const [total, recent] = await Promise.all([reader.count(filters), reader.rows(6, 0, filters)]);
 
     return json({
       ok: true,
@@ -69,8 +68,8 @@ export async function GET(request: Request) {
       recent: recent.map((report) => ({
         id: report.id,
         displayTitle: iceSourceReportCityLevelTitle(report),
-        sourceName: redactSourceReportContacts(report.source_name),
-        sourceUrl: contactSafeSourceUrl(report.source_url),
+        sourceName: report.source_name,
+        sourceUrl: report.source_url,
         publishedAt: report.source_published_at ?? report.published_at,
         kind: report.kind,
         extractionMethod: report.extraction_method,

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { IceSourceReport } from '@/lib/ice-crawl-types';
+import { publicSourceReport } from '@/lib/ice-source-report-publication';
 import { rankWebReports } from '@/lib/ice-source-report-ranking';
 
 function report(
@@ -94,6 +95,24 @@ describe('rankWebReports', () => {
 
     expect(result.reports.map(({ id }) => id)).toEqual(['national-2', 'national-1']);
     expect(result.localCount).toBe(0);
+  });
+
+  it('preserves community priority after the public projection', () => {
+    const community = publicSourceReport(
+      report('community', 'https://missionlocal.org/story?phone=916-555-1212')
+    );
+    const other = publicSourceReport(
+      report('other', 'https://example.com/story?email=tipline@example.org')
+    );
+
+    const result = rankWebReports({
+      cityReports: [],
+      stateReports: [],
+      nationwide: [other, community],
+    });
+
+    expect(result.reports.map(({ id }) => id)).toEqual(['community', 'other']);
+    expect(result.reports[0]?.source_url).not.toContain('916-555-1212');
   });
 
   it('bounds the merged list without dropping the local-first order', () => {

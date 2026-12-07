@@ -112,6 +112,7 @@ export default async function AdminIceCrawlPage({
       unconfirmed = [];
     }
     try {
+      // Admin-only operational preview: raw rows never leave this authenticated page.
       const [summary, publicRows, drafts] = await Promise.all([
         getSourceReportPublicationSummary(crawlerStore),
         getPublishedSourceReports(crawlerStore, 5),

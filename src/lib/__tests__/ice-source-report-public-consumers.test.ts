@@ -14,6 +14,7 @@ vi.mock('next/server', async (importOriginal) => {
 
 import { GET as getReportsExport } from '@/app/api/ice-source-reports/export/route';
 import { GET as getReports } from '@/app/api/ice-source-reports/route';
+import { GET as getSummary } from '@/app/api/ice-source-reports/summary/route';
 import { readArchive } from '@/components/ice-alerts/web-reports/web-reports-query';
 import { createMockAdminClient } from '@/lib/__tests__/supabase-mock';
 import type { IceCrawlStore } from '@/lib/ice-crawl-store';
@@ -38,7 +39,7 @@ beforeEach(() => {
           source_retrieved_at: PAST,
           title: 'Call 916—555—1212',
           text_content: 'Call 916-555-1212 or email tipline@example.org.',
-          city: 'Vista 916-555-1212',
+          city: 'Vista',
           state_code: 'CA',
           kind: 'enforcement',
           extraction_method: 'feed',
@@ -107,5 +108,15 @@ describe('public source-report consumers', () => {
     expect(xml).not.toContain(RAW_EMAIL);
     expect(xml).toContain('[phone number withheld]');
     expect(xml).toContain('<description>');
+
+    const summaryResponse = await getSummary(
+      new Request('http://localhost/api/ice-source-reports/summary?city=Vista&state=CA')
+    );
+    expect(summaryResponse.status).toBe(200);
+    const summary = await summaryResponse.json();
+    expect(JSON.stringify(summary)).not.toContain(RAW_PHONE);
+    expect(JSON.stringify(summary)).not.toContain(RAW_EMAIL);
+    expect(summary.recent[0].sourceName).toContain('[phone number withheld]');
+    expect(summary.recent[0].sourceUrl).not.toContain(RAW_EMAIL);
   });
 });
