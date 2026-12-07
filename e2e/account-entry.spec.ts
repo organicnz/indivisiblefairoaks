@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { gotoHydrated } from './helpers/navigation';
 
 /**
@@ -57,5 +57,64 @@ test.describe('navbar account entry', () => {
         : `overflow ${(row as HTMLElement).scrollWidth - (row as HTMLElement).clientWidth}px`;
     });
     expect(overflow).toBe('fits');
+  });
+});
+
+/**
+ * The magic-link failure copy and client cooldown come from the Supabase
+ * error, not from a generic fallback. Mock the OTP endpoint so both paths are
+ * exercised without sending an email.
+ */
+async function mockOtpError(page: Page, message: string) {
+  await page.route('**/auth/v1/otp**', async (route) => {
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': '*',
+      'access-control-allow-methods': 'POST, OPTIONS',
+    };
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers });
+      return;
+    }
+    await route.fulfill({
+      status: 429,
+      headers,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 429,
+        error_code: 'over_email_send_rate_limit',
+        msg: message,
+      }),
+    });
+  });
+}
+
+test.describe('login form email limits', () => {
+  test('holds the magic-link action for the per-address cooldown', async ({ page }) => {
+    await mockOtpError(page, 'For security purposes, you can only request this after 2 seconds.');
+    await gotoHydrated(page, '/login');
+    await page.locator('#login-email').fill('organizer@example.org');
+    const submit = page.locator('button[type="submit"]');
+    await submit.click();
+
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Please wait 2 seconds' })
+    ).toContainText('Please wait 2 seconds before requesting another email.');
+    await expect(submit).toBeDisabled();
+    await expect(submit).toBeEnabled({ timeout: 5_000 });
+  });
+
+  test('names the hourly quota without inventing a cooldown', async ({ page }) => {
+    await mockOtpError(page, 'email rate limit exceeded');
+    await gotoHydrated(page, '/login');
+    await page.locator('#login-email').fill('organizer@example.org');
+    const submit = page.locator('button[type="submit"]');
+    await submit.click();
+
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'hourly authentication email limit' })
+    ).toContainText('hourly authentication email limit');
+    await expect(submit).toBeEnabled();
+    await expect(page.getByRole('tab', { name: /password/i })).toBeEnabled();
   });
 });

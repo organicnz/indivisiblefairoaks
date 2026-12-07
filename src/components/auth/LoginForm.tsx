@@ -10,6 +10,8 @@ import { describeAuthFailure } from '@/lib/auth-error-message';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
 
+const COOLDOWN_NOTICE = 'Please wait for the cooldown to finish before requesting another email.';
+
 export function LoginForm() {
   const { dataPoints } = useDataPoints('login');
   const searchParams = useSearchParams();
@@ -120,6 +122,12 @@ export function LoginForm() {
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    // The disabled button is presentation; keep direct submissions honest too.
+    if ((authMethod === 'otp' || isSignUp) && cooldownUntil > 0) {
+      setMessage({ type: 'error', text: `❌ ${COOLDOWN_NOTICE}` });
+      return;
+    }
+
     // Validate locally before loading the auth SDK.
     if (authMethod === 'password' && isSignUp && password.length < 8) {
       setMessage({ type: 'error', text: '❌ Password must be at least 8 characters.' });
@@ -191,6 +199,10 @@ export function LoginForm() {
   const handleResetPassword = async () => {
     if (!email) {
       setMessage({ type: 'error', text: '❌ Please enter your email address first.' });
+      return;
+    }
+    if (cooldownUntil > 0) {
+      setMessage({ type: 'error', text: `❌ ${COOLDOWN_NOTICE}` });
       return;
     }
     setLoading(true);

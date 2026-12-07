@@ -16,25 +16,26 @@ describe('describeAuthFailure', () => {
     );
 
     expect(failure).toEqual({
-      message: 'Please wait 46 seconds before requesting another sign-in link.',
+      message: 'Please wait 46 seconds before requesting another email.',
       cooldownSeconds: 46,
     });
   });
 
-  it('explains the project-wide email quota and imposes a retry cooldown', () => {
+  it('explains the hourly project-wide email quota without a fake cooldown', () => {
     const failure = describeAuthFailure(
       authError('over_email_send_rate_limit', 'email rate limit exceeded')
     );
 
-    expect(failure.cooldownSeconds).toBe(60);
-    expect(failure.message).toContain('sign-in email limit');
+    expect(failure.cooldownSeconds).toBeNull();
+    expect(failure.message).toContain('hourly authentication email limit');
+    expect(failure.message).toContain('use a password');
     expect(failure.message).not.toContain('rate limit exceeded');
   });
 
   it('handles the general request limiter separately', () => {
     const failure = describeAuthFailure(authError('over_request_rate_limit', 'Request rate limit'));
 
-    expect(failure.message).toContain('Too many sign-in attempts');
+    expect(failure.message).toContain('Too many attempts');
     expect(failure.cooldownSeconds).toBe(60);
   });
 
@@ -59,7 +60,7 @@ describe('describeAuthFailure', () => {
   it('explains a disabled email provider under either GoTrue code', () => {
     for (const code of ['email_provider_disabled', 'otp_disabled']) {
       expect(describeAuthFailure(authError(code, 'Provider disabled')).message).toBe(
-        'Email sign-in is currently disabled for this site.'
+        'Email authentication is currently disabled for this site.'
       );
     }
   });
@@ -72,18 +73,18 @@ describe('describeAuthFailure', () => {
           'For security purposes, you can only request this after 1 second.'
         )
       ).message
-    ).toBe('Please wait 1 second before requesting another sign-in link.');
+    ).toBe('Please wait 1 second before requesting another email.');
   });
 
   it('recognizes the project quota from the message when no code is attached', () => {
     expect(describeAuthFailure(new Error('email rate limit exceeded')).message).toContain(
-      'sign-in email limit'
+      'hourly authentication email limit'
     );
   });
 
   it('falls back for a thrown non-object', () => {
     expect(describeAuthFailure(null)).toEqual({
-      message: 'The sign-in request failed. Please try again.',
+      message: 'The request failed. Please try again.',
       cooldownSeconds: null,
     });
   });
@@ -97,7 +98,7 @@ describe('describeAuthFailure', () => {
 
   it('falls back when the thrown value carries no message', () => {
     expect(describeAuthFailure({ status: 500 })).toEqual({
-      message: 'The sign-in request failed. Please try again.',
+      message: 'The request failed. Please try again.',
       cooldownSeconds: null,
     });
   });
