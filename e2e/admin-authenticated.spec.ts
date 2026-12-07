@@ -1,7 +1,6 @@
-import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { ADMIN_EMAIL, ADMIN_PASSWORD } from './helpers/admin-auth';
+import { ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_STORAGE_STATE } from './helpers/admin-auth';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
 
 /**
@@ -15,7 +14,6 @@ import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
  * admin gate redirects to enrollment, the whole suite skips — admin browser
  * coverage stays opt-in, and nothing in the gate silently weakens.
  */
-const STORAGE_STATE = path.join(import.meta.dirname, '.auth', 'admin.json');
 
 /** The editable inside the nth paragraph block on a content editor page. */
 const CONTENT_EDITABLE = 'li[data-block-type="paragraph"] [contenteditable="true"]';
@@ -141,7 +139,7 @@ test.describe('admin surfaces with a seeded session', () => {
    * storage-state ENOENT instead of whatever actually went wrong. The setup
    * project has no test.use, so its failures display as themselves.
    */
-  test.use({ storageState: STORAGE_STATE });
+  test.use({ storageState: ADMIN_STORAGE_STATE });
 
   test('constituent directory renders for an admin', async ({ page }) => {
     await page.goto('/admin/crm');
@@ -388,6 +386,12 @@ test.describe('admin surfaces with a seeded session', () => {
   test('admin CRM page has no serious axe violations', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/admin/crm', { waitUntil: 'load' });
+    // Prove the scan is on the admin surface before measuring it. `/login` is
+    // in the public a11y sweep and has no serious violations, so an AAL1 or
+    // expired session would otherwise produce a green scan of the login page
+    // and an `AGENTS.md` claim about `/admin/crm` coverage that nothing tested.
+    await expect(page).toHaveURL(/\/admin\/crm/);
+    await expect(page.locator('body')).toContainText(/constituent directory/i);
     await page.waitForTimeout(500);
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])

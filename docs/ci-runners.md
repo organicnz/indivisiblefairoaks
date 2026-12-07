@@ -301,7 +301,8 @@ had no E2E admin secrets, so they skipped by design rather than weakening an
 assertion — and the skips were not evidence that those surfaces pass.
 
 **Status 2026-12-07:** the three `E2E_ADMIN_*` secrets now exist and the one
-MFA-enrolled admin fixture drives those 12 tests. The admin create/edit/delete
+MFA-enrolled admin fixture drives those formerly skipped cases. The admin
+create/edit/delete
 test remains skipped because it writes a real CRM row and requires
 `E2E_ALLOW_DB_WRITES=1`; see [`ci-secrets.md`](./ci-secrets.md). The setup
 project now runs only in the shard that selects `admin-authenticated.spec.ts`

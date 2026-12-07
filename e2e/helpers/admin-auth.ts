@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { generateTotp, msRemainingInStep } from './totp';
 
@@ -18,6 +19,18 @@ import { generateTotp, msRemainingInStep } from './totp';
  */
 export const ADMIN_EMAIL = Bun.env.E2E_ADMIN_EMAIL;
 export const ADMIN_PASSWORD = Bun.env.E2E_ADMIN_PASSWORD;
+
+/**
+ * The storage state the setup project writes and the admin suite consumes.
+ *
+ * One owner, because the writer and the reader used to spell
+ * `path.join(import.meta.dirname, '.auth', 'admin.json')` independently. A
+ * drift between them surfaced as `Error reading storage state from …`, which
+ * names neither the file that wrote it nor the one that should have. This
+ * module owns the fixture — credentials, TOTP guard, path — so it is the
+ * natural home. Relative to `e2e/helpers/`, one level below `e2e/.auth`.
+ */
+export const ADMIN_STORAGE_STATE = path.join(import.meta.dirname, '..', '.auth', 'admin.json');
 
 export function readAdminTotpSecret(): string | null {
   if (Bun.env.NEXT_E2E_BUILD !== 'true' && !Bun.env.CI) {

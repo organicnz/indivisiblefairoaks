@@ -2,9 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig, devices, type ReporterDescription } from '@playwright/test';
 import * as ports from './e2e/helpers/ports';
 import {
+  assertAdminSessionSpecs,
   assertCostModel,
   assertPartitionCovers,
   needsAdminSession,
+  SHARD_COUNT,
   specFilesForShard,
 } from './e2e/shards';
 
@@ -95,22 +97,37 @@ if (placeholderEnv) process.env.E2E_PLACEHOLDER_ENV = '1';
 
 // Measured shard partition — see `e2e/shards.ts` for the runtimes behind it.
 //
-// CI sets `E2E_SHARD`; a local run leaves it unset and runs the whole suite.
-// A malformed value throws in `specFilesForShard` rather than quietly running
-// everything inside a job that is named as one slice.
-const configuredShard = Number(process.env.E2E_SHARD ?? '');
-const shardSpecs =
-  Number.isInteger(configuredShard) && configuredShard > 0
-    ? specFilesForShard(configuredShard)
-    : null;
+// CI sets `E2E_SHARD`; a local run leaves it unset and runs the whole suite
+// (the smoke path relies on that). Absent or empty means the whole suite;
+// anything else has to name a group. `Number('4x')` is NaN and `Number('')` is
+// 0, so coercing first would quietly treat a typo as "no shard" and run all 148
+// tests inside a job named 1/4 while reporting green — the exact failure this
+// partition exists to prevent.
+const rawShard = (process.env.E2E_SHARD ?? '').trim();
+if (rawShard && !/^[1-9]\d*$/.test(rawShard)) {
+  throw new Error(
+    `E2E_SHARD must be an integer 1..${SHARD_COUNT}; received ${JSON.stringify(process.env.E2E_SHARD)}.`
+  );
+}
+const shardSpecs = rawShard ? specFilesForShard(Number(rawShard)) : null;
 const needsAdminSetup = needsAdminSession(shardSpecs);
 
 // A new spec file that is missing from the partition would run in no shard and
 // the gate would still be green. Refuse to start instead.
-assertPartitionCovers(
-  readdirSync('e2e', { recursive: true, encoding: 'utf8' })
-    .map((entry) => entry.split(/[\\/]/).pop() ?? entry)
-    .filter((file) => file.endsWith('.spec.ts'))
+const specFilesOnDisk = readdirSync('e2e', { recursive: true, encoding: 'utf8' }).filter((entry) =>
+  entry.endsWith('.spec.ts')
+);
+const specBasename = (entry: string) => entry.split(/[\\/]/).pop() ?? entry;
+assertPartitionCovers(specFilesOnDisk.map(specBasename));
+
+// The same argument for the admin session, one level in: `needsAdminSession()`
+// decides a shard's setup project from `ADMIN_SESSION_SPECS`, not from the
+// specs. An undeclared consumer would run in a shard with no setup project and
+// fail with a storage-state ENOENT that names neither file.
+assertAdminSessionSpecs(
+  new Map(
+    specFilesOnDisk.map((entry) => [specBasename(entry), readFileSync(`e2e/${entry}`, 'utf8')])
+  )
 );
 
 // Coverage is not balance: a spec file can be assigned and still put 4× the

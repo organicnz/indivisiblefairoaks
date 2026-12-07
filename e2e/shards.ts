@@ -94,6 +94,64 @@ export function needsAdminSession(specFiles: readonly string[] | null): boolean 
 }
 
 /**
+ * `ADMIN_SESSION_SPECS` and the specs that actually read the storage state are
+ * the same set.
+ *
+ * `needsAdminSession()` is what decides whether a shard starts the setup
+ * project, and it reads the declaration above rather than the specs. A new spec
+ * that calls `test.use({ storageState })` without joining the declaration would
+ * run in a shard that omits the setup project, and fail with
+ * `Error reading storage state from …` naming neither file — or, worse, be
+ * added to a shard that does run setup and pass by accident. The other
+ * direction matters too: a stale entry makes some shard pay for a sign-in/TOTP
+ * flow nothing consumes.
+ *
+ * The scan looks for the object-property form (`storageState:`), which is the
+ * only shape a spec uses. Prose in a docblock is therefore not a false
+ * positive.
+ *
+ * Called by `playwright.config.ts` on load, next to `assertPartitionCovers()`,
+ * with every spec's source read from disk.
+ */
+export function assertAdminSessionSpecs(specSources: ReadonlyMap<string, string>): void {
+  const usesStorageState = [...specSources]
+    .filter(([, source]) => /storageState\s*:/.test(source))
+    .map(([file]) => file);
+
+  const undeclared = usesStorageState.filter(
+    (file) => !ADMIN_SESSION_SPECS.some((spec) => file === spec || file.endsWith(`/${spec}`))
+  );
+  const stale = ADMIN_SESSION_SPECS.filter((spec) => !usesStorageState.includes(spec));
+  const unassigned = ADMIN_SESSION_SPECS.filter(
+    (spec) => !Object.values(SHARD_SPECS).flat().includes(spec)
+  );
+
+  const problems: string[] = [];
+  if (undeclared.length > 0) {
+    problems.push(
+      `these specs read the setup storage state but are not in ADMIN_SESSION_SPECS: ${undeclared.join(', ')}`
+    );
+  }
+  if (stale.length > 0) {
+    problems.push(
+      `ADMIN_SESSION_SPECS lists specs that never read storageState: ${stale.join(', ')}`
+    );
+  }
+  if (unassigned.length > 0) {
+    problems.push(
+      `ADMIN_SESSION_SPECS lists specs missing from SHARD_SPECS: ${unassigned.join(', ')}`
+    );
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      'E2E admin session contract is broken — the wrong shards would start or skip the setup project:\n' +
+        problems.map((problem) => `  ${problem}`).join('\n') +
+        '\nFix e2e/shards.ts so ADMIN_SESSION_SPECS matches the specs that call test.use({ storageState }).'
+    );
+  }
+}
+
+/**
  * The spec files each shard runs. The comment on each group is its total from
  * `SPEC_SECONDS`.
  *

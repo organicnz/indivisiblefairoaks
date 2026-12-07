@@ -1,8 +1,8 @@
-import path from 'node:path';
 import { expect, test as setup } from '@playwright/test';
 import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
+  ADMIN_STORAGE_STATE,
   completeMfaChallenge,
   readAdminTotpSecret,
   signInWithPassword,
@@ -27,12 +27,41 @@ import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
  * incomplete fixture; the setup writes MFA_ENROLLMENT_MARKER and the consuming
  * suite skips loudly rather than weakening the gate.
  */
-const STORAGE_STATE = path.join(import.meta.dirname, '.auth', 'admin.json');
 
-async function markIncompleteFixture(message: string): Promise<void> {
+/**
+ * Record an incomplete fixture, tell the operator what to fix, and skip.
+ *
+ * Every precondition below ends the same way: write the marker the consuming
+ * suite reads in its `beforeEach`, print the operator-facing instructions, then
+ * skip with the reason Playwright shows in the annotation. Keeping that in one
+ * place removes three copies of the console block and makes a fifth
+ * precondition a declaration rather than another six-line stanza.
+ *
+ * `markerText` exists because the two answer different questions — the marker
+ * says what the seed lacks, the annotation says what to do about it — and two
+ * paths worded them differently.
+ */
+async function skipIncompleteFixture({
+  reason,
+  detail = [],
+  marker = MFA_ENROLLMENT_MARKER,
+  markerText = reason,
+}: {
+  reason: string;
+  detail?: readonly string[];
+  marker?: string;
+  markerText?: string;
+}): Promise<void> {
+  if (detail.length > 0) {
+    console.log('');
+    console.log('ADMIN SEED INCOMPLETE — skipping seeded admin coverage.');
+    for (const line of detail) console.log(line);
+    console.log('');
+  }
   // `Bun.write` creates the parent directory on the way. The marker is read by
   // the consuming suite in a beforeEach, after this project has finished.
-  await Bun.write(MFA_ENROLLMENT_MARKER, `${message}\n`);
+  await Bun.write(marker, `${markerText}\n`);
+  setup.skip(true, reason);
 }
 
 /**
@@ -59,8 +88,10 @@ setup.describe('seeded admin session', () => {
 
   setup('sign in as the seeded admin', async ({ page }) => {
     if (!Bun.env.SUPABASE_SECRET_KEY) {
-      await markIncompleteFixture('seeded e2e-admin requires SUPABASE_SECRET_KEY for admin reads');
-      setup.skip(true, 'SUPABASE_SECRET_KEY is not configured — admin pages cannot render');
+      await skipIncompleteFixture({
+        reason: 'SUPABASE_SECRET_KEY is not configured — admin pages cannot render',
+        markerText: 'seeded e2e-admin requires SUPABASE_SECRET_KEY for admin reads',
+      });
       return;
     }
     const totpSecret = readAdminTotpSecret();
@@ -82,20 +113,19 @@ setup.describe('seeded admin session', () => {
     assertNotErrorBoundary(pageText, 'after sign-in');
 
     if (pageText.includes('No authenticator app is set up')) {
-      await markIncompleteFixture('seeded e2e-admin has no verified TOTP factor');
-      setup.skip(true, 'seeded e2e-admin has no verified TOTP factor — seed one first');
+      await skipIncompleteFixture({
+        reason: 'seeded e2e-admin has no verified TOTP factor — seed one first',
+      });
       return;
     }
 
     if (pageText.includes('Security Check') || page.url().includes('/auth/mfa')) {
       if (!totpSecret) {
-        await markIncompleteFixture(
-          'seeded e2e-admin has a verified TOTP factor but E2E_ADMIN_TOTP_SECRET is unset'
-        );
-        setup.skip(
-          true,
-          'seeded e2e-admin needs E2E_ADMIN_TOTP_SECRET to answer its TOTP challenge'
-        );
+        await skipIncompleteFixture({
+          reason: 'seeded e2e-admin needs E2E_ADMIN_TOTP_SECRET to answer its TOTP challenge',
+          markerText:
+            'seeded e2e-admin has a verified TOTP factor but E2E_ADMIN_TOTP_SECRET is unset',
+        });
         return;
       }
       await completeMfaChallenge(page, totpSecret);
@@ -119,42 +149,37 @@ setup.describe('seeded admin session', () => {
     const enrollmentRequired = page.url().includes('mfa=enroll') || pageText.includes('Enable 2FA');
 
     if (enrollmentRequired) {
-      console.log('');
-      console.log('ADMIN SEED INCOMPLETE — skipping seeded admin coverage.');
-      console.log('e2e-admin is an admin but has no verified TOTP factor.');
-      console.log('Admin pages now require MFA enrollment, so this fixture cannot reach');
-      console.log('the rendered admin surfaces. Run the seed script or enroll a factor for');
-      console.log('E2E_ADMIN_EMAIL and set E2E_ADMIN_TOTP_SECRET to its secret.');
-      console.log('');
-      await markIncompleteFixture('seeded e2e-admin has no verified TOTP factor');
-      setup.skip(
-        true,
-        'seeded e2e-admin has no verified TOTP factor — seed one or use an enrolled admin'
-      );
+      await skipIncompleteFixture({
+        reason: 'seeded e2e-admin has no verified TOTP factor — seed one or use an enrolled admin',
+        markerText: 'seeded e2e-admin has no verified TOTP factor',
+        detail: [
+          'e2e-admin is an admin but has no verified TOTP factor.',
+          'Admin pages now require MFA enrollment, so this fixture cannot reach',
+          'the rendered admin surfaces. Run the seed script or enroll a factor for',
+          'E2E_ADMIN_EMAIL and set E2E_ADMIN_TOTP_SECRET to its secret.',
+        ],
+      });
       return;
     }
 
     if (adminRequired) {
-      console.log('');
-      console.log('ADMIN SEED INCOMPLETE — skipping seeded admin coverage.');
-      console.log('e2e-admin signed in but is not an admin.');
-      console.log('The dashboard SQL editor cannot grant this either: auth.uid() is null, so');
-      console.log('profiles_block_priv_esc rejects the update. On a STAGING project only, as');
-      console.log('the project owner, disable the trigger for this one statement:');
-      console.log('  alter table public.profiles disable trigger profiles_block_priv_esc;');
-      console.log(
-        "  update public.profiles set is_admin = true where email = 'e2e-admin@example.com';"
-      );
-      console.log('  alter table public.profiles enable trigger profiles_block_priv_esc;');
-      console.log('Never run that on production. See docs/staging-editor-save-test.md.');
-      console.log('');
       // The marker is written only after the sign-in succeeded, so a missing
       // grant is never confused with a broken sign-in.
-      await Bun.write(GRANT_MARKER, 'seeded e2e-admin lacks the profiles grant\n');
-      setup.skip(
-        true,
-        'seeded e2e-admin lacks the profiles grant — run the dashboard statement above'
-      );
+      await skipIncompleteFixture({
+        reason: 'seeded e2e-admin lacks the profiles grant — run the dashboard statement above',
+        marker: GRANT_MARKER,
+        markerText: 'seeded e2e-admin lacks the profiles grant',
+        detail: [
+          'e2e-admin signed in but is not an admin.',
+          'The dashboard SQL editor cannot grant this either: auth.uid() is null, so',
+          'profiles_block_priv_esc rejects the update. On a STAGING project only, as',
+          'the project owner, disable the trigger for this one statement:',
+          '  alter table public.profiles disable trigger profiles_block_priv_esc;',
+          "  update public.profiles set is_admin = true where email = 'e2e-admin@example.com';",
+          '  alter table public.profiles enable trigger profiles_block_priv_esc;',
+          'Never run that on production. See docs/staging-editor-save-test.md.',
+        ],
+      });
     }
 
     // The CRM heading is sentence case today. Matching it case-insensitively
@@ -174,6 +199,6 @@ setup.describe('seeded admin session', () => {
     // No `mkdir` here: Playwright's own `storageState({ path })` creates the
     // parent directory, so the explicit call was doing nothing but adding a
     // second way to make a directory.
-    await page.context().storageState({ path: STORAGE_STATE });
+    await page.context().storageState({ path: ADMIN_STORAGE_STATE });
   });
 });
