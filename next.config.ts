@@ -63,7 +63,6 @@ const csp = [
     /\s+/g,
     ' '
   ),
-  // Same-origin `/_vercel/*` covers the RUM beacons, so no extra origins needed.
   // Sentry ingest is dynamically allowed when DSN is configured. Nominatim is
   // the submit-only geocoder for the ICE map; it receives the location query,
   // never report contents.

@@ -120,13 +120,13 @@ body is rejected before reading; a missing or smaller declaration is still
 enforced byte-by-byte while reading.
 
 The IP used for the challenge binding and durable limit is taken from `x-real-ip`.
-That is safe only because the production deployment is behind Vercel's edge,
-which overwrites the header. The `x-forwarded-for` fallback uses the **last** hop,
-never the caller-controlled first entry. The Cloudflare-tunneled test host is a
-different edge: before treating its per-IP limits as authoritative, verify that
-the tunnel/proxy overwrites `x-real-ip` or supplies a trusted nearest hop. This
-code does not currently trust `cf-connecting-ip` directly, so do not assume the
-Cloudflare header closes that gap. Any proxy placed in front of the app must
+That is safe only if the edge in front of the app overwrites the header: the
+production host sits behind a Cloudflare tunnel, and before treating its per-IP
+limits as authoritative, verify that the tunnel/proxy overwrites `x-real-ip` or
+supplies a trusted nearest hop. The `x-forwarded-for` fallback uses the **last**
+hop, never the caller-controlled first entry. This code does not currently trust
+`cf-connecting-ip` directly, so do not assume the Cloudflare header closes that
+gap. Any proxy placed in front of the app must
 also strip inbound `x-forwarded-for`. Do not expose the Next server directly;
 with neither header, every request shares one `unknown` bucket.
 

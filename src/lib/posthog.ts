@@ -17,12 +17,10 @@ import { publicEnv } from '@/lib/public-env';
  * grants replay would be a promise this product does not make; adding replay
  * later needs a real opt-in and route exclusions, not a stored flag.
  *
- * **Do Not Track and Global Privacy Control suppress PostHog only.** They are
- * browser-level instructions and are checked before the SDK loads. They do not
- * suppress Vercel Analytics or Speed Insights: those are separate, aggregate
- * beacons mounted in the root layout, and this module has no control over them.
- * The privacy policy states that split rather than claiming DNT disables
- * everything.
+ * **Do Not Track and Global Privacy Control suppress the only analytics this
+ * app loads.** They are browser-level instructions and are checked before the
+ * SDK loads, and no other analytics beacon is mounted, so the privacy policy
+ * can state that either signal turns analytics off.
  *
  * **No autocapture and no person profiles for anonymous visitors.** Autocapture
  * ships the text of whatever was clicked, and a label beside an input can
@@ -113,8 +111,8 @@ async function loadClient(token: string): Promise<PostHogClient | null> {
     const { posthogSdk: posthog } = await import('@/lib/posthog-client');
     posthog.init(token, {
       api_host: POSTHOG_HOST,
-      // Vercel Analytics owns pageviews. PostHog is for named journey events,
-      // and leaving its history listener off prevents double-counting.
+      // This product captures named journey events only; no pageview stream is
+      // recorded, so the history listener stays off.
       capture_pageview: false,
       // Explicit events only. Autocapture ships the text of whatever was
       // clicked, and a label beside an input can describe what someone was

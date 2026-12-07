@@ -117,9 +117,9 @@ export function PrivacyPolicyContent() {
         volunteer will follow up.
       </p>
       <p>
-        Vercel Analytics and Speed Insights send aggregate page-view and performance data. Our Do
-        Not Track / Global Privacy Control handling applies only to PostHog: when either signal is
-        set, PostHog is not initialized. We do not record session replays.
+        We use PostHog for aggregate event analytics and do not collect page-view or performance
+        telemetry. Our Do Not Track / Global Privacy Control handling applies to PostHog: when
+        either signal is set, PostHog is not initialized. We do not record session replays.
       </p>
 
       <h2>Security and changes</h2>

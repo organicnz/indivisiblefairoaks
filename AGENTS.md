@@ -899,7 +899,7 @@ rather than reaching for the global directly.
 - **Server Components** handle all data fetching via `createClient` from `@supabase/ssr`.
 - **Client Components** are scoped to interactive leaves: Cart, Wishlist, command palette, Stripe checkout.
 - Dynamic pages use `[slug]` routing; `generateMetadata` is mandatory on every dynamic route.
-- `cacheLife` profiles are set to `"hours"` across all catalog and content fetches — do not change to `"minutes"` until the project moves to Vercel Pro (see Conservation Mode below).
+- `cacheLife` profiles are set to `"hours"` across all catalog and content fetches — do not change to `"minutes"` without re-measuring (see Conservation Mode below).
 - **The `/products` sidebar categories query is cached, and that is the end of it.** An uncached inline fetch here used to log a prerender warning on every build; `0e65c6a` lifted it out of the page into `getCategories()` with `'use cache'`, `cacheLife('hours')` and `cacheTag('categories')`, and a clean build is now silent. A follow-up once asked for it to move inside a Suspense boundary, and that half is moot: `/products` sets `export const instant = false` — a deliberate Block opt-out, because per-category SEO titles require awaiting `searchParams` in `generateMetadata` — so there is no prerender pass to warn about, and the segment's boundary is `src/app/products/loading.tsx`, which already covers the whole page. Adding a second boundary would trade a warning that no longer exists for a flash of an empty sidebar. Re-verified 2026-09-30 with `rm -rf .next && NEXT_E2E_BUILD=true NEXT_SKIP_ENV_VALIDATION=1 bun run build`: `/products` prerenders as `◐`, build silent.
 
 **A `cacheTag` is a contract with a writer in another file.** `'use cache'` plus
@@ -1361,8 +1361,6 @@ The team shares one Fluid Active CPU pool (4 hrs / rolling 30 days). **Do not re
 | Pre-push e2e | Playwright when push touches runtime surfaces | Delivery gate without punishing docs-only pushes |
 | Function runtime | `bun --bun next start` in the Podman image | Route handlers and ISR renders run on Bun 1.4.5. **This does not cover the middleware**, which runs on the Edge runtime — see [Three runtimes, none of them Node](#three-runtimes-none-of-them-node). CI and the image pin the same exact release |
 | Build command | `bun run --bun next build` | `--bun` is what stops Next's CLI being handed to a Node interpreter; the build and the server both run on Bun, and every route carries `revalidate: 900` |
-
-When the project moves to Vercel Pro, revisit `cacheLife: "minutes"` for price and stock freshness.
 
 **The hosted plan constrained configuration, not just performance.** (Historical:
 this was Vercel's free tier, before the move to the self-hosted host.) A

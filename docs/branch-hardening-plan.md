@@ -210,8 +210,8 @@ so against a database that still has the four-argument version this is
 Please try again later."** for every visitor.
 
 Nothing orders the two deploys: `supabase.yml:19-23` triggers on `supabase/**`
-and its `migrate` job is not a dependency of anything else; the Vercel deploy is
-not in this repository. `AGENTS.md` records the precedent — `supabase.yml` pushed
+and its `migrate` job is not a dependency of anything else; the app deploy is
+not triggered by this repository. `AGENTS.md` records the precedent — `supabase.yml` pushed
 migrations at 20:56 on 2026-10-04 while its sibling job failed on a type error.
 
 The e2e suite cannot catch it: `actions.ts:135` short-circuits the RPC under

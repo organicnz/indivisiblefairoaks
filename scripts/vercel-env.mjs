@@ -103,8 +103,8 @@ export const VARS = {
       'PostHog event analytics. Public by construction — the client SDK ships it ' +
       'in the bundle — so a var, never a secret. Absent, src/lib/posthog.ts never ' +
       'imports the SDK: local dev, CI and the e2e bundle file no events, which ' +
-      'is the same switch shape NEXT_PUBLIC_SENTRY_DSN uses. Vercel Analytics ' +
-      'owns pageviews; PostHog is used for named journey events, and session ' +
+      'is the same switch shape NEXT_PUBLIC_SENTRY_DSN uses. PostHog is used for ' +
+      'named journey events only; no pageview stream is recorded and session ' +
       'replay is not enabled. Setting this also widens the CSP to ' +
       'https://*.posthog.com (see next.config.ts).',
   },

@@ -32,7 +32,7 @@ Improved the Supabase integration for the Indivisible Fair Oaks-Carmichael proje
 - Regenerate types after schema changes via `bun run types:generate`
 - Verify vault integration for `CONTACT_FUNCTION_URL` env var in new deployments/forks
 - Monitor rate limiting alignment between DB throttle (30/10min) and Edge Function cap (20/10min global)
-- Set up Vercel deployment and CI/CD pipelines
+- Set up CI/CD pipelines
 - Write E2E tests for critical flows (contact form, search, gallery navigation, admin product management)
 
 ### Blocked
@@ -41,7 +41,7 @@ Improved the Supabase integration for the Indivisible Fair Oaks-Carmichael proje
 ## Next Move
 1. Run RLS role repair after project restore: `bun scripts/rls-role-repair.mjs` — this will output the SQL statements needed to recreate the policies
 2. Apply the output SQL in the Supabase SQL editor (or via `supabase db exec`)
-3. Deploy edge functions: `supabase functions deploy notify-contact checkout search webhook` (or via Vercel dashboard)
+3. Deploy edge functions: `supabase functions deploy notify-contact checkout search webhook` (or via the Supabase CLI)
 4. Regenerate types after schema changes: `bun run types:generate`
 5. Test contact form submission end-to-end after deployment to verify email delivery
 6. Add new gallery photos via Supabase SQL editor or admin dashboard (insert row into `public.gallery_photos` table)

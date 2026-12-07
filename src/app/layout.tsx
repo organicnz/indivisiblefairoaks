@@ -3,8 +3,6 @@ import localFont from 'next/font/local';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import './globals.css';
-import { Analytics } from '@vercel/analytics/react';
-import { SpeedInsights } from '@vercel/speed-insights/next';
 import { SettingsHydrator } from '@/components/account/SettingsHydrator';
 import { PostHogAnalytics } from '@/components/analytics/PostHogAnalytics';
 import { Footer } from '@/components/layout/Footer';
@@ -240,12 +238,10 @@ export default async function RootLayout({
         <VgpuThemeCanvasLazy />
         {env.NEXT_E2E_BUILD !== 'true' && (
           <ClientOnly>
-            <Analytics />
-            <SpeedInsights />
             {/* PostHog event analytics; no session replay. Renders nothing;
                 the rules it applies live in src/lib/posthog.ts. In the e2e
-                guard for the same reason as the two above: a throwaway test
-                bundle must not file events against the production project. */}
+                guard because a throwaway test bundle must not file events
+                against the production project. */}
             <PostHogAnalytics />
           </ClientOnly>
         )}

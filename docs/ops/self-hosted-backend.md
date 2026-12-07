@@ -477,9 +477,8 @@ investigate it as its own failure.
 - Foodshare web (`127.0.0.1:3000`) and its containers were not modified. The
   `indivisible.network` Podman network is separate. Disk was 80% used with
   about 40 GB free after the image build; the image is 369 MB.
-- Vercel Analytics and Speed Insights are still imported and rendered
-  unconditionally in `src/app/layout.tsx`; their scripts are Vercel-only. Gate
-  them on `process.env.VERCEL` in a follow-up deploy.
+- The Vercel analytics beacons were removed from the root layout on 2026-12-07:
+  their endpoints answered 404 on this host and no pageview data was collected.
 
 ## Rollback
 

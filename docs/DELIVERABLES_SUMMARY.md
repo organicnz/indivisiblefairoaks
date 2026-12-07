@@ -20,7 +20,7 @@ Shared modules: `_shared/spam.ts`, `_shared/shipping.ts`
 ## Runner Workflows
 | Workflow | Runner | Purpose |
 |---|---|---|
-| `.github/workflows/ci.yml` | `ubuntu-24.04-arm` (`Lint & Types`), `ubuntu-latest` (all other jobs) | Lint, types, tests, build, E2E, Vercel observation |
+| `.github/workflows/ci.yml` | `ubuntu-24.04-arm` (`Lint & Types`), `ubuntu-latest` (all other jobs) | Lint, types, tests, build, E2E |
 | `.github/workflows/runner-health.yml` | `[self-hosted, linux]` | Runner health monitoring; queues while the fleet is empty |
 | `.github/workflows/supabase.yml` | `ubuntu-latest` | **Dedicated SB delivery** — edge functions + migrations + verification |
 
@@ -38,8 +38,7 @@ At the snapshot, a push to `main` triggered:
 1. Lint & Types (Biome + oxlint + tsrs + workflow security)
 2. Unit Tests + Coverage
 3. Build + E2E (build, four shards, aggregate)
-4. Vercel deployment confirmation
-5. Supabase edge function delivery + verification (`supabase.yml`)
+4. Supabase edge function delivery + verification (`supabase.yml`)
 
 At the snapshot, delivery jobs ran on GitHub-hosted runners: `ubuntu-latest`
 (x64), with `Lint & Types` on `ubuntu-24.04-arm` for linux-arm64 coverage.
@@ -65,7 +64,7 @@ See [`docs/ci-runners.md`](./ci-runners.md) for current policy.
 - `supabase/functions/webhook/index.ts`
 - `supabase/functions/_shared/spam.ts`
 
-## Vercel Conservation Mode
+## Hosted free-tier conservation (historical)
 At the snapshot, settings followed AGENTS.md:
 - `cacheLife: "hours"` across catalog/content
 - Middleware scope: `/account`, `/admin`, `/login` only
