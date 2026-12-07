@@ -130,21 +130,6 @@ export type FederalProvenanceExclusions = {
   sourceIds: ReadonlySet<string>;
 };
 
-export type IceSourceReportSummary = Pick<
-  IceSourceReport,
-  | 'id'
-  | 'title'
-  | 'source_name'
-  | 'source_url'
-  | 'source_published_at'
-  | 'source_retrieved_at'
-  | 'kind'
-  | 'extraction_method'
-  | 'published_at'
-  | 'city'
-  | 'state_code'
->;
-
 export type IceSourceReportPublicationSummary = {
   publicCount: number;
   scheduledCount: number;
@@ -1362,30 +1347,6 @@ export async function getPublishedSourceReportCount(
   return (await listPublishedSourceReportIds(store, filters)).length;
 }
 
-export async function getPublishedSourceReportCitySummary(
-  store: IceCrawlStore,
-  city: string,
-  stateCode: string,
-  limit = 6
-) {
-  const filters: IceSourceReportFilters = {
-    query: '',
-    kind: 'all',
-    stateCode,
-    city,
-  };
-  const ids = await listPublishedSourceReportIds(store, filters);
-  const recent = await loadPublishedSourceReportSummariesByIds(
-    store,
-    ids.slice(0, Math.min(Math.max(1, limit), 20))
-  );
-
-  return {
-    total: ids.length,
-    recent,
-  };
-}
-
 function toPublicSourceReport(row: IceSourceReport): IceSourceReport {
   // Select `*` so the archive remains readable between an app deploy and the
   // reading-panel migration. The mapper keeps internal crawl fields out of the
@@ -1442,38 +1403,6 @@ async function loadPublishedSourceReportsByIds(
   return ids.flatMap((id) => {
     const row = byId.get(id);
     return row ? [toPublicSourceReport(row)] : [];
-  });
-}
-
-async function loadPublishedSourceReportSummariesByIds(
-  store: IceCrawlStore,
-  ids: readonly string[]
-): Promise<IceSourceReportSummary[]> {
-  if (ids.length === 0) return [];
-
-  const byId = new Map<string, IceSourceReportSummary>();
-  for (let offset = 0; offset < ids.length; offset += PUBLIC_READ_HYDRATION_CHUNK) {
-    const chunk = ids.slice(offset, offset + PUBLIC_READ_HYDRATION_CHUNK);
-    const query = store
-      .from('ice_source_reports')
-      .select(
-        'id, title, source_name, source_url, source_published_at, source_retrieved_at, kind, extraction_method, published_at, city, state_code'
-      )
-      .in('id', chunk)
-      .lte('published_at', new Date().toISOString())
-      .eq('rights_status', 'confirmed')
-      .eq('publication_status', 'published');
-    const { data, error } = await excludeFederalSourceUrls(query);
-    if (error) throw new Error(`source report summary failed: ${error.message}`);
-
-    for (const row of (data ?? []) as unknown as IceSourceReportSummary[]) {
-      byId.set(row.id, row);
-    }
-  }
-
-  return ids.flatMap((id) => {
-    const row = byId.get(id);
-    return row ? [row] : [];
   });
 }
 

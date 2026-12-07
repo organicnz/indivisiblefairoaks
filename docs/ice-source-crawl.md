@@ -49,10 +49,12 @@ route or read-time model call. The public JSON feed, JSON export, and XML
 export carry the same `sourceReportBody` projection as `description`, so a
 consumer renders the AI digest or the labeled publisher summary without
 re-running the safety policy; the archive and homepage cards read that field
-instead of recomputing it. Every public row read goes through
-`getPublicSourceReportReader`, which applies the contact-safe projection once;
-the archive, homepage, JSON feed, and both exports consume only those rows, so
-an unprojected row has no public path.
+instead of recomputing it. Every public read that returns report fields goes
+through `getPublicSourceReportReader`, which applies the contact-safe
+projection once; the archive, homepage, JSON feed, city summary, both exports,
+and the data page consume only those rows, so an unprojected row has no public
+path. The Near-me place list is a separate aggregate that returns only
+city/state/count metadata.
 
 The persisted queue is `ice_crawl_frontier`; the run history is
 `ice_crawl_ticks`. Nationwide discovery is separate: it queues candidates for

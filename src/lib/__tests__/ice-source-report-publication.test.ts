@@ -21,7 +21,6 @@ vi.mock('@/lib/ice-crawl-store', async (importOriginal) => {
 vi.mock('next/cache', () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
 
 import {
-  getPublishedSourceReportCitySummary,
   getPublishedSourceReportCount,
   getPublishedSourceReports,
   type IceCrawlStore,
@@ -133,9 +132,14 @@ describe('public source-report reads honour published_at and rights_status', () 
     expect(reports.map((row) => row.id)).not.toContain('federal-source-row');
     expect(await getPublishedSourceReportCount(makeStore())).toBe(2);
     expect((await getSourceReportPlaces()).map((place) => place.city)).not.toContain('Washington');
-    expect((await getPublishedSourceReportCitySummary(makeStore(), 'Washington', 'DC')).total).toBe(
-      0
-    );
+    expect(
+      await getPublishedSourceReportCount(makeStore(), {
+        query: '',
+        kind: 'all',
+        stateCode: 'DC',
+        city: 'Washington',
+      })
+    ).toBe(0);
     expect(await publishSourceReport(makeStore(), 'federal-draft')).toBe(false);
   });
 
@@ -208,8 +212,22 @@ describe('public source-report reads honour published_at and rights_status', () 
       'community-provenance-row',
     ]);
     expect(await getPublishedSourceReportCount(store)).toBe(1);
-    expect((await getPublishedSourceReportCitySummary(store, 'Washington', 'DC')).total).toBe(0);
-    expect((await getPublishedSourceReportCitySummary(store, 'Sacramento', 'CA')).total).toBe(1);
+    expect(
+      await getPublishedSourceReportCount(store, {
+        query: '',
+        kind: 'all',
+        stateCode: 'DC',
+        city: 'Washington',
+      })
+    ).toBe(0);
+    expect(
+      await getPublishedSourceReportCount(store, {
+        query: '',
+        kind: 'all',
+        stateCode: 'CA',
+        city: 'Sacramento',
+      })
+    ).toBe(1);
 
     placesStore.current = store;
     expect(await getSourceReportPlaces()).toEqual([
@@ -287,14 +305,21 @@ describe('public source-report reads honour published_at and rights_status', () 
     expect(await getPublishedSourceReportCount(makeStore())).toBe(2);
   });
 
-  it('excludes a future-dated city from the city summary', async () => {
-    const futureOnly = await getPublishedSourceReportCitySummary(makeStore(), 'Fresno', 'CA');
-    expect(futureOnly.total).toBe(0);
-    expect(futureOnly.recent).toEqual([]);
+  it('excludes a future-dated city from city-filtered public reads', async () => {
+    const futureFilters = { query: '', kind: 'all' as const, stateCode: 'CA', city: 'Fresno' };
+    expect(await getPublishedSourceReportCount(makeStore(), futureFilters)).toBe(0);
+    expect(await getPublishedSourceReports(makeStore(), 12, 0, futureFilters)).toEqual([]);
 
-    const published = await getPublishedSourceReportCitySummary(makeStore(), 'Sacramento', 'CA');
-    expect(published.total).toBe(1);
-    expect(published.recent.map((row) => row.id)).toEqual(['past-sacramento']);
+    const publishedFilters = {
+      query: '',
+      kind: 'all' as const,
+      stateCode: 'CA',
+      city: 'Sacramento',
+    };
+    expect(await getPublishedSourceReportCount(makeStore(), publishedFilters)).toBe(1);
+    expect(
+      (await getPublishedSourceReports(makeStore(), 12, 0, publishedFilters)).map((row) => row.id)
+    ).toEqual(['past-sacramento']);
   });
 
   it('excludes a future-dated city from the Near-me place list', async () => {
