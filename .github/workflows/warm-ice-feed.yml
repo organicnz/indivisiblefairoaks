@@ -61,9 +61,9 @@ jobs:
                 exit 1
               fi
 
-              # The cache is the point of this job. A second request that is
-              # still rebuilding the upstream feed means the warm path did not
-              # take, even if the payload itself was valid.
+              # Latency is the point of this job. A second request that is still
+              # rebuilding the upstream feed means the warm path did not take,
+              # even if the payload itself was valid.
               awk -v t="$second_elapsed" 'BEGIN { exit !(t < 5) }' || {
                 echo "::error::The warm ICE feed still took ${second_elapsed}s on the second request"
                 exit 1

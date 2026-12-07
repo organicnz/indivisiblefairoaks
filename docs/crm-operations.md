@@ -1020,20 +1020,17 @@ consistent-but-wrong implementation cannot pass.
 exists. It points at `https://test.indivisiblefairoaks.org/api/webhooks/resend`,
 subscribes to the seven events the route handles (including `email.delivered`), and is
 **disabled**. `RESEND_WEBHOOK_SECRET`
-is set in Vercel as `sensitive` for production and preview. The webhook stays
-disabled until the route is deployed, because an endpoint that answers 404 or
-400 gets retried and then auto-disabled by Svix, with nothing to say why. After
-the deploy:
-
-```bash
-bun scripts/enable-resend-webhook.mjs           # dry run: webhook, secret, live probe
-bun scripts/enable-resend-webhook.mjs --apply   # upsert the secret; enable once the probe passes
-```
-
-The script reads the signing secret back from Resend, so it never touches a
-file. It enables the webhook only when the live route answers
+must be in the host `.env.local`: read it from Resend, add it to the developer
+file, and re-render the host
+(`bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org`,
+then the copy step in [`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)).
+The Vercel store is legacy, and `scripts/enable-resend-webhook.mjs` only writes
+that retired store — do not use it for production. The webhook stays disabled
+until the route is deployed, because an endpoint that answers 404 or 400 gets
+retried and then auto-disabled by Svix, with nothing to say why. Enable it only
+when the live route answers
 `400 Missing signature headers.`. That exact answer proves the route is deployed
-**and** that the deployment has the secret, because an unset secret answers
+**and** that the host has the secret, because an unset secret answers
 `Webhook secret not configured.` first.
 
 It addresses the Vercel project by id (`prj_8RtMjuARvtBuUnepj9oEVyovXyb5`, team

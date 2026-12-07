@@ -199,8 +199,6 @@ still readable for the audit, and the tables below still describe the contract.
 
 ### Variables (Plain)
 
-### Variables (Project → Settings → Environment Variables → **Plain**)
-
 | Name | Required | Notes |
 |---|---|---|
 | `NEXT_PUBLIC_SITE_URL` | yes | **The apex-cutover variable.** Drives metadataBase, canonicals, `og:url`, sitemap, robots. A non-apex value makes the build `noindex, nofollow` site-wide. |

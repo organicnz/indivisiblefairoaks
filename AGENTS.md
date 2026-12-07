@@ -1411,7 +1411,7 @@ undeclared, unread secrets in the edge project including a `GITHUB_TOKEN`.
 ```bash
 bun run secrets:audit       # reconcile all four live stores (read-only)
 bun run secrets:baseline    # re-accept the current state
-bun run vercel:env:sync     # populate Vercel from .env.local (--apply to write)
+bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org  # host env
 ```
 
 The audit is read-only by construction — no mutation path, because a linter that
