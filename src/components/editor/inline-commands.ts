@@ -8,9 +8,10 @@
  * the other half of `Editor.InlineRegion`: the region owns which editable and
  * range a command applies to, and this module owns what the command does.
  *
- * The link commands remain a request, not an implementation. A dialog can
- * validate the URL and preserve the selection across focus changes; a browser
- * prompt cannot, and there is deliberately no fallback to one.
+ * Link commands are intentionally not implemented here. A dialog validates the
+ * URL and preserves the selection across focus changes; a browser prompt
+ * cannot, and there is deliberately no fallback to one. The link surfaces call
+ * this function for inline formatting, never for `link`/`editLink`.
  */
 
 export type InlineFormatCommand =
@@ -29,6 +30,25 @@ export type InlineFormatCommand =
   | 'h2'
   | 'h3'
   | 'paragraph';
+
+/** The full inline vocabulary in toolbar order, so surfaces do not re-list it. */
+export const INLINE_FORMAT_COMMANDS: readonly InlineFormatCommand[] = [
+  'bold',
+  'italic',
+  'underline',
+  'strikethrough',
+  'code',
+  'highlight',
+  'bulletList',
+  'orderedList',
+  'link',
+  'unlink',
+  'clear',
+  'editLink',
+  'h2',
+  'h3',
+  'paragraph',
+];
 
 /** Wraps or unwraps the active DOM selection with an inline element. */
 export function wrapSelectionWithTag(tagName: string, className?: string) {
@@ -59,11 +79,10 @@ export function wrapSelectionWithTag(tagName: string, className?: string) {
  * `'<h2>'` and Safari rejected that form historically, so both spellings are
  * attempted. Everything else is a single `execCommand`.
  *
- * `link` and `editLink` are delegated to `onLinkRequest`. There is deliberately
- * no `window.prompt` fallback: a modal can validate the URL, preserve the
- * selection across focus changes, and restore focus to the editor.
+ * `link` and `editLink` are deliberately a no-op here: the link surfaces open
+ * their dialog instead, so there is no browser-prompt fallback.
  */
-export function applyInlineFormatCommand(command: InlineFormatCommand, onLinkRequest?: () => void) {
+export function applyInlineFormatCommand(command: InlineFormatCommand) {
   switch (command) {
     case 'code':
       wrapSelectionWithTag(
@@ -75,16 +94,8 @@ export function applyInlineFormatCommand(command: InlineFormatCommand, onLinkReq
       wrapSelectionWithTag('mark', 'bg-amber-400/25 text-inherit px-1 rounded');
       return;
     case 'link':
-    case 'editLink': {
-      /*
-       * Link commands always belong to a React dialog: it can validate the
-       * URL, capture the selection before focus moves, and return focus to the
-       * editor. A browser prompt cannot do any of those, so it is not a
-       * fallback — without a handler the command is a no-op.
-       */
-      onLinkRequest?.();
+    case 'editLink':
       return;
-    }
     case 'h2':
     case 'h3':
     case 'paragraph': {

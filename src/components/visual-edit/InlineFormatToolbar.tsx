@@ -135,12 +135,6 @@ interface InlineFormatToolbarProps {
   /** Commands the current selection already carries, rendered as pressed. */
   activeCommands?: readonly InlineFormatCommand[];
   onCommand: (command: InlineFormatCommand) => void;
-  /**
-   * Opens the caller's link dialog for `link` and `editLink`. Commands that
-   * need it are no-ops without this handler; the toolbar never falls back to a
-   * blocking browser prompt.
-   */
-  onLinkRequest?: () => void;
   /** Rendered after the last command (counters, hints, status). */
   trailing?: ReactNode;
   className?: string;
@@ -150,7 +144,6 @@ export function InlineFormatToolbar({
   commands,
   activeCommands,
   onCommand,
-  onLinkRequest,
   trailing,
   className,
 }: InlineFormatToolbarProps) {
@@ -171,13 +164,7 @@ export function InlineFormatToolbar({
            to be cancelled or the selection collapses before the command runs.
            The modal's toolbar targets a textarea by id and does not have that
            problem, so it keeps the ordinary click. */
-        const handleCommand = () => {
-          if ((command === 'link' || command === 'editLink') && onLinkRequest) {
-            onLinkRequest();
-          } else {
-            onCommand(command);
-          }
-        };
+        const handleCommand = () => onCommand(command);
         const activation =
           variant === 'pill'
             ? {

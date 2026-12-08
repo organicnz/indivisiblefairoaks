@@ -12,7 +12,12 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { focusRange, rememberSelection, selectionRangeInEditor } from '@/lib/rich-text-dom';
+import {
+  focusRange,
+  placeCaretAtEnd,
+  rememberSelection,
+  selectionRangeInEditor,
+} from '@/lib/rich-text-dom';
 import { applyInlineFormatCommand, type InlineFormatCommand } from './inline-commands';
 
 type InlineRegionRootProps = {
@@ -44,16 +49,17 @@ export type EditorInlineRegionApi = {
   getRegionProps: () => InlineRegionRootProps;
   /** The shared contentEditable contract, so callers do not invent it. */
   getEditableProps: () => InlineRegionEditableProps;
-  /** Apply an inline command to the active editable and remembered range. */
+  /**
+   * Apply an inline command to the active editable and remembered range.
+   * Link commands stay with the link surface; this returns false for them.
+   */
   apply: (command: InlineFormatCommand) => boolean;
   /** Clone the range a toolbar or dialog is about to replace. */
   captureRange: () => Range | null;
   /** Restore a captured range and return focus to its editable. */
   restoreRange: (range: Range | null) => boolean;
-  /** Focus the active editable without moving the caret. */
-  focus: () => void;
-  /** The editable this region currently considers active. */
-  getEditable: () => HTMLElement | null;
+  /** Focus the active editable and put the caret at the end of its content. */
+  focusEnd: () => boolean;
 };
 
 export type EditorInlineRegionHandle = EditorInlineRegionApi;
@@ -65,8 +71,6 @@ type UseInlineRegionOptions = {
    * container instead.
    */
   element?: HTMLElement | null;
-  /** Link commands remain the caller's dialog; the region only requests it. */
-  onLinkRequest?: () => void;
 };
 
 function editableWithin(root: HTMLElement | null, target: EventTarget | null): HTMLElement | null {
@@ -94,16 +98,11 @@ function editableContaining(node: Node): HTMLElement | null {
  * A selection that starts in another editable is refused rather than silently
  * redirected into this one.
  */
-export function useInlineRegion({
-  element,
-  onLinkRequest,
-}: UseInlineRegionOptions = {}): EditorInlineRegionApi {
+export function useInlineRegion({ element }: UseInlineRegionOptions = {}): EditorInlineRegionApi {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLElement | null>(null);
   const externalRef = useRef<HTMLElement | null>(null);
-  const linkRequestRef = useRef(onLinkRequest);
   externalRef.current = element ?? null;
-  linkRequestRef.current = onLinkRequest;
 
   const setContainer = useCallback((next: HTMLDivElement | null) => {
     containerRef.current = next;
@@ -119,6 +118,19 @@ export function useInlineRegion({
     const active = activeRef.current;
     if (active?.isConnected && (active === root || root.contains(active))) {
       return active;
+    }
+
+    /*
+     * A pointer selection is a live range before the element has focus in
+     * jsdom (and can be the only signal right after a programmatic selection),
+     * so the live range is a stronger candidate than `document.activeElement`.
+     * A range that crosses two editables yields the one it starts in; the
+     * command path then refuses it as foreign rather than moving it.
+     */
+    const live = window.getSelection();
+    if (live && live.rangeCount > 0) {
+      const selected = editableContaining(live.getRangeAt(0).startContainer);
+      if (selected && (selected === root || root.contains(selected))) return selected;
     }
 
     const focused = document.activeElement;
@@ -173,6 +185,7 @@ export function useInlineRegion({
   const captureRange = useCallback((): Range | null => {
     const editable = getEditable();
     if (!editable) return null;
+    activeRef.current = editable;
     const range = selectionRangeInEditor(editable);
     return range ? range.cloneRange() : null;
   }, [getEditable]);
@@ -194,20 +207,23 @@ export function useInlineRegion({
     [getEditable]
   );
 
-  const focus = useCallback(() => {
-    getEditable()?.focus({ preventScroll: true });
+  const focusEnd = useCallback((): boolean => {
+    const editable = getEditable();
+    if (!editable) return false;
+    activeRef.current = editable;
+    placeCaretAtEnd(editable);
+    return true;
   }, [getEditable]);
 
   const apply = useCallback(
     (command: InlineFormatCommand): boolean => {
-      if (command === 'link' || command === 'editLink') {
-        if (!linkRequestRef.current) return false;
-        linkRequestRef.current();
-        return true;
-      }
+      // The link dialog owns URL capture, validation and apply; the region must
+      // not turn a link command into a silent no-op or a browser prompt.
+      if (command === 'link' || command === 'editLink') return false;
 
       const editable = getEditable();
       if (!editable) return false;
+      activeRef.current = editable;
       const range = selectionRangeInEditor(editable);
       if (!range) return false;
 
@@ -254,20 +270,13 @@ export function useInlineRegion({
       apply,
       captureRange,
       restoreRange,
-      focus,
-      getEditable,
+      focusEnd,
     }),
-    [apply, captureRange, focus, getEditable, getEditableProps, getRegionProps, restoreRange]
+    [apply, captureRange, focusEnd, getEditableProps, getRegionProps, restoreRange]
   );
 }
 
 type EditorInlineRegionProps = {
-  /**
-   * An existing contentEditable root, for surfaces outside React. Omit it and
-   * attach `getRegionProps()` to the container that holds the editable.
-   */
-  element?: HTMLElement | null;
-  onLinkRequest?: () => void;
   children: (region: EditorInlineRegionApi) => ReactNode;
   ref?: Ref<EditorInlineRegionHandle>;
 };
@@ -280,13 +289,8 @@ type EditorInlineRegionProps = {
  * keeps block visuals and the in-page DOM exactly as they were while moving
  * selection, focus and command ownership into one place.
  */
-export function EditorInlineRegion({
-  element,
-  onLinkRequest,
-  children,
-  ref,
-}: EditorInlineRegionProps) {
-  const region = useInlineRegion({ element, onLinkRequest });
+export function EditorInlineRegion({ children, ref }: EditorInlineRegionProps) {
+  const region = useInlineRegion();
   useImperativeHandle(ref, () => region, [region]);
   return <>{children(region)}</>;
 }

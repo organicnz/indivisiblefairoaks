@@ -17,12 +17,12 @@ HTML; that separation is deliberate.
 |---|---|---|
 | Model + parser | `src/lib/blocks/` | `Block[]` ↔ HTML. The only source of truth. |
 | Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
-| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return and inline command application for block text and the in-page overlay. |
+| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return and inline command application for block text, list items and the in-page overlay. |
 | Editor shell | `src/components/admin/content/ContentEditor.tsx` | Persisted `body` snapshot, autosave, save state, revisions, settings. |
 | Block UI | `.../BlockEditor.tsx` | One row per block: toolbar, slash menu, drag handle. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
 | Block inventory | `.../block-definitions.tsx` | The 11 insertable block types: labels, hints, search keywords. |
-| Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/admin/content/useBlockLinkEditor.ts`, `src/components/visual-edit/LinkEntryDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's link editor prefills, updates and removes the anchor under the selection, and its hook owns the captured range and focus return. |
+| Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/admin/content/useBlockLinkEditor.ts`, `src/components/visual-edit/LinkEntryDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's link editor prefills, updates and removes the anchor under the selection. Its hook owns the popover state, while the block's `Editor.InlineRegion` owns the captured range and focus return. |
 | Links — **the rule** | `src/lib/trusted-links.ts` | `TRUSTED_DOMAINS`, `isTrustedHost`, `isTrustedLinkHref`, `untrustedLinkReason`. One source of truth. |
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
@@ -38,10 +38,14 @@ and the preview cannot drift from the blocks on screen.
 attaches its `getRegionProps()` to the existing wrapper and
 `getEditableProps()` to the existing contentEditable, so the rendered markup
 and classes do not change. The region remembers the active editable and range,
-restores them when the toolbar takes focus, and applies the shared command
-vocabulary. The in-page visual overlay uses the same `useInlineRegion`
-controller over its existing page element; the link dialog remains a separate
-surface and still owns its URL and confirm state.
+restores them when the toolbar or a block link popover takes focus, and applies
+the shared command vocabulary. The in-page visual overlay uses the same
+`useInlineRegion` controller over its existing page element; the link dialog
+remains a separate surface and still owns its URL and confirm state. List items
+attach the same region contract but still have no inline toolbar, so list
+formatting remains in #210. The overlay's block-level slash transforms
+(quote/divider/callout) still use its block wrapper; the region owns the
+selection they restore, not their block semantics.
 
 ## Invariants
 
@@ -692,9 +696,10 @@ range captured in **another block** is refused rather than falling back to the
 end of this one, which used to append the link as text in the wrong block; the
 toolbar says where to put the cursor instead of doing nothing, and clears that
 notice once the author focuses the block again. Cancel restores focus and the
-original selection to the block; the hook that owns this state is
-`useBlockLinkEditor`. The composer's shared dialog uses the same refusal and
-stays open when a selection crosses a named target with text.
+original selection to the block through `Editor.InlineRegion`;
+`useBlockLinkEditor` owns only the popover state. The composer's shared dialog
+uses the same refusal and stays open when a selection crosses a named target
+with text.
 
 The predicate rejects lookalike hosts
 (`evil-indivisiblefairoaks.org`), protocol-relative `//evil.com`, and
@@ -812,8 +817,8 @@ handle used to be a decorative `<span>`.
 ## Testing
 
 - `src/components/editor/__tests__/EditorDocument.test.tsx` — initial composition, order + serialization with undo intent, external replacement and the transient-document boundary
-- `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command application after toolbar focus, foreign-selection refusal, range capture/restore, active-editable targeting, the in-page adapter and link delegation
-- `__tests__/BlockEditor.test.tsx` — one editable per block, the type menu, conversion keeps the words, `unsupported` stays read-only and serializable
+- `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command application after toolbar focus, foreign-selection refusal, range capture/restore, active-editable targeting, the in-page adapter and its link-command boundary
+- `__tests__/BlockEditor.test.tsx` — one editable per block, list items share the inline-region contract, the type menu, conversion keeps the words, `unsupported` stays read-only and serializable
 - `__tests__/BlockEditor.debounce.test.tsx` — **needs two blocks inside one window to fail**; keeps both edits, Enter's new paragraph survives, conversion carries just-typed words, one intent per burst, and the key is order-independent
 - `__tests__/ContentImageInput.probe.test.tsx` — a typed URL is measured and re-emitted atomically; no probe for our own uploads, a half-typed URL, or a repeat; a failed probe changes nothing
 - `__tests__/BlockEditor.reorder.test.tsx` — drag, keyboard reorder, and link prefill/update/removal/Ctrl+K insertion, cross-block refusal with its self-clearing inline reason, mixed-selection normalization, named-target refusal, focus and selection return after cancel, keyboard activation

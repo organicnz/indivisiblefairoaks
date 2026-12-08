@@ -3,7 +3,11 @@
 import { Lock, Plus, Trash2 } from 'lucide-react';
 import type { FormEvent, HTMLAttributes, KeyboardEvent } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
-import { Editor, type EditorInlineRegionApi } from '@/components/editor';
+import {
+  Editor,
+  type EditorInlineRegionApi,
+  type EditorInlineRegionHandle,
+} from '@/components/editor';
 import {
   type Block,
   CALLOUT_TONES,
@@ -32,6 +36,8 @@ interface BodyProps {
   onKeyDown: (event: KeyboardEvent<HTMLElement>, block: Block, index: number) => void;
   /** Third argument is the undo intent; see the `onChange` prop for its meaning. */
   onUpdate: (id: string, patch: Partial<Block>, intent?: string | null) => void;
+  /** Expose this block's inline region to the block-level link popover. */
+  registerRegion: (region: EditorInlineRegionHandle | null) => void;
   onOpenLinkEditor: () => void;
   onCloseLinkEditor: () => void;
   onApplyLink: (href: string) => string | null;
@@ -56,6 +62,7 @@ export function BlockBody({
   onInput,
   onKeyDown,
   onUpdate,
+  registerRegion,
   onOpenLinkEditor,
   onCloseLinkEditor,
   onApplyLink,
@@ -384,8 +391,8 @@ export function BlockBody({
 
   if (block.type === 'bulletList' || block.type === 'orderedList') {
     const ListTag = block.type === 'orderedList' ? 'ol' : 'ul';
-    return (
-      <div className="rounded-xl">
+    const renderListRegion = (region: EditorInlineRegionApi) => (
+      <div {...region.getRegionProps()} className="rounded-xl">
         <BlockTypeMenu block={block} onPick={onPickBlock} />
         <ListTag className="cw-editor-canvas cw-list" ref={registerRef(block.id) as never}>
           {/* An index is a list item's identity. These <li> hold no React
@@ -395,8 +402,7 @@ export function BlockBody({
             <li
               /* biome-ignore lint/suspicious/noArrayIndexKey: no React state on these items */
               key={`${block.id}-${itemIndex}`}
-              contentEditable
-              suppressContentEditableWarning
+              {...region.getEditableProps()}
               onInput={(e) => {
                 const items = [...block.items];
                 items[itemIndex] = e.currentTarget.innerHTML;
@@ -415,6 +421,7 @@ export function BlockBody({
         </ListTag>
       </div>
     );
+    return <Editor.InlineRegion>{renderListRegion}</Editor.InlineRegion>;
   }
 
   // Textual blocks: paragraph, heading, quote, callout. Each is spelled out
@@ -514,7 +521,7 @@ export function BlockBody({
     );
   };
 
-  return <Editor.InlineRegion>{renderTextualRegion}</Editor.InlineRegion>;
+  return <Editor.InlineRegion ref={registerRegion}>{renderTextualRegion}</Editor.InlineRegion>;
 }
 
 /** `h2`/`h3`/`h4` chosen from the level, so the markup matches the model. */

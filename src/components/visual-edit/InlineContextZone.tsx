@@ -2,34 +2,11 @@
 
 import { Check, Copy, Database, LayoutTemplate, PenLine, SlidersHorizontal, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { INLINE_FORMAT_COMMANDS } from '@/components/editor/inline-commands';
 import { CivicGhostwriter } from './CivicGhostwriter';
-import type { InlineFormatCommand } from './InlineFormatToolbar';
 import { InlineFormatToolbar } from './InlineFormatToolbar';
 import type { InlineEditSession } from './VisualEditOverlay';
 import type { VisualEditorSidebarProps } from './VisualEditorSidebar';
-
-/**
- * Every command the inline-edit pill offers, in run order. This used to live in
- * the overlay; it moved here because the pill — the only consumer — moved into
- * the sidebar's inline context zone.
- */
-const INLINE_FORMAT_COMMANDS: readonly InlineFormatCommand[] = [
-  'bold',
-  'italic',
-  'underline',
-  'strikethrough',
-  'code',
-  'highlight',
-  'bulletList',
-  'orderedList',
-  'link',
-  'unlink',
-  'clear',
-  'editLink',
-  'h2',
-  'h3',
-  'paragraph',
-];
 
 export type { DocumentLoadState } from './DocumentReadBanner';
 

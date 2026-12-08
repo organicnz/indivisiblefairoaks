@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
+import type { EditorInlineRegionHandle } from '@/components/editor';
 import {
   type Block,
   type CalloutTone,
@@ -111,6 +112,16 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
   // the caret, so the inner HTML is never bound through JSX.
 
   const blockRefs = useRef(new Map<string, HTMLElement>());
+  /** The inline region mounted for each block, used by the link popover. */
+  const regionRefs = useRef(new Map<string, EditorInlineRegionHandle>());
+
+  const registerRegion = useCallback(
+    (id: string) => (region: EditorInlineRegionHandle | null) => {
+      if (region) regionRefs.current.set(id, region);
+      else regionRefs.current.delete(id);
+    },
+    []
+  );
 
   /**
    * A keystroke reaches the DOM instantly and the model on a debounce, so between
@@ -278,7 +289,7 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
     applyLink,
     removeLink,
     clearLinkRefusal,
-  } = useBlockLinkEditor({ blockRefs, domHtml, update });
+  } = useBlockLinkEditor({ blockRefs, domHtml, regions: regionRefs, update });
 
   // ── Block construction ──────────────────────────────────────────────────
   const makeBlock = useCallback((kind: BlockKind, tone: CalloutTone = 'info'): Block => {
@@ -677,6 +688,7 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
                   onInput={handleInput}
                   onKeyDown={onEditableKeyDown}
                   onUpdate={update}
+                  registerRegion={registerRegion(block.id)}
                   onOpenLinkEditor={() => openLinkEditor(block.id)}
                   onCloseLinkEditor={closeLinkEditor}
                   onApplyLink={(href) => applyLink(block.id, href)}

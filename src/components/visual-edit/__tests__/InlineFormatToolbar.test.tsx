@@ -90,23 +90,7 @@ describe('InlineFormatToolbar keyboard access', () => {
 });
 
 describe('applyInlineFormatCommand link handling', () => {
-  it('delegates link to the caller-provided dialog', () => {
-    const onLinkRequest = vi.fn();
-
-    applyInlineFormatCommand('link', onLinkRequest);
-
-    expect(onLinkRequest).toHaveBeenCalledTimes(1);
-  });
-
-  it('delegates editLink to the caller-provided dialog', () => {
-    const onLinkRequest = vi.fn();
-
-    applyInlineFormatCommand('editLink', onLinkRequest);
-
-    expect(onLinkRequest).toHaveBeenCalledTimes(1);
-  });
-
-  it('does nothing instead of opening a blocking prompt without a handler', () => {
+  it('does nothing instead of opening a blocking prompt', () => {
     const promptSpy = vi.spyOn(window, 'prompt');
 
     expect(() => applyInlineFormatCommand('link')).not.toThrow();

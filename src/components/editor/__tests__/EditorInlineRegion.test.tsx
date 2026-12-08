@@ -6,6 +6,7 @@ import {
   EditorInlineRegion,
   type EditorInlineRegionApi,
   type EditorInlineRegionHandle,
+  useInlineRegion,
 } from '@/components/editor/EditorInlineRegion';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -72,11 +73,11 @@ describe('Editor.InlineRegion', () => {
     vi.restoreAllMocks();
   });
 
-  const render = (onLinkRequest?: () => void) => {
+  const render = () => {
     const handle = createRef<EditorInlineRegionHandle>();
     act(() => {
       root.render(
-        <EditorInlineRegion ref={handle} onLinkRequest={onLinkRequest}>
+        <EditorInlineRegion ref={handle}>
           {(region) => (
             <div {...region.getRegionProps()}>
               <button type="button" tabIndex={0}>
@@ -199,6 +200,24 @@ describe('Editor.InlineRegion', () => {
     expect(window.getSelection()?.toString()).toBe('world');
   });
 
+  it('focuses the active editable and places the caret at the end', () => {
+    const { handle, editable, toolbar } = render();
+    act(() => editable.focus());
+    selectText(editable, 'Hello');
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    act(() => toolbar.focus());
+
+    act(() => {
+      expect(handle.current?.focusEnd()).toBe(true);
+    });
+    expect(document.activeElement).toBe(editable);
+    const selection = window.getSelection();
+    expect(selection?.isCollapsed).toBe(true);
+    expect(editable.contains(selection?.anchorNode ?? null)).toBe(true);
+  });
+
   it('targets the editable the author used, not the first one in the region', () => {
     const { execCommand, restore } = installExecCommand();
     try {
@@ -243,10 +262,9 @@ describe('Editor.InlineRegion', () => {
     }
   });
 
-  it('adapts an existing in-page editable and delegates link commands', () => {
+  it('adapts an existing in-page editable and leaves link commands to the dialog', () => {
     const { execCommand, restore } = installExecCommand();
     try {
-      const onLinkRequest = vi.fn();
       const pageElement = document.createElement('p');
       pageElement.tabIndex = 0;
       pageElement.contentEditable = 'true';
@@ -255,26 +273,25 @@ describe('Editor.InlineRegion', () => {
       act(() => pageElement.focus());
       selectText(pageElement, 'In-page');
 
-      const handle = createRef<EditorInlineRegionHandle>();
+      let api: EditorInlineRegionApi | null = null;
+      function ExternalRegionHarness() {
+        api = useInlineRegion({ element: pageElement });
+        return null;
+      }
       act(() => {
-        root.render(
-          <EditorInlineRegion element={pageElement} onLinkRequest={onLinkRequest} ref={handle}>
-            {() => <span />}
-          </EditorInlineRegion>
-        );
+        root.render(<ExternalRegionHarness />);
       });
 
       act(() => {
-        expect(handle.current?.apply('link')).toBe(true);
+        expect(api?.apply('link')).toBe(false);
       });
-      expect(onLinkRequest).toHaveBeenCalledTimes(1);
       expect(execCommand).not.toHaveBeenCalled();
 
       act(() => {
-        expect(handle.current?.apply('bold')).toBe(true);
+        expect(api?.apply('bold')).toBe(true);
       });
       expect(execCommand).toHaveBeenCalledWith('bold', false);
-      expect(handle.current?.getEditable()).toBe(pageElement);
+      expect(document.activeElement).toBe(pageElement);
     } finally {
       restore();
     }

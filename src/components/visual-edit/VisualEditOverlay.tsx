@@ -160,7 +160,7 @@ import {
   readInlineListItems,
   resolveBlockContentRoot,
   routeForPathname,
-  wrapSelectionWithTag,
+  wrapSelectionInBlock,
 } from './visual-edit-overlay-helpers';
 
 /**
@@ -5825,14 +5825,14 @@ export function VisualEditOverlay() {
               ) {
                 inlineRegion.apply(cmdId as InlineFormatCommand);
               } else if (cmdId === 'quote') {
-                wrapSelectionWithTag(
+                wrapSelectionInBlock(
                   'blockquote',
                   'border-l-4 border-accent-gold pl-3 italic my-2'
                 );
               } else if (cmdId === 'divider') {
-                wrapSelectionWithTag('hr', 'my-4 border-t border-border');
+                wrapSelectionInBlock('hr', 'my-4 border-t border-border');
               } else if (cmdId === 'callout') {
-                wrapSelectionWithTag(
+                wrapSelectionInBlock(
                   'aside',
                   'my-2 rounded-xl border border-primary/30 bg-primary/10 p-3 text-sm'
                 );

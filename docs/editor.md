@@ -130,14 +130,19 @@ constituent input from the editorial family.
 
 - **The rest of the block editor.** `Editor.Document` owns the live `Block[]`,
   its order and the sanitized-HTML boundary; `Editor.InlineRegion` owns the
-  inline half: which contentEditable is active, the range a toolbar or dialog
-  must restore, focus return and command application. `ContentEditor` composes
+  inline half: which contentEditable is active, the range a toolbar, link
+  popover or slash dialog must restore, focus return and command application.
+  It covers textual blocks and list items. `ContentEditor` composes
   both and keeps only the persisted `body` snapshot for autosave, undo and
   revisions. The in-page visual overlay uses the same `useInlineRegion`
   controller over its existing page element. A toolbar-owned shared rich link
   dialog remains in #210; a shared `LinkEntryDialog`/`useLinkEntryDialog`
   already exists for the composer and the overlay, but the editor family does
-  not own it yet.
+  not own it yet. List items attach the region contract but have no inline
+  toolbar yet, so list formatting remains a separate sub-work item.
+- **A shared `Editor.Toolbar`.** `Editor.Toolbar` still serves the plain/email
+  fields; the block and inline surfaces keep `InlineToolbar` and the overlay
+  pill. The shared toolbar and its rich link dialog remain in #210.
 - **Shortcodes, skin tones, custom emoji and uploads.** These need a product
   choice (Erin / #193), not another local table.
 - **Browser-level admin verification.** The seeded Playwright suites
@@ -163,9 +168,10 @@ credential is involved.
   without a spurious edit, and the transient-document boundary.
 - `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command
   application to the remembered range after the toolbar takes focus, refusal of
-  a foreign selection, range capture/restore, active-editable targeting, the
-  external in-page adapter and link delegation, and the shared
-  contentEditable contract.
+  a foreign selection (including after the region has remembered a range),
+  range capture/restore, active-editable targeting, the external in-page
+  adapter and its link-command boundary, and the shared contentEditable
+  contract.
 - `src/components/admin/civic/__tests__/CivicEventEditorModal.test.tsx` — the
   picker is portalled outside the clipping form and dialog, computes
   `pointer-events: auto` while the modal body is `none`, is focused on its search

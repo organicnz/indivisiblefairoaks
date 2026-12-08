@@ -1,14 +1,12 @@
 'use client';
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import type { EditorInlineRegionHandle } from '@/components/editor';
 import type { Block } from '@/lib/blocks';
 import {
   currentLinkHref,
-  focusRange,
   insertLinkAtSelection,
   linkInsertionRefusal,
-  placeCaretAtEnd,
-  selectionRangeInEditor,
   unlinkSelection,
 } from '@/lib/rich-text-dom';
 
@@ -20,6 +18,7 @@ export interface BlockLinkEditor {
 interface Options {
   blockRefs: RefObject<Map<string, HTMLElement>>;
   domHtml: RefObject<Map<string, string>>;
+  regions: RefObject<Map<string, EditorInlineRegionHandle>>;
   update: (id: string, patch: Partial<Block>, intent?: string | null) => void;
 }
 
@@ -28,14 +27,17 @@ interface Options {
  *
  * The block's DOM is not React's: a popover takes focus and collapses the live
  * selection, so the range has to be captured before it opens and re-applied
- * after it closes. Keeping that in one hook means the editor component is not
- * also the owner of a second, subtly different link state machine.
+ * after it closes. That selection lifecycle belongs to `Editor.InlineRegion`;
+ * this hook owns only the link popover's state, URL and refusal.
  */
-export function useBlockLinkEditor({ blockRefs, domHtml, update }: Options) {
+export function useBlockLinkEditor({ blockRefs, domHtml, regions, update }: Options) {
   const [linkEditor, setLinkEditor] = useState<BlockLinkEditor | null>(null);
-  const savedRange = useRef<Range | null>(null);
-  /** Set only by cancel, so apply/remove keep the caret the DOM layer chose. */
-  const pendingFocus = useRef<{ blockId: string; range: Range | null } | null>(null);
+  /**
+   * The one snapshot this popover needs. `restoreOnClose` is set only by
+   * cancel, so apply/remove keep the caret the DOM layer chose; the range
+   * itself is captured and restored by the block's `Editor.InlineRegion`.
+   */
+  const captured = useRef<{ blockId: string; range: Range; restoreOnClose: boolean } | null>(null);
   /**
    * A refusal is shown by the block's toolbar instead of being swallowed: the
    * link button exists on every block, so a no-op is indistinguishable from a
@@ -53,51 +55,51 @@ export function useBlockLinkEditor({ blockRefs, domHtml, update }: Options) {
   const clearLinkRefusal = useCallback(() => setRefusal(null), []);
 
   const closeLinkEditor = useCallback(() => {
-    if (linkEditor) {
-      const editor = blockRefs.current.get(linkEditor.blockId);
-      if (editor) {
-        pendingFocus.current = { blockId: linkEditor.blockId, range: savedRange.current };
-      }
+    if (linkEditor && captured.current && regions.current.get(linkEditor.blockId)) {
+      captured.current = { ...captured.current, blockId: linkEditor.blockId, restoreOnClose: true };
     }
     clearLinkRefusal();
     setLinkEditor(null);
-  }, [blockRefs, clearLinkRefusal, linkEditor]);
+  }, [clearLinkRefusal, linkEditor, regions]);
 
   const openLinkEditor = useCallback(
     (blockId: string) => {
       const editor = blockRefs.current.get(blockId);
-      if (!editor) return;
+      const region = regions.current.get(blockId);
+      if (!editor || !region) return;
       /*
-       * `selectionRangeInEditor` refuses a selection that lives in another
-       * block. The toolbar renders one of these buttons per block, so without
-       * the guard a click on block B while the caret is in block A would fall
-       * back to the end of B and silently append a link there.
+       * The region refuses a selection that lives in another block. The
+       * toolbar renders one of these buttons per block, so without the guard a
+       * click on block B while the caret is in block A would fall back to the
+       * end of B and silently append a link there.
        */
-      const range = selectionRangeInEditor(editor);
+      const range = region.captureRange();
       if (!range) {
         setRefusal({ blockId, message: 'Place the cursor in this block to add a link.' });
         return;
       }
       clearLinkRefusal();
-      savedRange.current = range.cloneRange();
+      captured.current = { blockId, range, restoreOnClose: false };
       setLinkEditor({ blockId, href: currentLinkHref(editor, range) });
     },
-    [blockRefs, clearLinkRefusal]
+    [blockRefs, clearLinkRefusal, regions]
   );
 
   const applyLink = useCallback(
     (blockId: string, href: string) => {
       const editor = blockRefs.current.get(blockId);
       if (!editor) return null;
-      const refusal = linkInsertionRefusal(editor, savedRange.current);
+      const range = captured.current?.range ?? null;
+      const refusal = linkInsertionRefusal(editor, range);
       if (refusal) return refusal;
-      if (!insertLinkAtSelection(editor, href, savedRange.current)) {
+      if (!insertLinkAtSelection(editor, href, range)) {
         return 'That selection cannot take a link.';
       }
       // The model is about to hold exactly what the DOM now holds, so keep the
       // bridge's last-written value in step rather than leaving it at the
       // pre-link HTML.
       commitEditor(blockId, editor);
+      captured.current = null;
       clearLinkRefusal();
       setLinkEditor(null);
       return null;
@@ -108,9 +110,10 @@ export function useBlockLinkEditor({ blockRefs, domHtml, update }: Options) {
   const removeLink = useCallback(
     (blockId: string) => {
       const editor = blockRefs.current.get(blockId);
-      if (editor && unlinkSelection(editor, savedRange.current)) {
+      if (editor && unlinkSelection(editor, captured.current?.range ?? null)) {
         commitEditor(blockId, editor);
       }
+      captured.current = null;
       clearLinkRefusal();
       setLinkEditor(null);
     },
@@ -124,17 +127,14 @@ export function useBlockLinkEditor({ blockRefs, domHtml, update }: Options) {
    */
   useEffect(() => {
     if (linkEditor) return;
-    const pending = pendingFocus.current;
-    if (!pending) return;
-    pendingFocus.current = null;
-    const editor = blockRefs.current.get(pending.blockId);
-    if (!editor) return;
-    if (pending.range && editor.contains(pending.range.commonAncestorContainer)) {
-      focusRange(editor, pending.range);
-    } else {
-      placeCaretAtEnd(editor);
-    }
-  }, [blockRefs, linkEditor]);
+    const pending = captured.current;
+    if (!pending?.restoreOnClose) return;
+    captured.current = null;
+    const region = regions.current.get(pending.blockId);
+    if (!region) return;
+    if (region.restoreRange(pending.range)) return;
+    region.focusEnd();
+  }, [linkEditor, regions]);
 
   return {
     linkEditor,
