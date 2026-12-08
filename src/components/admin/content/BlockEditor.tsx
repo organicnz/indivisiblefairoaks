@@ -524,18 +524,6 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
     scheduleUpdate(block, html);
   };
 
-  const applyInline = (command: string, value?: string) => {
-    // execCommand is deprecated but remains the only cross-browser way to apply
-    // inline marks across an arbitrary Range without shipping a full rich-text
-    // engine. The deprecated API is stable in every engine we target; the
-    // alternative is a dependency, which this project does not take.
-    //
-    // Links no longer travel through this path: `applyLink` uses the shared
-    // Range helpers, which can prefill, update and remove an anchor. The
-    // selection is stashed when the link editor opens, not here.
-    document.execCommand(command, false, value);
-  };
-
   const slashResults = slash ? searchBlocks(slash.query) : [];
 
   return (
@@ -689,7 +677,6 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
                   onInput={handleInput}
                   onKeyDown={onEditableKeyDown}
                   onUpdate={update}
-                  onApplyInline={applyInline}
                   onOpenLinkEditor={() => openLinkEditor(block.id)}
                   onCloseLinkEditor={closeLinkEditor}
                   onApplyLink={(href) => applyLink(block.id, href)}

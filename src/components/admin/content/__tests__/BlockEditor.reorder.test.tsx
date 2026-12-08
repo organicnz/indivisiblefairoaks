@@ -296,6 +296,44 @@ describe('BlockEditor link insertion', () => {
     expect(linkButtonIn(container)).toBeDefined();
   });
 
+  it('applies an inline mark through Editor.InlineRegion', () => {
+    const originalExecCommand = document.execCommand;
+    const execCommand = vi.fn(() => true);
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      writable: true,
+      value: execCommand,
+    });
+    try {
+      render();
+      const element = container.querySelector('[contenteditable="true"]') as HTMLElement;
+      element.tabIndex = 0;
+      act(() => element.focus());
+      selectTextIn(element, 'Read');
+      const bold = [...container.querySelectorAll('button')].find(
+        (button) => button.getAttribute('aria-label') === 'Bold'
+      ) as HTMLButtonElement;
+
+      act(() => {
+        bold.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      });
+
+      expect(execCommand).toHaveBeenCalledWith('bold', false);
+      expect(document.activeElement).toBe(element);
+      expect(window.getSelection()?.toString()).toBe('Read');
+    } finally {
+      if (originalExecCommand) {
+        Object.defineProperty(document, 'execCommand', {
+          configurable: true,
+          writable: true,
+          value: originalExecCommand,
+        });
+      } else {
+        Reflect.deleteProperty(document, 'execCommand');
+      }
+    }
+  });
+
   it('opens the link editor on click', () => {
     render();
     placeCaret();

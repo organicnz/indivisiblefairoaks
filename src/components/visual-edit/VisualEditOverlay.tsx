@@ -14,6 +14,8 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { CRMMediaLibraryModal } from '@/components/admin/crm/composer/CRMMediaLibraryModal';
+import { useInlineRegion } from '@/components/editor/EditorInlineRegion';
+import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import { useThemeMode } from '@/components/layout/theme-store';
 import { useEditContext } from '@/components/layout/useEditContext';
 import {
@@ -116,7 +118,6 @@ import {
 import { ElementInspectorHud } from './ElementInspectorHud';
 import { clampFixedPanelPosition, type FixedPanelPosition } from './fixed-panel-position';
 import { focusEditorFallback } from './focusable';
-import { applyInlineFormatCommand, type InlineFormatCommand } from './InlineFormatToolbar';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
 import {
   type LinkEntryConfirmResult,
@@ -824,6 +825,13 @@ export function VisualEditOverlay() {
   const [inlineSession, setInlineSession] = useState<InlineEditSession | null>(null);
   const inlineSessionRef = useRef<InlineEditSession | null>(null);
   inlineSessionRef.current = inlineSession;
+  /**
+   * The in-page editable is not React's: the overlay enters and leaves an
+   * existing element, and every toolbar or dialog takes focus away from it.
+   * `Editor.InlineRegion` is the one owner of that selection lifecycle here;
+   * the link dialog below still owns its own URL/confirm state.
+   */
+  const inlineRegion = useInlineRegion({ element: inlineSession?.element ?? null });
   const [inlineCounts, setInlineCounts] = useState<{ chars: number; words: number }>({
     chars: 0,
     words: 0,
@@ -1004,45 +1012,10 @@ export function VisualEditOverlay() {
   const [isSavingAlt, setIsSavingAlt] = useState(false);
 
   /** Clone the current selection only when it belongs to the inline editor. */
-  const captureInlineRange = useCallback(() => {
-    const selection = window.getSelection();
-    const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
-    const editor = inlineSessionRef.current?.element;
-    if (
-      !range ||
-      !editor ||
-      !editor.isConnected ||
-      !editor.contains(range.startContainer) ||
-      !editor.contains(range.endContainer)
-    ) {
-      return null;
-    }
-    return range.cloneRange();
-  }, []);
+  const captureInlineRange = inlineRegion.captureRange;
 
   /** Restore a captured range and return focus to the editor that owns it. */
-  const restoreInlineRange = useCallback((range: Range | null): boolean => {
-    if (!range) return false;
-    const editor = inlineSessionRef.current?.element;
-    if (
-      !editor ||
-      !editor.isConnected ||
-      !editor.contains(range.startContainer) ||
-      !editor.contains(range.endContainer)
-    ) {
-      return false;
-    }
-    const selection = window.getSelection();
-    if (!selection) return false;
-    editor.focus({ preventScroll: true });
-    try {
-      selection.removeAllRanges();
-      selection.addRange(range);
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
+  const restoreInlineRange = inlineRegion.restoreRange;
 
   /** Put the editable selection back exactly where the link dialog found it. */
   const restoreCapturedLinkRange = useCallback(
@@ -4565,7 +4538,7 @@ export function VisualEditOverlay() {
           if (command === 'link') {
             openLinkModal({ url: '' });
           } else {
-            applyInlineFormatCommand(command);
+            inlineRegion.apply(command);
           }
         }
       } else if (imageSession) {
@@ -4631,6 +4604,7 @@ export function VisualEditOverlay() {
   }, [
     inlineSession,
     imageSession,
+    inlineRegion,
     cancelInlineEdit,
     commitInlineEdit,
     openLinkModal,
@@ -5849,7 +5823,7 @@ export function VisualEditOverlay() {
                 cmdId === 'code' ||
                 cmdId === 'clear'
               ) {
-                applyInlineFormatCommand(cmdId as InlineFormatCommand);
+                inlineRegion.apply(cmdId as InlineFormatCommand);
               } else if (cmdId === 'quote') {
                 wrapSelectionWithTag(
                   'blockquote',
@@ -5942,6 +5916,7 @@ export function VisualEditOverlay() {
         modifiedDataPoints={modifiedDataPoints}
         inlineSession={inlineSession}
         inlineCounts={inlineCounts}
+        onApplyInlineCommand={(command) => inlineRegion.apply(command)}
         onCommitInlineEdit={(session) => void commitInlineEdit(session)}
         onCancelInlineEdit={(session) => cancelInlineEdit(session)}
         onSetLinkModal={openLinkModal}

@@ -1,6 +1,7 @@
 'use client';
 
 import { Link2 } from 'lucide-react';
+import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import { INLINE_FORMATS } from './block-definitions';
 import { LinkPopover } from './LinkPopover';
 
@@ -14,7 +15,7 @@ export function InlineToolbar({
   linkEditorHref,
   linkNotice,
 }: {
-  onApply: (command: string, value?: string) => void;
+  onApply: (command: InlineFormatCommand) => void;
   onOpenLinkEditor: () => void;
   onCloseLinkEditor: () => void;
   onApplyLink: (href: string) => string | null;

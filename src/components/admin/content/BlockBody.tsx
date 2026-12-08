@@ -3,6 +3,7 @@
 import { Lock, Plus, Trash2 } from 'lucide-react';
 import type { FormEvent, HTMLAttributes, KeyboardEvent } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
+import { Editor, type EditorInlineRegionApi } from '@/components/editor';
 import {
   type Block,
   CALLOUT_TONES,
@@ -31,7 +32,6 @@ interface BodyProps {
   onKeyDown: (event: KeyboardEvent<HTMLElement>, block: Block, index: number) => void;
   /** Third argument is the undo intent; see the `onChange` prop for its meaning. */
   onUpdate: (id: string, patch: Partial<Block>, intent?: string | null) => void;
-  onApplyInline: (command: string, value?: string) => void;
   onOpenLinkEditor: () => void;
   onCloseLinkEditor: () => void;
   onApplyLink: (href: string) => string | null;
@@ -56,7 +56,6 @@ export function BlockBody({
   onInput,
   onKeyDown,
   onUpdate,
-  onApplyInline,
   onOpenLinkEditor,
   onCloseLinkEditor,
   onApplyLink,
@@ -67,19 +66,6 @@ export function BlockBody({
   onDismissLinkNotice,
   onPickBlock,
 }: BodyProps) {
-  const editableProps = {
-    ref: registerRef(block.id),
-    contentEditable: true,
-    suppressContentEditableWarning: true,
-    spellCheck: true,
-    className: INLINE_CLASS,
-    onInput: (e: FormEvent<HTMLElement>) => onInput(e, block),
-    onKeyDown: (e: KeyboardEvent<HTMLElement>) => onKeyDown(e, block, index),
-    onFocus: onDismissLinkNotice,
-    role: 'textbox',
-    'aria-multiline': true,
-  };
-
   if (block.type === 'unsupported') {
     return (
       <div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
@@ -434,87 +420,101 @@ export function BlockBody({
   // Textual blocks: paragraph, heading, quote, callout. Each is spelled out
   // rather than built with createElement, so the heading level and the callout
   // tone stay statically checked instead of cast.
-  return (
-    <div className="rounded-xl">
-      <div className="flex flex-wrap items-center gap-2">
-        <BlockTypeMenu block={block} onPick={onPickBlock} />
-        {block.type === 'heading' && (
-          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            Level
-            <select
-              value={String(block.level)}
-              onChange={(e) =>
-                onUpdate(block.id, {
-                  level: Number(e.target.value) as HeadingLevel,
-                } as Partial<Block>)
-              }
-              className="rounded-lg border border-border bg-surface-card px-2 py-1 text-xs focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              {INSERTABLE_HEADING_LEVELS.map((level) => (
-                <option key={level} value={String(level)}>
-                  {HEADING_LEVEL_NAMES[level]}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {block.type === 'callout' && (
-          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            Tone
-            <select
-              value={block.tone}
-              onChange={(e) =>
-                onUpdate(block.id, { tone: e.target.value as CalloutTone } as Partial<Block>)
-              }
-              className="rounded-lg border border-border bg-surface-card px-2 py-1 text-xs focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              {CALLOUT_TONES.map((tone) => (
-                <option key={tone} value={tone}>
-                  {tone[0].toUpperCase() + tone.slice(1)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
-      <InlineToolbar
-        onApply={onApplyInline}
-        onOpenLinkEditor={onOpenLinkEditor}
-        onCloseLinkEditor={onCloseLinkEditor}
-        onApplyLink={onApplyLink}
-        onRemoveLink={onRemoveLink}
-        linkEditorOpen={linkEditorOpen}
-        linkEditorHref={linkEditorHref}
-        linkNotice={linkNotice}
-      />
-      {/*
+  const renderTextualRegion = (region: EditorInlineRegionApi) => {
+    const editableProps = {
+      ...region.getEditableProps(),
+      ref: registerRef(block.id),
+      spellCheck: true,
+      className: INLINE_CLASS,
+      onInput: (e: FormEvent<HTMLElement>) => onInput(e, block),
+      onKeyDown: (e: KeyboardEvent<HTMLElement>) => onKeyDown(e, block, index),
+      onFocus: onDismissLinkNotice,
+    };
+
+    return (
+      <div {...region.getRegionProps()} className="rounded-xl">
+        <div className="flex flex-wrap items-center gap-2">
+          <BlockTypeMenu block={block} onPick={onPickBlock} />
+          {block.type === 'heading' && (
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              Level
+              <select
+                value={String(block.level)}
+                onChange={(e) =>
+                  onUpdate(block.id, {
+                    level: Number(e.target.value) as HeadingLevel,
+                  } as Partial<Block>)
+                }
+                className="rounded-lg border border-border bg-surface-card px-2 py-1 text-xs focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                {INSERTABLE_HEADING_LEVELS.map((level) => (
+                  <option key={level} value={String(level)}>
+                    {HEADING_LEVEL_NAMES[level]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {block.type === 'callout' && (
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              Tone
+              <select
+                value={block.tone}
+                onChange={(e) =>
+                  onUpdate(block.id, { tone: e.target.value as CalloutTone } as Partial<Block>)
+                }
+                className="rounded-lg border border-border bg-surface-card px-2 py-1 text-xs focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                {CALLOUT_TONES.map((tone) => (
+                  <option key={tone} value={tone}>
+                    {tone[0].toUpperCase() + tone.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        <InlineToolbar
+          onApply={region.apply}
+          onOpenLinkEditor={onOpenLinkEditor}
+          onCloseLinkEditor={onCloseLinkEditor}
+          onApplyLink={onApplyLink}
+          onRemoveLink={onRemoveLink}
+          linkEditorOpen={linkEditorOpen}
+          linkEditorHref={linkEditorHref}
+          linkNotice={linkNotice}
+        />
+        {/*
         The block classes live on a wrapper so the editable element itself can
         carry only the editor's own focus/padding styling. One `.cw` class
         carries the article rhythm (`> * + *` margins), so a wrapper that also
         holds the contenteditable child would double the spacing.
       */}
-      {block.type === 'paragraph' && (
-        <div className="cw-editor-canvas">
-          <p {...editableProps} />
-        </div>
-      )}
-      {block.type === 'heading' && (
-        <div className="cw-editor-canvas">
-          <HeadingTag level={block.level} {...editableProps} />
-        </div>
-      )}
-      {block.type === 'quote' && (
-        <blockquote className="cw-quote cw-editor-canvas">
-          <p {...editableProps} />
-        </blockquote>
-      )}
-      {block.type === 'callout' && (
-        <div className={`cw-callout cw-callout--${block.tone} cw-editor-canvas`}>
-          <p {...editableProps} />
-        </div>
-      )}
-    </div>
-  );
+        {block.type === 'paragraph' && (
+          <div className="cw-editor-canvas">
+            <p {...editableProps} />
+          </div>
+        )}
+        {block.type === 'heading' && (
+          <div className="cw-editor-canvas">
+            <HeadingTag level={block.level} {...editableProps} />
+          </div>
+        )}
+        {block.type === 'quote' && (
+          <blockquote className="cw-quote cw-editor-canvas">
+            <p {...editableProps} />
+          </blockquote>
+        )}
+        {block.type === 'callout' && (
+          <div className={`cw-callout cw-callout--${block.tone} cw-editor-canvas`}>
+            <p {...editableProps} />
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return <Editor.InlineRegion>{renderTextualRegion}</Editor.InlineRegion>;
 }
 
 /** `h2`/`h3`/`h4` chosen from the level, so the markup matches the model. */

@@ -17,6 +17,7 @@ HTML; that separation is deliberate.
 |---|---|---|
 | Model + parser | `src/lib/blocks/` | `Block[]` ↔ HTML. The only source of truth. |
 | Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
+| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return and inline command application for block text and the in-page overlay. |
 | Editor shell | `src/components/admin/content/ContentEditor.tsx` | Persisted `body` snapshot, autosave, save state, revisions, settings. |
 | Block UI | `.../BlockEditor.tsx` | One row per block: toolbar, slash menu, drag handle. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
@@ -32,6 +33,15 @@ dirty-state, undo snapshots and revisions all need a stable persisted value.
 Undo, redo, draft recovery and revision restore call the document's
 `replaceHtml`; it returns the canonical HTML the shell stores, so the save path
 and the preview cannot drift from the blocks on screen.
+
+`Editor.InlineRegion` owns the DOM half of inline editing. Each textual block
+attaches its `getRegionProps()` to the existing wrapper and
+`getEditableProps()` to the existing contentEditable, so the rendered markup
+and classes do not change. The region remembers the active editable and range,
+restores them when the toolbar takes focus, and applies the shared command
+vocabulary. The in-page visual overlay uses the same `useInlineRegion`
+controller over its existing page element; the link dialog remains a separate
+surface and still owns its URL and confirm state.
 
 ## Invariants
 
@@ -802,6 +812,7 @@ handle used to be a decorative `<span>`.
 ## Testing
 
 - `src/components/editor/__tests__/EditorDocument.test.tsx` — initial composition, order + serialization with undo intent, external replacement and the transient-document boundary
+- `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command application after toolbar focus, foreign-selection refusal, range capture/restore, active-editable targeting, the in-page adapter and link delegation
 - `__tests__/BlockEditor.test.tsx` — one editable per block, the type menu, conversion keeps the words, `unsupported` stays read-only and serializable
 - `__tests__/BlockEditor.debounce.test.tsx` — **needs two blocks inside one window to fail**; keeps both edits, Enter's new paragraph survives, conversion carries just-typed words, one intent per burst, and the key is order-independent
 - `__tests__/ContentImageInput.probe.test.tsx` — a typed URL is measured and re-emitted atomically; no probe for our own uploads, a half-typed URL, or a repeat; a failed probe changes nothing

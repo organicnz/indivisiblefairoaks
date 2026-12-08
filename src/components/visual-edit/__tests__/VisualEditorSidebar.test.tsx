@@ -2,11 +2,14 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  ImageEditSession,
+  InlineEditSession,
+} from '@/components/visual-edit/VisualEditOverlay';
 import {
   VisualEditorSidebar,
   type VisualEditorSidebarProps,
 } from '@/components/visual-edit/VisualEditorSidebar';
-import type { ImageEditSession, InlineEditSession } from '@/components/visual-edit/VisualEditOverlay';
 import type { Block } from '@/lib/blocks';
 import { EMPTY_HISTORY } from '@/lib/editor-history';
 import type { VisualContentRow } from '@/types/unified';
@@ -146,6 +149,7 @@ describe('VisualEditorSidebar', () => {
       modifiedDataPoints: [],
       inlineSession: null,
       inlineCounts: { chars: 25, words: 4 },
+      onApplyInlineCommand: vi.fn(),
       onCommitInlineEdit: vi.fn(),
       onCancelInlineEdit: vi.fn(),
       onSetLinkModal: vi.fn(),
@@ -337,13 +341,9 @@ describe('VisualEditorSidebar', () => {
     const tablist = container.querySelector<HTMLElement>(
       '[role="tablist"][aria-label="Editor views"]'
     );
-    const composerTab = container.querySelector<HTMLButtonElement>(
-      '#sidebar-tab-button-composer'
-    );
+    const composerTab = container.querySelector<HTMLButtonElement>('#sidebar-tab-button-composer');
     const blocksTab = container.querySelector<HTMLButtonElement>('#sidebar-tab-button-blocks');
-    const libraryTab = container.querySelector<HTMLButtonElement>(
-      '#sidebar-tab-button-library'
-    );
+    const libraryTab = container.querySelector<HTMLButtonElement>('#sidebar-tab-button-library');
 
     expect(tablist?.getAttribute('aria-orientation')).toBe('horizontal');
 
@@ -471,9 +471,7 @@ describe('VisualEditorSidebar', () => {
     expect(savingDot?.className).toContain('animate-pulse');
 
     await act(async () => {
-      root.render(
-        <VisualEditorSidebar {...props} dirty={false} savingBackend={false} />
-      );
+      root.render(<VisualEditorSidebar {...props} dirty={false} savingBackend={false} />);
     });
 
     const savedBadge = Array.from(container.querySelectorAll('span')).find(
@@ -540,9 +538,7 @@ describe('VisualEditorSidebar', () => {
     expect(findButton('Revisions')?.disabled).toBe(true);
 
     await act(async () => {
-      root.render(
-        <VisualEditorSidebar {...props} documentLoadState="ready" />
-      );
+      root.render(<VisualEditorSidebar {...props} documentLoadState="ready" />);
     });
     expect(findButton('Settings')?.disabled).toBe(false);
     expect(findButton('Revisions')?.disabled).toBe(false);
@@ -552,8 +548,7 @@ describe('VisualEditorSidebar', () => {
     const props = createProps({
       documentLoadState: 'ready',
       contentRow: null,
-      unsaveableReason:
-        'This page’s text is written in code, so page-level edits cannot be saved.',
+      unsaveableReason: 'This page’s text is written in code, so page-level edits cannot be saved.',
     });
     await act(async () => {
       root.render(<VisualEditorSidebar {...props} />);
@@ -584,9 +579,7 @@ describe('VisualEditorSidebar', () => {
     const aside = container.querySelector<HTMLElement>('aside[aria-label="Visual Editor Toolbar"]');
     expect(aside?.getAttribute('data-document-state')).toBe('degraded');
 
-    const banner = container.querySelector<HTMLElement>(
-      '[data-testid="composer-document-error"]'
-    );
+    const banner = container.querySelector<HTMLElement>('[data-testid="composer-document-error"]');
     expect(banner).not.toBeNull();
     expect(banner?.textContent).toContain('Document not loaded');
     expect(banner?.textContent).toContain('Editing and saving are locked');

@@ -4,7 +4,7 @@ import { Check, Copy, Database, LayoutTemplate, PenLine, SlidersHorizontal, X } 
 import { toast } from 'sonner';
 import { CivicGhostwriter } from './CivicGhostwriter';
 import type { InlineFormatCommand } from './InlineFormatToolbar';
-import { applyInlineFormatCommand, InlineFormatToolbar } from './InlineFormatToolbar';
+import { InlineFormatToolbar } from './InlineFormatToolbar';
 import type { InlineEditSession } from './VisualEditOverlay';
 import type { VisualEditorSidebarProps } from './VisualEditorSidebar';
 
@@ -182,7 +182,7 @@ export function InlineContextZone(
               });
             }
           } else {
-            applyInlineFormatCommand(command);
+            props.onApplyInlineCommand(command);
           }
         }}
       />

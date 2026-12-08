@@ -6,15 +6,17 @@
 
 Issue [#210](https://github.com/indivisiblefairoaks/indivisiblefairoaks/issues/210)
 asked for one componentized editorial family instead of a textarea copied onto
-every surface. This is the first shipping slice: the plain/email family and one
-emoji picker, with the server schemas measuring the same thing as the UI.
+every surface. This documents the plain/email family and emoji picker, plus the
+block document and inline-region boundaries now shared with the block surface;
+the server schemas measure the same thing as the UI.
 
 ## Shape
 
 | Piece | File | Job |
 |---|---|---|
-| Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Document`, `Content`, `Toolbar`, `Field`, `Consumer`, `EmojiPicker` |
+| Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Document`, `InlineRegion`, `Content`, `Toolbar`, `Field`, `Consumer`, `EmojiPicker` |
 | Document | `src/components/editor/EditorDocument.tsx` | Block-list ownership, order, parse/serialize and `replaceHtml` for external replacement |
+| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Active contentEditable, remembered range, focus and inline command application; no `value`/`onChange` |
 | Root/context | `src/components/editor/EditorRoot.tsx` | Grapheme limit, refusal, caret/selection preservation, insertion, replacement |
 | Single line | `src/components/editor/EditorField.tsx` | The same contract for an `<input>` (email subjects) |
 | Status | `src/components/editor/EditorStatus.tsx` | The one count markup (Toolbar, Field, summary header) and limit notice (EditorContent, Field) |
@@ -126,13 +128,16 @@ constituent input from the editorial family.
 
 ## Deliberately not in this slice
 
-- **The rest of the block editor.** `Editor.Document` now owns the live
-  `Block[]`, its order and the sanitized-HTML boundary; `ContentEditor` composes
-  through it and keeps only the persisted `body` snapshot for autosave, undo and
-  revisions. `Editor.InlineRegion` (the in-page visual overlay adapter) and a
-  toolbar-owned shared rich link dialog remain in #210. A shared
-  `LinkEntryDialog`/`useLinkEntryDialog` already exists for the composer and the
-  overlay, but the editor family does not own it yet.
+- **The rest of the block editor.** `Editor.Document` owns the live `Block[]`,
+  its order and the sanitized-HTML boundary; `Editor.InlineRegion` owns the
+  inline half: which contentEditable is active, the range a toolbar or dialog
+  must restore, focus return and command application. `ContentEditor` composes
+  both and keeps only the persisted `body` snapshot for autosave, undo and
+  revisions. The in-page visual overlay uses the same `useInlineRegion`
+  controller over its existing page element. A toolbar-owned shared rich link
+  dialog remains in #210; a shared `LinkEntryDialog`/`useLinkEntryDialog`
+  already exists for the composer and the overlay, but the editor family does
+  not own it yet.
 - **Shortcodes, skin tones, custom emoji and uploads.** These need a product
   choice (Erin / #193), not another local table.
 - **Browser-level admin verification.** The seeded Playwright suites
@@ -156,6 +161,11 @@ credential is involved.
 - `src/components/editor/__tests__/EditorDocument.test.tsx` — initial block
   composition, ordering and serialization with undo intent, external `replaceHtml`
   without a spurious edit, and the transient-document boundary.
+- `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command
+  application to the remembered range after the toolbar takes focus, refusal of
+  a foreign selection, range capture/restore, active-editable targeting, the
+  external in-page adapter and link delegation, and the shared
+  contentEditable contract.
 - `src/components/admin/civic/__tests__/CivicEventEditorModal.test.tsx` — the
   picker is portalled outside the clipping form and dialog, computes
   `pointer-events: auto` while the modal body is `none`, is focused on its search
