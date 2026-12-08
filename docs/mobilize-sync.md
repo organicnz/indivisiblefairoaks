@@ -43,6 +43,12 @@ links.
 The sync therefore reads only `/v1` JSON, stores a short plain-text summary, and
 links every card back to `browser_url`.
 
+**The frame refusal is enforced by the response, not only by the terms.** On
+2026-12-08, `GET https://www.mobilize.us/indivisible/event/967302/` returned
+`X-Frame-Options: SAMEORIGIN` and
+`Content-Security-Policy: frame-ancestors 'self'`; a browser would show an empty
+frame for either reason. RSVP stays a link out.
+
 ---
 
 ## The scope, and where it lives
