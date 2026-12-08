@@ -112,6 +112,12 @@ function buttonByText(text: string) {
   );
 }
 
+function alertText() {
+  return [...document.querySelectorAll('[role="alert"]')]
+    .map((node) => node.textContent ?? '')
+    .join(' ');
+}
+
 async function setCode(value: string) {
   const input = document.querySelector<HTMLInputElement>('#mfa-code');
   if (!input) throw new Error('the enrollment code input is not rendered');
@@ -435,6 +441,9 @@ describe('MfaSettings mutation safety', () => {
       button.textContent?.includes('Close')
     );
     click(close);
+    // The first dialog is gone before the second starts, so the assertion below
+    // is about the new dialog rather than a leftover.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     click(buttonByText('Enable 2FA'));
     await act(async () => {
       await sleep(30);
@@ -489,13 +498,377 @@ describe('MfaSettings mutation safety', () => {
       await sleep(20);
     });
 
+    // The warning says "Remove it below", so the verified row has to be there.
+    factors = [
+      { id: 'factor-new', status: 'verified', factor_type: 'totp', friendly_name: 'Authenticator' },
+    ];
     await act(async () => {
       resolveVerify({ data: {}, error: null });
       await sleep(40);
     });
 
     expect(unenroll).toHaveBeenCalledTimes(2);
-    expect(document.body.textContent).toContain('could not be removed automatically');
+    expect(alertText()).toContain('could not be removed automatically');
+    expect(document.querySelector('button[aria-label="Remove Authenticator"]')).not.toBeNull();
+  });
+
+  /**
+   * Closing the dialog after `enroll()` has returned takes the other cleanup
+   * path: `closeDialog` has a factor id and fires the removal without awaiting
+   * it. If that removal fails, the same lie is possible — a clean close while
+   * the unverified setup remains — so it must report through the panel too.
+   */
+  it('reports a failed cleanup when the open dialog is cancelled', async () => {
+    enroll.mockResolvedValue({ data: { id: 'factor-new', totp: {} }, error: null });
+    unenroll.mockResolvedValue({ data: null, error: { message: 'network' } });
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+
+    const dialog = document.querySelector('[role="dialog"]');
+    const close = [...(dialog?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent?.includes('Close')
+    );
+    click(close);
+    await act(async () => {
+      await sleep(40);
+    });
+
+    expect(unenroll).toHaveBeenCalledWith({ factorId: 'factor-new' });
+    expect(alertText()).toContain('Cancel could not remove the unfinished');
+  });
+
+  /**
+   * The warning tells the user to try again, so an immediate retry has to
+   * actually clear the setup the failed removal left behind. Enable reads the
+   * factor list fresh for this reason: the cleanup's query refetch may not have
+   * landed yet.
+   */
+  it('clears the stale setup on an immediate retry after a failed close cleanup', async () => {
+    enroll.mockResolvedValue({ data: { id: 'factor-b', totp: {} }, error: null });
+    unenroll
+      .mockResolvedValueOnce({ data: null, error: { message: 'network' } })
+      .mockResolvedValue({ data: null, error: null });
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+
+    // What the server holds once the failed removal has been reconciled.
+    factors = [
+      {
+        id: 'factor-new',
+        status: 'unverified',
+        factor_type: 'totp',
+        friendly_name: 'Authenticator',
+      },
+    ];
+
+    const dialog = document.querySelector('[role="dialog"]');
+    const close = [...(dialog?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent?.includes('Close')
+    );
+    click(close);
+    // No sleep: this is the immediate retry the warning invites.
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(50);
+    });
+
+    // First the failed close cleanup, then the stale-setup clear before the
+    // retry's enroll: one enroll for the original attempt, one for the retry.
+    expect(unenroll).toHaveBeenNthCalledWith(2, { factorId: 'factor-new' });
+    expect(enroll).toHaveBeenCalledTimes(2);
+  });
+
+  /**
+   * The warning must not wait on the refetch that follows it. If the network is
+   * slow enough to fail the removal, it can be slow enough to hold the factor
+   * query open; the user needs the explanation immediately either way.
+   */
+  it('shows a failed close cleanup before the refetch settles', async () => {
+    enroll.mockResolvedValue({ data: { id: 'factor-new', totp: {} }, error: null });
+    unenroll.mockResolvedValue({ data: null, error: { message: 'network' } });
+    let listCalls = 0;
+    listFactors.mockImplementation(async () => {
+      listCalls += 1;
+      // 1: the panel query; 2: Enable's fresh check before enrolling. The
+      // post-close refetch is the one left hanging.
+      if (listCalls <= 2) return { data: { all: [] }, error: null };
+      return new Promise(() => {});
+    });
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+    const dialog = document.querySelector('[role="dialog"]');
+    const close = [...(dialog?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent?.includes('Close')
+    );
+    click(close);
+    await act(async () => {
+      await sleep(20);
+    });
+
+    expect(alertText()).toContain('Cancel could not remove the unfinished');
+  });
+
+  /**
+   * The immediate retry can overlap the close cleanup's own unenroll. If that
+   * request wins, the stale-clear answers "factor not found"; the retry must
+   * treat that as already cleaned up and open the dialog, not abort as though
+   * the clear had failed.
+   */
+  it('continues the retry when the stale factor is already gone', async () => {
+    enroll.mockResolvedValue({ data: { id: 'factor-b', totp: {} }, error: null });
+    let resolveClose: (value: unknown) => void = () => {};
+    unenroll
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveClose = resolve;
+        })
+      )
+      .mockResolvedValueOnce({
+        data: null,
+        error: { message: 'Factor not found', code: 'factor_not_found' },
+      })
+      .mockResolvedValue({ data: null, error: null });
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+
+    factors = [
+      {
+        id: 'factor-new',
+        status: 'unverified',
+        factor_type: 'totp',
+        friendly_name: 'Authenticator',
+      },
+    ];
+
+    const dialog = document.querySelector('[role="dialog"]');
+    const close = [...(dialog?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent?.includes('Close')
+    );
+    click(close);
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(50);
+    });
+
+    expect(unenroll).toHaveBeenNthCalledWith(2, { factorId: 'factor-new' });
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(alertText()).not.toContain('could not be cleared');
+
+    await act(async () => {
+      resolveClose({ data: null, error: null });
+      await sleep(20);
+    });
+  });
+
+  /**
+   * A success response without `all` is not a list. Falling back to the cached
+   * array would re-create the stale-list bug; the panel must say it could not
+   * check and not call `enroll()`.
+   */
+  it('stops when the fresh factor list has no data', async () => {
+    let listCalls = 0;
+    listFactors.mockImplementation(async () => {
+      listCalls += 1;
+      if (listCalls === 1) return { data: { all: [] }, error: null };
+      return { data: null, error: null };
+    });
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+
+    expect(alertText()).toContain('Could not check existing authenticators');
+    expect(enroll).not.toHaveBeenCalled();
+  });
+
+  /**
+   * A late cleanup failure from attempt A must not write its warning while
+   * attempt B's dialog is open; the message is about the old attempt.
+   */
+  it('does not surface a stale close-cleanup error in a newer attempt', async () => {
+    let enrollCount = 0;
+    enroll.mockImplementation(async () => {
+      enrollCount += 1;
+      return {
+        data: { id: enrollCount === 1 ? 'factor-a' : 'factor-b', totp: {} },
+        error: null,
+      };
+    });
+    let rejectClose: (value: unknown) => void = () => {};
+    unenroll
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          rejectClose = resolve;
+        })
+      )
+      .mockResolvedValue({ data: null, error: null });
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+    const dialog = document.querySelector('[role="dialog"]');
+    const close = [...(dialog?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent?.includes('Close')
+    );
+    click(close);
+
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await act(async () => {
+      rejectClose({ data: null, error: { message: 'network' } });
+      await sleep(50);
+    });
+
+    expect(alertText()).not.toContain('Cancel could not remove the unfinished');
+  });
+
+  /**
+   * The other cancelled-verify shape: adding a second authenticator while one
+   * is already verified. Closing the pending dialog must leave both the
+   * existing factor's Remove and the Add control usable — the panel is not
+   * wedged behind a request the volunteer has already cancelled.
+   */
+  it('leaves the existing factor removable after an add verification is cancelled', async () => {
+    factors = [PHONE];
+    enroll.mockResolvedValue({ data: { id: 'factor-b', totp: {} }, error: null });
+    challenge.mockResolvedValue({ data: { id: 'challenge-b' }, error: null });
+    let resolveVerify: (value: unknown) => void = () => {};
+    verify.mockReturnValue(
+      new Promise((resolve) => {
+        resolveVerify = resolve;
+      })
+    );
+
+    await renderPanel();
+    click(buttonByText('Add another authenticator'));
+    await act(async () => {
+      await sleep(30);
+    });
+    await setCode('123456');
+    click(buttonByText('Verify & Activate'));
+    await act(async () => {
+      await sleep(10);
+    });
+
+    const dialog = document.querySelector('[role="dialog"]');
+    const close = [...(dialog?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent?.includes('Close')
+    );
+    click(close);
+
+    expect(buttonByText('Add another authenticator')?.disabled).toBe(false);
+    expect(
+      document.querySelector<HTMLButtonElement>('button[aria-label="Remove Phone"]')?.disabled
+    ).toBe(false);
+
+    await act(async () => {
+      resolveVerify({ data: {}, error: null });
+      await sleep(30);
+    });
+  });
+
+  /**
+   * A newer attempt's verify lock must survive the older attempt settling. A
+   * single shared `verifying` flag was cleared by whichever `verify()` finished
+   * last, which re-enabled the newer dialog's button while its own request was
+   * still in flight and allowed a duplicate challenge.
+   */
+  it('keeps a newer verification locked when the older attempt settles', async () => {
+    let enrollCount = 0;
+    enroll.mockImplementation(async () => {
+      enrollCount += 1;
+      return {
+        data: { id: enrollCount === 1 ? 'factor-a' : 'factor-b', totp: {} },
+        error: null,
+      };
+    });
+    challenge.mockResolvedValue({ data: { id: 'challenge' }, error: null });
+    const verifyResolvers: ((value: unknown) => void)[] = [];
+    verify.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          verifyResolvers.push(resolve);
+        })
+    );
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+    await setCode('111111');
+    click(buttonByText('Verify & Activate'));
+    await act(async () => {
+      await sleep(10);
+    });
+
+    const dialog = document.querySelector('[role="dialog"]');
+    const close = [...(dialog?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent?.includes('Close')
+    );
+    click(close);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    // Start a second attempt and put it into verify while the first is pending.
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+    await setCode('222222');
+    click(buttonByText('Verify & Activate'));
+    await act(async () => {
+      await sleep(10);
+    });
+    expect(verifyResolvers).toHaveLength(2);
+    // While busy the label is "Verifying", so address the form's submit button.
+    const submit = () =>
+      document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]');
+    expect(submit()?.disabled).toBe(true);
+
+    await act(async () => {
+      verifyResolvers[0]({ data: {}, error: null });
+      await sleep(40);
+    });
+
+    // The second verify is still in flight; the first attempt's `finally` must
+    // not clear its lock.
+    expect(submit()?.disabled).toBe(true);
+
+    await act(async () => {
+      verifyResolvers[1]({ data: null, error: { message: 'That code is invalid.' } });
+      await sleep(20);
+    });
+
+    // The newer attempt owns its own completion: its button re-enables and its
+    // own error is the one shown, not the older attempt's.
+    expect(submit()?.disabled).toBe(false);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'That code is invalid.'
+    );
   });
 
   /**
