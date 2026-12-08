@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useState } from 'react';
+import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import type { Block } from '@/lib/blocks';
 import type { CopyRegionDefinition } from '@/lib/copy-regions';
 import type { History as EditorHistory } from '@/lib/editor-history';
@@ -112,6 +113,7 @@ export interface VisualEditorSidebarProps {
   // ── Inline edit session ─────────────────────────────────────────────────
   inlineSession: InlineEditSession | null;
   inlineCounts: { chars: number; words: number };
+  onApplyInlineCommand: (command: InlineFormatCommand) => void;
   onCommitInlineEdit: (session: InlineEditSession) => void;
   onCancelInlineEdit: (session: InlineEditSession) => void;
   onSetLinkModal: (state: LinkModalRequest) => void;

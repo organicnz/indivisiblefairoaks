@@ -1,0 +1,319 @@
+// @vitest-environment jsdom-same-realm
+import { act, createRef } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  EditorInlineRegion,
+  type EditorInlineRegionApi,
+  type EditorInlineRegionHandle,
+  useInlineRegion,
+} from '@/components/editor/EditorInlineRegion';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** Select the first text node containing `needle` inside `root`. */
+function selectText(root: HTMLElement, needle: string) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node) {
+    const index = node.textContent?.indexOf(needle) ?? -1;
+    if (index >= 0) {
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + needle.length);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      return range;
+    }
+    node = walker.nextNode();
+  }
+  throw new Error(`No text ${needle}`);
+}
+
+function installExecCommand() {
+  const original = document.execCommand;
+  const execCommand = vi.fn(() => true);
+  Object.defineProperty(document, 'execCommand', {
+    configurable: true,
+    writable: true,
+    value: execCommand,
+  });
+  return {
+    execCommand,
+    restore: () => {
+      if (original) {
+        Object.defineProperty(document, 'execCommand', {
+          configurable: true,
+          writable: true,
+          value: original,
+        });
+      } else {
+        Reflect.deleteProperty(document, 'execCommand');
+      }
+    },
+  };
+}
+
+describe('Editor.InlineRegion', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    document.body.innerHTML = '';
+    window.getSelection()?.removeAllRanges();
+    vi.restoreAllMocks();
+  });
+
+  const render = () => {
+    const handle = createRef<EditorInlineRegionHandle>();
+    act(() => {
+      root.render(
+        <EditorInlineRegion ref={handle}>
+          {(region) => (
+            <div {...region.getRegionProps()}>
+              <button type="button" tabIndex={0}>
+                toolbar
+              </button>
+              <p {...region.getEditableProps()} data-testid="editable">
+                Hello world
+              </p>
+            </div>
+          )}
+        </EditorInlineRegion>
+      );
+    });
+    const editable = container.querySelector('[data-testid="editable"]') as HTMLElement;
+    // jsdom only focuses an element that is explicitly focusable.
+    editable.tabIndex = 0;
+    const toolbar = container.querySelector('button') as HTMLButtonElement;
+    return { handle, editable, toolbar };
+  };
+
+  it('applies a command to the remembered selection after the toolbar takes focus', () => {
+    const { execCommand, restore } = installExecCommand();
+    try {
+      const { handle, editable, toolbar } = render();
+      act(() => editable.focus());
+      selectText(editable, 'Hello');
+      act(() => {
+        editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+
+      // The toolbar is a real focus target. The range is no longer the live
+      // selection, so the region must restore the one it remembered.
+      act(() => toolbar.focus());
+      expect(document.activeElement).toBe(toolbar);
+
+      act(() => {
+        expect(handle.current?.apply('bold')).toBe(true);
+      });
+
+      expect(execCommand).toHaveBeenCalledWith('bold', false);
+      expect(document.activeElement).toBe(editable);
+      expect(window.getSelection()?.toString()).toBe('Hello');
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses a selection that belongs to another editable', () => {
+    const { execCommand, restore } = installExecCommand();
+    try {
+      const { handle } = render();
+      const outside = document.createElement('p');
+      outside.tabIndex = 0;
+      outside.contentEditable = 'true';
+      outside.textContent = 'Outside';
+      document.body.appendChild(outside);
+
+      act(() => outside.focus());
+      selectText(outside, 'Outside');
+      act(() => {
+        expect(handle.current?.apply('italic')).toBe(false);
+      });
+
+      expect(execCommand).not.toHaveBeenCalled();
+      expect(window.getSelection()?.toString()).toBe('Outside');
+    } finally {
+      restore();
+    }
+  });
+
+  it('still refuses a foreign selection after remembering one of its own', () => {
+    const { execCommand, restore } = installExecCommand();
+    try {
+      const { handle, editable } = render();
+      act(() => editable.focus());
+      selectText(editable, 'Hello');
+      act(() => {
+        editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+
+      const outside = document.createElement('p');
+      outside.tabIndex = 0;
+      outside.contentEditable = 'true';
+      outside.textContent = 'Outside';
+      document.body.appendChild(outside);
+      act(() => outside.focus());
+      selectText(outside, 'Outside');
+
+      act(() => {
+        expect(handle.current?.apply('italic')).toBe(false);
+      });
+
+      expect(execCommand).not.toHaveBeenCalled();
+      expect(window.getSelection()?.toString()).toBe('Outside');
+    } finally {
+      restore();
+    }
+  });
+
+  it('captures and restores a range after focus moves away', () => {
+    const { handle, editable, toolbar } = render();
+    act(() => editable.focus());
+    selectText(editable, 'world');
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    const range = handle.current?.captureRange() ?? null;
+    expect(range?.toString()).toBe('world');
+
+    act(() => {
+      toolbar.focus();
+      window.getSelection()?.removeAllRanges();
+    });
+
+    act(() => {
+      expect(handle.current?.restoreRange(range)).toBe(true);
+    });
+    expect(document.activeElement).toBe(editable);
+    expect(window.getSelection()?.toString()).toBe('world');
+  });
+
+  it('focuses the active editable and places the caret at the end', () => {
+    const { handle, editable, toolbar } = render();
+    act(() => editable.focus());
+    selectText(editable, 'Hello');
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    act(() => toolbar.focus());
+
+    act(() => {
+      expect(handle.current?.focusEnd()).toBe(true);
+    });
+    expect(document.activeElement).toBe(editable);
+    const selection = window.getSelection();
+    expect(selection?.isCollapsed).toBe(true);
+    expect(editable.contains(selection?.anchorNode ?? null)).toBe(true);
+  });
+
+  it('targets the editable the author used, not the first one in the region', () => {
+    const { execCommand, restore } = installExecCommand();
+    try {
+      const handle = createRef<EditorInlineRegionHandle>();
+      act(() => {
+        root.render(
+          <EditorInlineRegion ref={handle}>
+            {(region) => (
+              <div {...region.getRegionProps()}>
+                <p {...region.getEditableProps()} data-testid="first">
+                  First
+                </p>
+                <p {...region.getEditableProps()} data-testid="second">
+                  Second
+                </p>
+              </div>
+            )}
+          </EditorInlineRegion>
+        );
+      });
+      const first = container.querySelector('[data-testid="first"]') as HTMLElement;
+      const second = container.querySelector('[data-testid="second"]') as HTMLElement;
+      first.tabIndex = 0;
+      second.tabIndex = 0;
+
+      act(() => first.focus());
+      selectText(first, 'First');
+      act(() => first.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
+      act(() => second.focus());
+      selectText(second, 'Second');
+      act(() => second.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
+
+      act(() => {
+        expect(handle.current?.apply('underline')).toBe(true);
+      });
+
+      expect(execCommand).toHaveBeenCalledWith('underline', false);
+      expect(document.activeElement).toBe(second);
+      expect(window.getSelection()?.toString()).toBe('Second');
+    } finally {
+      restore();
+    }
+  });
+
+  it('adapts an existing in-page editable and leaves link commands to the dialog', () => {
+    const { execCommand, restore } = installExecCommand();
+    try {
+      const pageElement = document.createElement('p');
+      pageElement.tabIndex = 0;
+      pageElement.contentEditable = 'true';
+      pageElement.textContent = 'In-page copy';
+      document.body.appendChild(pageElement);
+      act(() => pageElement.focus());
+      selectText(pageElement, 'In-page');
+
+      let api: EditorInlineRegionApi | null = null;
+      function ExternalRegionHarness() {
+        api = useInlineRegion({ element: pageElement });
+        return null;
+      }
+      act(() => {
+        root.render(<ExternalRegionHarness />);
+      });
+
+      act(() => {
+        expect(api?.apply('link')).toBe(false);
+      });
+      expect(execCommand).not.toHaveBeenCalled();
+
+      act(() => {
+        expect(api?.apply('bold')).toBe(true);
+      });
+      expect(execCommand).toHaveBeenCalledWith('bold', false);
+      expect(document.activeElement).toBe(pageElement);
+    } finally {
+      restore();
+    }
+  });
+
+  it('exposes the shared contentEditable contract', () => {
+    let props: ReturnType<EditorInlineRegionApi['getEditableProps']> | null = null;
+    act(() => {
+      root.render(
+        <EditorInlineRegion>
+          {(region) => {
+            props = region.getEditableProps();
+            return <p {...props} />;
+          }}
+        </EditorInlineRegion>
+      );
+    });
+    expect(props).toMatchObject({
+      contentEditable: true,
+      suppressContentEditableWarning: true,
+      role: 'textbox',
+      'aria-multiline': true,
+    });
+  });
+});

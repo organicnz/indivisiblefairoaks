@@ -60,6 +60,17 @@ describe('BlockEditor DOM/model bridge', () => {
     expect(container.querySelectorAll('[contenteditable="true"]')).toHaveLength(2);
   });
 
+  it('composes list items through the inline region contract', () => {
+    render(parseHtml('<ul><li>One</li><li>Two</li></ul>'), vi.fn());
+    const items = [...container.querySelectorAll<HTMLElement>('li[contenteditable="true"]')];
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(item.getAttribute('contenteditable')).toBe('true');
+      expect(item.getAttribute('role')).toBe('textbox');
+      expect(item.getAttribute('aria-multiline')).toBe('true');
+    }
+  });
+
   it('reads typed HTML back into the model', () => {
     const onChange = vi.fn();
     render(parseHtml('<p></p>'), onChange);

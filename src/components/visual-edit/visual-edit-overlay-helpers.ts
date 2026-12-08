@@ -108,7 +108,7 @@ export const INLINE_EDITABLE_BLOCK_TYPES: ReadonlySet<Block['type']> = new Set([
   'code',
 ]);
 
-export function wrapSelectionWithTag(tagName: string, className?: string) {
+export function wrapSelectionInBlock(tagName: string, className?: string) {
   if (typeof window === 'undefined') return;
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0) return;

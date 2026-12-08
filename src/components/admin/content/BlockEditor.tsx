@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
+import type { EditorInlineRegionHandle } from '@/components/editor';
 import {
   type Block,
   type CalloutTone,
@@ -111,6 +112,16 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
   // the caret, so the inner HTML is never bound through JSX.
 
   const blockRefs = useRef(new Map<string, HTMLElement>());
+  /** The inline region mounted for each block, used by the link popover. */
+  const regionRefs = useRef(new Map<string, EditorInlineRegionHandle>());
+
+  const registerRegion = useCallback(
+    (id: string) => (region: EditorInlineRegionHandle | null) => {
+      if (region) regionRefs.current.set(id, region);
+      else regionRefs.current.delete(id);
+    },
+    []
+  );
 
   /**
    * A keystroke reaches the DOM instantly and the model on a debounce, so between
@@ -278,7 +289,7 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
     applyLink,
     removeLink,
     clearLinkRefusal,
-  } = useBlockLinkEditor({ blockRefs, domHtml, update });
+  } = useBlockLinkEditor({ blockRefs, domHtml, regions: regionRefs, update });
 
   // ── Block construction ──────────────────────────────────────────────────
   const makeBlock = useCallback((kind: BlockKind, tone: CalloutTone = 'info'): Block => {
@@ -524,18 +535,6 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
     scheduleUpdate(block, html);
   };
 
-  const applyInline = (command: string, value?: string) => {
-    // execCommand is deprecated but remains the only cross-browser way to apply
-    // inline marks across an arbitrary Range without shipping a full rich-text
-    // engine. The deprecated API is stable in every engine we target; the
-    // alternative is a dependency, which this project does not take.
-    //
-    // Links no longer travel through this path: `applyLink` uses the shared
-    // Range helpers, which can prefill, update and remove an anchor. The
-    // selection is stashed when the link editor opens, not here.
-    document.execCommand(command, false, value);
-  };
-
   const slashResults = slash ? searchBlocks(slash.query) : [];
 
   return (
@@ -689,7 +688,7 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
                   onInput={handleInput}
                   onKeyDown={onEditableKeyDown}
                   onUpdate={update}
-                  onApplyInline={applyInline}
+                  registerRegion={registerRegion(block.id)}
                   onOpenLinkEditor={() => openLinkEditor(block.id)}
                   onCloseLinkEditor={closeLinkEditor}
                   onApplyLink={(href) => applyLink(block.id, href)}
