@@ -5,7 +5,7 @@ import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalDocumentHtml, Editor, type EditorDocumentHandle } from '@/components/editor';
-import { blockText, serializeBlocks } from '@/lib/blocks';
+import { type Block, blockText, serializeBlocks } from '@/lib/blocks';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -55,9 +55,16 @@ describe('Editor.Document', () => {
       root.render(
         <Editor.Document initialHtml="<p>One</p><h2>Two</h2>" onChange={onChange}>
           {({ blocks, update }) => (
-            <button type="button" onClick={() => update([...blocks].reverse(), 'move:document')}>
-              reverse
-            </button>
+            <>
+              <button type="button" onClick={() => update([...blocks].reverse(), 'move:document')}>
+                reverse
+              </button>
+              <ol>
+                {blocks.map((block) => (
+                  <li key={block.id}>{blockText(block)}</li>
+                ))}
+              </ol>
+            </>
           )}
         </Editor.Document>
       );
@@ -69,13 +76,20 @@ describe('Editor.Document', () => {
 
     expect(onChange).toHaveBeenCalledTimes(1);
     const change = onChange.mock.calls[0][0] as {
-      blocks: Parameters<typeof serializeBlocks>[0];
+      blocks: Block[];
       html: string;
       intent: string | null;
     };
     expect(change.blocks.map(blockText)).toEqual(['Two', 'One']);
     expect(change.html).toBe(serializeBlocks(change.blocks));
     expect(change.intent).toBe('move:document');
+
+    // Calling onChange with the right payload is not enough: the document must
+    // also commit the next list to its own state and re-render the surface.
+    expect(Array.from(container.querySelectorAll('li')).map((item) => item.textContent)).toEqual([
+      'Two',
+      'One',
+    ]);
   });
 
   it('replaces a document from outside the editing surface without emitting an edit', () => {

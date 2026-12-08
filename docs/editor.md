@@ -134,8 +134,9 @@ constituent input from the editorial family.
   overlay, but the editor family does not own it yet.
 - **Shortcodes, skin tones, custom emoji and uploads.** These need a product
   choice (Erin / #193), not another local table.
-- **Browser-level admin verification.** The focused component and schema tests
-  are the gate here; no admin credentials are available in this workspace.
+- **Browser-level admin verification.** The seeded Playwright suites
+  (`e2e/auth.setup.ts`, `e2e/admin-authenticated.spec.ts`) are the browser gate;
+  the focused component and schema tests here are not a substitute for them.
 
 ## Rollback
 

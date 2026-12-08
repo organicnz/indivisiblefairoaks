@@ -151,6 +151,15 @@ export function ContentEditor({ initial, siteHost }: Props) {
   const [metaDescription, setMetaDescription] = useState(initial.metadata?.meta_description ?? '');
   const [body, setBody] = useState(() => canonicalDocumentHtml(initial.body ?? ''));
   const documentRef = useRef<EditorDocumentHandle>(null);
+  /**
+   * A block-model change counter, separate from `body`.
+   *
+   * The autosave effect must restart when the author reorders or converts a
+   * block even in the rare case where the serialized HTML is byte-identical;
+   * the old `blocks` dependency did that implicitly. `body` alone cannot, so the
+   * document increments this on every committed change.
+   */
+  const [documentRevision, setDocumentRevision] = useState(0);
   /*
    * The row card's way into the composer. Null for a page that has never been
    * saved, where `/compose/0` would be a route to nothing; the card says to
@@ -261,6 +270,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
    */
   const replaceDocument = useCallback((html: string) => {
     setBody(documentRef.current?.replaceHtml(html) ?? canonicalDocumentHtml(html));
+    setDocumentRevision((revision) => revision + 1);
   }, []);
 
   const applySnapshot = useCallback(
@@ -442,6 +452,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
     ({ html, intent }: EditorDocumentChange) => {
       noteEdit(intent);
       setBody(html);
+      setDocumentRevision((revision) => revision + 1);
     },
     [noteEdit]
   );
@@ -571,7 +582,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
       }
       // A document that is still just the placeholder block has no content.
       // Writing it would create a live, empty page, so say so instead.
-      if (documentRef.current?.isTransient()) {
+      if (documentRef.current?.isTransient() ?? body === '<p></p>') {
         setError('Add some content before saving.');
         return;
       }
@@ -610,7 +621,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
       }
       router.refresh();
     },
-    [initial.id, persist, router, saving, snapshot, status, title]
+    [body, initial.id, persist, router, saving, snapshot, status, title]
   );
 
   // Cmd+S reaches the same guarded path as the button.
@@ -643,7 +654,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
    */
   useEffect(() => {
     // Nothing worth saving yet. A title with no body is not a page.
-    if (!title.trim() || documentRef.current?.isTransient()) return;
+    if (!title.trim() || (documentRef.current?.isTransient() ?? body === '<p></p>')) return;
     // Only an existing page is autosaved. Creating a row from a half-typed title
     // and then navigating away would leave an empty page behind.
     if (!initial.id) return;
@@ -652,6 +663,10 @@ export function ContentEditor({ initial, siteHost }: Props) {
     // hammering the database and surface the reason instead.
     if (activeSaveFailure) return;
 
+    // The revision is this effect's trigger, not a value it computes with: a
+    // structural change can serialize to byte-identical HTML, which `body`
+    // cannot distinguish. Reading it here keeps that dependency intentional.
+    void documentRevision;
     const timer = setTimeout(() => {
       setSaveState('saving');
       void persist(status)
@@ -675,7 +690,17 @@ export function ContentEditor({ initial, siteHost }: Props) {
     }, 2500);
 
     return () => clearTimeout(timer);
-  }, [activeSaveFailure, dirty, initial.id, persist, snapshot, status, title]);
+  }, [
+    activeSaveFailure,
+    body,
+    dirty,
+    documentRevision,
+    initial.id,
+    persist,
+    snapshot,
+    status,
+    title,
+  ]);
 
   const handleDelete = useCallback(async () => {
     if (!initial.id) return;
