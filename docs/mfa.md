@@ -245,9 +245,17 @@ so explicitly, because the failure it prevents is silent and total.
   to Confirm, and a screen reader announces only that button's own label unless
   the message is attached with `aria-describedby`. The consequence sentence is
   now the confirm and cancel controls' description.
+- **Both removal outcomes have a focus destination.** Success focuses the
+  `role="status"` region that says the authenticator was removed; failure
+  returns focus to Remove once `busy` clears. Before this, the row unmounted
+  under the focus and a keyboard user landed on `body`.
 - **A refused removal reconciles the list.** If the factor was removed in
   another tab, GoTrue answers "factor not found"; the panel now refetches in
   every outcome, so a dead row cannot remain and fail every retry.
+- **Only a stale TOTP setup is cleared.** `listFactors().all` also holds phone
+  and webauthn factors; starting a TOTP enrollment clears an unverified factor
+  only when that factor is TOTP, so an in-progress phone enrollment made
+  elsewhere is left alone.
 
 ---
 

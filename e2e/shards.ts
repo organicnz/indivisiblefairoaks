@@ -16,7 +16,7 @@
  * CRM write test and the lifecycle test — plus setup); the next CI artifact
  * should replace the local allowance with its own measurement.
  *
- * The unit suite on the same tree passed 443 files / 6,126 tests in 126.56 s
+ * The unit suite on the same tree passed 443 files / 6,128 tests in 127.56 s
  * with `bun --bun vitest run --coverage` (98.4 statements / 92.05 branches /
  * 99.86 functions / 99.79 lines).
  *

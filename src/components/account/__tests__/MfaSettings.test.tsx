@@ -196,6 +196,12 @@ describe('MfaSettings mutation safety', () => {
       await sleep(40);
     });
     expect(document.body.textContent).toContain('Authenticator removed.');
+    // The row is gone; focus must land on the status that explains why, not on
+    // `body` where a keyboard user loses their place. `body.textContent`
+    // contains the whole panel, so asserting text alone would pass on `body`.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.getAttribute('role')).toBe('status');
+    expect(document.activeElement?.textContent).toContain('Authenticator removed.');
   });
 
   /**
@@ -232,6 +238,51 @@ describe('MfaSettings mutation safety', () => {
       resolveReplace({ codes: ['AAAA-BBBB-CCCC-DDDD'] });
       await sleep(20);
     });
+  });
+
+  /**
+   * `verifyEnrollment` is reachable from two clicks in the same task, where the
+   * `verifying` prop has not rendered yet. Two challenges for one code: GoTrue
+   * consumes the first, and the second failure is what the volunteer sees.
+   */
+  it('issues one challenge when Verify is clicked twice in one task', async () => {
+    enroll.mockResolvedValue({ data: { id: 'factor-new', totp: {} }, error: null });
+    challenge.mockReturnValue(new Promise(() => {}));
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+    await setCode('123456');
+
+    const verifyButton = buttonByText('Verify & Activate');
+    if (!verifyButton) throw new Error('the verify control is not rendered');
+    await act(async () => {
+      verifyButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      verifyButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      await sleep(20);
+    });
+
+    expect(challenge).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * Starting a TOTP enrollment used to clear *any* unverified factor. A phone
+   * factor left mid-enrollment elsewhere is not this flow's stale setup, and
+   * deleting it is a surprise with no undo.
+   */
+  it('does not remove an unverified factor of another type', async () => {
+    factors = [{ id: 'phone-1', status: 'unverified', factor_type: 'phone', friendly_name: 'SMS' }];
+    enroll.mockResolvedValue({ data: { id: 'factor-new', totp: {} }, error: null });
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+
+    expect(unenroll).not.toHaveBeenCalledWith({ factorId: 'phone-1' });
   });
 
   /**

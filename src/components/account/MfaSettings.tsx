@@ -100,6 +100,8 @@ function MfaSettingsContent({
   // dialog closes, and the factor must not be left verified when the volunteer
   // believes they cancelled.
   const enrollmentCancelledRef = useRef(false);
+  const verifyingRef = useRef(false);
+  const removalSuccessRef = useRef<HTMLDivElement>(null);
 
   const supabase = createClient();
   const queryClient = useQueryClient();
@@ -153,7 +155,13 @@ function MfaSettingsContent({
       // in-progress enrollment per user, so a second `enroll()` without this
       // fails with "A factor with this type already exists" — and the panel used
       // to report that as a generic enrollment error.
-      const existingUnverified = (factors || []).find((f) => f.status === 'unverified');
+      // Only a TOTP enrollment is this panel's to clear. `all` also holds phone
+      // and webauthn factors, and an in-progress phone factor created elsewhere
+      // is not a stale setup for this flow — deleting it would be a surprise the
+      // user cannot undo.
+      const existingUnverified = (factors || []).find(
+        (f) => f.status === 'unverified' && f.factor_type === 'totp'
+      );
       if (existingUnverified) {
         const { error: clearError } = await supabase.auth.mfa.unenroll({
           factorId: existingUnverified.id,
@@ -253,6 +261,12 @@ function MfaSettingsContent({
   }
 
   async function verifyEnrollment() {
+    // The dialog's guard reads the `verifying` prop, which is one render
+    // behind: two submits in the same task both saw `false`. The ref is the
+    // lock that makes the single-flight claim true for the click path as well
+    // as the implicit form submission.
+    if (verifyingRef.current) return;
+    verifyingRef.current = true;
     setEnrollmentError('');
     setSuccess('');
     setVerifying(true);
@@ -316,6 +330,7 @@ function MfaSettingsContent({
         );
       }
     } finally {
+      verifyingRef.current = false;
       setVerifying(false);
     }
   }
@@ -468,6 +483,15 @@ function MfaSettingsContent({
       setRecoverySaveError('The print window could not be prepared. Use copy or download instead.');
     }
   }
+
+  const recoveryLocked = recoveryBusy || recoveryCodes.length > 0;
+
+  // A successful removal unmounts the row the focus was on. The status region is
+  // the only thing left that describes what happened, so it takes focus; without
+  // it a keyboard user lands on `body` and the announcement is the only cue.
+  useEffect(() => {
+    if (success === 'Authenticator removed.') removalSuccessRef.current?.focus();
+  }, [success]);
 
   if (isLoading)
     return (
@@ -627,7 +651,7 @@ function MfaSettingsContent({
                       // The sheet is modal. Keep the control busy until it closes,
                       // or the focus-restore effect would pull focus out of the
                       // dialog and back to a button behind the overlay.
-                      busy={recoveryBusy || recoveryCodes.length > 0}
+                      busy={recoveryLocked}
                       label="Replace recovery codes"
                       message="Replacing the set makes every unused recovery code stop working. Continue?"
                       confirmLabel="Replace"
@@ -642,7 +666,7 @@ function MfaSettingsContent({
                     <Button
                       onClick={() => void issueRecoveryCodes()}
                       variant="secondary"
-                      disabled={recoveryBusy}
+                      disabled={recoveryLocked}
                     >
                       {recoveryBusy ? 'Generating...' : 'Generate recovery codes'}
                     </Button>
@@ -755,8 +779,10 @@ function MfaSettingsContent({
 
       {success && (
         <div
+          ref={removalSuccessRef}
+          tabIndex={-1}
           role="status"
-          className="mt-6 p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl flex items-start gap-3 text-emerald-700 dark:text-emerald-400"
+          className="mt-6 p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl flex items-start gap-3 text-emerald-700 dark:text-emerald-400 focus-visible:outline-none"
         >
           <ShieldCheck size={18} aria-hidden="true" className="shrink-0 mt-0.5" />
           <div>
