@@ -21,12 +21,15 @@
  * change of spelling in one caller cannot silently downgrade a specific
  * message to the generic one.
  *
- * Every key names a producer. `Invalid_Token` comes from
- * `auth/callback/route.ts`, `admin_required` from `admin-auth.ts`,
- * `reset_link_expired` from `use-password-update.ts`, and the other two are
- * GoTrue's PKCE callback spellings. A code with no producer is speculative copy
- * that can tell a volunteer something untrue, so adding one means adding its
- * caller in the same change.
+ * Every key names a producer that can actually reach `/login`:
+ * `Invalid_Token` from `auth/callback/route.ts` and `reset_link_expired` from
+ * `use-password-update.ts`. Those are the only two redirects that name this
+ * page: the callback maps every GoTrue failure — expired links, denied consent,
+ * a broken exchange — onto `Invalid_Token` before redirecting, and
+ * `admin-auth.ts` sends `admin_required` to `/account`, not here. Keeping copy
+ * for a code nothing emits is how a map like this grows strings nobody can
+ * reach and a comment nobody can trust; adding a key means adding its caller in
+ * the same change.
  */
 
 const GENERIC_LOGIN_ERROR =
@@ -35,13 +38,8 @@ const GENERIC_LOGIN_ERROR =
 const LOGIN_ERROR_COPY: Readonly<Record<string, string>> = {
   invalid_token:
     'That sign-in link is invalid or has already been used. Request a new magic link below.',
-  // GoTrue's PKCE callback spelling of an expired or consumed email link.
-  otp_expired: 'That email link has expired or was already used. Request a new one below.',
   reset_link_expired:
     'Your password reset link has expired or was already used. Request a new one below and try again.',
-  admin_required:
-    'Those credentials do not have chapter administrator access. Sign in with an authorized administrator account.',
-  access_denied: 'The sign-in request was declined. Request a new link and try again.',
 };
 
 /**

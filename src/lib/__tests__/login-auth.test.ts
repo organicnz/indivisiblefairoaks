@@ -60,8 +60,10 @@ describe('Login Page & Auth Experience', () => {
       expect(describeLoginErrorCode('Invalid_Token')).toContain('invalid or has already been used');
     });
 
-    it('maps admin_required to clear organizer privilege guidance', () => {
-      expect(describeLoginErrorCode('admin_required')).toContain('administrator access');
+    it('maps an expired reset link to clear guidance', () => {
+      expect(describeLoginErrorCode('reset_link_expired')).toContain(
+        'password reset link has expired'
+      );
     });
 
     it('does not format an unknown code into copy', () => {

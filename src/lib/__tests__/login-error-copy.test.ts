@@ -8,33 +8,28 @@ import { describeLoginErrorCode } from '@/lib/login-error-copy';
  * message but can never write one.
  */
 describe('describeLoginErrorCode', () => {
-  it('maps the codes this repository redirects with', () => {
+  it('maps the only two codes that can reach /login', () => {
     expect(describeLoginErrorCode('Invalid_Token')).toContain('invalid or has already been used');
-    expect(describeLoginErrorCode('admin_required')).toContain('administrator access');
     expect(describeLoginErrorCode('reset_link_expired')).toContain(
       'password reset link has expired'
     );
   });
 
-  it('maps the codes GoTrue puts on a failed callback', () => {
-    expect(describeLoginErrorCode('otp_expired')).toContain('expired or was already used');
-    expect(describeLoginErrorCode('access_denied')).toContain('declined');
-  });
-
   it('matches case-insensitively, so a spelling change cannot drop specific copy', () => {
     expect(describeLoginErrorCode('INVALID_TOKEN')).toBe(describeLoginErrorCode('invalid_token'));
-    expect(describeLoginErrorCode('  Admin_Required  ')).toBe(
-      describeLoginErrorCode('admin_required')
+    expect(describeLoginErrorCode('  Reset_Link_Expired  ')).toBe(
+      describeLoginErrorCode('reset_link_expired')
     );
   });
 
-  it('does not invent copy for a code no caller produces', () => {
-    // `server_error` was in the first draft with no producer in the repository.
-    // Speculative copy can tell a volunteer something untrue; it collapses to
-    // the generic sentence until a caller emits it.
-    expect(describeLoginErrorCode('server_error')).toBe(
-      describeLoginErrorCode('some-unmapped-code')
-    );
+  it('does not invent copy for a code no caller can produce', () => {
+    // `admin_required` goes to `/account`; the callback maps GoTrue failures
+    // (`otp_expired`, `access_denied`) onto `Invalid_Token`. Each would collapse
+    // to the generic sentence if a later caller emitted it, which is the honest
+    // answer — the map names no failure the site cannot describe.
+    for (const code of ['admin_required', 'otp_expired', 'access_denied', 'server_error']) {
+      expect(describeLoginErrorCode(code)).toBe(describeLoginErrorCode('some-unmapped-code'));
+    }
   });
 
   it('never reflects an unknown value, however plausible it looks', () => {
