@@ -211,6 +211,17 @@ so explicitly, because the failure it prevents is silent and total.
   the set is explicitly replaced.
 - **The verify button disables while in flight.** It used to stay enabled, so a
   second click issued a second `challenge()` against a factor already mid-challenge.
+- **A rejected code is reported inside the dialog.** `MfaEnrollmentDialog`
+  received `error` and never rendered it; the panel behind the Radix overlay did.
+  A sighted volunteer therefore saw the button re-enable with nothing on screen —
+  which reads as a dead control — and `aria-describedby` pointed across the portal
+  at text they could not see. The dialog owns `#mfa-enroll-error` and its own
+  `enrollmentError` state; the panel's `panelError` renders under
+  `#mfa-settings-error`, so neither surface can display the other's message.
+- **Enter verifies, and pasted separators are dropped.** The field and button
+  were not a form, so a click was the only way to submit a code. They are one
+  now, with a guard against a second implicit submit while the request is in
+  flight; the input strips non-digits exactly as the challenge form does.
 
 ---
 
@@ -241,6 +252,7 @@ project through a seeded admin rather than a local one.
 | `src/lib/__tests__/mfa-recovery.test.ts` | Code entropy, normalization, formatting and hashing. |
 | `src/lib/__tests__/mfa-recovery-actions.test.ts` | AAL2-only generation, ten hashes stored, status counts, one-time redemption and TOTP-only factor removal. |
 | `src/app/auth/mfa/__tests__/MfaChallengePage.test.tsx` | The rendered gate: which factors render a box, the explained (not bounced) `no-factor` state, `?next=` handling including the dot-segment cases, the submit path's own re-filter, choosing among multiple authenticators, the disappeared-factor fallback, and recovery-code redemption. |
+| `src/components/account/__tests__/MfaEnrollmentDialog.test.tsx` | The enrollment dialog's own contract: a rejected code is announced inside the modal, Enter submits through the form, a second submit while in flight is ignored, and a pasted code is stripped to its digits. |
 | `e2e/mfa-challenge.spec.ts` | The thing no unit test can: that GoTrue actually upgrades the session to AAL2 and the destination gate then lets the page through. |
 
 `mfa.ts`, `mfa-guard.ts` and `admin-auth.ts` are in `vitest.config.mts`'s

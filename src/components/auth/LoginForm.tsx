@@ -8,6 +8,7 @@ import { DataPoint } from '@/components/ui/DataPoint';
 import { useDataPoints } from '@/hooks/useDataPoints';
 import { useEmailCooldown } from '@/hooks/useEmailCooldown';
 import { type AuthAction, describeAuthFailure } from '@/lib/auth-error-message';
+import { describeLoginErrorCode } from '@/lib/login-error-copy';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
 
@@ -58,6 +59,46 @@ export function LoginForm() {
     return supabaseRef.current;
   }, []);
   const router = useRouter();
+  const otpTabRef = useRef<HTMLButtonElement>(null);
+  const passwordTabRef = useRef<HTMLButtonElement>(null);
+
+  /**
+   * Switch methods from a click or a key, in one place.
+   *
+   * `otp` clears sign-up mode: the footer toggle turns it on, and the magic-link
+   * tab has no password field, so leaving it set would render a `Sign Up` submit
+   * label on a form that cannot sign anyone up.
+   */
+  const selectAuthMethod = (method: 'otp' | 'password') => {
+    setAuthMethod(method);
+    if (method === 'otp') setIsSignUp(false);
+  };
+
+  /**
+   * Arrow/Home/End navigation for the sign-in method tablist.
+   *
+   * The tabs carry a roving tabindex (`0` for the selected one, `-1` for the
+   * other), which is the WAI-ARIA tabs pattern only if the arrow keys move the
+   * selection. Before this, a keyboard user could reach the selected tab, and
+   * the other tab was focusable only by mouse: Tab skips a `-1` tab by design,
+   * and nothing handled the keys that are supposed to bring it back. The
+   * `tablist` role without its keyboard contract is worse than two buttons,
+   * because it promises a pattern it does not implement.
+   */
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next =
+      event.key === 'Home'
+        ? 'otp'
+        : event.key === 'End'
+          ? 'password'
+          : authMethod === 'otp'
+            ? 'password'
+            : 'otp';
+    selectAuthMethod(next);
+    (next === 'otp' ? otpTabRef : passwordTabRef).current?.focus();
+  };
 
   const reportAuthFailure = (error: unknown, action: AuthAction = 'sign-in') => {
     const failure = describeAuthFailure(error, action);
@@ -78,23 +119,10 @@ export function LoginForm() {
 
   // Check URL error parameters on mount
   useEffect(() => {
-    const errorParam = searchParams.get('error');
-    if (errorParam === 'Invalid_Token') {
-      setMessage({
-        type: 'error',
-        text: '❌ Sign-in link is invalid or expired. Please request a new magic link below.',
-      });
-    } else if (errorParam === 'admin_required') {
-      setMessage({
-        type: 'error',
-        text: '❌ Administrator credentials required. Please sign in with an authorized chapter administrator email.',
-      });
-    } else if (errorParam) {
-      setMessage({
-        type: 'error',
-        text: `❌ ${errorParam.replace(/_/g, ' ')}`,
-      });
-    }
+    // Allowlisted copy, never the parameter itself. See `login-error-copy.ts`:
+    // a URL may choose *which* known failure to name, not what the page says.
+    const copy = describeLoginErrorCode(searchParams.get('error'));
+    if (copy) setMessage({ type: 'error', text: `❌ ${copy}` });
   }, [searchParams]);
 
   // If already authenticated, redirect to destination. Visitors who are not
@@ -330,13 +358,12 @@ export function LoginForm() {
               type="button"
               role="tab"
               id="auth-tab-otp"
+              ref={otpTabRef}
               aria-selected={authMethod === 'otp'}
               aria-controls="auth-panel"
               tabIndex={authMethod === 'otp' ? 0 : -1}
-              onClick={() => {
-                setAuthMethod('otp');
-                setIsSignUp(false);
-              }}
+              onClick={() => selectAuthMethod('otp')}
+              onKeyDown={handleTabKeyDown}
               className={`flex min-h-11 flex-1 items-center justify-center gap-3 border py-4 text-[11px] font-bold uppercase tracking-[0.16em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
                 authMethod === 'otp'
                   ? 'border-primary bg-primary text-white'
@@ -352,10 +379,12 @@ export function LoginForm() {
               type="button"
               role="tab"
               id="auth-tab-password"
+              ref={passwordTabRef}
               aria-selected={authMethod === 'password'}
               aria-controls="auth-panel"
               tabIndex={authMethod === 'password' ? 0 : -1}
-              onClick={() => setAuthMethod('password')}
+              onClick={() => selectAuthMethod('password')}
+              onKeyDown={handleTabKeyDown}
               className={`flex min-h-11 flex-1 items-center justify-center gap-3 border py-4 text-[11px] font-bold uppercase tracking-[0.16em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
                 authMethod === 'password'
                   ? 'border-primary bg-primary text-white'

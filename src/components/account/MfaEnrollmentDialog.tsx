@@ -1,5 +1,6 @@
-import { Copy, KeyRound, Loader2 } from 'lucide-react';
+import { Copy, KeyRound, Loader2, ShieldAlert } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { groupSecret } from '@/components/account/mfa-settings-helpers';
 import { Button } from '@/components/ui/Button';
 import { DataPoint } from '@/components/ui/DataPoint';
 import {
@@ -9,7 +10,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/Dialog';
-import { groupSecret } from '@/components/account/mfa-settings-helpers';
 
 export function MfaEnrollmentDialog({
   open,
@@ -43,7 +43,12 @@ export function MfaEnrollmentDialog({
   onVerify: () => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
@@ -126,7 +131,27 @@ export function MfaEnrollmentDialog({
             )}
           </div>
 
-          <div className="space-y-4">
+          {/*
+            A real form, not a stack of a text input and an `onClick` button.
+            An authenticator code is typed and then confirmed with Enter; there
+            was no form, so Enter did nothing at all. The submit button carries
+            `type="submit"` so the click and the key reach the same handler.
+          */}
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              // A disabled submit button does not reliably stop a browser's
+              // implicit submission from a text field, and a second Enter here
+              // used to issue a second `challenge()` against a factor already
+              // mid-challenge. `canVerify` covers the other half: the dialog
+              // opens before `enroll()` returns a factor id, and an autofilled
+              // code submitted in that window called `challenge({ factorId: '' })`
+              // and showed the SDK's error for a factor that did not exist yet.
+              if (!canVerify || verifying) return;
+              onVerify();
+            }}
+          >
             <label
               htmlFor="mfa-code"
               className="block text-[10px] font-black text-foreground uppercase tracking-widest ml-1"
@@ -135,48 +160,68 @@ export function MfaEnrollmentDialog({
                 Verification Code
               </DataPoint>
             </label>
-            <div className="flex flex-col gap-4">
-              <input
-                id="mfa-code"
-                type="text"
-                placeholder="000000"
-                value={verifyCode}
-                onChange={(e) => onVerifyCodeChange(e.target.value)}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]*"
-                maxLength={6}
-                required
-                aria-busy={verifying}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? 'mfa-enroll-error' : undefined}
-                className="w-full px-5 py-4 bg-surface-muted border border-border rounded-2xl focus:ring-2 focus:ring-primary outline-none font-black text-foreground tracking-[0.5em] text-center text-xl"
-              />
-              {/*
-                `aria-busy` on the input and a disabled button while the code is
-                in flight. Verification used to happen in silence: the button
-                stayed enabled, so a second click issued a second `challenge()`
-                against a factor already mid-challenge, and neither outcome was
-                announced.
-              */}
-              <Button
-                onClick={onVerify}
-                className="w-full"
-                disabled={!canVerify || verifying}
+            <input
+              id="mfa-code"
+              type="text"
+              placeholder="000000"
+              value={verifyCode}
+              /*
+                Digits before the length cap, the way the challenge form does
+                it. Authenticator codes are six digits and nothing else, so a
+                pasted `123 456` used to truncate to `123 45` and fail with
+                GoTrue's raw message — while the button and the visible value
+                disagreed about what had been entered.
+              */
+              onChange={(e) => onVerifyCodeChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]*"
+              maxLength={6}
+              required
+              aria-busy={verifying}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'mfa-enroll-error' : undefined}
+              className="w-full px-5 py-4 bg-surface-muted border border-border rounded-2xl focus:ring-2 focus:ring-primary outline-none font-black text-foreground tracking-[0.5em] text-center text-xl"
+            />
+            {/*
+              The error belongs inside the dialog. This component always
+              received `error` and never rendered it; the panel behind the Radix
+              overlay did. A sighted volunteer who mistyped a code saw the
+              button re-enable with nothing on screen, which reads as a dead
+              control — and `aria-describedby` pointed across a portal at text
+              they could not see. `id="mfa-enroll-error"` now names this node;
+              the panel uses `mfa-settings-error` for its own failures.
+            */}
+            {error && (
+              <div
+                id="mfa-enroll-error"
+                role="alert"
+                className="flex items-start gap-3 rounded-sm border border-rose-200 bg-rose-50 p-4 text-left text-accent-red dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-400"
               >
-                {verifying ? (
-                  <>
-                    <Loader2 size={16} className="mr-2 animate-spin" aria-hidden="true" />
-                    Verifying
-                  </>
-                ) : (
-                  <DataPoint as="span" name="account.mfa.btn_verify_activate">
-                    Verify & Activate
-                  </DataPoint>
-                )}
-              </Button>
-            </div>
-          </div>
+                <ShieldAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0" />
+                <p className="text-xs font-medium leading-relaxed break-words">{error}</p>
+              </div>
+            )}
+            {/*
+              `aria-busy` on the input and a disabled button while the code is
+              in flight. Verification used to happen in silence: the button
+              stayed enabled, so a second click issued a second `challenge()`
+              against a factor already mid-challenge, and neither outcome was
+              announced.
+            */}
+            <Button type="submit" className="w-full" disabled={!canVerify || verifying}>
+              {verifying ? (
+                <>
+                  <Loader2 size={16} className="mr-2 animate-spin" aria-hidden="true" />
+                  Verifying
+                </>
+              ) : (
+                <DataPoint as="span" name="account.mfa.btn_verify_activate">
+                  Verify & Activate
+                </DataPoint>
+              )}
+            </Button>
+          </form>
         </div>
       </DialogContent>
     </Dialog>

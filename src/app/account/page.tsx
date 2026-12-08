@@ -57,24 +57,29 @@ export default async function AccountPage(props: {
   // that is the correct trade for a surface that displays other people's data.
   const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (aalData?.nextLevel === 'aal2' && aalData.nextLevel !== aalData.currentLevel) {
+    // An allowlist, not `sp.tab` echoed back: `?next` is read by the challenge
+    // page through `getSafeNextPath`, and the value here originates in the URL a
+    // third party can hand a user. Restricting it to the real tabs means a
+    // crafted `?tab=…` cannot smuggle anything into the return path.
+    const tab = ALLOWED_TABS.has(sp.tab) ? sp.tab : 'settings';
+    const challengeUrl = `/auth/mfa?next=${encodeURIComponent(`/account?tab=${tab}`)}`;
+
     const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
     if (factorsError) {
       // Surface it. A silent `/account` render here looked like a working page
       // while the mutation panels below it refused every write.
+      //
+      // Keep `?next` on this redirect too. A transient factor-read fault used to
+      // drop the volunteer on the challenge with no destination, so recovering
+      // landed them on the default tab rather than the one they asked for. The
+      // fault is not the user's mistake; losing their place would be ours.
       console.error('[Account] could not read MFA factors:', factorsError);
-      redirect('/auth/mfa');
+      redirect(challengeUrl);
     }
     const answerable = factors?.all?.some(
       (f) => f.status === 'verified' && f.factor_type === 'totp'
     );
-    if (answerable) {
-      // An allowlist, not `sp.tab` echoed back: `?next` is read by the challenge
-      // page through `getSafeNextPath`, and the value here originates in the URL
-      // a third party can hand a user. Restricting it to the three real tabs
-      // means a crafted `?tab=…` cannot smuggle anything into the return path.
-      const tab = ALLOWED_TABS.has(sp.tab) ? sp.tab : 'settings';
-      redirect(`/auth/mfa?next=${encodeURIComponent(`/account?tab=${tab}`)}`);
-    }
+    if (answerable) redirect(challengeUrl);
   }
 
   // Profile via admin client (bypasses RLS)
