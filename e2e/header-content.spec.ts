@@ -4,7 +4,7 @@ import { gotoRoute } from './helpers/navigation';
 const LOCATION_STAMP = 'Fair Oaks · Carmichael, CA';
 
 test.describe('header content', () => {
-  test('keeps the ICE Alert link in its own landmark without the hero location stamp', async ({
+  test('keeps the ICE Alert link in its own landmark without the duplicate hero stamp', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -34,13 +34,16 @@ test.describe('header content', () => {
         .getByRole('link', { name: 'ICE Alert', exact: true })
     ).toHaveCount(0);
     await expect(banner).not.toContainText(LOCATION_STAMP);
+    await expect(banner.locator('[data-data-point="header.logo.subtitle"]:visible')).toHaveText(
+      'Fair Oaks & Carmichael'
+    );
 
-    // The homepage stamp is separate from the header and must remain visible.
-    const heroStamp = page
-      .locator('#main-content')
-      .locator('[data-data-point="home.hero.location_stamp"]');
-    await expect(heroStamp).toHaveText(LOCATION_STAMP);
-    await expect(heroStamp).toBeVisible();
+    // #183 removed the duplicate hero stamp; the header is the only location
+    // label, so the main content must not bring the old copy back.
+    await expect(
+      page.locator('#main-content').locator('[data-data-point="home.hero.location_stamp"]')
+    ).toHaveCount(0);
+    await expect(page.locator('#main-content')).not.toContainText(LOCATION_STAMP);
 
     // The alert landmark must keep exposing the active-page semantics on its
     // own route, not just exist on the homepage.

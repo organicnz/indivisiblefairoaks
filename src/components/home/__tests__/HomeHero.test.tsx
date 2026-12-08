@@ -65,6 +65,21 @@ const KEPT_KEYS = [
   'home.impact.districts_label',
 ];
 
+describe('HomeHero location stamp', () => {
+  it('does not render the retired hero location stamp', () => {
+    renderedDataPointNames.length = 0;
+    const html = renderToStaticMarkup(
+      <HomeHero
+        photos={[]}
+        dataPoints={{ 'home.hero.location_stamp': 'Fair Oaks · Carmichael, CA' }}
+      />
+    );
+
+    expect(renderedDataPointNames).not.toContain('home.hero.location_stamp');
+    expect(html).not.toContain('Fair Oaks · Carmichael, CA');
+  });
+});
+
 describe('HomeHero impact metrics', () => {
   it('does not request the retired postcard keys even when their CMS values exist', () => {
     renderedDataPointNames.length = 0;

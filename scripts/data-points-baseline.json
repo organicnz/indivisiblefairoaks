@@ -1,6 +1,6 @@
 {
   "$comment": "Accepted data-points findings. Each entry records that a human reviewed the mismatch and chose a disposition: \"pending wiring\" (a seeded key whose screen wire-up is still to come), \"no matching UI\" (the string the seed names no longer exists), \"superseded\" (a later key carries the copy) or \"retired\" (the screen was removed; the historical seed row is retained). `acceptedUnread` and `acceptedUnseededReads` are keyed by data-point key; `acceptedMismatches` is keyed by `<key> @ <file> (<shape>)` with shape inline, jsx or map. The gate fails when a finding is not listed here AND when a listed entry is no longer a finding, so a fix must delete its own excuse. Regenerate with: bun scripts/check-data-points.mjs --update-baseline",
-  "updated": "2026-12-03",
+  "updated": "2026-12-08",
   "acceptedUnread": {
     "ice.feed.official.badge": "retired — public reads and the data-points API filter this whole official-lane family",
     "ice.feed.official.link": "retired — public reads and the data-points API filter this whole official-lane family",
@@ -11,6 +11,7 @@
 
     "about.join.body": "retired — the About join paragraph was removed in the phase 1 feedback pass; the row is kept but nothing renders it",
     "home.hero.btn_choir": "retired — the third hero CTA was removed in the phase 1 feedback pass",
+    "home.hero.location_stamp": "retired — issue #183 removed the duplicate location stamp from the hero; the header banner still names the chapter",
     "account.admin.customer": "no matching UI — the account page no longer has orders or admin order panels",
     "account.admin.empty_hint": "no matching UI — the account page no longer has orders or admin order panels",
     "account.admin.empty_msg": "no matching UI — the account page no longer has orders or admin order panels",

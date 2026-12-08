@@ -31,14 +31,6 @@ export function HomeHero({
                     <span aria-hidden="true" className="size-1.5 bg-accent" />
                     The Chapter Broadsheet
                   </span>
-                  <DataPoint
-                    as="span"
-                    name="home.hero.location_stamp"
-                    initialData={dataPoints}
-                    className="hidden font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-muted-foreground sm:block"
-                  >
-                    Fair Oaks · Carmichael, CA
-                  </DataPoint>
                 </div>
                 <div className="civic-kicker mt-3">
                   <Sparkles size={13} aria-hidden="true" />
