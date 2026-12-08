@@ -16,7 +16,8 @@ HTML; that separation is deliberate.
 | Piece | File | Job |
 |---|---|---|
 | Model + parser | `src/lib/blocks/` | `Block[]` ↔ HTML. The only source of truth. |
-| Editor shell | `src/components/admin/content/ContentEditor.tsx` | Autosave, save state, revisions, settings. |
+| Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
+| Editor shell | `src/components/admin/content/ContentEditor.tsx` | Persisted `body` snapshot, autosave, save state, revisions, settings. |
 | Block UI | `.../BlockEditor.tsx` | One row per block: toolbar, slash menu, drag handle. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
 | Block inventory | `.../block-definitions.tsx` | The 11 insertable block types: labels, hints, search keywords. |
@@ -25,8 +26,12 @@ HTML; that separation is deliberate.
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
 
-The serialized body is `useMemo`-derived from the block model, never tracked
-separately. That is what stops the save path and the preview from drifting apart.
+`Editor.Document` owns the block model and is the only serializer. The content
+editor keeps `body`, the exact HTML column the server stores, because autosave,
+dirty-state, undo snapshots and revisions all need a stable persisted value.
+Undo, redo, draft recovery and revision restore call the document's
+`replaceHtml`; it returns the canonical HTML the shell stores, so the save path
+and the preview cannot drift from the blocks on screen.
 
 ## Invariants
 
@@ -796,6 +801,7 @@ handle used to be a decorative `<span>`.
 
 ## Testing
 
+- `src/components/editor/__tests__/EditorDocument.test.tsx` — initial composition, order + serialization with undo intent, external replacement and the transient-document boundary
 - `__tests__/BlockEditor.test.tsx` — one editable per block, the type menu, conversion keeps the words, `unsupported` stays read-only and serializable
 - `__tests__/BlockEditor.debounce.test.tsx` — **needs two blocks inside one window to fail**; keeps both edits, Enter's new paragraph survives, conversion carries just-typed words, one intent per burst, and the key is order-independent
 - `__tests__/ContentImageInput.probe.test.tsx` — a typed URL is measured and re-emitted atomically; no probe for our own uploads, a half-typed URL, or a repeat; a failed probe changes nothing

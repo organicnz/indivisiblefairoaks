@@ -5,6 +5,12 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
+  canonicalDocumentHtml,
+  Editor,
+  type EditorDocumentChange,
+  type EditorDocumentHandle,
+} from '@/components/editor';
+import {
   type ContentRevision,
   deleteContent,
   duplicateContent,
@@ -14,7 +20,6 @@ import {
   saveContent,
   setContentStatus,
 } from '@/lib/actions/content';
-import { type Block, isTransient, parseHtml, serializeBlocks } from '@/lib/blocks';
 import { type ContentType, contentComposeHref, readingStats, slugifyTitle } from '@/lib/content';
 import { clearDraft, isWorthRecovering, readDraft, writeDraft } from '@/lib/draft-recovery';
 import {
@@ -144,7 +149,17 @@ export function ContentEditor({ initial, siteHost }: Props) {
   const [featuredImage, setFeaturedImage] = useState(initial.featuredImage ?? '');
   const [metaTitle, setMetaTitle] = useState(initial.metadata?.meta_title ?? '');
   const [metaDescription, setMetaDescription] = useState(initial.metadata?.meta_description ?? '');
-  const [blocks, setBlocks] = useState<Block[]>(() => parseHtml(initial.body ?? ''));
+  const [body, setBody] = useState(() => canonicalDocumentHtml(initial.body ?? ''));
+  const documentRef = useRef<EditorDocumentHandle>(null);
+  /**
+   * A block-model change counter, separate from `body`.
+   *
+   * The autosave effect must restart when the author reorders or converts a
+   * block even in the rare case where the serialized HTML is byte-identical;
+   * the old `blocks` dependency did that implicitly. `body` alone cannot, so the
+   * document increments this on every committed change.
+   */
+  const [documentRevision, setDocumentRevision] = useState(0);
   /*
    * The row card's way into the composer. Null for a page that has never been
    * saved, where `/compose/0` would be a route to nothing; the card says to
@@ -178,9 +193,9 @@ export function ContentEditor({ initial, siteHost }: Props) {
    */
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
 
-  // The serialized body is derived, never tracked separately — so the save path
-  // and the preview below cannot drift from what the blocks actually contain.
-  const body = useMemo(() => serializeBlocks(blocks), [blocks]);
+  // `body` is the persisted document, not a second copy of the block model.
+  // Editor.Document owns the blocks and is the only writer of this string, so
+  // the save path and the preview cannot drift from what the editor contains.
   const stats = useMemo(() => readingStats(body), [body]);
   const derivedExcerpt = useMemo(() => htmlToExcerpt(body, 155), [body]);
 
@@ -248,18 +263,31 @@ export function ContentEditor({ initial, siteHost }: Props) {
     setUndoStack((h) => recordHistory(h, previous, snapshot, key));
   }, [snapshot]);
 
-  const applySnapshot = useCallback((value: string) => {
-    const fields = JSON.parse(value) as EditorFields;
-    setTitle(fields.title);
-    setSlug(fields.slug);
-    setExcerpt(fields.excerpt);
-    setType(fields.type);
-    setStatus(fields.status);
-    setFeaturedImage(fields.featuredImage);
-    setMetaTitle(fields.metaTitle);
-    setMetaDescription(fields.metaDescription);
-    setBlocks(parseHtml(fields.body));
+  /**
+   * External replacement of the whole document: undo, redo, draft recovery or a
+   * revision restore. The document owns the blocks; `body` is the canonical
+   * string the rest of this component snapshots and saves.
+   */
+  const replaceDocument = useCallback((html: string) => {
+    setBody(documentRef.current?.replaceHtml(html) ?? canonicalDocumentHtml(html));
+    setDocumentRevision((revision) => revision + 1);
   }, []);
+
+  const applySnapshot = useCallback(
+    (value: string) => {
+      const fields = JSON.parse(value) as EditorFields;
+      setTitle(fields.title);
+      setSlug(fields.slug);
+      setExcerpt(fields.excerpt);
+      setType(fields.type);
+      setStatus(fields.status);
+      setFeaturedImage(fields.featuredImage);
+      setMetaTitle(fields.metaTitle);
+      setMetaDescription(fields.metaDescription);
+      replaceDocument(fields.body);
+    },
+    [replaceDocument]
+  );
 
   /**
    * Both directions read the stack directly rather than through a functional
@@ -417,14 +445,14 @@ export function ContentEditor({ initial, siteHost }: Props) {
 
   /**
    * The one path a block edit takes into the document, so the intent for undo
-   * is captured at the same moment the model changes. Routing it through
-   * `setBlocks` directly would leave the editor unable to tell a keystroke from
-   * a block deletion.
+   * is captured at the same moment the model changes. The document serializes
+   * the next block list; this component only keeps the persisted string.
    */
-  const handleBlocksChange = useCallback(
-    (next: Block[], intent: string | null = null) => {
+  const handleDocumentChange = useCallback(
+    ({ html, intent }: EditorDocumentChange) => {
       noteEdit(intent);
-      setBlocks(next);
+      setBody(html);
+      setDocumentRevision((revision) => revision + 1);
     },
     [noteEdit]
   );
@@ -554,7 +582,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
       }
       // A document that is still just the placeholder block has no content.
       // Writing it would create a live, empty page, so say so instead.
-      if (blocks.length === 1 && isTransient(blocks[0])) {
+      if (documentRef.current?.isTransient() ?? body === '<p></p>') {
         setError('Add some content before saving.');
         return;
       }
@@ -593,7 +621,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
       }
       router.refresh();
     },
-    [blocks, initial.id, persist, router, saving, snapshot, status, title]
+    [body, initial.id, persist, router, saving, snapshot, status, title]
   );
 
   // Cmd+S reaches the same guarded path as the button.
@@ -626,7 +654,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
    */
   useEffect(() => {
     // Nothing worth saving yet. A title with no body is not a page.
-    if (!title.trim() || (blocks.length === 1 && isTransient(blocks[0]))) return;
+    if (!title.trim() || (documentRef.current?.isTransient() ?? body === '<p></p>')) return;
     // Only an existing page is autosaved. Creating a row from a half-typed title
     // and then navigating away would leave an empty page behind.
     if (!initial.id) return;
@@ -635,6 +663,10 @@ export function ContentEditor({ initial, siteHost }: Props) {
     // hammering the database and surface the reason instead.
     if (activeSaveFailure) return;
 
+    // The revision is this effect's trigger, not a value it computes with: a
+    // structural change can serialize to byte-identical HTML, which `body`
+    // cannot distinguish. Reading it here keeps that dependency intentional.
+    void documentRevision;
     const timer = setTimeout(() => {
       setSaveState('saving');
       void persist(status)
@@ -658,7 +690,17 @@ export function ContentEditor({ initial, siteHost }: Props) {
     }, 2500);
 
     return () => clearTimeout(timer);
-  }, [activeSaveFailure, blocks, dirty, initial.id, persist, snapshot, status, title]);
+  }, [
+    activeSaveFailure,
+    body,
+    dirty,
+    documentRevision,
+    initial.id,
+    persist,
+    snapshot,
+    status,
+    title,
+  ]);
 
   const handleDelete = useCallback(async () => {
     if (!initial.id) return;
@@ -798,7 +840,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
         setMetaDescription(
           (reloaded.metadata as Record<string, string> | null)?.meta_description ?? ''
         );
-        setBlocks(parseHtml(reloaded.body ?? ''));
+        replaceDocument(reloaded.body ?? '');
       }
       const history = await getContentRevisions(initial.id);
       if (history.success) setRevisions(history.data.revisions);
@@ -812,7 +854,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
       toast.success('Version restored');
       router.refresh();
     },
-    [initial.id, router]
+    [initial.id, replaceDocument, router]
   );
 
   return (
@@ -1002,7 +1044,11 @@ export function ContentEditor({ initial, siteHost }: Props) {
                 to save now
               </span>
             </p>
-            <BlockEditor blocks={blocks} onChange={handleBlocksChange} composeHref={composeHref} />
+            <Editor.Document ref={documentRef} initialHtml={body} onChange={handleDocumentChange}>
+              {({ blocks, update }) => (
+                <BlockEditor blocks={blocks} onChange={update} composeHref={composeHref} />
+              )}
+            </Editor.Document>
           </div>
         </div>
 

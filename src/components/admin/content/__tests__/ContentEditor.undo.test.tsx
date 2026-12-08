@@ -223,6 +223,25 @@ describe('ContentEditor undo/redo', () => {
     expect(excerptField().value).toBe('My draft');
   });
 
+  it('restores a body edit through the document boundary', () => {
+    render();
+    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    expect(editable.textContent).toBe('March agenda');
+
+    act(() => {
+      editable.innerHTML = 'April agenda';
+      editable.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // BlockEditor coalesces body input before it reaches Editor.Document.
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(container.querySelector('[contenteditable="true"]')?.textContent).toBe('April agenda');
+
+    press('z');
+    expect(container.querySelector('[contenteditable="true"]')?.textContent).toBe('March agenda');
+  });
+
   it('restores the whole document, not just the body', () => {
     // The body is derived from the blocks; if undo restored only the model, the
     // title would still read "changed" while the page said otherwise.
