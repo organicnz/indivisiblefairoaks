@@ -84,6 +84,26 @@ describe('VoterGuidesSection archive mode', () => {
       links.find((a) => a.getAttribute('href') === archiveHref(VOTER_GUIDE_DRIVE_IDS[3]))
         ?.textContent
     ).toContain('Key Dates for the Election');
+
+    // The label and the copy are a pair, not two independent edits. The archive
+    // once described the fourth card as covering polling places and voter
+    // rights while linking a document that only lists key dates. Pin what each
+    // destination actually contains so a relabel cannot silently overpromise.
+    const cardText = (driveId: string) =>
+      links.find((a) => a.getAttribute('href') === archiveHref(driveId))?.textContent ?? '';
+
+    expect(cardText(VOTER_GUIDE_DRIVE_IDS[0])).toContain(
+      'recommendations on local candidates and county initiatives'
+    );
+    expect(cardText(VOTER_GUIDE_DRIVE_IDS[1])).toContain(
+      'state propositions and regional ballot measures'
+    );
+    expect(cardText(VOTER_GUIDE_DRIVE_IDS[2])).toContain(
+      'National election protection and ballot measure toolkit'
+    );
+    expect(cardText(VOTER_GUIDE_DRIVE_IDS[2])).not.toMatch(/candidate brief/i);
+    expect(cardText(VOTER_GUIDE_DRIVE_IDS[3])).toContain('Official election deadline schedule');
+    expect(cardText(VOTER_GUIDE_DRIVE_IDS[3])).not.toMatch(/polling|voter rights/i);
   });
 
   it('does not render the 2026 block in the default rights mode', async () => {
