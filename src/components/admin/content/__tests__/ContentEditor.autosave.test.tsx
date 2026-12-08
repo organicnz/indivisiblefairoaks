@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContentEditor } from '@/components/admin/content/ContentEditor';
+import { blockText, parseHtml, resetBlockIds } from '@/lib/blocks';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -34,6 +35,7 @@ describe('ContentEditor autosave', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    resetBlockIds();
     saveContent.mockReset();
     saveContent.mockResolvedValue({ success: true, data: { id: 7 } });
     toast.error.mockReset();
@@ -99,6 +101,30 @@ describe('ContentEditor autosave', () => {
 
     expect(saveContent).toHaveBeenCalledTimes(1);
     expect(saveContent.mock.calls[0][0].title).toBe('Meeting notes revised');
+  });
+
+  it('persists a BlockEditor reorder through the document boundary', async () => {
+    render({ body: '<p>One</p><p>Two</p>' });
+    const handles = [...container.querySelectorAll('button')].filter((button) =>
+      (button.getAttribute('aria-label') ?? '').startsWith('Reorder ')
+    );
+    expect(handles).toHaveLength(2);
+
+    act(() => {
+      handles[1].dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'ArrowUp',
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await settle();
+
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const savedBody = saveContent.mock.calls[0][0].body as string;
+    expect(parseHtml(savedBody).map(blockText)).toEqual(['Two', 'One']);
   });
 
   it('keeps a published page published', async () => {
