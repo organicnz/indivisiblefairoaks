@@ -154,10 +154,81 @@ describe('redeemMfaRecoveryCodeAction', () => {
     expect(lookupCodeEq).toHaveBeenCalledWith('code_hash', hashRecoveryCode(CODE));
     expect(update).toHaveBeenCalledWith({ used_at: expect.any(String) });
     expect(deleteFactor).toHaveBeenCalledWith({ userId: 'user-1', id: 'totp-1' });
-    expect(deleteFactor).not.toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'phone-1' })
-    );
+    expect(deleteFactor).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'phone-1' }));
     expect(session.auth.signOut).toHaveBeenCalled();
+  });
+
+  it('clears the local session when GoTrue rejects the sign-out', async () => {
+    const session = sessionClient();
+    session.auth.signOut
+      .mockResolvedValueOnce({ error: { message: 'network' } })
+      .mockResolvedValueOnce({ error: null });
+    mocks.createServerClient.mockResolvedValue(session);
+    const lookupMaybeSingle = vi.fn().mockResolvedValue({ data: { id: 'code-1' }, error: null });
+    const lookupIs = vi.fn(() => ({ maybeSingle: lookupMaybeSingle }));
+    const lookupCodeEq = vi.fn(() => ({ is: lookupIs }));
+    const lookupUserEq = vi.fn(() => ({ eq: lookupCodeEq }));
+    const select = vi.fn(() => ({ eq: lookupUserEq }));
+    const consumedMaybeSingle = vi.fn().mockResolvedValue({ data: { id: 'code-1' }, error: null });
+    const consumedSelect = vi.fn(() => ({ maybeSingle: consumedMaybeSingle }));
+    const consumedIs = vi.fn(() => ({ select: consumedSelect }));
+    const consumedEq = vi.fn(() => ({ is: consumedIs }));
+    const update = vi.fn(() => ({ eq: consumedEq }));
+    mocks.createAdminClient.mockResolvedValue({
+      from: vi.fn(() => ({ select, update })),
+      auth: {
+        admin: {
+          mfa: {
+            listFactors: vi.fn().mockResolvedValue({ data: { factors: [TOTP] }, error: null }),
+            deleteFactor: vi.fn().mockResolvedValue({ data: { id: 'totp-1' }, error: null }),
+          },
+        },
+      },
+    });
+
+    await expect(redeemMfaRecoveryCodeAction(CODE)).resolves.toEqual({
+      success: true,
+      removedFactors: 1,
+    });
+    expect(session.auth.signOut).toHaveBeenCalledTimes(2);
+    expect(session.auth.signOut).toHaveBeenNthCalledWith(2, { scope: 'local' });
+  });
+
+  it('warns when the factor reset succeeds but the session remains', async () => {
+    const session = sessionClient();
+    session.auth.signOut
+      .mockResolvedValueOnce({ error: { message: 'server down' } })
+      .mockResolvedValueOnce({ error: { message: 'storage blocked' } });
+    mocks.createServerClient.mockResolvedValue(session);
+    const lookupMaybeSingle = vi.fn().mockResolvedValue({ data: { id: 'code-1' }, error: null });
+    const lookupIs = vi.fn(() => ({ maybeSingle: lookupMaybeSingle }));
+    const lookupCodeEq = vi.fn(() => ({ is: lookupIs }));
+    const lookupUserEq = vi.fn(() => ({ eq: lookupCodeEq }));
+    const select = vi.fn(() => ({ eq: lookupUserEq }));
+    const consumedMaybeSingle = vi.fn().mockResolvedValue({ data: { id: 'code-1' }, error: null });
+    const consumedSelect = vi.fn(() => ({ maybeSingle: consumedMaybeSingle }));
+    const consumedIs = vi.fn(() => ({ select: consumedSelect }));
+    const consumedEq = vi.fn(() => ({ is: consumedIs }));
+    const update = vi.fn(() => ({ eq: consumedEq }));
+    mocks.createAdminClient.mockResolvedValue({
+      from: vi.fn(() => ({ select, update })),
+      auth: {
+        admin: {
+          mfa: {
+            listFactors: vi.fn().mockResolvedValue({ data: { factors: [TOTP] }, error: null }),
+            deleteFactor: vi.fn().mockResolvedValue({ data: { id: 'totp-1' }, error: null }),
+          },
+        },
+      },
+    });
+
+    const result = await redeemMfaRecoveryCodeAction(CODE);
+
+    expect(result).toMatchObject({
+      success: true,
+      removedFactors: 1,
+      warning: expect.stringContaining('still signed in'),
+    });
   });
 
   it('rejects a code that does not match before claiming anything', async () => {

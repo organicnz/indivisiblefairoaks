@@ -150,6 +150,17 @@ describe('GET /auth/callback', () => {
     );
   });
 
+  it('redirects to the login error instead of throwing when the exchange rejects', async () => {
+    mockExchangeCodeForSession.mockRejectedValue(new Error('network down'));
+
+    const req = makeRequest({ code: 'bad-code', next: '/admin/crm' });
+    const res = await GET(req);
+
+    expect(res.headers.get('location')).toBe(
+      'https://indivisiblefairoaks.org/login?error=Invalid_Token&next=%2Fadmin%2Fcrm'
+    );
+  });
+
   it('preserves a safe next destination when the exchange fails', async () => {
     mockExchangeCodeForSession.mockResolvedValue({
       error: { message: 'invalid JWT' },

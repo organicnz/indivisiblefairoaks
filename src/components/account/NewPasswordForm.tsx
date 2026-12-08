@@ -1,4 +1,5 @@
 import { Eye, EyeOff, Loader2, Lock, ShieldCheck } from 'lucide-react';
+import Link from 'next/link';
 import { DataPoint } from '@/components/ui/DataPoint';
 import { VgpuCivicConstellation } from '@/components/ui/VgpuCivicConstellation';
 
@@ -166,7 +167,14 @@ export function NewPasswordForm({
                 role="alert"
                 className="p-4 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 rounded-sm text-[10px] font-bold uppercase tracking-widest text-center"
               >
-                ❌ {message}
+                <p>❌ {message}</p>
+                {/* A failed session check has no other exit from this page. */}
+                <Link
+                  href="/login"
+                  className="mt-2 inline-block underline underline-offset-4 hover:text-rose-700 dark:hover:text-rose-200"
+                >
+                  Back to sign in
+                </Link>
               </div>
             )}
 

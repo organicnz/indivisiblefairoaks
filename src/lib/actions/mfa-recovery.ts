@@ -1,11 +1,8 @@
 'use server';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import {
-  assertMfaVerified,
-  hasVerifiedTotpFactor,
-  type MfaFailureReason,
-} from '@/lib/mfa-guard';
+import { signOutWithLocalFallback } from '@/lib/auth-sign-out';
+import { assertMfaVerified, hasVerifiedTotpFactor, type MfaFailureReason } from '@/lib/mfa-guard';
 import { isRecoveryCodeShape, normalizeRecoveryCode } from '@/lib/mfa-recovery';
 import { generateRecoveryCodes, hashRecoveryCode } from '@/lib/mfa-recovery-server';
 import { rateLimit } from '@/lib/rate-limit';
@@ -15,7 +12,7 @@ type RecoveryFailure = { error: string; reason?: MfaFailureReason };
 export type MfaRecoveryCodeStatus = { total: number; remaining: number };
 export type GenerateMfaRecoveryCodesResult = { codes: string[] } | RecoveryFailure;
 export type RedeemMfaRecoveryCodeResult =
-  | { success: true; removedFactors: number }
+  | { success: true; removedFactors: number; warning?: string }
   | RecoveryFailure;
 
 function untypedClient(adminClient: Awaited<ReturnType<typeof createAdminClient>>) {
@@ -122,12 +119,13 @@ export async function redeemMfaRecoveryCodeAction(
 
     // Read the factors before claiming the code. A transient Admin API failure
     // must not burn a one-time recovery code the user still needs.
-    const { data: factorData, error: factorsError } = await adminClient.auth.admin.mfa.listFactors(
-      { userId: user.id }
-    );
+    const { data: factorData, error: factorsError } = await adminClient.auth.admin.mfa.listFactors({
+      userId: user.id,
+    });
     if (factorsError || !factorData) {
       return {
-        error: 'Could not read your authenticator setup. Your recovery code was not used — try again.',
+        error:
+          'Could not read your authenticator setup. Your recovery code was not used — try again.',
       };
     }
 
@@ -189,15 +187,22 @@ export async function redeemMfaRecoveryCodeAction(
     // The reset screen tells the user to sign in again. Signing out here is
     // what makes that true: /login redirects an existing session straight back
     // to the destination, so leaving the reset session alive would skip the
-    // password step entirely. Ignore a sign-out error because the factors and
-    // code are already consumed; the client still leaves for /login.
-    try {
-      await supabase.auth.signOut();
-    } catch {
-      // Best effort. The factor reset has already happened.
-    }
+    // password step entirely. `signOut()` reports a transport failure as an
+    // `{ error }` return, so a plain await was not enough — the local fallback
+    // still clears this browser's cookies when GoTrue is unreachable. The
+    // factor reset and code consumption have already happened either way.
+    const signOut = await signOutWithLocalFallback(supabase);
 
-    return { success: true, removedFactors: totpFactors.length };
+    return {
+      success: true,
+      removedFactors: totpFactors.length,
+      ...(signOut.ok
+        ? {}
+        : {
+            warning:
+              'Your authenticator was reset, but this browser is still signed in. Sign out from the account menu, then sign in again.',
+          }),
+    };
   } catch {
     return { error: 'Could not verify that recovery code. Try again in a moment.' };
   }

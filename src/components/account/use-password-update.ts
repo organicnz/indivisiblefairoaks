@@ -1,10 +1,26 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { updatePasswordAction } from '@/app/account/update-password/actions';
 import { useDataPoints } from '@/hooks/useDataPoints';
 import { createClient } from '@/lib/supabase';
-import { updatePasswordAction } from '@/app/account/update-password/actions';
+
+/**
+ * A reset-link check must not own the page forever.
+ *
+ * Both the session read and the MFA reads cross the network. A rejected call
+ * used to leave `sessionReady` or `needsStepUp` at its initial value, which is
+ * an infinite spinner; a call that never settles did the same. Ten seconds is
+ * the same budget the MFA challenge gate uses.
+ */
+const RESET_CHECK_TIMEOUT_MS = 10_000;
+
+const SESSION_CHECK_ERROR =
+  'We could not check your reset link. Try again, or request a new one from the sign-in page.';
+
+const SECURITY_CHECK_ERROR =
+  'We could not check your security settings. You can still set a new password; we will ask for a code if your account needs one.';
 
 export function usePasswordUpdate() {
   const { dataPoints } = useDataPoints('account');
@@ -22,25 +38,73 @@ export function usePasswordUpdate() {
    * about to be replaced by a challenge, and their input is lost.
    */
   const [needsStepUp, setNeedsStepUp] = useState<boolean | null>(null);
+  /**
+   * The session read failed, so the form is already on screen as the fallback.
+   * A later MFA result must not replace it and discard typed input; the server
+   * action still performs the real step-up check at submit.
+   */
+  const sessionCheckFailedRef = useRef(false);
 
-  const supabase = useMemo(
-    () => (typeof window !== 'undefined' ? createClient() : null),
-    []
-  );
+  const supabase = useMemo(() => (typeof window !== 'undefined' ? createClient() : null), []);
   const router = useRouter();
 
   // Supabase sends the user here after exchanging the reset code via the
   // auth callback. By the time this page loads the session is already set.
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
+    let cancelled = false;
+    let settled = false;
+
+    const finish = (apply: () => void) => {
+      if (cancelled || settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      apply();
+    };
+
+    const fail = () => {
+      finish(() => {
+        setMessage(SESSION_CHECK_ERROR);
+        setStatus('error');
+        // Let the form render: the server action still enforces the session.
+        // A dead spinner is the one outcome that cannot recover.
+        sessionCheckFailedRef.current = true;
         setSessionReady(true);
-      } else {
-        // No session — the link may have expired or already been used
-        router.replace('/login?error=reset_link_expired');
-      }
-    });
+        setNeedsStepUp(false);
+      });
+    };
+
+    const timer = window.setTimeout(fail, RESET_CHECK_TIMEOUT_MS);
+
+    supabase.auth
+      .getSession()
+      .then(({ data: { session }, error }) => {
+        /*
+         * `error` with no session is a refresh failure, not proof the link was
+         * used. Supabase returns `{ session: null, error }` after a rejected
+         * token refresh; redirecting to `reset_link_expired` tells a volunteer
+         * with a valid link to request a new one. Treat it as the retryable
+         * fault and let them try the form; the server still checks the session.
+         */
+        if (!session && error) {
+          fail();
+          return;
+        }
+        finish(() => {
+          if (session) {
+            setSessionReady(true);
+          } else {
+            // No session and no refresh fault — the link expired or was used.
+            router.replace('/login?error=reset_link_expired');
+          }
+        });
+      })
+      .catch(fail);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [supabase, router]);
 
   /**
@@ -68,24 +132,56 @@ export function usePasswordUpdate() {
    */
   useEffect(() => {
     if (!sessionReady || !supabase) return;
+    // The form is already the fallback after a failed session read. Running the
+    // gate now could swap it out mid-typing when the slower answer arrives.
+    if (sessionCheckFailedRef.current) return;
     let cancelled = false;
+    let settled = false;
+    let timer = 0;
+
+    const fail = () => {
+      if (cancelled || settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      setMessage(SECURITY_CHECK_ERROR);
+      setStatus('error');
+      // Fail open only in the UI: `updatePasswordAction` runs the same guard on
+      // the server, so a step-up account that reaches submit is still challenged.
+      setNeedsStepUp(false);
+    };
+
+    timer = window.setTimeout(fail, RESET_CHECK_TIMEOUT_MS);
 
     (async () => {
-      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (cancelled) return;
+      const { data: aal, error: aalError } =
+        await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (cancelled || settled) return;
+      if (aalError) {
+        fail();
+        return;
+      }
       if (aal?.currentLevel === 'aal2' || aal?.nextLevel !== 'aal2') {
+        settled = true;
+        window.clearTimeout(timer);
         setNeedsStepUp(false);
         return;
       }
-      const { data: factors } = await supabase.auth.mfa.listFactors();
-      if (cancelled) return;
+      const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
+      if (cancelled || settled) return;
+      if (factorsError) {
+        fail();
+        return;
+      }
+      settled = true;
+      window.clearTimeout(timer);
       setNeedsStepUp(
         Boolean(factors?.all?.some((f) => f.status === 'verified' && f.factor_type === 'totp'))
       );
-    })();
+    })().catch(fail);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [sessionReady, supabase]);
 

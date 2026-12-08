@@ -52,6 +52,7 @@ export function useMfaGate() {
   const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState('');
   const [recoveryReset, setRecoveryReset] = useState(false);
+  const [recoveryWarning, setRecoveryWarning] = useState('');
   const [availableFactors, setAvailableFactors] = useState<
     { id: string; friendly_name?: string }[]
   >([]);
@@ -227,6 +228,7 @@ export function useMfaGate() {
       // The recovery action removes the verified TOTP factor through the Admin
       // API, which signs out the account's other sessions. Do not pretend this
       // session is AAL2: send the user back through sign-in and enrollment.
+      setRecoveryWarning('warning' in result ? (result.warning ?? '') : '');
       setRecoveryReset(true);
     } catch {
       setError('Could not reach the recovery service. Your code is still on screen — try again.');
@@ -338,6 +340,7 @@ export function useMfaGate() {
     useRecoveryCode,
     recoveryCode,
     recoveryReset,
+    recoveryWarning,
     availableFactors,
     selectedFactorId,
     destination,
