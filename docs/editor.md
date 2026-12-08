@@ -13,7 +13,8 @@ emoji picker, with the server schemas measuring the same thing as the UI.
 
 | Piece | File | Job |
 |---|---|---|
-| Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Content`, `Toolbar`, `Field`, `Consumer`, `EmojiPicker` |
+| Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Document`, `Content`, `Toolbar`, `Field`, `Consumer`, `EmojiPicker` |
+| Document | `src/components/editor/EditorDocument.tsx` | Block-list ownership, order, parse/serialize and `replaceHtml` for external replacement |
 | Root/context | `src/components/editor/EditorRoot.tsx` | Grapheme limit, refusal, caret/selection preservation, insertion, replacement |
 | Single line | `src/components/editor/EditorField.tsx` | The same contract for an `<input>` (email subjects) |
 | Status | `src/components/editor/EditorStatus.tsx` | The one count markup (Toolbar, Field, summary header) and limit notice (EditorContent, Field) |
