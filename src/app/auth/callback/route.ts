@@ -9,8 +9,17 @@ export async function GET(request: Request) {
 
   if (code) {
     const supabase = await createServerClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) {
+    // Supabase reports most failures as `{ error }`, but a transport or SDK
+    // throw used to escape this handler as a 500. The reset link is a normal
+    // failure path: send it to the same explainable sign-in error instead.
+    let exchangeFailed = false;
+    try {
+      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      exchangeFailed = Boolean(error);
+    } catch {
+      exchangeFailed = true;
+    }
+    if (!exchangeFailed) {
       if (explicitNext) {
         return NextResponse.redirect(`${origin}${explicitNext}`);
       }

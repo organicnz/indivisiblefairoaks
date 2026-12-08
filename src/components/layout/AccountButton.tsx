@@ -11,8 +11,10 @@ import { ArrowUpRight, ChevronDown, LogOut, Shield, User, UserRound } from 'luci
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { DataPoint } from '@/components/ui/DataPoint';
 import { useDataPoints } from '@/hooks/useDataPoints';
+import { signOutWithLocalFallback } from '@/lib/auth-sign-out';
 import { hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
 
 interface AccountButtonProps {
@@ -263,9 +265,21 @@ export function AccountButton({ variant = 'pill', onNavigate }: AccountButtonPro
           void (async () => {
             try {
               const { createClient } = await import('@/lib/supabase');
-              await createClient().auth.signOut();
-            } finally {
-              window.location.href = '/';
+              const result = await signOutWithLocalFallback(createClient());
+              // Only navigate away when the browser session is actually gone.
+              // `signOut()` reports a transport failure as `{ error }`; the old
+              // `finally` redirected anyway and left the visitor signed in.
+              if (result.ok) {
+                window.location.href = '/';
+              } else {
+                // The menu closes on selection, so a silent return would look
+                // like a dead control. Keep the visitor here and explain why.
+                toast.error('Could not sign out. Check your connection and try again.');
+              }
+            } catch {
+              // Both the remote and local sign-out failed. Stay put so the
+              // menu can be retried instead of claiming success.
+              toast.error('Could not sign out. Check your connection and try again.');
             }
           })();
         }}

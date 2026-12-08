@@ -453,6 +453,24 @@ describe('MfaChallengePage submit', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it('warns when the reset succeeded but the session could not be ended', async () => {
+    getAAL.mockResolvedValue(stepUpNeeded);
+    listFactors.mockResolvedValue({ data: { all: [TOTP] }, error: null });
+    redeemRecoveryCode.mockResolvedValue({
+      success: true,
+      removedFactors: 1,
+      warning:
+        'Your authenticator was reset, but this browser is still signed in. Sign out from the account menu, then sign in again.',
+    });
+
+    await render();
+    await useRecoveryCodeMode();
+    await submitCode('ABCD-EFGH-JKLM-NPQR', '#recovery-code');
+
+    expect(document.body.textContent).toContain('Recovery code accepted');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('still signed in');
+  });
+
   it('surfaces a rejected recovery code without resetting the screen', async () => {
     getAAL.mockResolvedValue(stepUpNeeded);
     listFactors.mockResolvedValue({ data: { all: [TOTP] }, error: null });

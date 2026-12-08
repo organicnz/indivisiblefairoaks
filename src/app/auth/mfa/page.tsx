@@ -31,9 +31,17 @@ export function MfaChallengePage() {
         icon={<ShieldCheck size={32} aria-hidden="true" />}
       >
         <p className="text-muted-foreground mb-8 font-medium leading-relaxed">
-          Your authenticator setup was reset. Sign in again, then enroll a new authenticator
-          before continuing.
+          Your authenticator setup was reset. Sign in again, then enroll a new authenticator before
+          continuing.
         </p>
+        {mfa.recoveryWarning && (
+          <p
+            role="alert"
+            className="mb-8 rounded-sm border border-rose-200 bg-rose-50 p-4 text-left text-xs font-bold uppercase tracking-widest text-rose-600 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-400"
+          >
+            {mfa.recoveryWarning}
+          </p>
+        )}
         <a
           href={`/login?next=${encodeURIComponent(next)}`}
           className="inline-flex w-full items-center justify-center bg-primary dark:bg-primary-bright text-white font-bold rounded-sm py-5 uppercase tracking-[0.2em] text-sm transition-all hover:bg-primary-dark dark:hover:bg-primary-light"
