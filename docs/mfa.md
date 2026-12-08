@@ -242,10 +242,18 @@ so explicitly, because the failure it prevents is silent and total.
   locks are keyed by attempt too, so a hung request no longer leaves Enable
   disabled until reload (the token keeps its late result out of the next
   attempt).
-- **A failed cancellation cleanup is reported.** If the post-Cancel removal
-  loses the race with a successful `verify()` *and* the reconciliation removal
-  fails, the authenticator is still on. The panel says so and leaves the
-  verified row on screen to remove by hand instead of reporting a clean cancel.
+- **A failed cancellation cleanup is reported and retryable.** If the
+  post-Cancel removal loses the race with a successful `verify()` *and* the
+  reconciliation removal fails, the authenticator is still on. The panel says
+  so and leaves the verified row on screen to remove by hand instead of
+  reporting a clean cancel. A failed close-dialog removal refetches the factor
+  list too, so the next Enable clears the unverified setup before enrolling
+  rather than failing with "a factor with this type already exists". Enable
+  reads that list fresh rather than trusting the query cache, and treats a
+  "factor not found" from the stale clear as the cleanup having won the race;
+  a missing list aborts with a message instead of falling back to stale data.
+  The warning is attempt-scoped: a late failure from an abandoned attempt
+  cannot appear over a newer one.
 - **The dialog scrolls inside the viewport.** The QR, the optional manual key
   and the code field make the modal taller than a 720 px laptop screen; Radix
   centres a fixed element with `translate`, so the submit button sat below the
@@ -298,7 +306,7 @@ project through a seeded admin rather than a local one.
 | `src/lib/__tests__/mfa-recovery-actions.test.ts` | AAL2-only generation, ten hashes stored, status counts, one-time redemption and TOTP-only factor removal. |
 | `src/app/auth/mfa/__tests__/MfaChallengePage.test.tsx` | The rendered gate: which factors render a box, the explained (not bounced) `no-factor` state, `?next=` handling including the dot-segment cases, the submit path's own re-filter, choosing among multiple authenticators, the disappeared-factor fallback, and recovery-code redemption. |
 | `src/components/account/__tests__/MfaEnrollmentDialog.test.tsx` | The enrollment dialog's own contract: a rejected code is announced inside the modal, Enter submits through the form, a second submit while in flight is ignored, and a pasted code is stripped to its digits. |
-| `src/components/account/__tests__/MfaSettings.test.tsx` | The panel's mutation owners: one `enroll()` for a double click, one challenge for a double verify, every removal control disabled while one is in flight, focus handed to the removal outcome, one recovery-set replacement for a double confirm, no second generation while the automatic first set is in flight, a verification that succeeds after Cancel is removed again, a late verify cannot touch a newer attempt, a failed cleanup says so, an enrollment cancelled before its response is removed, an unverified phone factor left untouched, and a stale factor row refetched away after a refused removal. |
+| `src/components/account/__tests__/MfaSettings.test.tsx` | The panel's mutation owners: one `enroll()` for a double click, one challenge for a double verify, every removal control disabled while one is in flight, focus handed to the removal outcome, one recovery-set replacement for a double confirm, no second generation while the automatic first set is in flight, a verification that succeeds after Cancel is removed again, a late verify cannot touch or unlock a newer attempt, a failed cleanup says so in an alert before its refetch settles and its immediate retry clears the stale setup even when the close removal already won, an abandoned cleanup's late error cannot surface over a newer attempt, a malformed fresh list stops the retry rather than reusing cached data, an enrollment cancelled before its response is removed, an unverified phone factor left untouched, and a stale factor row refetched away after a refused removal. |
 | `e2e/mfa-challenge.spec.ts` | The thing no unit test can: that GoTrue actually upgrades the session to AAL2 and the destination gate then lets the page through. |
 | `e2e/mfa-lifecycle.spec.ts` | The full lifecycle on a **disposable** user: enroll, remove the only factor, enroll again — through the real settings panel, dialogs, recovery sheets and server action. Opt-in (`E2E_ALLOW_DB_WRITES=1`) because it creates and deletes an auth user; it skips rather than leaving an account behind. |
 

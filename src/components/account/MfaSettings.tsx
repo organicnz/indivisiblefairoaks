@@ -165,19 +165,36 @@ function MfaSettingsContent({
       // Clear a stale unverified factor first. Supabase allows only one
       // in-progress enrollment per user, so a second `enroll()` without this
       // fails with "A factor with this type already exists" — and the panel used
-      // to report that as a generic enrollment error.
+      // to report that as a generic enrollment error. Read the list fresh: a
+      // just-cancelled cleanup's refetch may still be in flight, and trusting
+      // that cached array is exactly how the retry hit the error the cleanup was
+      // meant to prevent.
       // Only a TOTP enrollment is this panel's to clear. `all` also holds phone
       // and webauthn factors, and an in-progress phone factor created elsewhere
       // is not a stale setup for this flow — deleting it would be a surprise the
       // user cannot undo.
-      const existingUnverified = (factors || []).find(
+      const { data: freshFactors, error: freshFactorsError } =
+        await supabase.auth.mfa.listFactors();
+      if (freshFactorsError || !freshFactors?.all) {
+        setPanelError(
+          'Could not check existing authenticators. Check your connection and try again.'
+        );
+        return;
+      }
+      const existingUnverified = freshFactors.all.find(
         (f) => f.status === 'unverified' && f.factor_type === 'totp'
       );
       if (existingUnverified) {
         const { error: clearError } = await supabase.auth.mfa.unenroll({
           factorId: existingUnverified.id,
         });
-        if (clearError) {
+        // The just-cancelled dialog's removal may still be in flight. If it won
+        // the race, this one answers "factor not found" — that is the cleanup
+        // succeeding, not a reason to abort the retry.
+        const alreadyGone =
+          clearError?.code === 'factor_not_found' ||
+          /factor not found/i.test(clearError?.message ?? '');
+        if (clearError && !alreadyGone) {
           setPanelError(
             'A previous setup was left unfinished and could not be cleared. Try again in a moment.'
           );
@@ -264,21 +281,31 @@ function MfaSettingsContent({
     // means "Cancel" means what it says. `startEnrollment` also clears one, so
     // this is belt and braces rather than the only path.
     const closingFactorId = factorId;
+    const closingAttempt = enrollmentAttemptRef.current;
     setFactorId('');
     if (!closingFactorId) return;
     void (async () => {
-      try {
-        const { error } = await supabase.auth.mfa.unenroll({ factorId: closingFactorId });
-        if (error) {
+      // Say the removal failed before touching the network again: a slow
+      // refetch must not delay the one message that explains the bad state.
+      // A late failure from attempt A must not write its warning into attempt
+      // B's dialog; the attempt number says whose problem this is.
+      const reportFailure = () => {
+        if (enrollmentAttemptRef.current === closingAttempt) {
           setPanelError(
             'Cancel could not remove the unfinished authenticator setup. Try again in a moment.'
           );
         }
+      };
+      try {
+        const { error } = await supabase.auth.mfa.unenroll({ factorId: closingFactorId });
+        if (error) reportFailure();
       } catch {
-        setPanelError(
-          'Cancel could not remove the unfinished authenticator setup. Try again in a moment.'
-        );
+        reportFailure();
       }
+      // The failed removal leaves an unverified factor behind. The next Enable
+      // reads a fresh list before deciding what to clear, but refreshing the
+      // query keeps the panel's own view honest too.
+      await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
     })();
   }
 
@@ -335,12 +362,12 @@ function MfaSettingsContent({
         const { error: cleanupError } = await supabase.auth.mfa.unenroll({
           factorId: attemptedFactorId,
         });
-        await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
         if (cleanupError) {
           setPanelError(
             'The authenticator was enabled after you cancelled and could not be removed automatically. Remove it below.'
           );
         }
+        await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
       } else {
         setSuccess('2FA enabled successfully!');
         setEnrolling(false);
