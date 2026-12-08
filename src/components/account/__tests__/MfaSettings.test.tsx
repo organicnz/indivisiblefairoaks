@@ -378,9 +378,9 @@ describe('MfaSettings mutation safety', () => {
     );
     click(close);
 
-    // The verify is still in flight, so a new enrollment must not start: a
-    // second attempt would clear the cancellation the post-verify branch reads.
-    expect(buttonByText('Enable 2FA')?.disabled).toBe(true);
+    // A hung verify must not leave Enable disabled until reload. A new attempt
+    // is safe: the per-attempt token keeps this verify's result out of it.
+    expect(buttonByText('Enable 2FA')?.disabled).toBe(false);
 
     await act(async () => {
       resolveVerify({ data: {}, error: null });
@@ -395,6 +395,107 @@ describe('MfaSettings mutation safety', () => {
     expect(unenroll).toHaveBeenNthCalledWith(2, { factorId: 'factor-new' });
     expect(document.body.textContent).not.toContain('2FA enabled successfully!');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  /**
+   * A verify from a cancelled attempt can resolve after a fresh enrollment has
+   * opened. The per-attempt token keeps its success (or error) out of the new
+   * dialog; a shared boolean reset by the new attempt could not.
+   */
+  it('ignores a late verify from a cancelled attempt after a new one starts', async () => {
+    let enrollCount = 0;
+    enroll.mockImplementation(async () => {
+      enrollCount += 1;
+      return {
+        data: { id: enrollCount === 1 ? 'factor-a' : 'factor-b', totp: {} },
+        error: null,
+      };
+    });
+    challenge.mockResolvedValue({ data: { id: 'challenge-a' }, error: null });
+    let resolveVerify: (value: unknown) => void = () => {};
+    verify.mockReturnValue(
+      new Promise((resolve) => {
+        resolveVerify = resolve;
+      })
+    );
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+    await setCode('123456');
+    click(buttonByText('Verify & Activate'));
+    await act(async () => {
+      await sleep(10);
+    });
+
+    const dialog = document.querySelector('[role="dialog"]');
+    const close = [...(dialog?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent?.includes('Close')
+    );
+    click(close);
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await act(async () => {
+      resolveVerify({ data: {}, error: null });
+      await sleep(40);
+    });
+
+    expect(unenroll).toHaveBeenCalledWith({ factorId: 'factor-a' });
+    expect(document.body.textContent).not.toContain('2FA enabled successfully!');
+    // The new attempt's dialog is still the one on screen.
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  /**
+   * Cancel asks to remove the unverified factor, but that request can fail. If
+   * it does, the account still has a setup the volunteer thinks is gone; the
+   * panel has to say so instead of reporting a clean cancel.
+   */
+  it('reports a failed cleanup after a late successful verification', async () => {
+    enroll.mockResolvedValue({ data: { id: 'factor-new', totp: {} }, error: null });
+    challenge.mockResolvedValue({ data: { id: 'challenge-1' }, error: null });
+    let resolveVerify: (value: unknown) => void = () => {};
+    verify.mockReturnValue(
+      new Promise((resolve) => {
+        resolveVerify = resolve;
+      })
+    );
+    unenroll
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: 'network' } });
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+    await setCode('123456');
+    click(buttonByText('Verify & Activate'));
+    await act(async () => {
+      await sleep(20);
+    });
+    const dialog = document.querySelector('[role="dialog"]');
+    const close = [...(dialog?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent?.includes('Close')
+    );
+    click(close);
+    await act(async () => {
+      await sleep(20);
+    });
+
+    await act(async () => {
+      resolveVerify({ data: {}, error: null });
+      await sleep(40);
+    });
+
+    expect(unenroll).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).toContain('could not be removed automatically');
   });
 
   /**

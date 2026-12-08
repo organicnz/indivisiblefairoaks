@@ -103,7 +103,10 @@ function MfaSettingsContent({
   // success.
   const enrollmentAttemptRef = useRef(0);
   const cancelledAttemptRef = useRef(-1);
-  const verifyingRef = useRef(false);
+  // Which attempt is verifying, not merely whether one is. A verify can hang;
+  // blocking every later enrollment on it left Enable disabled until reload,
+  // and a shared boolean let an older attempt's `finally` unlock a newer one.
+  const verifyingAttemptRef = useRef<number | null>(null);
   const removalSuccessRef = useRef<HTMLDivElement>(null);
   const announcedRemovalRef = useRef<string | null>(null);
 
@@ -139,7 +142,7 @@ function MfaSettingsContent({
   });
 
   async function startEnrollment() {
-    if (enrollmentStartRef.current || removalRef.current || verifyingRef.current) return;
+    if (enrollmentStartRef.current || removalRef.current) return;
     enrollmentStartRef.current = true;
     setStartingEnrollment(true);
     enrollmentAttemptRef.current += 1;
@@ -147,6 +150,9 @@ function MfaSettingsContent({
     try {
       setPanelError('');
       setEnrollmentError('');
+      // A previous attempt may still be verifying; its own `finally` will not
+      // touch this attempt's state because the ref is keyed by attempt.
+      setVerifying(false);
       // A step-up link belongs to a removal refusal, not to an enrollment
       // error. Without this, a failed enroll after a refused removal would
       // show the link under the wrong message.
@@ -202,8 +208,13 @@ function MfaSettingsContent({
         // database, and the next Enable fails with "a factor with this type
         // already exists" until a reload clears it.
         if (cancelledAttemptRef.current === attempt) {
-          await supabase.auth.mfa.unenroll({ factorId: data.id });
+          const { error: cleanupError } = await supabase.auth.mfa.unenroll({ factorId: data.id });
           await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
+          if (cleanupError) {
+            setPanelError(
+              'Cancel could not remove the unfinished authenticator setup. Try again in a moment.'
+            );
+          }
           return;
         }
         const uri = getTotpEnrollmentUri(data.totp);
@@ -252,8 +263,23 @@ function MfaSettingsContent({
     // the only way into this account until someone clears it. Clearing it here
     // means "Cancel" means what it says. `startEnrollment` also clears one, so
     // this is belt and braces rather than the only path.
-    if (factorId) void supabase.auth.mfa.unenroll({ factorId });
+    const closingFactorId = factorId;
     setFactorId('');
+    if (!closingFactorId) return;
+    void (async () => {
+      try {
+        const { error } = await supabase.auth.mfa.unenroll({ factorId: closingFactorId });
+        if (error) {
+          setPanelError(
+            'Cancel could not remove the unfinished authenticator setup. Try again in a moment.'
+          );
+        }
+      } catch {
+        setPanelError(
+          'Cancel could not remove the unfinished authenticator setup. Try again in a moment.'
+        );
+      }
+    })();
   }
 
   async function copyTotpSecret() {
@@ -269,9 +295,11 @@ function MfaSettingsContent({
     // The dialog's guard reads the `verifying` prop, which is one render
     // behind: two submits in the same task both saw `false`. The ref is the
     // lock that makes the single-flight claim true for the click path as well
-    // as the implicit form submission.
-    if (verifyingRef.current) return;
-    verifyingRef.current = true;
+    // as the implicit form submission. It is keyed by attempt so a newer
+    // enrollment is not blocked, or unlocked, by an older pending verify.
+    const attempt = enrollmentAttemptRef.current;
+    if (verifyingAttemptRef.current === attempt) return;
+    verifyingAttemptRef.current = attempt;
     setEnrollmentError('');
     setSuccess('');
     setVerifying(true);
@@ -280,7 +308,6 @@ function MfaSettingsContent({
     // the user already saved.
     const addingAdditionalFactor = verified.length > 0;
     const attemptedFactorId = factorId;
-    const attempt = enrollmentAttemptRef.current;
     const cancelled = () => cancelledAttemptRef.current === attempt;
     try {
       const { data, error } = await supabase.auth.mfa.challenge({ factorId });
@@ -301,9 +328,19 @@ function MfaSettingsContent({
         // The dialog closed while this request was in flight. Cancel already
         // asked to remove the factor, but that request can lose the race with
         // this one; issuing the removal again after the successful verify makes
-        // the final state match the volunteer's decision either way.
-        await supabase.auth.mfa.unenroll({ factorId: attemptedFactorId });
+        // the final state match the volunteer's decision either way. If this
+        // second removal also fails, the account is left with 2FA on while the
+        // volunteer believes they cancelled: say so, and leave the verified row
+        // visible so it can be removed by hand.
+        const { error: cleanupError } = await supabase.auth.mfa.unenroll({
+          factorId: attemptedFactorId,
+        });
         await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
+        if (cleanupError) {
+          setPanelError(
+            'The authenticator was enabled after you cancelled and could not be removed automatically. Remove it below.'
+          );
+        }
       } else {
         setSuccess('2FA enabled successfully!');
         setEnrolling(false);
@@ -336,8 +373,10 @@ function MfaSettingsContent({
         );
       }
     } finally {
-      verifyingRef.current = false;
-      setVerifying(false);
+      if (verifyingAttemptRef.current === attempt) {
+        verifyingAttemptRef.current = null;
+        setVerifying(false);
+      }
     }
   }
 
@@ -698,7 +737,7 @@ function MfaSettingsContent({
           <Button
             onClick={startEnrollment}
             variant="secondary"
-            disabled={startingEnrollment || Boolean(removingFactorId) || verifying}
+            disabled={startingEnrollment || Boolean(removingFactorId)}
           >
             <Plus size={16} className="mr-2" aria-hidden="true" />
             <DataPoint as="span" name="account.mfa.btn_add_another">
@@ -716,7 +755,7 @@ function MfaSettingsContent({
             <Button
               onClick={startEnrollment}
               variant="secondary"
-              disabled={startingEnrollment || Boolean(removingFactorId) || verifying}
+              disabled={startingEnrollment || Boolean(removingFactorId)}
             >
               <DataPoint as="span" name="account.mfa.btn_enable">
                 Enable 2FA
