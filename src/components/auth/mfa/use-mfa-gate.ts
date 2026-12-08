@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { redeemMfaRecoveryCodeAction } from '@/lib/actions/mfa-recovery';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { createClient } from '@/lib/supabase';
@@ -43,7 +43,6 @@ function factorTypesOf(factors: { factor_type?: string; status?: string }[]): st
   ];
 }
 
-
 export function useMfaGate() {
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
@@ -57,6 +56,10 @@ export function useMfaGate() {
     { id: string; friendly_name?: string }[]
   >([]);
   const [selectedFactorId, setSelectedFactorId] = useState('');
+  // A ref, because `loading` is state: two submits in one commit both read the
+  // old `false` and both issue a challenge. The disabled button does not cover
+  // Enter in the text field, and it cannot cover a second event in the same tick.
+  const submittingRef = useRef(false);
   const router = useRouter();
   const searchParams = useSearchParams();
   // In a ref, not a dep. `createClient()` builds a new object on every render,
@@ -68,10 +71,7 @@ export function useMfaGate() {
   // `useRef(createClient())` evaluates `createClient()` on *every* render and
   // discards the result — the ref stores the first value but the argument is
   // always called. `useMemo` is the memoisation the comment describes.
-  const supabase = useMemo(
-    () => (typeof window !== 'undefined' ? createClient() : null),
-    []
-  );
+  const supabase = useMemo(() => (typeof window !== 'undefined' ? createClient() : null), []);
 
   // Where to go once the session is AAL2. `getSafeNextPath` is the same guard
   // the login page and middleware use, so `?next=` cannot become an open
@@ -213,6 +213,8 @@ export function useMfaGate() {
 
   async function handleRecoverySubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
     setError('');
     try {
@@ -229,6 +231,7 @@ export function useMfaGate() {
     } catch {
       setError('Could not reach the recovery service. Your code is still on screen — try again.');
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }
@@ -236,6 +239,8 @@ export function useMfaGate() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase) return;
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
     setError('');
 
@@ -312,6 +317,7 @@ export function useMfaGate() {
         'Could not reach the verification service. Your code is still on screen — try again.'
       );
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }

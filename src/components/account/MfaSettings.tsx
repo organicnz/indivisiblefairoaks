@@ -62,6 +62,8 @@ function MfaSettingsContent({
 }: MfaSettingsProps = {}) {
   const router = useRouter();
   const [enrolling, setEnrolling] = useState(false);
+  const [startingEnrollment, setStartingEnrollment] = useState(false);
+  const [removingFactorId, setRemovingFactorId] = useState('');
   const [totpUri, setTotpUri] = useState('');
   const totpSecret = totpSecretFromUri(totpUri);
   const [verifyCode, setVerifyCode] = useState('');
@@ -88,6 +90,15 @@ function MfaSettingsContent({
   >('idle');
   const [recoverySaveError, setRecoverySaveError] = useState('');
   const autoEnrollmentStarted = useRef(false);
+  // These two locks are refs, not state. Two clicks can land in the same commit,
+  // before the first `setState` has rendered the disabled control; a state-only
+  // guard would let the second call through and issue a second enroll/remove.
+  const enrollmentStartRef = useRef(false);
+  const removalRef = useRef(false);
+  // Set by Cancel. A verification already in flight can still succeed after the
+  // dialog closes, and the factor must not be left verified when the volunteer
+  // believes they cancelled.
+  const enrollmentCancelledRef = useRef(false);
 
   const supabase = createClient();
   const queryClient = useQueryClient();
@@ -121,6 +132,10 @@ function MfaSettingsContent({
   });
 
   async function startEnrollment() {
+    if (enrollmentStartRef.current || removalRef.current) return;
+    enrollmentStartRef.current = true;
+    setStartingEnrollment(true);
+    enrollmentCancelledRef.current = false;
     try {
       setPanelError('');
       setEnrollmentError('');
@@ -180,6 +195,9 @@ function MfaSettingsContent({
       reportBoundaryError(err);
       setPanelError('An unexpected error occurred. Please try again.');
       setEnrolling(false);
+    } finally {
+      enrollmentStartRef.current = false;
+      setStartingEnrollment(false);
     }
   }
 
@@ -196,6 +214,7 @@ function MfaSettingsContent({
   }, [autoEnroll, hasVerifiedTotp, isLoading]);
 
   function closeDialog() {
+    enrollmentCancelledRef.current = true;
     setEnrolling(false);
     setTotpUri('');
     setVerifyCode('');
@@ -230,10 +249,12 @@ function MfaSettingsContent({
     // Replacing the existing codes here would silently invalidate the sheet
     // the user already saved.
     const addingAdditionalFactor = verified.length > 0;
+    const attemptedFactorId = factorId;
+    const cancelled = () => enrollmentCancelledRef.current;
     try {
       const { data, error } = await supabase.auth.mfa.challenge({ factorId });
       if (error) {
-        setEnrollmentError(error.message);
+        if (!cancelled()) setEnrollmentError(error.message);
         return;
       }
 
@@ -244,7 +265,14 @@ function MfaSettingsContent({
       });
 
       if (verifyError) {
-        setEnrollmentError(verifyError.message);
+        if (!cancelled()) setEnrollmentError(verifyError.message);
+      } else if (cancelled()) {
+        // The dialog closed while this request was in flight. Cancel already
+        // asked to remove the factor, but that request can lose the race with
+        // this one; issuing the removal again after the successful verify makes
+        // the final state match the volunteer's decision either way.
+        await supabase.auth.mfa.unenroll({ factorId: attemptedFactorId });
+        await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
       } else {
         setSuccess('2FA enabled successfully!');
         setEnrolling(false);
@@ -271,9 +299,11 @@ function MfaSettingsContent({
       // was disabled for the rest of the session — with the panel's own error
       // box empty, so there was nothing to explain it.
       reportBoundaryError(err);
-      setEnrollmentError(
-        'Could not reach the verification service. Check your connection and try again.'
-      );
+      if (!cancelled()) {
+        setEnrollmentError(
+          'Could not reach the verification service. Check your connection and try again.'
+        );
+      }
     } finally {
       setVerifying(false);
     }
@@ -291,6 +321,9 @@ function MfaSettingsContent({
    * removing one cannot reduce the account's security.
    */
   async function unenrollFactor(id: string) {
+    if (removalRef.current || enrollmentStartRef.current) return;
+    removalRef.current = true;
+    setRemovingFactorId(id);
     setPanelError('');
     setErrorReason(null);
     setSuccess('');
@@ -301,11 +334,19 @@ function MfaSettingsContent({
         setErrorReason(result.reason ?? null);
       } else {
         setSuccess('Authenticator removed.');
-        await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
       }
     } catch {
       setPanelError('Could not reach the service. Nothing was removed — try again.');
       setErrorReason(null);
+    } finally {
+      removalRef.current = false;
+      setRemovingFactorId('');
+      // Reconcile in every outcome, not only success. A factor removed in
+      // another tab makes this request fail with "factor not found", and
+      // without a refetch that dead row stays on screen and every retry fails
+      // the same way. The error still explains what happened; the list stops
+      // lying about what exists.
+      void queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
     }
   }
 
@@ -487,6 +528,7 @@ function MfaSettingsContent({
                     <span className="truncate">{factor.friendly_name || 'Authenticator app'}</span>
                   </span>
                   <ConfirmAction
+                    busy={removingFactorId !== ''}
                     label={`Remove ${factor.friendly_name || 'this authenticator'}`}
                     message={
                       verified.length === 1
@@ -594,7 +636,11 @@ function MfaSettingsContent({
         )}
 
         {activeFactor ? (
-          <Button onClick={startEnrollment} variant="secondary">
+          <Button
+            onClick={startEnrollment}
+            variant="secondary"
+            disabled={startingEnrollment || Boolean(removingFactorId)}
+          >
             <Plus size={16} className="mr-2" aria-hidden="true" />
             <DataPoint as="span" name="account.mfa.btn_add_another">
               Add another authenticator
@@ -608,7 +654,11 @@ function MfaSettingsContent({
                 a verification code from your mobile device when signing in.
               </DataPoint>
             </p>
-            <Button onClick={startEnrollment} variant="secondary">
+            <Button
+              onClick={startEnrollment}
+              variant="secondary"
+              disabled={startingEnrollment || Boolean(removingFactorId)}
+            >
               <DataPoint as="span" name="account.mfa.btn_enable">
                 Enable 2FA
               </DataPoint>

@@ -86,6 +86,19 @@ describe('ConfirmAction', () => {
     );
   });
 
+  it('names the consequence to the control focus moved to', () => {
+    render();
+    click(button('🗑'));
+
+    const confirm = button('Confirm') as HTMLButtonElement;
+    const describedBy = confirm.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy as string)?.textContent).toContain(
+      'This cannot be undone.'
+    );
+    expect(button('Cancel')?.getAttribute('aria-describedby')).toBe(describedBy);
+  });
+
   it('backs out on Cancel without firing', () => {
     render();
     click(button('🗑'));
@@ -101,9 +114,11 @@ describe('ConfirmAction', () => {
     expect(container.textContent).toContain('Delete “Rally”? This cannot be undone.');
 
     act(() => {
-      container.querySelector('fieldset')?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
-      );
+      container
+        .querySelector('fieldset')
+        ?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        );
     });
 
     expect(container.textContent).not.toContain('This cannot be undone.');

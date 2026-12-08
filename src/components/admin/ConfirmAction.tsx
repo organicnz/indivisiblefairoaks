@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 interface ConfirmActionProps {
   /** Idle button content — an icon, a label, or both. */
@@ -48,6 +48,7 @@ export function ConfirmAction({
   onConfirm,
 }: ConfirmActionProps) {
   const [confirming, setConfirming] = useState(false);
+  const messageId = useId();
   const idleRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const wasConfirmingRef = useRef(false);
@@ -96,10 +97,19 @@ export function ConfirmAction({
       className="inline-flex flex-wrap items-center gap-2"
     >
       <legend className="sr-only">{label}</legend>
-      <span className="text-xs font-medium text-muted-foreground">{message}</span>
+      {/*
+        `aria-describedby` is what carries the consequence to the control the
+        focus effect just moved to. Without it a screen reader announces
+        "Confirm, button" and the sentence explaining what Confirm does is
+        skipped, because moving focus does not re-read the text it passed.
+      */}
+      <span id={messageId} className="text-xs font-medium text-muted-foreground">
+        {message}
+      </span>
       <button
         ref={confirmRef}
         type="button"
+        aria-describedby={messageId}
         disabled={disabled || busy}
         onClick={() => {
           setConfirming(false);
@@ -113,6 +123,7 @@ export function ConfirmAction({
       </button>
       <button
         type="button"
+        aria-describedby={messageId}
         onClick={() => setConfirming(false)}
         className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-bold text-muted-foreground transition-colors touch-manipulation hover:bg-surface-card focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60 cursor-pointer"
       >
