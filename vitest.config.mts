@@ -135,6 +135,10 @@ export default defineConfig({
         // share one 429 code; the login form's retry loop depends on telling
         // them apart. Pure, so it can be measured like the rate limiter.
         'src/lib/auth-error-message.ts',
+        // The persisted mirror of that cooldown. A storage boundary with
+        // private-mode, quota and cross-tab race paths, so it belongs in the
+        // gate rather than only in the E2E suite.
+        'src/lib/auth-cooldown.ts',
         'src/lib/theme.ts',
         'src/lib/visual-edit-document.ts',
         'src/lib/visual-edit-events.ts',

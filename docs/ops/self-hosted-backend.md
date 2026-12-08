@@ -449,9 +449,11 @@ hourly quota, not a broken SMTP server; the same code with `you can only
 request this after N seconds` is the per-address cooldown. Raise the ceiling
 at Authentication → Rate Limits (or `PATCH /v1/projects/<ref>/config/auth`
 with `rate_limit_email_sent`), then wait for the current window before
-retrying. The login form names both cases, holds the email action for the
-per-address cooldown, and keeps password sign-in available for the hourly
-quota.
+retrying. The login form names both cases, mirrors the server's per-address
+cooldown as a conservative site-wide pause across reloads (a successful send
+starts it; the deadline is in localStorage, with no address stored), keeps
+password sign-in available for the hourly quota, and preserves a safe intended
+destination through an expired-link redirect.
 
 ## Health and the crawl
 

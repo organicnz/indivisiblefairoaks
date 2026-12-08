@@ -45,6 +45,10 @@ export async function GET(request: Request) {
     }
   }
 
-  // Return the user to an error page with instructions
-  return NextResponse.redirect(`${origin}/login?error=Invalid_Token`);
+  // Return the user to an error page with instructions. Keep a safe
+  // destination so a fresh link still lands on the page they wanted.
+  const loginUrl = new URL('/login', origin);
+  loginUrl.searchParams.set('error', 'Invalid_Token');
+  if (explicitNext) loginUrl.searchParams.set('next', explicitNext);
+  return NextResponse.redirect(loginUrl);
 }

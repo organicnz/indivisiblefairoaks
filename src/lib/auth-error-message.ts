@@ -10,6 +10,8 @@
  * by inviting a retry, so the description carries the cooldown the form should
  * enforce.
  */
+import { AUTH_REQUEST_COOLDOWN_SECONDS, EMAIL_COOLDOWN_MAX_SECONDS } from '@/lib/auth-limits';
+
 export type AuthAction = 'sign-in' | 'reset' | 'sign-up';
 
 type AuthFailureDescription = {
@@ -38,7 +40,7 @@ function read(error: unknown): { code: string; message: string } {
 }
 
 function cooldown(seconds: number): number {
-  return Math.min(3600, Math.max(1, Math.floor(seconds)));
+  return Math.min(EMAIL_COOLDOWN_MAX_SECONDS, Math.max(1, Math.floor(seconds)));
 }
 
 export function describeAuthFailure(
@@ -66,7 +68,7 @@ export function describeAuthFailure(
   }
 
   if (code === 'over_request_rate_limit' || /request rate limit/i.test(message)) {
-    return { message: REQUEST_LIMIT, cooldownSeconds: 60 };
+    return { message: REQUEST_LIMIT, cooldownSeconds: AUTH_REQUEST_COOLDOWN_SECONDS };
   }
 
   if (code === 'email_address_not_authorized') {

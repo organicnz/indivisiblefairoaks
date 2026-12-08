@@ -150,6 +150,32 @@ describe('GET /auth/callback', () => {
     );
   });
 
+  it('preserves a safe next destination when the exchange fails', async () => {
+    mockExchangeCodeForSession.mockResolvedValue({
+      error: { message: 'invalid JWT' },
+    });
+
+    const req = makeRequest({ code: 'bad-code', next: '/admin/crm' });
+    const res = await GET(req);
+
+    expect(res.headers.get('location')).toBe(
+      'https://indivisiblefairoaks.org/login?error=Invalid_Token&next=%2Fadmin%2Fcrm'
+    );
+  });
+
+  it('drops an unsafe next destination when the exchange fails', async () => {
+    mockExchangeCodeForSession.mockResolvedValue({
+      error: { message: 'invalid JWT' },
+    });
+
+    const req = makeRequest({ code: 'bad-code', next: '//evil.com' });
+    const res = await GET(req);
+
+    expect(res.headers.get('location')).toBe(
+      'https://indivisiblefairoaks.org/login?error=Invalid_Token'
+    );
+  });
+
   it('redirects to /login?error=Invalid_Token when no code is provided', async () => {
     const req = makeRequest({});
     const res = await GET(req);
