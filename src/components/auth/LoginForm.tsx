@@ -12,6 +12,9 @@ import { getSafeNextPath } from '@/lib/safe-redirect';
 import { hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
 
 const COOLDOWN_NOTICE = 'Please wait for the cooldown to finish before requesting another email.';
+// Supabase's default per-address send frequency. A 429 replaces this with the
+// server's exact window; a successful send starts the same conservative pause.
+const EMAIL_COOLDOWN_SECONDS = 60;
 
 export function LoginForm() {
   const { dataPoints } = useDataPoints('login');
@@ -27,6 +30,7 @@ export function LoginForm() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [cooldownReady, setCooldownReady] = useState(false);
 
   const supabaseRef = useRef<Promise<SupabaseClient> | null>(null);
   const getSupabase = useCallback(() => {
@@ -49,6 +53,7 @@ export function LoginForm() {
   // immediate retry that spends another slot of the project-wide email quota.
   useEffect(() => {
     setCooldownUntil(readAuthCooldown());
+    setCooldownReady(true);
   }, []);
 
   // Clearing the timestamp re-enables the action without another request.
@@ -56,12 +61,12 @@ export function LoginForm() {
     if (cooldownUntil === 0) return;
     const remaining = cooldownUntil - Date.now();
     if (remaining <= 0) {
-      clearAuthCooldown();
+      clearAuthCooldown(cooldownUntil);
       setCooldownUntil(0);
       return;
     }
     const timer = window.setTimeout(() => {
-      clearAuthCooldown();
+      clearAuthCooldown(cooldownUntil);
       setCooldownUntil(0);
     }, remaining);
     return () => window.clearTimeout(timer);
@@ -140,9 +145,12 @@ export function LoginForm() {
     e.preventDefault();
 
     // The disabled button is presentation; keep direct submissions honest too.
-    if ((authMethod === 'otp' || isSignUp) && cooldownUntil > 0) {
-      setMessage({ type: 'error', text: `❌ ${COOLDOWN_NOTICE}` });
-      return;
+    if (authMethod === 'otp' || isSignUp) {
+      if (!cooldownReady) return;
+      if (cooldownUntil > 0) {
+        setMessage({ type: 'error', text: `❌ ${COOLDOWN_NOTICE}` });
+        return;
+      }
     }
 
     // Validate locally before loading the auth SDK.
@@ -173,6 +181,7 @@ export function LoginForm() {
           type: 'success',
           text: `✅ A secure sign-in link has been sent to ${email}. Click the button in your email to authenticate.`,
         });
+        startCooldown(EMAIL_COOLDOWN_SECONDS);
       } else if (isSignUp) {
         // Match the reset flow's 8-char minimum for new passwords.
         // Sign-in is deliberately unchecked: existing short passwords
@@ -189,6 +198,7 @@ export function LoginForm() {
           type: 'success',
           text: '✅ Account created! Please check your email to verify.',
         });
+        startCooldown(EMAIL_COOLDOWN_SECONDS);
       } else {
         const { error } = await supabase.auth.signInWithPassword({
           email,
@@ -218,6 +228,7 @@ export function LoginForm() {
       setMessage({ type: 'error', text: '❌ Please enter your email address first.' });
       return;
     }
+    if (!cooldownReady) return;
     if (cooldownUntil > 0) {
       setMessage({ type: 'error', text: `❌ ${COOLDOWN_NOTICE}` });
       return;
@@ -233,6 +244,7 @@ export function LoginForm() {
         reportAuthFailure(error, 'reset');
       } else {
         setMessage({ type: 'success', text: '✅ Password reset link sent to your email.' });
+        startCooldown(EMAIL_COOLDOWN_SECONDS);
       }
     } catch (error) {
       reportAuthFailure(error, 'reset');
@@ -409,7 +421,7 @@ export function LoginForm() {
                         <button
                           type="button"
                           onClick={handleResetPassword}
-                          disabled={cooldownUntil > 0}
+                          disabled={!cooldownReady || cooldownUntil > 0}
                           className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary-ink transition-colors hover:text-foreground disabled:opacity-50"
                         >
                           <DataPoint initialData={dataPoints} name="login.form.forgot_btn">
@@ -443,7 +455,10 @@ export function LoginForm() {
 
               <button
                 type="submit"
-                disabled={loading || ((authMethod === 'otp' || isSignUp) && cooldownUntil > 0)}
+                disabled={
+                  loading ||
+                  ((authMethod === 'otp' || isSignUp) && (!cooldownReady || cooldownUntil > 0))
+                }
                 className="group flex min-h-12 w-full items-center justify-center gap-4 border border-primary bg-primary py-4 text-[11px] font-bold uppercase tracking-[0.2em] text-white transition-colors hover:bg-primary-dark disabled:opacity-50"
               >
                 {loading ? (

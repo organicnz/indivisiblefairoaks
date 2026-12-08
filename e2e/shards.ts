@@ -52,7 +52,7 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'theme-toggle.spec.ts': 7.2,
   'core-journeys.spec.ts': 6.9,
   'header-clearance.spec.ts': 4.9,
-  'account-entry.spec.ts': 4.0,
+  'account-entry.spec.ts': 5.5,
   'search.spec.ts': 4.0,
   'mobile-navigation.spec.ts': 3.5,
   'instant.spec.ts': 3.4,

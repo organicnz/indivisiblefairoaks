@@ -93,6 +93,21 @@ async function mockOtpError(page: Page, messages: string | string[]) {
   });
 }
 
+async function mockOtpSuccess(page: Page) {
+  await page.route('**/auth/v1/otp**', async (route) => {
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': '*',
+      'access-control-allow-methods': 'POST, OPTIONS',
+    };
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers });
+      return;
+    }
+    await route.fulfill({ status: 200, headers, contentType: 'application/json', body: '{}' });
+  });
+}
+
 test.describe('login form email limits', () => {
   test('holds the magic-link action for the per-address cooldown, including across reloads', async ({
     page,
@@ -121,6 +136,24 @@ test.describe('login form email limits', () => {
     ).toContainText('Please wait 60 seconds before requesting another email.');
     await expect(submit).toBeDisabled();
 
+    await gotoHydrated(page, '/login');
+    await page.locator('#login-email').fill('organizer@example.org');
+    await expect(submit).toBeDisabled();
+  });
+
+  test('starts a persisted cooldown after a successful magic-link send', async ({ page }) => {
+    await mockOtpSuccess(page);
+    await gotoHydrated(page, '/login');
+    await page.locator('#login-email').fill('organizer@example.org');
+    const submit = page.locator('button[type="submit"]');
+    await submit.click();
+
+    await expect(page.getByRole('status')).toContainText('secure sign-in link');
+    await expect(submit).toContainText('Initialize Link');
+    await expect(submit).toBeDisabled();
+
+    // The successful send starts the same 60-second pause the server enforces;
+    // a reload must not immediately spend another slot of the email quota.
     await gotoHydrated(page, '/login');
     await page.locator('#login-email').fill('organizer@example.org');
     await expect(submit).toBeDisabled();
