@@ -374,3 +374,44 @@ test.describe('login form email limits', () => {
     await expect(page.getByRole('tab', { name: /password/i })).toBeEnabled();
   });
 });
+
+/**
+ * The sign-in method tabs are a WAI-ARIA tablist with a roving tabindex: the
+ * selected tab is tabbable, the other is `-1`, and the arrow keys are supposed
+ * to move both focus and selection. The keys were never implemented, so keyboard
+ * users could not reach the second method at all — Tab skips a `-1` tab by
+ * design, and nothing else brought it back. Asserted in a browser because the
+ * defect is the absence of a key handler on a real focus owner, not a render.
+ */
+test.describe('sign-in method tabs', () => {
+  test('moves focus and selection with Arrow, Home and End', async ({ page }) => {
+    await gotoHydrated(page, '/login');
+
+    const magic = page.getByRole('tab', { name: /magic link/i });
+    const password = page.getByRole('tab', { name: /password/i });
+    const panel = page.locator('#auth-panel');
+
+    await expect(magic).toHaveAttribute('tabindex', '0');
+    await expect(password).toHaveAttribute('tabindex', '-1');
+
+    await magic.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(password).toHaveAttribute('aria-selected', 'true');
+    await expect(password).toHaveAttribute('tabindex', '0');
+    await expect(password).toBeFocused();
+    await expect(panel).toHaveAttribute('aria-labelledby', 'auth-tab-password');
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(magic).toHaveAttribute('aria-selected', 'true');
+    await expect(magic).toBeFocused();
+    await expect(panel).toHaveAttribute('aria-labelledby', 'auth-tab-otp');
+
+    await page.keyboard.press('End');
+    await expect(password).toHaveAttribute('aria-selected', 'true');
+    await expect(password).toBeFocused();
+
+    await page.keyboard.press('Home');
+    await expect(magic).toHaveAttribute('aria-selected', 'true');
+    await expect(magic).toBeFocused();
+  });
+});

@@ -193,6 +193,11 @@ function MfaSettingsContent({
     setVerifyCode('');
     setShowManualEntry(false);
     setCopyState('idle');
+    // The dialog now owns its failures while it is open, so cancelling after a
+    // rejected code would otherwise hand that sentence to the panel underneath —
+    // an error with no visible cause, under a form the volunteer just dismissed.
+    setError('');
+    setErrorReason(null);
     // Abandoning the dialog leaves an unverified factor in the database holding
     // the only way into this account until someone clears it. Clearing it here
     // means "Cancel" means what it says. `startEnrollment` also clears one, so
@@ -633,10 +638,16 @@ function MfaSettingsContent({
       />
 
       {/* Both MFA outcomes were silent: a failed code produced no announcement
-          at all. `role="alert"` interrupts, `role="status"` is polite. */}
-      {error && (
+          at all. `role="alert"` interrupts, `role="status"` is polite.
+
+          Not while the enrollment dialog is open. The dialog is portalled above
+          a full-screen overlay and renders its own copy of `error`, so the same
+          sentence here would be announced twice and visible once — behind the
+          overlay the volunteer is looking at. Every other failure (removal, a
+          refused step-up) still belongs to this panel. */}
+      {error && !enrolling && (
         <div
-          id="mfa-enroll-error"
+          id="mfa-settings-error"
           role="alert"
           className="mt-6 p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 rounded-2xl flex items-center gap-3 text-accent-red dark:text-rose-400"
         >

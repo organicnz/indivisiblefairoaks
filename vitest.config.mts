@@ -135,6 +135,10 @@ export default defineConfig({
         // share one 429 code; the login form's retry loop depends on telling
         // them apart. Pure, so it can be measured like the rate limiter.
         'src/lib/auth-error-message.ts',
+        // Fixed copy for `/login?error=`. A pure allowlist, and the boundary that
+        // keeps an attacker-chosen string from becoming site copy; it belongs in
+        // the gate rather than only in a suite nothing measures.
+        'src/lib/login-error-copy.ts',
         // The persisted mirror of that cooldown. A storage boundary with
         // private-mode, quota and cross-tab race paths, so it belongs in the
         // gate rather than only in the E2E suite.

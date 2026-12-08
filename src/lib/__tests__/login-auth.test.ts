@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import LoginPage from '@/app/login/page';
+import { describeLoginErrorCode } from '@/lib/login-error-copy';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 
 describe('Login Page & Auth Experience', () => {
@@ -48,27 +49,25 @@ describe('Login Page & Auth Experience', () => {
   });
 
   describe('Error Code to User Message Mapping', () => {
-    function mapAuthError(code: string | null): string | null {
-      if (!code) return null;
-      if (code === 'Invalid_Token') {
-        return 'Sign-in link is invalid or expired. Please request a new magic link below.';
-      }
-      if (code === 'admin_required') {
-        return 'Administrator credentials required. Please sign in with an authorized chapter administrator email.';
-      }
-      return code.replace(/_/g, ' ');
-    }
-
+    /*
+     * This block used to define its own `mapAuthError`, which mirrored the
+     * component's branches. It therefore passed whether or not the page used
+     * it, and it *pinned* the reflection bug: "formats unknown errors legibly"
+     * asserted that arbitrary URL text became copy. The tests now call the
+     * module the page calls.
+     */
     it('maps Invalid_Token to clear user actionable guidance', () => {
-      expect(mapAuthError('Invalid_Token')).toContain('invalid or expired');
+      expect(describeLoginErrorCode('Invalid_Token')).toContain('invalid or has already been used');
     });
 
     it('maps admin_required to clear organizer privilege guidance', () => {
-      expect(mapAuthError('admin_required')).toContain('Administrator credentials required');
+      expect(describeLoginErrorCode('admin_required')).toContain('administrator access');
     });
 
-    it('formats unknown errors legibly', () => {
-      expect(mapAuthError('Token_expired_or_revoked')).toBe('Token expired or revoked');
+    it('does not format an unknown code into copy', () => {
+      const copy = describeLoginErrorCode('Token_expired_or_revoked');
+      expect(copy).not.toContain('Token expired or revoked');
+      expect(copy).toBe(describeLoginErrorCode('anything-else'));
     });
   });
 });
