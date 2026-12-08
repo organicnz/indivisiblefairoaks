@@ -115,6 +115,24 @@ describe('ConfirmAction', () => {
     );
   });
 
+  it('does not pull focus away from where the user moved while busy', () => {
+    render({ onConfirm: () => render({ busy: true }) });
+    const idle = container.querySelector<HTMLButtonElement>('button[aria-label="Delete page"]');
+    click(idle);
+    click(button('Confirm'));
+
+    // The action is slow and the user has moved on. Restoring focus when it
+    // settles would yank them back to a control they left.
+    const elsewhere = document.createElement('button');
+    elsewhere.textContent = 'elsewhere';
+    document.body.appendChild(elsewhere);
+    elsewhere.focus();
+
+    render({ busy: false });
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
   it('backs out on Cancel without firing', () => {
     render();
     click(button('🗑'));

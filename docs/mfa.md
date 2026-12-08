@@ -222,9 +222,10 @@ so explicitly, because the failure it prevents is silent and total.
   were not a form, so a click was the only way to submit a code. They are one
   now, with a guard against a second implicit submit while the request is in
   flight; the input strips non-digits exactly as the challenge form does.
-- **Every mutation is single-flight.** Enrollment start, factor removal,
-  recovery-code replacement, the challenge form and the recovery-code form each
-  take a ref lock before their first await. A disabled button is rendered a commit later, so a second click
+- **Every mutation is single-flight.** Enrollment start, TOTP verification,
+  factor removal, recovery-code generation (including the automatic set after a
+  first enrollment), the challenge form and the recovery-code form each take a
+  ref lock before their first await. A disabled button is rendered a commit later, so a second click
   or Enter in the same commit used to issue a second `enroll()`, `unenroll` or
   `challenge()`; the first succeeded, the second failed, and the failure
   overwrote the success the volunteer had just earned.
@@ -234,7 +235,11 @@ so explicitly, because the failure it prevents is silent and total.
   "Cancel" cannot silently leave 2FA enabled with nothing on screen to say so.
   Cancel while `enroll()` itself is pending has no factor id to clean up yet, so
   the response is checked against the cancellation and the newly returned
-  factor is removed before it can wedge the next attempt.
+  factor is removed before it can wedge the next attempt. Each enrollment gets
+  an attempt number and Cancel records the attempt it cancelled; a plain
+  boolean was reset by the next enrollment, so a stale verify could land in the
+  new dialog and close it with the previous factor's success. Starting another
+  enrollment is also blocked while a verification is in flight.
 - **The dialog scrolls inside the viewport.** The QR, the optional manual key
   and the code field make the modal taller than a 720 px laptop screen; Radix
   centres a fixed element with `translate`, so the submit button sat below the
@@ -287,7 +292,7 @@ project through a seeded admin rather than a local one.
 | `src/lib/__tests__/mfa-recovery-actions.test.ts` | AAL2-only generation, ten hashes stored, status counts, one-time redemption and TOTP-only factor removal. |
 | `src/app/auth/mfa/__tests__/MfaChallengePage.test.tsx` | The rendered gate: which factors render a box, the explained (not bounced) `no-factor` state, `?next=` handling including the dot-segment cases, the submit path's own re-filter, choosing among multiple authenticators, the disappeared-factor fallback, and recovery-code redemption. |
 | `src/components/account/__tests__/MfaEnrollmentDialog.test.tsx` | The enrollment dialog's own contract: a rejected code is announced inside the modal, Enter submits through the form, a second submit while in flight is ignored, and a pasted code is stripped to its digits. |
-| `src/components/account/__tests__/MfaSettings.test.tsx` | The panel's mutation owners: one `enroll()` for a double click, every removal control disabled while one is in flight, one recovery-set replacement for a double confirm, a verification that succeeds after Cancel is removed again, an enrollment cancelled before its response is removed, and a stale factor row is refetched away after a refused removal. |
+| `src/components/account/__tests__/MfaSettings.test.tsx` | The panel's mutation owners: one `enroll()` for a double click, one challenge for a double verify, every removal control disabled while one is in flight, focus handed to the removal outcome, one recovery-set replacement for a double confirm, no second generation while the automatic first set is in flight, a verification that succeeds after Cancel is removed again and cannot start a new attempt, an enrollment cancelled before its response is removed, an unverified phone factor left untouched, and a stale factor row refetched away after a refused removal. |
 | `e2e/mfa-challenge.spec.ts` | The thing no unit test can: that GoTrue actually upgrades the session to AAL2 and the destination gate then lets the page through. |
 | `e2e/mfa-lifecycle.spec.ts` | The full lifecycle on a **disposable** user: enroll, remove the only factor, enroll again — through the real settings panel, dialogs, recovery sheets and server action. Opt-in (`E2E_ALLOW_DB_WRITES=1`) because it creates and deletes an auth user; it skips rather than leaving an account behind. |
 

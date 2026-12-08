@@ -378,6 +378,10 @@ describe('MfaSettings mutation safety', () => {
     );
     click(close);
 
+    // The verify is still in flight, so a new enrollment must not start: a
+    // second attempt would clear the cancellation the post-verify branch reads.
+    expect(buttonByText('Enable 2FA')?.disabled).toBe(true);
+
     await act(async () => {
       resolveVerify({ data: {}, error: null });
       await sleep(40);
@@ -391,5 +395,49 @@ describe('MfaSettings mutation safety', () => {
     expect(unenroll).toHaveBeenNthCalledWith(2, { factorId: 'factor-new' });
     expect(document.body.textContent).not.toContain('2FA enabled successfully!');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  /**
+   * The first-factor verification generates recovery codes itself. That call
+   * used to bypass `issueRecoveryCodes`' lock, so Generate was still live while
+   * the automatic replacement was in flight and a click started a second one.
+   */
+  it('keeps Generate disabled while verification generates the first set', async () => {
+    enroll.mockResolvedValue({ data: { id: 'factor-new', totp: {} }, error: null });
+    challenge.mockResolvedValue({ data: { id: 'challenge-1' }, error: null });
+    verify.mockResolvedValue({ data: {}, error: null });
+    let resolveGenerate: (value: unknown) => void = () => {};
+    generateMfaRecoveryCodesAction.mockReturnValue(
+      new Promise((resolve) => {
+        resolveGenerate = resolve;
+      })
+    );
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+    await setCode('123456');
+    // The panel refetches after the verify; the new factor must be in the list
+    // for the recovery section to mount, as it is in the real flow.
+    factors = [
+      { id: 'factor-new', status: 'verified', factor_type: 'totp', friendly_name: 'Authenticator' },
+    ];
+    click(buttonByText('Verify & Activate'));
+    await act(async () => {
+      await sleep(40);
+    });
+
+    const generate = [...document.querySelectorAll('button')].find((button) =>
+      /^(Generate recovery codes|Generating\.\.\.)$/.test(button.textContent?.trim() ?? '')
+    );
+    expect(generate?.disabled).toBe(true);
+    expect(generateMfaRecoveryCodesAction).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveGenerate({ codes: ['AAAA-BBBB-CCCC-DDDD'] });
+      await sleep(20);
+    });
   });
 });

@@ -65,7 +65,10 @@ export function ConfirmAction({
       restoreFocusRef.current = true;
     } else if (restoreFocusRef.current && !busy && !disabled) {
       restoreFocusRef.current = false;
-      idleRef.current?.focus();
+      // Only take focus back from nowhere. If the user moved on while the
+      // action was in flight, yanking focus to the control they left is worse
+      // than leaving it where they put it.
+      if (document.activeElement === document.body) idleRef.current?.focus();
     }
   }, [confirming, busy, disabled]);
 
