@@ -45,6 +45,29 @@ describe('auth email cooldown storage', () => {
     }
   });
 
+  it('does not remove a newer value while clearing malformed data', () => {
+    const key = AUTH_COOLDOWN_STORAGE_KEY;
+    const store = new Map<string, string>([[key, String(NOW + 60_000)]]);
+    let reads = 0;
+    const racing: AuthCooldownStorage = {
+      getItem(name) {
+        reads += 1;
+        // The first read sees malformed data; the compare inside the cleanup
+        // sees a valid deadline another tab wrote.
+        return reads === 1 ? 'not a number' : (store.get(name) ?? null);
+      },
+      setItem(name, value) {
+        store.set(name, value);
+      },
+      removeItem(name) {
+        store.delete(name);
+      },
+    };
+
+    expect(readAuthCooldown(NOW, racing)).toBe(0);
+    expect(store.get(key)).toBe(String(NOW + 60_000));
+  });
+
   it('does not let an older timer erase a newer deadline', () => {
     writeAuthCooldown(NOW + 2_000, NOW);
     writeAuthCooldown(NOW + 60_000, NOW);
@@ -63,9 +86,28 @@ describe('auth email cooldown storage', () => {
     expect(readAuthCooldown(NOW)).toBe(0);
   });
 
-  it('clears an expired deadline on write instead of persisting it', () => {
+  it('ignores an invalid write and does not erase a valid deadline', () => {
     writeAuthCooldown(NOW, NOW);
     expect(window.localStorage.getItem(AUTH_COOLDOWN_STORAGE_KEY)).toBeNull();
+
+    writeAuthCooldown(NOW + 60_000, NOW);
+    writeAuthCooldown(NOW - 1, NOW);
+    expect(readAuthCooldown(NOW)).toBe(NOW + 60_000);
+  });
+
+  it('reports whether a deadline was persisted', () => {
+    expect(writeAuthCooldown(NOW + 60_000, NOW)).toBe(true);
+
+    const failing: AuthCooldownStorage = {
+      getItem() {
+        return null;
+      },
+      setItem() {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem() {},
+    };
+    expect(writeAuthCooldown(NOW + 60_000, NOW, failing)).toBe(false);
   });
 
   it('clears the entry on request', () => {

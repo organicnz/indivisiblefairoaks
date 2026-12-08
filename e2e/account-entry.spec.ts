@@ -65,16 +65,17 @@ test.describe('navbar account entry', () => {
  * error, not from a generic fallback. Mock the OTP endpoint so both paths are
  * exercised without sending an email.
  */
+const AUTH_CORS_HEADERS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': '*',
+  'access-control-allow-methods': 'POST, OPTIONS',
+};
+
 async function mockOtpError(page: Page, messages: string | string[]) {
   const queue = Array.isArray(messages) ? [...messages] : [messages];
   await page.route('**/auth/v1/otp**', async (route) => {
-    const headers = {
-      'access-control-allow-origin': '*',
-      'access-control-allow-headers': '*',
-      'access-control-allow-methods': 'POST, OPTIONS',
-    };
     if (route.request().method() === 'OPTIONS') {
-      await route.fulfill({ status: 204, headers });
+      await route.fulfill({ status: 204, headers: AUTH_CORS_HEADERS });
       return;
     }
     // A sequence lets one test exercise both a short window that expires and a
@@ -82,7 +83,7 @@ async function mockOtpError(page: Page, messages: string | string[]) {
     const message = queue.length > 1 ? (queue.shift() ?? queue[0]) : queue[0];
     await route.fulfill({
       status: 429,
-      headers,
+      headers: AUTH_CORS_HEADERS,
       contentType: 'application/json',
       body: JSON.stringify({
         code: 429,
@@ -93,19 +94,28 @@ async function mockOtpError(page: Page, messages: string | string[]) {
   });
 }
 
-async function mockOtpSuccess(page: Page) {
-  await page.route('**/auth/v1/otp**', async (route) => {
-    const headers = {
-      'access-control-allow-origin': '*',
-      'access-control-allow-headers': '*',
-      'access-control-allow-methods': 'POST, OPTIONS',
-    };
+async function mockAuthSuccess(
+  page: Page,
+  endpoint: 'otp' | 'recover' | 'signup',
+  onRequest?: () => void
+) {
+  await page.route(`**/auth/v1/${endpoint}**`, async (route) => {
     if (route.request().method() === 'OPTIONS') {
-      await route.fulfill({ status: 204, headers });
+      await route.fulfill({ status: 204, headers: AUTH_CORS_HEADERS });
       return;
     }
-    await route.fulfill({ status: 200, headers, contentType: 'application/json', body: '{}' });
+    onRequest?.();
+    await route.fulfill({
+      status: 200,
+      headers: AUTH_CORS_HEADERS,
+      contentType: 'application/json',
+      body: '{}',
+    });
   });
+}
+
+async function mockOtpSuccess(page: Page) {
+  await mockAuthSuccess(page, 'otp');
 }
 
 test.describe('login form email limits', () => {
@@ -139,6 +149,7 @@ test.describe('login form email limits', () => {
     await gotoHydrated(page, '/login');
     await page.locator('#login-email').fill('organizer@example.org');
     await expect(submit).toBeDisabled();
+    await expect(page.getByText('Email actions are paused')).toBeVisible();
   });
 
   test('starts a persisted cooldown after a successful magic-link send', async ({ page }) => {
@@ -148,7 +159,9 @@ test.describe('login form email limits', () => {
     const submit = page.locator('button[type="submit"]');
     await submit.click();
 
-    await expect(page.getByRole('status')).toContainText('secure sign-in link');
+    await expect(page.getByRole('status').filter({ hasText: 'secure sign-in link' })).toContainText(
+      'secure sign-in link'
+    );
     await expect(submit).toContainText('Initialize Link');
     await expect(submit).toBeDisabled();
 
@@ -157,6 +170,95 @@ test.describe('login form email limits', () => {
     await gotoHydrated(page, '/login');
     await page.locator('#login-email').fill('organizer@example.org');
     await expect(submit).toBeDisabled();
+    await expect(page.getByText('Email actions are paused')).toBeVisible();
+  });
+
+  test('an already-open tab receives the cooldown without a reload', async ({ context, page }) => {
+    const second = await context.newPage();
+    await mockOtpError(page, 'For security purposes, you can only request this after 60 seconds.');
+    await gotoHydrated(page, '/login');
+    await gotoHydrated(second, '/login');
+
+    await page.locator('#login-email').fill('organizer@example.org');
+    await page.locator('button[type="submit"]').click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Please wait 60 seconds' })
+    ).toBeVisible();
+
+    await expect(second.locator('button[type="submit"]')).toBeDisabled();
+    await expect(second.getByText('Email actions are paused')).toBeVisible();
+    await second.close();
+  });
+
+  test('sends one reset request and starts the shared cooldown', async ({ page }) => {
+    let recoverRequests = 0;
+    await mockAuthSuccess(page, 'recover', () => {
+      recoverRequests += 1;
+    });
+    await gotoHydrated(page, '/login');
+    await page.getByRole('tab', { name: /password/i }).click();
+    await page.locator('#login-email').fill('organizer@example.org');
+
+    const forgot = page.getByRole('button', { name: 'Forgot?' });
+    await forgot.evaluate((button) => {
+      (button as HTMLButtonElement).click();
+      (button as HTMLButtonElement).click();
+    });
+
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Password reset link sent' })
+    ).toBeVisible();
+    expect(recoverRequests).toBe(1);
+    await expect(forgot).toBeDisabled();
+    await expect(page.getByText('Email actions are paused')).toBeVisible();
+
+    await gotoHydrated(page, '/login');
+    await page.getByRole('tab', { name: /password/i }).click();
+    await expect(page.getByRole('button', { name: 'Forgot?' })).toBeDisabled();
+  });
+
+  test('starts the persisted cooldown after a successful sign-up', async ({ page }) => {
+    await mockAuthSuccess(page, 'signup');
+    await gotoHydrated(page, '/login');
+    await page.getByRole('button', { name: /New Recruit/ }).click();
+    await page.getByRole('tab', { name: /password/i }).click();
+    await page.locator('#login-email').fill('new-organizer@example.org');
+    await page.locator('#login-password').fill('password-123');
+
+    const submit = page.locator('button[type="submit"]');
+    await submit.click();
+    await expect(page.getByRole('status').filter({ hasText: 'Account created' })).toBeVisible();
+    await expect(submit).toBeDisabled();
+    await expect(page.getByText('Email actions are paused')).toBeVisible();
+
+    await gotoHydrated(page, '/login');
+    await expect(submit).toBeDisabled();
+  });
+
+  test('keeps the pause when cooldown storage cannot be written', async ({ page }) => {
+    await page.addInitScript(() => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
+        if (key === 'ifo:auth-email-cooldown:v1') {
+          throw new DOMException('QuotaExceededError');
+        }
+        return setItem.call(this, key, value);
+      };
+    });
+    await mockOtpSuccess(page);
+    await gotoHydrated(page, '/login');
+    await page.locator('#login-email').fill('organizer@example.org');
+    const submit = page.locator('button[type="submit"]');
+    await submit.click();
+
+    await expect(page.getByRole('status').filter({ hasText: 'secure sign-in link' })).toBeVisible();
+    await expect(page.getByText('Email actions are paused')).toBeVisible();
+
+    // The interval used to treat the failed write as an empty store and clear
+    // the pause on its first tick. The in-memory fallback must hold.
+    await page.waitForTimeout(1600);
+    await expect(submit).toBeDisabled();
+    await expect(page.getByText('Email actions are paused')).toBeVisible();
   });
 
   test('names the hourly quota without inventing a cooldown', async ({ page }) => {

@@ -12,10 +12,12 @@
  * reload, a new tab or a backgrounded timer all read the same answer.
  */
 
+import { EMAIL_COOLDOWN_MAX_MS } from '@/lib/auth-limits';
+
 export const AUTH_COOLDOWN_STORAGE_KEY = 'ifo:auth-email-cooldown:v1';
 
 /** Supabase clamps email cooldowns to an hour; anything longer is corrupt. */
-export const AUTH_COOLDOWN_MAX_MS = 60 * 60 * 1000;
+export const AUTH_COOLDOWN_MAX_MS = EMAIL_COOLDOWN_MAX_MS;
 
 export type AuthCooldownStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -30,13 +32,24 @@ function getLocalStorage(): AuthCooldownStorage | null {
   }
 }
 
+/** Remove exactly the malformed value that was read, never a replacement. */
+function clearAuthCooldownRaw(raw: string, storage: AuthCooldownStorage): void {
+  try {
+    if (storage.getItem(AUTH_COOLDOWN_STORAGE_KEY) === raw) {
+      storage.removeItem(AUTH_COOLDOWN_STORAGE_KEY);
+    }
+  } catch {
+    // The entry is disposable; a failed cleanup must not break sign-in.
+  }
+}
+
 /**
  * The active deadline, or 0 when there is none.
  *
  * An expired, malformed or implausibly distant value is removed rather than
  * merely ignored: leaving it would make the next read repeat the same work and
- * would keep a corrupt entry alive indefinitely. The removal is compare-and-
- * delete where the deadline is known, so a concurrent write wins.
+ * would keep a corrupt entry alive indefinitely. Removal is compare-and-delete
+ * in both cases, so a concurrent valid write wins.
  */
 export function readAuthCooldown(
   now: number = Date.now(),
@@ -48,7 +61,8 @@ export function readAuthCooldown(
     if (raw === null) return 0;
     const until = Number(raw);
     if (!Number.isFinite(until) || until <= now || until - now > AUTH_COOLDOWN_MAX_MS) {
-      clearAuthCooldown(Number.isFinite(until) ? until : undefined, storage);
+      if (Number.isFinite(until)) clearAuthCooldown(until, storage);
+      else clearAuthCooldownRaw(raw, storage);
       return 0;
     }
     return until;
@@ -58,24 +72,28 @@ export function readAuthCooldown(
 }
 
 /**
- * Store a deadline. An already-expired or out-of-range value clears the entry
- * instead of persisting something the next read must reject.
+ * Store a deadline. An invalid, already-expired or out-of-range value is
+ * ignored rather than allowed to erase a deadline another tab just stored.
+ *
+ * @returns whether the deadline was persisted. A false result lets the form
+ * keep the pause in memory when storage is full or disabled.
  */
 export function writeAuthCooldown(
   until: number,
   now: number = Date.now(),
   storage: AuthCooldownStorage | null = getLocalStorage()
-): void {
-  if (!storage) return;
+): boolean {
+  if (!storage) return false;
   if (!Number.isFinite(until) || until <= now || until - now > AUTH_COOLDOWN_MAX_MS) {
-    clearAuthCooldown(undefined, storage);
-    return;
+    return false;
   }
   try {
     storage.setItem(AUTH_COOLDOWN_STORAGE_KEY, String(until));
+    return true;
   } catch {
-    // A full or disabled storage must not break sign-in. The server still
-    // enforces the real limit; this guard is only an optimization.
+    // A full or disabled storage must not break sign-in. The caller keeps the
+    // pause in memory; the server still enforces the real limit.
+    return false;
   }
 }
 

@@ -27,17 +27,18 @@ export const MAX_SHARD_IMBALANCE = 1.25;
  *
  * Run `46499917950` (2026-11-30, `pool-backend`), summed from the `list`
  * reporter: 26 spec files and 322.0 s of test time from the 123 tests that ran
- * (16 more skipped, and a skip contributes no time). The setup project adds
- * 3–4 s only to the shard that selects `admin-authenticated.spec.ts`; per-file
- * worker startup adds 3–4 s per shard. They are roughly constant and
- * deliberately not part of the weights.
+ * in the original measurement (16 more skipped, and a skip contributes no
+ * time). The setup project adds 3–4 s only to the shard that selects
+ * `admin-authenticated.spec.ts`; per-file worker startup adds 3–4 s per shard.
+ * They are roughly constant and deliberately not part of the weights.
  *
- * The three authenticated specs (`admin-authenticated`, `mfa-challenge`,
- * `visual-editor-shell`) now run against the one seeded MFA-enrolled admin
- * fixture. Only `admin-authenticated.spec.ts` reads the storage state written
- * by the setup project; the other two sign in directly. Their weights are
- * browser-time estimates from the local run on 2026-12-07; the next CI run's
- * JSON artifact is the source for a re-measure.
+ * The suite now runs 155 tests. The three authenticated specs
+ * (`admin-authenticated`, `mfa-challenge`, `visual-editor-shell`) now run
+ * against the one seeded MFA-enrolled admin fixture. Only
+ * `admin-authenticated.spec.ts` reads the storage state written by the setup
+ * project; the other two sign in directly. Their weights, and account-entry's,
+ * are browser-time estimates from later local runs; the next CI run's JSON
+ * artifact is the source for a re-measure.
  * The admin create/edit/delete test inside `admin-authenticated` stays skipped
  * unless `E2E_ALLOW_DB_WRITES=1`, and contributes no time on the default run.
  */
@@ -52,7 +53,7 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'theme-toggle.spec.ts': 7.2,
   'core-journeys.spec.ts': 6.9,
   'header-clearance.spec.ts': 4.9,
-  'account-entry.spec.ts': 5.5,
+  'account-entry.spec.ts': 9.5,
   'search.spec.ts': 4.0,
   'mobile-navigation.spec.ts': 3.5,
   'instant.spec.ts': 3.4,
@@ -178,7 +179,7 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
   1: ['a11y.spec.ts'],
   // 78.8 s — ice-alerts alone: 22 map tests, the second-heaviest file.
   2: ['ice-alerts.spec.ts'],
-  // 76.4 s — the heaviest remaining spec plus eleven cheap ones.
+  // 85.8 s — the heaviest remaining spec plus eleven cheap ones.
   3: [
     'structure.spec.ts',
     'contact.spec.ts',
@@ -193,7 +194,7 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
     'primary-nav-order.spec.ts',
     'mfa-challenge.spec.ts',
   ],
-  // 76.4 s — editability, theme-a11y and the header/link specs.
+  // 103.8 s — editability, theme-a11y and the header/link specs.
   4: [
     'editability.spec.ts',
     'theme-a11y.spec.ts',

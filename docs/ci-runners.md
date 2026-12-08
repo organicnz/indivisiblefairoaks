@@ -1214,7 +1214,7 @@ queue long.
 | types | `bun --bun tsrs --noEmit` |
 | e2e build (pre-push) | `NEXT_E2E_BUILD=true bun run build` — the production build is `bun run build` without the flag |
 | peer deps | `bun scripts/check-peer-deps.mjs --all` |
-| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 151 specs |
+| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 155 specs |
 
 A merge is only as trustworthy as the last full local run, so run all of them
 before merging anything that CI would otherwise have gated.
