@@ -62,6 +62,8 @@ function MfaSettingsContent({
 }: MfaSettingsProps = {}) {
   const router = useRouter();
   const [enrolling, setEnrolling] = useState(false);
+  const [startingEnrollment, setStartingEnrollment] = useState(false);
+  const [removingFactorId, setRemovingFactorId] = useState('');
   const [totpUri, setTotpUri] = useState('');
   const totpSecret = totpSecretFromUri(totpUri);
   const [verifyCode, setVerifyCode] = useState('');
@@ -81,6 +83,7 @@ function MfaSettingsContent({
   const [verifying, setVerifying] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const recoveryBusyRef = useRef(false);
   const [recoveryError, setRecoveryError] = useState('');
   const [recoveryCopyState, setRecoveryCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [recoveryDownloadState, setRecoveryDownloadState] = useState<
@@ -88,6 +91,21 @@ function MfaSettingsContent({
   >('idle');
   const [recoverySaveError, setRecoverySaveError] = useState('');
   const autoEnrollmentStarted = useRef(false);
+  // These two locks are refs, not state. Two clicks can land in the same commit,
+  // before the first `setState` has rendered the disabled control; a state-only
+  // guard would let the second call through and issue a second enroll/remove.
+  const enrollmentStartRef = useRef(false);
+  const removalRef = useRef(false);
+  // Each enrollment gets an attempt number. Cancel records the attempt it
+  // cancelled, and a verification compares against the number it started under
+  // — a plain "cancelled" boolean was reset by the next enrollment, so a stale
+  // verify could land in the new dialog and close it with the old factor's
+  // success.
+  const enrollmentAttemptRef = useRef(0);
+  const cancelledAttemptRef = useRef(-1);
+  const verifyingRef = useRef(false);
+  const removalSuccessRef = useRef<HTMLDivElement>(null);
+  const announcedRemovalRef = useRef<string | null>(null);
 
   const supabase = createClient();
   const queryClient = useQueryClient();
@@ -121,6 +139,11 @@ function MfaSettingsContent({
   });
 
   async function startEnrollment() {
+    if (enrollmentStartRef.current || removalRef.current || verifyingRef.current) return;
+    enrollmentStartRef.current = true;
+    setStartingEnrollment(true);
+    enrollmentAttemptRef.current += 1;
+    const attempt = enrollmentAttemptRef.current;
     try {
       setPanelError('');
       setEnrollmentError('');
@@ -137,7 +160,13 @@ function MfaSettingsContent({
       // in-progress enrollment per user, so a second `enroll()` without this
       // fails with "A factor with this type already exists" — and the panel used
       // to report that as a generic enrollment error.
-      const existingUnverified = (factors || []).find((f) => f.status === 'unverified');
+      // Only a TOTP enrollment is this panel's to clear. `all` also holds phone
+      // and webauthn factors, and an in-progress phone factor created elsewhere
+      // is not a stale setup for this flow — deleting it would be a surprise the
+      // user cannot undo.
+      const existingUnverified = (factors || []).find(
+        (f) => f.status === 'unverified' && f.factor_type === 'totp'
+      );
       if (existingUnverified) {
         const { error: clearError } = await supabase.auth.mfa.unenroll({
           factorId: existingUnverified.id,
@@ -167,6 +196,16 @@ function MfaSettingsContent({
         setPanelError(error.message);
         setEnrolling(false);
       } else if (data) {
+        // Cancel can land while `enroll()` is still in flight, before a factor id
+        // exists to clean up in `closeDialog`. Without this branch the response
+        // arrives after the dialog is gone, the unverified factor stays in the
+        // database, and the next Enable fails with "a factor with this type
+        // already exists" until a reload clears it.
+        if (cancelledAttemptRef.current === attempt) {
+          await supabase.auth.mfa.unenroll({ factorId: data.id });
+          await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
+          return;
+        }
         const uri = getTotpEnrollmentUri(data.totp);
         if (!uri) {
           setPanelError('The authenticator enrollment URI was missing. Please try again.');
@@ -180,6 +219,9 @@ function MfaSettingsContent({
       reportBoundaryError(err);
       setPanelError('An unexpected error occurred. Please try again.');
       setEnrolling(false);
+    } finally {
+      enrollmentStartRef.current = false;
+      setStartingEnrollment(false);
     }
   }
 
@@ -196,6 +238,7 @@ function MfaSettingsContent({
   }, [autoEnroll, hasVerifiedTotp, isLoading]);
 
   function closeDialog() {
+    cancelledAttemptRef.current = enrollmentAttemptRef.current;
     setEnrolling(false);
     setTotpUri('');
     setVerifyCode('');
@@ -223,6 +266,12 @@ function MfaSettingsContent({
   }
 
   async function verifyEnrollment() {
+    // The dialog's guard reads the `verifying` prop, which is one render
+    // behind: two submits in the same task both saw `false`. The ref is the
+    // lock that makes the single-flight claim true for the click path as well
+    // as the implicit form submission.
+    if (verifyingRef.current) return;
+    verifyingRef.current = true;
     setEnrollmentError('');
     setSuccess('');
     setVerifying(true);
@@ -230,10 +279,13 @@ function MfaSettingsContent({
     // Replacing the existing codes here would silently invalidate the sheet
     // the user already saved.
     const addingAdditionalFactor = verified.length > 0;
+    const attemptedFactorId = factorId;
+    const attempt = enrollmentAttemptRef.current;
+    const cancelled = () => cancelledAttemptRef.current === attempt;
     try {
       const { data, error } = await supabase.auth.mfa.challenge({ factorId });
       if (error) {
-        setEnrollmentError(error.message);
+        if (!cancelled()) setEnrollmentError(error.message);
         return;
       }
 
@@ -244,7 +296,14 @@ function MfaSettingsContent({
       });
 
       if (verifyError) {
-        setEnrollmentError(verifyError.message);
+        if (!cancelled()) setEnrollmentError(verifyError.message);
+      } else if (cancelled()) {
+        // The dialog closed while this request was in flight. Cancel already
+        // asked to remove the factor, but that request can lose the race with
+        // this one; issuing the removal again after the successful verify makes
+        // the final state match the volunteer's decision either way.
+        await supabase.auth.mfa.unenroll({ factorId: attemptedFactorId });
+        await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
       } else {
         setSuccess('2FA enabled successfully!');
         setEnrolling(false);
@@ -271,10 +330,13 @@ function MfaSettingsContent({
       // was disabled for the rest of the session — with the panel's own error
       // box empty, so there was nothing to explain it.
       reportBoundaryError(err);
-      setEnrollmentError(
-        'Could not reach the verification service. Check your connection and try again.'
-      );
+      if (!cancelled()) {
+        setEnrollmentError(
+          'Could not reach the verification service. Check your connection and try again.'
+        );
+      }
     } finally {
+      verifyingRef.current = false;
       setVerifying(false);
     }
   }
@@ -291,6 +353,9 @@ function MfaSettingsContent({
    * removing one cannot reduce the account's security.
    */
   async function unenrollFactor(id: string) {
+    if (removalRef.current || enrollmentStartRef.current) return;
+    removalRef.current = true;
+    setRemovingFactorId(id);
     setPanelError('');
     setErrorReason(null);
     setSuccess('');
@@ -301,15 +366,29 @@ function MfaSettingsContent({
         setErrorReason(result.reason ?? null);
       } else {
         setSuccess('Authenticator removed.');
-        await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
       }
     } catch {
       setPanelError('Could not reach the service. Nothing was removed — try again.');
       setErrorReason(null);
+    } finally {
+      removalRef.current = false;
+      setRemovingFactorId('');
+      // Reconcile in every outcome, not only success. A factor removed in
+      // another tab makes this request fail with "factor not found", and
+      // without a refetch that dead row stays on screen and every retry fails
+      // the same way. The error still explains what happened; the list stops
+      // lying about what exists.
+      void queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
     }
   }
 
   async function generateAndShowRecoveryCodes() {
+    // The lock lives here, not only in `issueRecoveryCodes`: the first-factor
+    // verification calls this directly, and a Generate click while that call is
+    // still in flight would run two replace transactions.
+    if (recoveryBusyRef.current) return;
+    recoveryBusyRef.current = true;
+    setRecoveryBusy(true);
     setRecoveryError('');
     try {
       const result = await generateMfaRecoveryCodesAction();
@@ -324,16 +403,14 @@ function MfaSettingsContent({
       await refetchRecoveryStatus();
     } catch {
       setRecoveryError('Could not generate recovery codes. Check your connection and try again.');
+    } finally {
+      recoveryBusyRef.current = false;
+      setRecoveryBusy(false);
     }
   }
 
   async function issueRecoveryCodes() {
-    setRecoveryBusy(true);
-    try {
-      await generateAndShowRecoveryCodes();
-    } finally {
-      setRecoveryBusy(false);
-    }
+    await generateAndShowRecoveryCodes();
   }
 
   function continueToDestination() {
@@ -414,6 +491,25 @@ function MfaSettingsContent({
     }
   }
 
+  const recoveryLocked = recoveryBusy || recoveryCodes.length > 0;
+
+  // A successful removal unmounts the row the focus was on. The status region is
+  // the only thing left that describes what happened, so it takes focus; without
+  // it a keyboard user lands on `body` and the announcement is the only cue.
+  useEffect(() => {
+    if (success !== 'Authenticator removed.') {
+      announcedRemovalRef.current = null;
+      return;
+    }
+    // Announce each outcome once. A removal can settle while the recovery sheet
+    // is open; focusing then would move focus into content Radix has hidden, and
+    // waiting for the sheet to close would steal focus from the control Radix
+    // restores to. The live region still announces it either way.
+    if (announcedRemovalRef.current === success) return;
+    announcedRemovalRef.current = success;
+    if (recoveryCodes.length === 0 && !enrolling) removalSuccessRef.current?.focus();
+  }, [success, recoveryCodes.length, enrolling]);
+
   if (isLoading)
     return (
       <div className="flex justify-center p-8">
@@ -487,6 +583,7 @@ function MfaSettingsContent({
                     <span className="truncate">{factor.friendly_name || 'Authenticator app'}</span>
                   </span>
                   <ConfirmAction
+                    busy={removingFactorId !== ''}
                     label={`Remove ${factor.friendly_name || 'this authenticator'}`}
                     message={
                       verified.length === 1
@@ -568,6 +665,10 @@ function MfaSettingsContent({
                 <div className="mt-3">
                   {recoveryStatus && recoveryStatus.total > 0 ? (
                     <ConfirmAction
+                      // The sheet is modal. Keep the control busy until it closes,
+                      // or the focus-restore effect would pull focus out of the
+                      // dialog and back to a button behind the overlay.
+                      busy={recoveryLocked}
                       label="Replace recovery codes"
                       message="Replacing the set makes every unused recovery code stop working. Continue?"
                       confirmLabel="Replace"
@@ -582,7 +683,7 @@ function MfaSettingsContent({
                     <Button
                       onClick={() => void issueRecoveryCodes()}
                       variant="secondary"
-                      disabled={recoveryBusy}
+                      disabled={recoveryLocked}
                     >
                       {recoveryBusy ? 'Generating...' : 'Generate recovery codes'}
                     </Button>
@@ -594,7 +695,11 @@ function MfaSettingsContent({
         )}
 
         {activeFactor ? (
-          <Button onClick={startEnrollment} variant="secondary">
+          <Button
+            onClick={startEnrollment}
+            variant="secondary"
+            disabled={startingEnrollment || Boolean(removingFactorId) || verifying}
+          >
             <Plus size={16} className="mr-2" aria-hidden="true" />
             <DataPoint as="span" name="account.mfa.btn_add_another">
               Add another authenticator
@@ -608,7 +713,11 @@ function MfaSettingsContent({
                 a verification code from your mobile device when signing in.
               </DataPoint>
             </p>
-            <Button onClick={startEnrollment} variant="secondary">
+            <Button
+              onClick={startEnrollment}
+              variant="secondary"
+              disabled={startingEnrollment || Boolean(removingFactorId) || verifying}
+            >
               <DataPoint as="span" name="account.mfa.btn_enable">
                 Enable 2FA
               </DataPoint>
@@ -687,8 +796,10 @@ function MfaSettingsContent({
 
       {success && (
         <div
+          ref={removalSuccessRef}
+          tabIndex={-1}
           role="status"
-          className="mt-6 p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl flex items-start gap-3 text-emerald-700 dark:text-emerald-400"
+          className="mt-6 p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl flex items-start gap-3 text-emerald-700 dark:text-emerald-400 focus-visible:outline-none"
         >
           <ShieldCheck size={18} aria-hidden="true" className="shrink-0 mt-0.5" />
           <div>

@@ -86,6 +86,53 @@ describe('ConfirmAction', () => {
     );
   });
 
+  it('names the consequence to the control focus moved to', () => {
+    render();
+    click(button('🗑'));
+
+    const confirm = button('Confirm') as HTMLButtonElement;
+    const describedBy = confirm.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy as string)?.textContent).toContain(
+      'This cannot be undone.'
+    );
+    expect(button('Cancel')?.getAttribute('aria-describedby')).toBe(describedBy);
+  });
+
+  it('returns focus to the idle control once a busy action settles', () => {
+    render({ onConfirm: () => render({ busy: true }) });
+    const idle = container.querySelector<HTMLButtonElement>('button[aria-label="Delete page"]');
+    click(idle);
+    click(button('Confirm'));
+
+    // The action is in flight: the idle control is disabled and cannot hold
+    // focus. Focus must come back when `busy` clears, not when `confirming`
+    // changed — those are two different renders.
+    expect(document.activeElement).not.toBe(container.querySelector('button'));
+    render({ busy: false });
+    expect(document.activeElement).toBe(
+      container.querySelector('button[aria-label="Delete page"]')
+    );
+  });
+
+  it('does not pull focus away from where the user moved while busy', () => {
+    render({ onConfirm: () => render({ busy: true }) });
+    const idle = container.querySelector<HTMLButtonElement>('button[aria-label="Delete page"]');
+    click(idle);
+    click(button('Confirm'));
+
+    // The action is slow and the user has moved on. Restoring focus when it
+    // settles would yank them back to a control they left.
+    const elsewhere = document.createElement('button');
+    elsewhere.textContent = 'elsewhere';
+    document.body.appendChild(elsewhere);
+    elsewhere.focus();
+
+    render({ busy: false });
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
   it('backs out on Cancel without firing', () => {
     render();
     click(button('🗑'));
@@ -101,9 +148,11 @@ describe('ConfirmAction', () => {
     expect(container.textContent).toContain('Delete “Rally”? This cannot be undone.');
 
     act(() => {
-      container.querySelector('fieldset')?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
-      );
+      container
+        .querySelector('fieldset')
+        ?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        );
     });
 
     expect(container.textContent).not.toContain('This cannot be undone.');

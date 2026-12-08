@@ -7,17 +7,17 @@
  * ran the 155-test delivery suite: 26 spec files, 154 spec tests (153 passed,
  * 1 intentionally skipped) plus the one `auth.setup.ts` test. That run measured
  * 264.4 s of spec test time and 10.3 s of setup. The one-decimal weights below
- * total 269.8 s: the CI seconds plus 5.2 s locally for the two new account-entry
+ * total 289.8 s: the CI seconds plus 5.2 s locally for the two new account-entry
  * tests, the repeated-send assertion, the sign-in tab keyboard test and the
- * login error-copy surface test, which postdate that run. The precise
- * CI-plus-local sum is 269.6 s; one-decimal rounding accounts for 0.2 s. The
- * current suite is 159 tests (158 spec tests: 157 passed and 1 skipped, plus
- * setup); the next CI artifact should replace the local allowance with its own
- * measurement.
+ * login error-copy surface test, plus a 20.0 s allowance for the opt-in MFA
+ * lifecycle spec (23.4 s locally including the setup project). The precise
+ * CI-plus-local sum is 289.6 s; one-decimal rounding accounts for 0.2 s. The
+ * current suite is 160 tests (159 spec tests: 157 passed and 2 skipped — the
+ * CRM write test and the lifecycle test — plus setup); the next CI artifact
+ * should replace the local allowance with its own measurement.
  *
- * The unit suite on the same tree passed 442 files / 6,117 tests (131.12 s; an
- * earlier full run took 120.38 s, so treat wall time as load-dependent) with
- * `bun --bun vitest run --coverage` (98.4 statements / 92.05 branches /
+ * The unit suite on the same tree passed 443 files / 6,130 tests in 136.26 s
+ * with `bun --bun vitest run --coverage` (98.4 statements / 92.05 branches /
  * 99.86 functions / 99.79 lines).
  *
  * Local seconds are not used for the pinned-host weights, except for the new
@@ -83,6 +83,12 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'primary-nav-order.spec.ts': 0.5,
   'visual-editor-shell.spec.ts': 9.3,
   'mfa-challenge.spec.ts': 11.5,
+  // Disposable-account lifecycle. Skips without `E2E_ALLOW_DB_WRITES=1`, so
+  // the CI cost is its worker startup only; 20.0 s is the measured enabled run
+  // (create user, two enrollments, one removal; 23.4 s including setup),
+  // rounded down and kept here so an opt-in run still lands in a balanced
+  // shard.
+  'mfa-lifecycle.spec.ts': 20.0,
 };
 
 /**
@@ -207,7 +213,8 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
     'mfa-challenge.spec.ts',
     'theme-toggle.spec.ts',
   ],
-  // 60.9 s — the remaining public-surface, header and API specs.
+  // 80.9 s — the remaining public-surface, header and API specs, plus the
+  // opt-in MFA lifecycle (which skips by default and then costs only startup).
   4: [
     'editability.spec.ts',
     'visual-editor-shell.spec.ts',
@@ -223,6 +230,7 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
     'instant.spec.ts',
     'search.spec.ts',
     'link-integrity.spec.ts',
+    'mfa-lifecycle.spec.ts',
   ],
 };
 

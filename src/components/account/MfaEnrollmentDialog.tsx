@@ -49,7 +49,15 @@ export function MfaEnrollmentDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent>
+      {/*
+        The content is taller than a 720 px laptop viewport once the QR, the
+        manual-entry key and the code field are all expanded. Radix centres a
+        fixed element with `translate`, so without an internal scroll the submit
+        button sat below the viewport and could not be reached by pointer —
+        Playwright reported "element is outside of the viewport" on every retry.
+        `dvh` respects mobile browser chrome, which `vh` does not.
+      */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             <DataPoint as="span" name="account.mfa.dialog_title">

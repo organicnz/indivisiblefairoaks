@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 interface ConfirmActionProps {
   /** Idle button content — an icon, a label, or both. */
@@ -48,18 +48,29 @@ export function ConfirmAction({
   onConfirm,
 }: ConfirmActionProps) {
   const [confirming, setConfirming] = useState(false);
+  const messageId = useId();
   const idleRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
-  const wasConfirmingRef = useRef(false);
+  // A confirm is in progress, and focus must return to the idle control once the
+  // action releases it. `busy` flips a render *after* `confirming` does, so an
+  // effect keyed only on `confirming` tried to focus a button that had just
+  // become disabled, the browser dropped focus to `body`, and nothing ran again
+  // when the action finished — leaving a keyboard user with no position at all
+  // after a failed removal.
+  const restoreFocusRef = useRef(false);
 
   useEffect(() => {
     if (confirming) {
       confirmRef.current?.focus();
-    } else if (wasConfirmingRef.current) {
-      idleRef.current?.focus();
+      restoreFocusRef.current = true;
+    } else if (restoreFocusRef.current && !busy && !disabled) {
+      restoreFocusRef.current = false;
+      // Only take focus back from nowhere. If the user moved on while the
+      // action was in flight, yanking focus to the control they left is worse
+      // than leaving it where they put it.
+      if (document.activeElement === document.body) idleRef.current?.focus();
     }
-    wasConfirmingRef.current = confirming;
-  }, [confirming]);
+  }, [confirming, busy, disabled]);
 
   const setIdleRef = (node: HTMLButtonElement | null) => {
     idleRef.current = node;
@@ -96,10 +107,19 @@ export function ConfirmAction({
       className="inline-flex flex-wrap items-center gap-2"
     >
       <legend className="sr-only">{label}</legend>
-      <span className="text-xs font-medium text-muted-foreground">{message}</span>
+      {/*
+        `aria-describedby` is what carries the consequence to the control the
+        focus effect just moved to. Without it a screen reader announces
+        "Confirm, button" and the sentence explaining what Confirm does is
+        skipped, because moving focus does not re-read the text it passed.
+      */}
+      <span id={messageId} className="text-xs font-medium text-muted-foreground">
+        {message}
+      </span>
       <button
         ref={confirmRef}
         type="button"
+        aria-describedby={messageId}
         disabled={disabled || busy}
         onClick={() => {
           setConfirming(false);
@@ -113,6 +133,7 @@ export function ConfirmAction({
       </button>
       <button
         type="button"
+        aria-describedby={messageId}
         onClick={() => setConfirming(false)}
         className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-bold text-muted-foreground transition-colors touch-manipulation hover:bg-surface-card focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60 cursor-pointer"
       >

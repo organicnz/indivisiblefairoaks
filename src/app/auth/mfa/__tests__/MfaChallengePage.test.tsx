@@ -385,6 +385,40 @@ describe('MfaChallengePage submit', () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  /**
+   * The submit button disables on the next render, but Enter in the text field
+   * and a second click in the same commit both reach the handler while
+   * `loading` is still false. Two challenges are issued for one code; GoTrue
+   * consumes the first, and the second failure is what the volunteer sees.
+   */
+  it('issues one challenge when the form is submitted twice', async () => {
+    getAAL.mockResolvedValue(stepUpNeeded);
+    listFactors.mockResolvedValue({ data: { all: [TOTP] }, error: null });
+    challenge.mockReturnValue(new Promise(() => {}));
+
+    await render();
+
+    const form = document.querySelector('form');
+    const input = document.querySelector('#code');
+    if (!(form instanceof HTMLFormElement) || !(input instanceof HTMLInputElement)) {
+      throw new Error('no code form is rendered');
+    }
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set?.call(
+        input,
+        '123456'
+      );
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(challenge).toHaveBeenCalledTimes(1);
+  });
+
   it('surfaces a rejected code instead of navigating', async () => {
     getAAL.mockResolvedValue(stepUpNeeded);
     listFactors.mockResolvedValue({ data: { all: [TOTP] }, error: null });
