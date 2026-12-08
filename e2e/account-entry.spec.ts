@@ -65,7 +65,8 @@ test.describe('navbar account entry', () => {
  * error, not from a generic fallback. Mock the OTP endpoint so both paths are
  * exercised without sending an email.
  */
-async function mockOtpError(page: Page, message: string) {
+async function mockOtpError(page: Page, messages: string | string[]) {
+  const queue = Array.isArray(messages) ? [...messages] : [messages];
   await page.route('**/auth/v1/otp**', async (route) => {
     const headers = {
       'access-control-allow-origin': '*',
@@ -76,6 +77,9 @@ async function mockOtpError(page: Page, message: string) {
       await route.fulfill({ status: 204, headers });
       return;
     }
+    // A sequence lets one test exercise both a short window that expires and a
+    // longer one that must survive a reload. The last message repeats.
+    const message = queue.length > 1 ? (queue.shift() ?? queue[0]) : queue[0];
     await route.fulfill({
       status: 429,
       headers,
@@ -90,8 +94,13 @@ async function mockOtpError(page: Page, message: string) {
 }
 
 test.describe('login form email limits', () => {
-  test('holds the magic-link action for the per-address cooldown', async ({ page }) => {
-    await mockOtpError(page, 'For security purposes, you can only request this after 2 seconds.');
+  test('holds the magic-link action for the per-address cooldown, including across reloads', async ({
+    page,
+  }) => {
+    await mockOtpError(page, [
+      'For security purposes, you can only request this after 2 seconds.',
+      'For security purposes, you can only request this after 60 seconds.',
+    ]);
     await gotoHydrated(page, '/login');
     await page.locator('#login-email').fill('organizer@example.org');
     const submit = page.locator('button[type="submit"]');
@@ -102,6 +111,19 @@ test.describe('login form email limits', () => {
     ).toContainText('Please wait 2 seconds before requesting another email.');
     await expect(submit).toBeDisabled();
     await expect(submit).toBeEnabled({ timeout: 5_000 });
+
+    // A second error with a longer cooldown must survive a reload: the server
+    // limit is mirrored in localStorage, so a fresh page cannot immediately
+    // spend another slot of the project-wide email quota.
+    await submit.click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Please wait 60 seconds' })
+    ).toContainText('Please wait 60 seconds before requesting another email.');
+    await expect(submit).toBeDisabled();
+
+    await gotoHydrated(page, '/login');
+    await page.locator('#login-email').fill('organizer@example.org');
+    await expect(submit).toBeDisabled();
   });
 
   test('names the hourly quota without inventing a cooldown', async ({ page }) => {

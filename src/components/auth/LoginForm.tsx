@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DataPoint } from '@/components/ui/DataPoint';
 import { useDataPoints } from '@/hooks/useDataPoints';
+import { clearAuthCooldown, readAuthCooldown, writeAuthCooldown } from '@/lib/auth-cooldown';
 import { type AuthAction, describeAuthFailure } from '@/lib/auth-error-message';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
@@ -43,23 +44,39 @@ export function LoginForm() {
   }, []);
   const router = useRouter();
 
-  // Supabase owns the email cooldown; the form only mirrors it. Clearing the
-  // timestamp re-enables the action without another request.
+  // Supabase owns the email cooldown; the form mirrors it. The deadline lives
+  // in localStorage so a reload cannot turn a 60-second server limit into an
+  // immediate retry that spends another slot of the project-wide email quota.
+  useEffect(() => {
+    setCooldownUntil(readAuthCooldown());
+  }, []);
+
+  // Clearing the timestamp re-enables the action without another request.
   useEffect(() => {
     if (cooldownUntil === 0) return;
     const remaining = cooldownUntil - Date.now();
     if (remaining <= 0) {
+      clearAuthCooldown();
       setCooldownUntil(0);
       return;
     }
-    const timer = window.setTimeout(() => setCooldownUntil(0), remaining);
+    const timer = window.setTimeout(() => {
+      clearAuthCooldown();
+      setCooldownUntil(0);
+    }, remaining);
     return () => window.clearTimeout(timer);
   }, [cooldownUntil]);
+
+  const startCooldown = (seconds: number) => {
+    const until = Date.now() + seconds * 1000;
+    writeAuthCooldown(until);
+    setCooldownUntil(until);
+  };
 
   const reportAuthFailure = (error: unknown, action: AuthAction = 'sign-in') => {
     const failure = describeAuthFailure(error, action);
     if (failure.cooldownSeconds) {
-      setCooldownUntil(Date.now() + failure.cooldownSeconds * 1000);
+      startCooldown(failure.cooldownSeconds);
     }
     setMessage({ type: 'error', text: `❌ ${failure.message}` });
   };

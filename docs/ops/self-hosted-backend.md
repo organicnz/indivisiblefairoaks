@@ -450,8 +450,10 @@ request this after N seconds` is the per-address cooldown. Raise the ceiling
 at Authentication → Rate Limits (or `PATCH /v1/projects/<ref>/config/auth`
 with `rate_limit_email_sent`), then wait for the current window before
 retrying. The login form names both cases, holds the email action for the
-per-address cooldown, and keeps password sign-in available for the hourly
-quota.
+per-address cooldown across reloads (the deadline is mirrored in localStorage;
+no address is stored there), keeps password sign-in available for the hourly
+quota, and preserves a safe intended destination through an expired-link
+redirect.
 
 ## Health and the crawl
 
