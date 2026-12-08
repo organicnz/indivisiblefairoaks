@@ -21,6 +21,20 @@ export const AUTH_COOLDOWN_MAX_MS = EMAIL_COOLDOWN_MAX_MS;
 
 export type AuthCooldownStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
+/**
+ * The result of reading the mirror.
+ *
+ * `storageAvailable` is not the same question as `until === 0`: an absent
+ * deadline on a working store is an ordinary state, while an unreadable store
+ * is the one that leaves a pause only in memory. The hook needs that
+ * distinction to keep a failed write from looking like an empty store on the
+ * next tick.
+ */
+export type AuthCooldownRead = {
+  until: number;
+  storageAvailable: boolean;
+};
+
 function getLocalStorage(): AuthCooldownStorage | null {
   try {
     // `globalThis` also covers a runtime with no `window` (SSR); private-mode
@@ -44,30 +58,30 @@ function clearAuthCooldownRaw(raw: string, storage: AuthCooldownStorage): void {
 }
 
 /**
- * The active deadline, or 0 when there is none.
+ * Read the active deadline and whether the store could be read at all.
  *
  * An expired, malformed or implausibly distant value is removed rather than
  * merely ignored: leaving it would make the next read repeat the same work and
  * would keep a corrupt entry alive indefinitely. Removal is compare-and-delete
  * in both cases, so a concurrent valid write wins.
  */
-export function readAuthCooldown(
+export function readAuthCooldownState(
   now: number = Date.now(),
   storage: AuthCooldownStorage | null = getLocalStorage()
-): number {
-  if (!storage) return 0;
+): AuthCooldownRead {
+  if (!storage) return { until: 0, storageAvailable: false };
   try {
     const raw = storage.getItem(AUTH_COOLDOWN_STORAGE_KEY);
-    if (raw === null) return 0;
+    if (raw === null) return { until: 0, storageAvailable: true };
     const until = Number(raw);
     if (!Number.isFinite(until) || until <= now || until - now > AUTH_COOLDOWN_MAX_MS) {
       if (Number.isFinite(until)) clearAuthCooldown(until, storage);
       else clearAuthCooldownRaw(raw, storage);
-      return 0;
+      return { until: 0, storageAvailable: true };
     }
-    return until;
+    return { until, storageAvailable: true };
   } catch {
-    return 0;
+    return { until: 0, storageAvailable: false };
   }
 }
 

@@ -6,19 +6,18 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DataPoint } from '@/components/ui/DataPoint';
 import { useDataPoints } from '@/hooks/useDataPoints';
-import {
-  AUTH_COOLDOWN_STORAGE_KEY,
-  readAuthCooldown,
-  writeAuthCooldown,
-} from '@/lib/auth-cooldown';
+import { useEmailCooldown } from '@/hooks/useEmailCooldown';
 import { type AuthAction, describeAuthFailure } from '@/lib/auth-error-message';
-import { EMAIL_SEND_COOLDOWN_SECONDS } from '@/lib/auth-limits';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
 
 const COOLDOWN_NOTICE = 'Please wait for the cooldown to finish before requesting another email.';
 const COOLDOWN_RESTORED_NOTICE =
   'Email actions are paused while the site finishes its email cooldown. Please wait before requesting another email.';
+const COOLDOWN_MEMORY_ONLY_NOTICE =
+  'Email actions are paused for this tab. This browser could not save the pause, so reloading may re-enable the action.';
+const COOLDOWN_STORAGE_UNAVAILABLE_NOTICE =
+  'This browser could not read the saved email pause. If you requested an email recently, wait before trying again.';
 
 export function LoginForm() {
   const { dataPoints } = useDataPoints('login');
@@ -31,13 +30,19 @@ export function LoginForm() {
   const [authMethod, setAuthMethod] = useState<'otp' | 'password'>('otp');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [announcement, setAnnouncement] = useState('');
   const [isSignUp, setIsSignUp] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [cooldownUntil, setCooldownUntil] = useState(0);
-  const [cooldownReady, setCooldownReady] = useState(false);
+  const cooldown = useEmailCooldown();
+  const storageWarning = cooldown.ready && !cooldown.storageAvailable && cooldown.until === 0;
+  const emailDescribedBy =
+    cooldown.until > 0
+      ? 'login-cooldown-notice'
+      : storageWarning
+        ? 'login-cooldown-storage-notice'
+        : undefined;
 
   const resetInFlight = useRef(false);
-  const memoryOnlyCooldown = useRef(false);
   const supabaseRef = useRef<Promise<SupabaseClient> | null>(null);
   const getSupabase = useCallback(() => {
     if (!supabaseRef.current) {
@@ -54,66 +59,21 @@ export function LoginForm() {
   }, []);
   const router = useRouter();
 
-  // Supabase owns the email cooldown; the form mirrors it. The deadline lives
-  // in localStorage so a reload cannot turn a 60-second server limit into an
-  // immediate retry that spends another slot of the project-wide email quota.
-  const syncCooldown = useCallback(() => {
-    const persisted = readAuthCooldown();
-    if (memoryOnlyCooldown.current) {
-      setCooldownUntil((current) => {
-        // A failed write leaves the pause only in memory. Keep it until its
-        // deadline, and still accept a later deadline another tab persisted.
-        if (current > Date.now()) {
-          return Math.max(persisted, current);
-        }
-        memoryOnlyCooldown.current = false;
-        return persisted > Date.now() ? persisted : 0;
-      });
-      return;
-    }
-    setCooldownUntil(persisted);
-  }, []);
-
-  useEffect(() => {
-    syncCooldown();
-    setCooldownReady(true);
-  }, [syncCooldown]);
-
-  // A tab that was already open when another tab stored a deadline does not
-  // receive the writer's state update; the storage event is how it learns.
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      // `clear()` reports a null key, so it must also reconcile.
-      if (event.key !== null && event.key !== AUTH_COOLDOWN_STORAGE_KEY) return;
-      syncCooldown();
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, [syncCooldown]);
-
-  // Re-read storage while a deadline is active. A newer deadline may have
-  // landed while this tab slept, and an interval also survives a wall-clock
-  // jump that would leave a one-shot timeout stranded. The state update bails
-  // when the deadline is unchanged, so this does not re-render every second.
-  useEffect(() => {
-    if (cooldownUntil === 0) return;
-    syncCooldown();
-    const timer = window.setInterval(syncCooldown, 1000);
-    return () => window.clearInterval(timer);
-  }, [cooldownUntil, syncCooldown]);
-
-  const startCooldown = (seconds: number) => {
-    const until = Date.now() + seconds * 1000;
-    memoryOnlyCooldown.current = !writeAuthCooldown(until);
-    setCooldownUntil(until);
-  };
-
   const reportAuthFailure = (error: unknown, action: AuthAction = 'sign-in') => {
     const failure = describeAuthFailure(error, action);
     if (failure.cooldownSeconds) {
-      startCooldown(failure.cooldownSeconds);
+      cooldown.start(failure.cooldownSeconds);
     }
     setMessage({ type: 'error', text: `❌ ${failure.message}` });
+  };
+
+  const announceSuccess = (text: string) => {
+    const persisted = cooldown.start();
+    const result = `✅ ${text}`;
+    setMessage({ type: 'success', text: result });
+    setAnnouncement(
+      `${result} ${persisted ? COOLDOWN_RESTORED_NOTICE : COOLDOWN_MEMORY_ONLY_NOTICE}`
+    );
   };
 
   // Check URL error parameters on mount
@@ -177,8 +137,8 @@ export function LoginForm() {
 
     // The disabled button is presentation; keep direct submissions honest too.
     if (authMethod === 'otp' || isSignUp) {
-      if (!cooldownReady) return;
-      if (cooldownUntil > 0) {
+      if (!cooldown.ready) return;
+      if (cooldown.until > 0) {
         setMessage({ type: 'error', text: `❌ ${COOLDOWN_NOTICE}` });
         return;
       }
@@ -192,6 +152,9 @@ export function LoginForm() {
 
     setLoading(true);
     setMessage(null);
+    // A repeated request can produce identical copy. Reset the live region
+    // before the async work so the next success is a DOM mutation again.
+    setAnnouncement('');
 
     const callbackUrl = targetNext
       ? `${window.location.origin}/auth/callback?next=${encodeURIComponent(targetNext)}`
@@ -208,11 +171,9 @@ export function LoginForm() {
           },
         });
         if (error) throw error;
-        setMessage({
-          type: 'success',
-          text: `✅ A secure sign-in link has been sent to ${email}. Click the button in your email to authenticate.`,
-        });
-        startCooldown(EMAIL_SEND_COOLDOWN_SECONDS);
+        announceSuccess(
+          `A secure sign-in link has been sent to ${email}. Click the button in your email to authenticate.`
+        );
       } else if (isSignUp) {
         // Match the reset flow's 8-char minimum for new passwords.
         // Sign-in is deliberately unchecked: existing short passwords
@@ -225,11 +186,7 @@ export function LoginForm() {
           },
         });
         if (error) throw error;
-        setMessage({
-          type: 'success',
-          text: '✅ Account created! Please check your email to verify.',
-        });
-        startCooldown(EMAIL_SEND_COOLDOWN_SECONDS);
+        announceSuccess('Account created! Please check your email to verify.');
       } else {
         const { error } = await supabase.auth.signInWithPassword({
           email,
@@ -260,12 +217,13 @@ export function LoginForm() {
       setMessage({ type: 'error', text: '❌ Please enter your email address first.' });
       return;
     }
-    if (!cooldownReady) return;
-    if (cooldownUntil > 0) {
+    if (!cooldown.ready) return;
+    if (cooldown.until > 0) {
       setMessage({ type: 'error', text: `❌ ${COOLDOWN_NOTICE}` });
       return;
     }
     resetInFlight.current = true;
+    setAnnouncement('');
     setLoading(true);
     try {
       const supabase = await getSupabase();
@@ -276,8 +234,7 @@ export function LoginForm() {
       if (error) {
         reportAuthFailure(error, 'reset');
       } else {
-        setMessage({ type: 'success', text: '✅ Password reset link sent to your email.' });
-        startCooldown(EMAIL_SEND_COOLDOWN_SECONDS);
+        announceSuccess('Password reset link sent to your email.');
       }
     } catch (error) {
       reportAuthFailure(error, 'reset');
@@ -455,8 +412,8 @@ export function LoginForm() {
                         <button
                           type="button"
                           onClick={handleResetPassword}
-                          disabled={loading || !cooldownReady || cooldownUntil > 0}
-                          aria-describedby={cooldownUntil > 0 ? 'login-cooldown-notice' : undefined}
+                          disabled={loading || !cooldown.ready || cooldown.until > 0}
+                          aria-describedby={emailDescribedBy}
                           className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary-ink transition-colors hover:text-foreground disabled:opacity-50"
                         >
                           <DataPoint initialData={dataPoints} name="login.form.forgot_btn">
@@ -492,9 +449,9 @@ export function LoginForm() {
                 type="submit"
                 disabled={
                   loading ||
-                  ((authMethod === 'otp' || isSignUp) && (!cooldownReady || cooldownUntil > 0))
+                  ((authMethod === 'otp' || isSignUp) && (!cooldown.ready || cooldown.until > 0))
                 }
-                aria-describedby={cooldownUntil > 0 ? 'login-cooldown-notice' : undefined}
+                aria-describedby={authMethod === 'otp' || isSignUp ? emailDescribedBy : undefined}
                 className="group flex min-h-12 w-full items-center justify-center gap-4 border border-primary bg-primary py-4 text-[11px] font-bold uppercase tracking-[0.2em] text-white transition-colors hover:bg-primary-dark disabled:opacity-50"
               >
                 {loading ? (
@@ -528,26 +485,47 @@ export function LoginForm() {
               </button>
             </form>
 
-            {cooldownUntil > 0 && (
-              <p
-                id="login-cooldown-notice"
-                role="note"
-                className="mt-8 border border-border bg-surface-muted/70 p-4 text-center text-xs font-medium leading-relaxed text-muted-foreground"
-              >
-                {COOLDOWN_RESTORED_NOTICE}
-              </p>
+            {/* The persistent, empty live region is the one announcement
+                point. It is mounted before any send so a later text update is
+                announced reliably, and it is not tied to the visible panels:
+                when the pause expires the visible note disappears without
+                re-announcing the old success. The visible success and note sit
+                outside it; the note keeps its id so the affected controls can
+                point at it with aria-describedby. Failures stay assertive in
+                their own alert. */}
+            <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+              {announcement}
+            </div>
+            {(message?.type === 'success' || cooldown.until > 0 || storageWarning) && (
+              <div className="mt-10 space-y-4 motion-safe:animate-in motion-safe:zoom-in-95 motion-safe:duration-300 motion-safe:ease-out">
+                {message?.type === 'success' && (
+                  <div className="border border-emerald-200 bg-emerald-50 p-6 text-center text-sm font-medium leading-relaxed text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400">
+                    {message.text}
+                  </div>
+                )}
+                {cooldown.until > 0 && (
+                  <p
+                    id="login-cooldown-notice"
+                    className="border border-border bg-surface-muted/70 p-4 text-center text-xs font-medium leading-relaxed text-muted-foreground"
+                  >
+                    {cooldown.memoryOnly ? COOLDOWN_MEMORY_ONLY_NOTICE : COOLDOWN_RESTORED_NOTICE}
+                  </p>
+                )}
+                {storageWarning && (
+                  <p
+                    id="login-cooldown-storage-notice"
+                    className="border border-amber-200 bg-amber-50 p-4 text-center text-xs font-medium leading-relaxed text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300"
+                  >
+                    {COOLDOWN_STORAGE_UNAVAILABLE_NOTICE}
+                  </p>
+                )}
+              </div>
             )}
 
-            {/* `role="alert"` for failures, `role="status"` for success: without
-                one of these the sign-in result was announced to nobody. */}
-            {message && (
+            {message?.type === 'error' && (
               <div
-                role={message.type === 'success' ? 'status' : 'alert'}
-                className={`mt-10 border p-6 text-center text-sm font-medium leading-relaxed motion-safe:animate-in motion-safe:zoom-in-95 motion-safe:duration-300 motion-safe:ease-out ${
-                  message.type === 'success'
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-400'
-                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-accent-red dark:text-rose-400'
-                }`}
+                role="alert"
+                className="mt-10 border border-rose-200 bg-rose-50 p-6 text-center text-sm font-medium leading-relaxed text-accent-red motion-safe:animate-in motion-safe:zoom-in-95 motion-safe:duration-300 motion-safe:ease-out dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-400"
               >
                 {message.text}
               </div>

@@ -2,15 +2,27 @@
  * Measured four-way partition of the Playwright suite.
  *
  * Playwright's `--shard=N/4` balances by test count; cost is not count. The
- * table below is the measured cost in runner seconds from run `46499917950`
- * (`pool-backend`), and it is the only copy of the weights. The evidence and
- * the rebalance recipe live in `docs/ci-runners.md` under "Rebalancing";
- * follow it there rather than restating it here.
+ * weights below are the pinned-host per-spec seconds from the four
+ * `playwright-timings-*` artifacts of CI run 47961622802 (2026-12-08), which
+ * ran the 155-test delivery suite: 26 spec files, 154 spec tests (153 passed,
+ * 1 intentionally skipped) plus the one `auth.setup.ts` test. That run measured
+ * 264.4 s of spec test time and 10.3 s of setup. The one-decimal weights below
+ * total 268.2 s: the CI seconds plus 3.6 s locally for the two new account-entry
+ * tests and the repeated-send assertion, which postdate that run. The precise
+ * CI-plus-local sum is 268.0 s; one-decimal rounding accounts for 0.2 s. The
+ * current suite is 157 tests (156 spec tests: 155 passed and 1 skipped, plus
+ * setup); the next CI artifact should replace the local allowance with its own
+ * measurement.
  *
- * The guards below run at config load and refuse a partition the cost model
- * cannot justify. Weights are runner seconds, not local seconds: the partition
- * is sized for the `ram-4g` host, and `docs/ci-runners.md` records why that pin
- * is load-bearing.
+ * The unit suite on the same tree measured 440 files / 6,106 tests in 124.25 s
+ * with `bun --bun vitest run --coverage` (98.4 statements / 92.03 branches /
+ * 99.86 functions / 99.79 lines).
+ *
+ * Local seconds are not used for the pinned-host weights, except for the new
+ * account-entry coverage: the pinned `ram-4g` host has different costs (for
+ * example, the local a11y run was 29.6 s, while CI measured 47.6 s). The guards
+ * below run at config load and refuse a partition the cost model cannot
+ * justify.
  */
 
 /** Number of `build-e2e-test` jobs. The job name and this value must agree. */
@@ -23,52 +35,50 @@ export const HEAVY_SPEC_SECONDS = 60;
 export const MAX_SHARD_IMBALANCE = 1.25;
 
 /**
- * Measured runner seconds per spec file, retries included.
+ * Pinned-host spec seconds per file from CI run 47961622802, retries included.
  *
- * Run `46499917950` (2026-11-30, `pool-backend`), summed from the `list`
- * reporter: 26 spec files and 322.0 s of test time from the 123 tests that ran
- * in the original measurement (16 more skipped, and a skip contributes no
- * time). The setup project adds 3–4 s only to the shard that selects
- * `admin-authenticated.spec.ts`; per-file worker startup adds 3–4 s per shard.
- * They are roughly constant and deliberately not part of the weights.
- *
- * The suite now runs 155 tests. The three authenticated specs
- * (`admin-authenticated`, `mfa-challenge`, `visual-editor-shell`) now run
- * against the one seeded MFA-enrolled admin fixture. Only
- * `admin-authenticated.spec.ts` reads the storage state written by the setup
- * project; the other two sign in directly. Their weights, and account-entry's,
- * are browser-time estimates from later local runs; the next CI run's JSON
- * artifact is the source for a re-measure.
- * The admin create/edit/delete test inside `admin-authenticated` stays skipped
- * unless `E2E_ALLOW_DB_WRITES=1`, and contributes no time on the default run.
+ * The one exception is `account-entry.spec.ts`: its 14.0 s CI measurement
+ * covered the ten tests before the new account-entry coverage was added; the
+ * 3.6 s local measurement for the read-failure test, the initial-unreadable
+ * test and the repeated-send assertion is included here (14.0 + 3.6 = 17.6).
+ * The setup test is separate: `auth.setup.ts` measured 10.3 s and is paid only
+ * by the shard that selects `admin-authenticated.spec.ts`.
+ * Per-file worker startup adds 3–4 s per shard and is deliberately not part of
+ * the weights. The three authenticated specs (`admin-authenticated`,
+ * `mfa-challenge`, `visual-editor-shell`) run against the one seeded
+ * MFA-enrolled admin fixture; only `admin-authenticated.spec.ts` reads the
+ * storage state written by the setup project, while the other two sign in
+ * directly. The admin create/edit/delete test inside `admin-authenticated`
+ * stays skipped unless `E2E_ALLOW_DB_WRITES=1` and contributes no time on the
+ * default run.
  */
 export const SPEC_SECONDS: Readonly<Record<string, number>> = {
-  'a11y.spec.ts': 90.4,
-  'ice-alerts.spec.ts': 78.8,
-  'structure.spec.ts': 32.9,
-  'editability.spec.ts': 23.0,
-  'theme-a11y.spec.ts': 21.3,
-  'contact.spec.ts': 12.0,
-  'header-fit.spec.ts': 8.5,
-  'theme-toggle.spec.ts': 7.2,
-  'core-journeys.spec.ts': 6.9,
-  'header-clearance.spec.ts': 4.9,
-  'account-entry.spec.ts': 9.5,
-  'search.spec.ts': 4.0,
-  'mobile-navigation.spec.ts': 3.5,
-  'instant.spec.ts': 3.4,
-  'admin-content.spec.ts': 3.2,
-  'admin-crm.spec.ts': 3.2,
-  'link-integrity.spec.ts': 2.8,
-  'wall-e.spec.ts': 2.3,
-  'edge-functions.spec.ts': 1.7,
-  'header-content.spec.ts': 1.5,
-  'newsletter-filter.spec.ts': 1.4,
-  'api-health.spec.ts': 1.3,
-  'admin-authenticated.spec.ts': 20.0,
-  'primary-nav-order.spec.ts': 1.1,
-  'visual-editor-shell.spec.ts': 4.0,
-  'mfa-challenge.spec.ts': 10.0,
+  'a11y.spec.ts': 47.6,
+  'ice-alerts.spec.ts': 68.4,
+  'structure.spec.ts': 19.2,
+  'editability.spec.ts': 12.7,
+  'theme-a11y.spec.ts': 14.9,
+  'contact.spec.ts': 6.8,
+  'header-fit.spec.ts': 9.2,
+  'theme-toggle.spec.ts': 3.0,
+  'core-journeys.spec.ts': 4.1,
+  'header-clearance.spec.ts': 3.2,
+  'account-entry.spec.ts': 17.6,
+  'search.spec.ts': 1.5,
+  'mobile-navigation.spec.ts': 2.1,
+  'instant.spec.ts': 1.5,
+  'admin-content.spec.ts': 2.2,
+  'admin-crm.spec.ts': 1.8,
+  'link-integrity.spec.ts': 1.3,
+  'wall-e.spec.ts': 2.0,
+  'edge-functions.spec.ts': 3.2,
+  'header-content.spec.ts': 0.8,
+  'newsletter-filter.spec.ts': 0.9,
+  'api-health.spec.ts': 0.7,
+  'admin-authenticated.spec.ts': 22.2,
+  'primary-nav-order.spec.ts': 0.5,
+  'visual-editor-shell.spec.ts': 9.3,
+  'mfa-challenge.spec.ts': 11.5,
 };
 
 /**
@@ -175,39 +185,40 @@ export function assertAdminSessionSpecs(specSources: ReadonlyMap<string, string>
  * config checks coverage on load and throws instead of silently dropping it.
  */
 export const SHARD_SPECS: Record<number, readonly string[]> = {
-  // 90.4 s — a11y alone: two tests, 28% of the suite's test time.
-  1: ['a11y.spec.ts'],
-  // 78.8 s — ice-alerts alone: 22 map tests, the second-heaviest file.
-  2: ['ice-alerts.spec.ts'],
-  // 85.8 s — the heaviest remaining spec plus eleven cheap ones.
-  3: [
-    'structure.spec.ts',
-    'contact.spec.ts',
-    'theme-toggle.spec.ts',
-    'core-journeys.spec.ts',
-    'search.spec.ts',
-    'instant.spec.ts',
-    'admin-crm.spec.ts',
-    'wall-e.spec.ts',
-    'header-content.spec.ts',
-    'api-health.spec.ts',
+  // 71.3 s — the expensive ICE sweep plus four cheap navigation/link checks.
+  1: [
+    'ice-alerts.spec.ts',
     'primary-nav-order.spec.ts',
-    'mfa-challenge.spec.ts',
+    'api-health.spec.ts',
+    'header-content.spec.ts',
+    'newsletter-filter.spec.ts',
   ],
-  // 103.8 s — editability, theme-a11y and the header/link specs.
+  // 66.8 s — the two-route axe sweep paired with the structure sweep.
+  2: ['a11y.spec.ts', 'structure.spec.ts'],
+  // 69.2 s plus 10.3 s of setup — the authenticated/admin surface together.
+  3: [
+    'admin-authenticated.spec.ts',
+    'theme-a11y.spec.ts',
+    'account-entry.spec.ts',
+    'mfa-challenge.spec.ts',
+    'theme-toggle.spec.ts',
+  ],
+  // 60.9 s — the remaining public-surface, header and API specs.
   4: [
     'editability.spec.ts',
-    'theme-a11y.spec.ts',
-    'header-fit.spec.ts',
-    'header-clearance.spec.ts',
-    'account-entry.spec.ts',
-    'mobile-navigation.spec.ts',
-    'admin-content.spec.ts',
-    'link-integrity.spec.ts',
-    'edge-functions.spec.ts',
-    'newsletter-filter.spec.ts',
-    'admin-authenticated.spec.ts',
     'visual-editor-shell.spec.ts',
+    'header-fit.spec.ts',
+    'contact.spec.ts',
+    'core-journeys.spec.ts',
+    'header-clearance.spec.ts',
+    'edge-functions.spec.ts',
+    'admin-content.spec.ts',
+    'mobile-navigation.spec.ts',
+    'wall-e.spec.ts',
+    'admin-crm.spec.ts',
+    'instant.spec.ts',
+    'search.spec.ts',
+    'link-integrity.spec.ts',
   ],
 };
 

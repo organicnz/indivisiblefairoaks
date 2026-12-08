@@ -100,7 +100,7 @@ if (placeholderEnv) process.env.E2E_PLACEHOLDER_ENV = '1';
 // CI sets `E2E_SHARD`; a local run leaves it unset and runs the whole suite
 // (the smoke path relies on that). Absent or empty means the whole suite;
 // anything else has to name a group. `Number('4x')` is NaN and `Number('')` is
-// 0, so coercing first would quietly treat a typo as "no shard" and run all 155
+// 0, so coercing first would quietly treat a typo as "no shard" and run all 157
 // tests inside a job named 1/4 while reporting green — the exact failure this
 // partition exists to prevent.
 const rawShard = (process.env.E2E_SHARD ?? '').trim();
@@ -139,13 +139,21 @@ const includeOptionalMobileBrowsers = Bun.env.PW_MOBILE_BROWSERS === '1';
 
 // `list` flushes a line per test, so a killed job still leaves a transcript;
 // `github` is the annotation channel; `html` is the uploaded artifact. The JSON
-// report is written only when the workflow asks for it: it is the input to the
-// next rebalance of `e2e/shards.ts`, so the weights are an artifact of the run
-// rather than a scrape of the log.
+// report is written when the workflow asks for it or when a local run names a
+// path: it is the input to the next rebalance of `e2e/shards.ts`, so the weights
+// are an artifact of the run rather than a scrape of the log. The local branch
+// matters — gating the JSON reporter on `CI` made
+// `PLAYWRIGHT_JSON_OUTPUT_NAME=... bun ... test` silently produce no file.
+const jsonReportFile = Bun.env.PLAYWRIGHT_JSON_OUTPUT_NAME;
 const ciReporters: ReporterDescription[] = [['list'], ['github'], ['html', { open: 'never' }]];
-if (Bun.env.PLAYWRIGHT_JSON_OUTPUT_NAME) {
-  ciReporters.push(['json', { outputFile: Bun.env.PLAYWRIGHT_JSON_OUTPUT_NAME }]);
+if (jsonReportFile) {
+  ciReporters.push(['json', { outputFile: jsonReportFile }]);
 }
+const reporters: ReporterDescription[] | 'list' = Bun.env.CI
+  ? ciReporters
+  : jsonReportFile
+    ? [['list'], ['json', { outputFile: jsonReportFile }]]
+    : 'list';
 
 export default defineConfig({
   testDir: './e2e',
@@ -166,7 +174,7 @@ export default defineConfig({
   // no HTML report, so the run could not be diagnosed at all. `list` writes a
   // line per test as it settles, and it is already flushed when the step is
   // killed; `html` remains for the uploaded artifact.
-  reporter: Bun.env.CI ? ciReporters : 'list',
+  reporter: reporters,
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: 'retain-on-failure',
