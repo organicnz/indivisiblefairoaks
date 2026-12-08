@@ -15,8 +15,9 @@
  * setup); the next CI artifact should replace the local allowance with its own
  * measurement.
  *
- * The unit suite on the same tree measured 442 files / 6,118 tests in 120.38 s
- * with `bun --bun vitest run --coverage` (98.4 statements / 92.05 branches /
+ * The unit suite on the same tree passed 442 files / 6,117 tests (131.12 s; an
+ * earlier full run took 120.38 s, so treat wall time as load-dependent) with
+ * `bun --bun vitest run --coverage` (98.4 statements / 92.05 branches /
  * 99.86 functions / 99.79 lines).
  *
  * Local seconds are not used for the pinned-host weights, except for the new

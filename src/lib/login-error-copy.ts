@@ -10,26 +10,20 @@
  * outsider chooses.
  *
  * So this is an allowlist, not a formatter. A known code gets copy the site
- * owns; anything else gets one generic sentence. The code itself is never
- * echoed, not even truncated — `Token_expired` and a sentence about wiring money
- * are the same shape to this module, and only one of them should reach a
- * volunteer as if the site said it.
+ * owns; anything else gets one generic sentence, and the value is never echoed,
+ * not even truncated.
  *
- * The keys are lowercase because Supabase's callback uses snake_case
- * (`otp_expired`) while this repository's own redirects use
- * `Invalid_Token` / `admin_required`. Matching case-insensitively means a
- * change of spelling in one caller cannot silently downgrade a specific
- * message to the generic one.
+ * Two codes reach this page, each with its producer named. `Invalid_Token` comes
+ * from `auth/callback/route.ts`, which maps every GoTrue failure — an expired
+ * link, denied consent, a broken exchange — onto that one code before
+ * redirecting. `reset_link_expired` comes from `use-password-update.ts`.
+ * `admin_required` is sent to `/account`, not here. Adding a key means adding
+ * the caller that emits it; copy for a code nothing produces is how a map like
+ * this grows strings nobody can reach and a rationale nobody can trust.
  *
- * Every key names a producer that can actually reach `/login`:
- * `Invalid_Token` from `auth/callback/route.ts` and `reset_link_expired` from
- * `use-password-update.ts`. Those are the only two redirects that name this
- * page: the callback maps every GoTrue failure — expired links, denied consent,
- * a broken exchange — onto `Invalid_Token` before redirecting, and
- * `admin-auth.ts` sends `admin_required` to `/account`, not here. Keeping copy
- * for a code nothing emits is how a map like this grows strings nobody can
- * reach and a comment nobody can trust; adding a key means adding its caller in
- * the same change.
+ * Keys are lowercase for case-insensitive matching: `Invalid_Token` keeps its
+ * capitalisation at the redirect that emits it, and a caller writing
+ * `invalid_token` must not silently fall through to the generic sentence.
  */
 
 const GENERIC_LOGIN_ERROR =
