@@ -135,6 +135,21 @@ describe('MfaEnrollmentDialog', () => {
     expect(props.onVerify).not.toHaveBeenCalled();
   });
 
+  /**
+   * The dialog opens as soon as `enroll()` is requested, before the response
+   * carries a factor id. A browser or password manager that autofills a code in
+   * that window used to submit `challenge({ factorId: '' })` and surface the
+   * SDK's error for a factor that did not exist yet. The button was disabled;
+   * implicit submission is what the guard is for.
+   */
+  it('does not verify before the factor id exists', async () => {
+    const props = render({ verifyCode: '123456', canVerify: false });
+
+    await pressEnter();
+
+    expect(props.onVerify).not.toHaveBeenCalled();
+  });
+
   it('strips everything but digits before handing a pasted code to the parent', async () => {
     const props = render();
 

@@ -215,8 +215,9 @@ so explicitly, because the failure it prevents is silent and total.
   received `error` and never rendered it; the panel behind the Radix overlay did.
   A sighted volunteer therefore saw the button re-enable with nothing on screen —
   which reads as a dead control — and `aria-describedby` pointed across the portal
-  at text they could not see. The dialog owns `#mfa-enroll-error` now; the panel's
-  own failures use `#mfa-settings-error` and stay out of the modal's way.
+  at text they could not see. The dialog owns `#mfa-enroll-error` and its own
+  `enrollmentError` state; the panel's `panelError` renders under
+  `#mfa-settings-error`, so neither surface can display the other's message.
 - **Enter verifies, and pasted separators are dropped.** The field and button
   were not a form, so a click was the only way to submit a code. They are one
   now, with a guard against a second implicit submit while the request is in

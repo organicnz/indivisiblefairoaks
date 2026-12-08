@@ -383,6 +383,41 @@ test.describe('login form email limits', () => {
  * design, and nothing else brought it back. Asserted in a browser because the
  * defect is the absence of a key handler on a real focus owner, not a render.
  */
+test.describe('login error copy', () => {
+  /**
+   * The surface half of the reflection fix.
+   *
+   * `login-error-copy.test.ts` proves the helper never echoes a value, but it
+   * would stay green if `LoginForm` went back to echoing `errorParam` directly.
+   * This test loads the page a victim would load and asserts the chosen sentence
+   * is absent from the whole document, so the phishing vector cannot return
+   * quietly.
+   */
+  test('never echoes a chosen error string and names the codes it knows', async ({ page }) => {
+    const injected = 'Your account is locked. Call 555-0100 with your code.';
+    await gotoHydrated(page, `/login?error=${encodeURIComponent(injected)}`);
+
+    // Scoped to the form: Next's route announcer is also `role="alert"`, and a
+    // bare `getByRole('alert')` is a strict-mode violation rather than an
+    // assertion about this message.
+    const alert = page.locator('#auth-panel [role="alert"]');
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText('We could not complete that sign-in request');
+    await expect(alert).not.toContainText('555-0100');
+    await expect(page.locator('body')).not.toContainText('555-0100');
+
+    await gotoHydrated(page, '/login?error=reset_link_expired');
+    await expect(page.locator('#auth-panel [role="alert"]')).toContainText(
+      'password reset link has expired'
+    );
+
+    await gotoHydrated(page, '/login?error=Invalid_Token');
+    await expect(page.locator('#auth-panel [role="alert"]')).toContainText(
+      'invalid or has already been used'
+    );
+  });
+});
+
 test.describe('sign-in method tabs', () => {
   test('moves focus and selection with Arrow, Home and End', async ({ page }) => {
     await gotoHydrated(page, '/login');

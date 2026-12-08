@@ -7,14 +7,15 @@
  * ran the 155-test delivery suite: 26 spec files, 154 spec tests (153 passed,
  * 1 intentionally skipped) plus the one `auth.setup.ts` test. That run measured
  * 264.4 s of spec test time and 10.3 s of setup. The one-decimal weights below
- * total 268.6 s: the CI seconds plus 4.0 s locally for the two new account-entry
- * tests, the repeated-send assertion and the sign-in tab keyboard test, which
- * postdate that run. The precise CI-plus-local sum is 268.4 s; one-decimal
- * rounding accounts for 0.2 s. The current suite is 158 tests (157 spec tests:
- * 156 passed and 1 skipped, plus setup); the next CI artifact should replace the
- * local allowance with its own measurement.
+ * total 269.8 s: the CI seconds plus 5.2 s locally for the two new account-entry
+ * tests, the repeated-send assertion, the sign-in tab keyboard test and the
+ * login error-copy surface test, which postdate that run. The precise
+ * CI-plus-local sum is 269.6 s; one-decimal rounding accounts for 0.2 s. The
+ * current suite is 159 tests (158 spec tests: 157 passed and 1 skipped, plus
+ * setup); the next CI artifact should replace the local allowance with its own
+ * measurement.
  *
- * The unit suite on the same tree measured 442 files / 6,116 tests in 120.30 s
+ * The unit suite on the same tree measured 442 files / 6,118 tests in 120.38 s
  * with `bun --bun vitest run --coverage` (98.4 statements / 92.05 branches /
  * 99.86 functions / 99.79 lines).
  *
@@ -39,10 +40,10 @@ export const MAX_SHARD_IMBALANCE = 1.25;
  *
  * The one exception is `account-entry.spec.ts`: its 14.0 s CI measurement
  * covered the ten tests before the new account-entry coverage was added; the
- * 4.0 s local measurement for the read-failure test, the initial-unreadable
- * test, the repeated-send assertion and the sign-in tab keyboard test (the
- * last measured 0.278 s in the focused run) is included here (14.0 + 4.0 =
- * 18.0).
+ * 5.2 s local measurement for the read-failure test, the initial-unreadable
+ * test, the repeated-send assertion, the sign-in tab keyboard test (0.264 s)
+ * and the login error-copy surface test (1.2 s) is included here (14.0 + 5.2 =
+ * 19.2).
  * The setup test is separate: `auth.setup.ts` measured 10.3 s and is paid only
  * by the shard that selects `admin-authenticated.spec.ts`.
  * Per-file worker startup adds 3–4 s per shard and is deliberately not part of
@@ -65,7 +66,7 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'theme-toggle.spec.ts': 3.0,
   'core-journeys.spec.ts': 4.1,
   'header-clearance.spec.ts': 3.2,
-  'account-entry.spec.ts': 18.0,
+  'account-entry.spec.ts': 19.2,
   'search.spec.ts': 1.5,
   'mobile-navigation.spec.ts': 2.1,
   'instant.spec.ts': 1.5,
@@ -197,7 +198,7 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
   ],
   // 66.8 s — the two-route axe sweep paired with the structure sweep.
   2: ['a11y.spec.ts', 'structure.spec.ts'],
-  // 69.6 s plus 10.3 s of setup — the authenticated/admin surface together.
+  // 70.8 s plus 10.3 s of setup — the authenticated/admin surface together.
   3: [
     'admin-authenticated.spec.ts',
     'theme-a11y.spec.ts',

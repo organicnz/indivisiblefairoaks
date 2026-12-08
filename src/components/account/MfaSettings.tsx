@@ -66,8 +66,15 @@ function MfaSettingsContent({
   const totpSecret = totpSecretFromUri(totpUri);
   const [verifyCode, setVerifyCode] = useState('');
   const [factorId, setFactorId] = useState('');
-  const [error, setError] = useState('');
+  // Two owners, because two surfaces render them. `panelError` belongs to this
+  // panel (a refused removal, a setup that could not start);
+  // `enrollmentError` belongs to the modal, which is portalled above an overlay.
+  // One shared string meant a boolean decided which surface was allowed to show
+  // it — the coupling that produced the original bug, where the dialog received
+  // the message and the panel rendered it behind the overlay.
+  const [panelError, setPanelError] = useState('');
   const [errorReason, setErrorReason] = useState<string | null>(null);
+  const [enrollmentError, setEnrollmentError] = useState('');
   const [success, setSuccess] = useState('');
   const [showManualEntry, setShowManualEntry] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -115,7 +122,8 @@ function MfaSettingsContent({
 
   async function startEnrollment() {
     try {
-      setError('');
+      setPanelError('');
+      setEnrollmentError('');
       // A step-up link belongs to a removal refusal, not to an enrollment
       // error. Without this, a failed enroll after a refused removal would
       // show the link under the wrong message.
@@ -135,7 +143,7 @@ function MfaSettingsContent({
           factorId: existingUnverified.id,
         });
         if (clearError) {
-          setError(
+          setPanelError(
             'A previous setup was left unfinished and could not be cleared. Try again in a moment.'
           );
           return;
@@ -156,12 +164,12 @@ function MfaSettingsContent({
       });
 
       if (error) {
-        setError(error.message);
+        setPanelError(error.message);
         setEnrolling(false);
       } else if (data) {
         const uri = getTotpEnrollmentUri(data.totp);
         if (!uri) {
-          setError('The authenticator enrollment URI was missing. Please try again.');
+          setPanelError('The authenticator enrollment URI was missing. Please try again.');
           setEnrolling(false);
           return;
         }
@@ -170,7 +178,7 @@ function MfaSettingsContent({
       }
     } catch (err) {
       reportBoundaryError(err);
-      setError('An unexpected error occurred. Please try again.');
+      setPanelError('An unexpected error occurred. Please try again.');
       setEnrolling(false);
     }
   }
@@ -193,11 +201,10 @@ function MfaSettingsContent({
     setVerifyCode('');
     setShowManualEntry(false);
     setCopyState('idle');
-    // The dialog now owns its failures while it is open, so cancelling after a
-    // rejected code would otherwise hand that sentence to the panel underneath —
-    // an error with no visible cause, under a form the volunteer just dismissed.
-    setError('');
-    setErrorReason(null);
+    // The modal owns `enrollmentError`, so cancelling clears the sentence it was
+    // showing. `panelError` belongs to a different action (a refused removal or
+    // a setup that never opened) and is left alone.
+    setEnrollmentError('');
     // Abandoning the dialog leaves an unverified factor in the database holding
     // the only way into this account until someone clears it. Clearing it here
     // means "Cancel" means what it says. `startEnrollment` also clears one, so
@@ -216,8 +223,7 @@ function MfaSettingsContent({
   }
 
   async function verifyEnrollment() {
-    setError('');
-    setErrorReason(null);
+    setEnrollmentError('');
     setSuccess('');
     setVerifying(true);
     // A second authenticator is a backup device, not a new recovery set.
@@ -227,7 +233,7 @@ function MfaSettingsContent({
     try {
       const { data, error } = await supabase.auth.mfa.challenge({ factorId });
       if (error) {
-        setError(error.message);
+        setEnrollmentError(error.message);
         return;
       }
 
@@ -238,7 +244,7 @@ function MfaSettingsContent({
       });
 
       if (verifyError) {
-        setError(verifyError.message);
+        setEnrollmentError(verifyError.message);
       } else {
         setSuccess('2FA enabled successfully!');
         setEnrolling(false);
@@ -265,7 +271,9 @@ function MfaSettingsContent({
       // was disabled for the rest of the session — with the panel's own error
       // box empty, so there was nothing to explain it.
       reportBoundaryError(err);
-      setError('Could not reach the verification service. Check your connection and try again.');
+      setEnrollmentError(
+        'Could not reach the verification service. Check your connection and try again.'
+      );
     } finally {
       setVerifying(false);
     }
@@ -283,20 +291,20 @@ function MfaSettingsContent({
    * removing one cannot reduce the account's security.
    */
   async function unenrollFactor(id: string) {
-    setError('');
+    setPanelError('');
     setErrorReason(null);
     setSuccess('');
     try {
       const result = await unenrollMfaFactorAction(id);
       if ('error' in result) {
-        setError(result.error);
+        setPanelError(result.error);
         setErrorReason(result.reason ?? null);
       } else {
         setSuccess('Authenticator removed.');
         await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
       }
     } catch {
-      setError('Could not reach the service. Nothing was removed — try again.');
+      setPanelError('Could not reach the service. Nothing was removed — try again.');
       setErrorReason(null);
     }
   }
@@ -628,7 +636,7 @@ function MfaSettingsContent({
         copyState={copyState}
         verifyCode={verifyCode}
         verifying={verifying}
-        error={error}
+        error={enrollmentError}
         canVerify={Boolean(factorId)}
         onClose={closeDialog}
         onToggleManualEntry={() => setShowManualEntry((value) => !value)}
@@ -640,12 +648,12 @@ function MfaSettingsContent({
       {/* Both MFA outcomes were silent: a failed code produced no announcement
           at all. `role="alert"` interrupts, `role="status"` is polite.
 
-          Not while the enrollment dialog is open. The dialog is portalled above
-          a full-screen overlay and renders its own copy of `error`, so the same
-          sentence here would be announced twice and visible once — behind the
-          overlay the volunteer is looking at. Every other failure (removal, a
-          refused step-up) still belongs to this panel. */}
-      {error && !enrolling && (
+          This panel renders `panelError` only. The enrollment modal owns
+          `enrollmentError`, because it is portalled above a full-screen overlay:
+          a sentence rendered here while it is open is a sentence the volunteer
+          cannot see. Two strings, two owners, and no boolean deciding between
+          them — the shape that produced the original bug. */}
+      {panelError && (
         <div
           id="mfa-settings-error"
           role="alert"
@@ -653,7 +661,7 @@ function MfaSettingsContent({
         >
           <ShieldAlert size={18} aria-hidden="true" className="shrink-0" />
           <div>
-            <p className="text-sm font-medium">{error}</p>
+            <p className="text-sm font-medium">{panelError}</p>
             {/*
               The advice under a removal failure is the whole point of the
               `reason` discriminant. A step-up requirement gets the one action

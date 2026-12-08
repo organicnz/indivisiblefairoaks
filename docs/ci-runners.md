@@ -398,9 +398,9 @@ weights no longer described the suite.** The 483/483/483/482 table came from run
 dominated. On `pool-backend` those weights divided the suite 29 / 111 / 53 /
 129 s — 4.4× between the lightest and the heaviest shard. The current table,
 measured per spec in the four `playwright-timings-*` artifacts of run
-`47961622802`, is 71.3 / 66.8 / 69.6 / 60.9 s over 268.6 s of spec time (264.4 s
-of CI spec time plus 4.0 s locally for the new account-entry coverage). The
-precise CI-plus-local sum is 268.4 s; one-decimal rounding accounts for 0.2 s.
+`47961622802`, is 71.3 / 66.8 / 70.8 / 60.9 s over 269.8 s of spec time (264.4 s
+of CI spec time plus 5.2 s locally for the new account-entry coverage). The
+precise CI-plus-local sum is 269.6 s; one-decimal rounding accounts for 0.2 s.
 `ice-alerts` is the only spec over 60 s and shares shard 1 with four cheap
 checks; `a11y` is paired with the structure sweep in shard 2. The per-shard JSON
 totals run higher because each shard pays 3–4 s of worker startup and the admin
@@ -1218,7 +1218,7 @@ queue long.
 | types | `bun --bun tsrs --noEmit` |
 | e2e build (pre-push) | `NEXT_E2E_BUILD=true bun run build` — the production build is `bun run build` without the flag |
 | peer deps | `bun scripts/check-peer-deps.mjs --all` |
-| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 158 specs |
+| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 159 specs |
 
 A merge is only as trustworthy as the last full local run, so run all of them
 before merging anything that CI would otherwise have gated.

@@ -20,6 +20,13 @@
  * `Invalid_Token` / `admin_required`. Matching case-insensitively means a
  * change of spelling in one caller cannot silently downgrade a specific
  * message to the generic one.
+ *
+ * Every key names a producer. `Invalid_Token` comes from
+ * `auth/callback/route.ts`, `admin_required` from `admin-auth.ts`,
+ * `reset_link_expired` from `use-password-update.ts`, and the other two are
+ * GoTrue's PKCE callback spellings. A code with no producer is speculative copy
+ * that can tell a volunteer something untrue, so adding one means adding its
+ * caller in the same change.
  */
 
 const GENERIC_LOGIN_ERROR =
@@ -35,12 +42,6 @@ const LOGIN_ERROR_COPY: Readonly<Record<string, string>> = {
   admin_required:
     'Those credentials do not have chapter administrator access. Sign in with an authorized administrator account.',
   access_denied: 'The sign-in request was declined. Request a new link and try again.',
-  invalid_request: 'That sign-in request was incomplete. Request a new link and try again.',
-  server_error: 'The sign-in service could not complete the request. Try again in a moment.',
-  temporarily_unavailable: 'The sign-in service is temporarily unavailable. Try again in a moment.',
-  // Supabase also emits this when a confirmation link is opened after the
-  // address was already confirmed; the actionable half is the same.
-  email_not_confirmed: 'Check your email and open the confirmation link before signing in.',
 };
 
 /**

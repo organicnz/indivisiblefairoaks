@@ -144,8 +144,11 @@ export function MfaEnrollmentDialog({
               // A disabled submit button does not reliably stop a browser's
               // implicit submission from a text field, and a second Enter here
               // used to issue a second `challenge()` against a factor already
-              // mid-challenge.
-              if (verifying) return;
+              // mid-challenge. `canVerify` covers the other half: the dialog
+              // opens before `enroll()` returns a factor id, and an autofilled
+              // code submitted in that window called `challenge({ factorId: '' })`
+              // and showed the SDK's error for a factor that did not exist yet.
+              if (!canVerify || verifying) return;
               onVerify();
             }}
           >
@@ -196,7 +199,7 @@ export function MfaEnrollmentDialog({
                 className="flex items-start gap-3 rounded-sm border border-rose-200 bg-rose-50 p-4 text-left text-accent-red dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-400"
               >
                 <ShieldAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0" />
-                <p className="text-xs font-bold uppercase tracking-widest break-words">{error}</p>
+                <p className="text-xs font-medium leading-relaxed break-words">{error}</p>
               </div>
             )}
             {/*

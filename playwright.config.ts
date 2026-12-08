@@ -100,7 +100,7 @@ if (placeholderEnv) process.env.E2E_PLACEHOLDER_ENV = '1';
 // CI sets `E2E_SHARD`; a local run leaves it unset and runs the whole suite
 // (the smoke path relies on that). Absent or empty means the whole suite;
 // anything else has to name a group. `Number('4x')` is NaN and `Number('')` is
-// 0, so coercing first would quietly treat a typo as "no shard" and run all 158
+// 0, so coercing first would quietly treat a typo as "no shard" and run all 159
 // tests inside a job named 1/4 while reporting green — the exact failure this
 // partition exists to prevent.
 const rawShard = (process.env.E2E_SHARD ?? '').trim();

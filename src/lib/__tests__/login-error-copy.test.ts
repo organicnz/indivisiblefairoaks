@@ -19,13 +19,21 @@ describe('describeLoginErrorCode', () => {
   it('maps the codes GoTrue puts on a failed callback', () => {
     expect(describeLoginErrorCode('otp_expired')).toContain('expired or was already used');
     expect(describeLoginErrorCode('access_denied')).toContain('declined');
-    expect(describeLoginErrorCode('server_error')).toContain('could not complete');
   });
 
   it('matches case-insensitively, so a spelling change cannot drop specific copy', () => {
     expect(describeLoginErrorCode('INVALID_TOKEN')).toBe(describeLoginErrorCode('invalid_token'));
     expect(describeLoginErrorCode('  Admin_Required  ')).toBe(
       describeLoginErrorCode('admin_required')
+    );
+  });
+
+  it('does not invent copy for a code no caller produces', () => {
+    // `server_error` was in the first draft with no producer in the repository.
+    // Speculative copy can tell a volunteer something untrue; it collapses to
+    // the generic sentence until a caller emits it.
+    expect(describeLoginErrorCode('server_error')).toBe(
+      describeLoginErrorCode('some-unmapped-code')
     );
   });
 
