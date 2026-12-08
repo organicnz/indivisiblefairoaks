@@ -6,12 +6,39 @@ import { VoterGuidesSection } from '@/components/voter-info/VoterGuidesSection';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const VOTER_GUIDE_DRIVE_IDS = [
-  '10XEUyMoyGUI_UktPVwB0RJo-6w3lN0Uy',
-  '1JW2rg5dVBZBqezG3hd9QBu0znt3XsMaN',
-  '11Cv8yyuI_jtNet_IFSYHDN5xFr1axfg2',
-  '1XyqCKsSKaQqrrzX7CSl3G3v0ChUtH98U',
-] as const;
+type ArchiveCard = {
+  driveId: string;
+  title: string;
+  /** A phrase the linked document actually supports, not a generic promise. */
+  description: string;
+  /** Copy that would claim something the destination does not contain. */
+  forbidden?: RegExp;
+};
+
+const ARCHIVE_CARDS: readonly ArchiveCard[] = [
+  {
+    driveId: '10XEUyMoyGUI_UktPVwB0RJo-6w3lN0Uy',
+    title: 'Sacramento Voter Guide',
+    description: 'recommendations on local candidates and county initiatives',
+  },
+  {
+    driveId: '1JW2rg5dVBZBqezG3hd9QBu0znt3XsMaN',
+    title: 'Ballot Recommendations',
+    description: 'state propositions and regional ballot measures',
+  },
+  {
+    driveId: '11Cv8yyuI_jtNet_IFSYHDN5xFr1axfg2',
+    title: 'Hands Off Our Vote 2026 Toolkit',
+    description: 'National election protection and ballot measure toolkit',
+    forbidden: /candidate brief/i,
+  },
+  {
+    driveId: '1XyqCKsSKaQqrrzX7CSl3G3v0ChUtH98U',
+    title: 'Key Dates for the Election',
+    description: 'Official election deadline schedule',
+    forbidden: /polling|voter rights/i,
+  },
+];
 
 function archiveHref(driveId: string) {
   return `https://archive.example/${driveId}`;
@@ -55,35 +82,22 @@ describe('VoterGuidesSection archive mode', () => {
     expect(container.textContent).toContain('These are not live election');
     expect(container.textContent).toContain('recommendations.');
 
-    expect(container.textContent).toContain('Sacramento Voter Guide');
-    expect(container.textContent).toContain('Ballot Recommendations');
-    expect(container.textContent).toContain('Hands Off Our Vote 2026 Toolkit');
-    expect(container.textContent).toContain('Key Dates for the Election');
-
+    // The label and the copy are a pair, not two independent edits. The archive
+    // once described the fourth card as covering polling places and voter
+    // rights while linking a document that only lists key dates. Pin what each
+    // destination actually contains so a relabel cannot silently overpromise.
     const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('a'));
-    for (const driveId of VOTER_GUIDE_DRIVE_IDS) {
-      const link = links.find((a) => a.getAttribute('href') === archiveHref(driveId));
-      expect(link, driveId).toBeDefined();
-      expect(link?.target).toBe('_blank');
-      expect(link?.rel).toContain('noopener');
-    }
+    for (const card of ARCHIVE_CARDS) {
+      const link = links.find((a) => a.getAttribute('href') === archiveHref(card.driveId));
+      expect(link, card.title).toBeDefined();
+      expect(link?.target, card.title).toBe('_blank');
+      expect(link?.rel, card.title).toContain('noopener');
 
-    expect(
-      links.find((a) => a.getAttribute('href') === archiveHref(VOTER_GUIDE_DRIVE_IDS[0]))
-        ?.textContent
-    ).toContain('Sacramento Voter Guide');
-    expect(
-      links.find((a) => a.getAttribute('href') === archiveHref(VOTER_GUIDE_DRIVE_IDS[1]))
-        ?.textContent
-    ).toContain('Ballot Recommendations');
-    expect(
-      links.find((a) => a.getAttribute('href') === archiveHref(VOTER_GUIDE_DRIVE_IDS[2]))
-        ?.textContent
-    ).toContain('Hands Off Our Vote 2026 Toolkit');
-    expect(
-      links.find((a) => a.getAttribute('href') === archiveHref(VOTER_GUIDE_DRIVE_IDS[3]))
-        ?.textContent
-    ).toContain('Key Dates for the Election');
+      const text = link?.textContent ?? '';
+      expect(text, card.title).toContain(card.title);
+      expect(text, card.title).toContain(card.description);
+      if (card.forbidden) expect(text, card.title).not.toMatch(card.forbidden);
+    }
   });
 
   it('does not render the 2026 block in the default rights mode', async () => {
