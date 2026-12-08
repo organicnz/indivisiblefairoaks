@@ -97,7 +97,8 @@ async function mockOtpError(page: Page, messages: string | string[]) {
 async function mockAuthSuccess(
   page: Page,
   endpoint: 'otp' | 'recover' | 'signup',
-  onRequest?: () => void
+  onRequest?: () => void,
+  delayMs = 0
 ) {
   await page.route(`**/auth/v1/${endpoint}**`, async (route) => {
     if (route.request().method() === 'OPTIONS') {
@@ -105,6 +106,7 @@ async function mockAuthSuccess(
       return;
     }
     onRequest?.();
+    if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
     await route.fulfill({
       status: 200,
       headers: AUTH_CORS_HEADERS,
@@ -114,8 +116,8 @@ async function mockAuthSuccess(
   });
 }
 
-async function mockOtpSuccess(page: Page) {
-  await mockAuthSuccess(page, 'otp');
+async function mockOtpSuccess(page: Page, options: { delayMs?: number } = {}) {
+  await mockAuthSuccess(page, 'otp', undefined, options.delayMs);
 }
 
 test.describe('login form email limits', () => {
@@ -149,7 +151,7 @@ test.describe('login form email limits', () => {
     await gotoHydrated(page, '/login');
     await page.locator('#login-email').fill('organizer@example.org');
     await expect(submit).toBeDisabled();
-    await expect(page.getByText('Email actions are paused')).toBeVisible();
+    await expect(page.locator('#login-cooldown-notice')).toBeVisible();
   });
 
   test('starts a persisted cooldown after a successful magic-link send', async ({ page }) => {
@@ -159,18 +161,47 @@ test.describe('login form email limits', () => {
     const submit = page.locator('button[type="submit"]');
     await submit.click();
 
-    await expect(page.getByRole('status').filter({ hasText: 'secure sign-in link' })).toContainText(
-      'secure sign-in link'
-    );
+    const status = page.getByRole('status');
+    await expect(status).toHaveCount(1);
+    await expect(status).toContainText('secure sign-in link');
+    // The send result and the pause explanation are one atomic announcement,
+    // not a status followed by a second note region.
+    await expect(status).toContainText('Email actions are paused');
     await expect(submit).toContainText('Initialize Link');
     await expect(submit).toBeDisabled();
+
+    // The email pause must not claim the password sign-in button. Only the
+    // controls that spend an email (the magic link and the reset link) carry
+    // the explanation; password authentication is unaffected.
+    await page.getByRole('tab', { name: /password/i }).click();
+    await expect(submit).toBeEnabled();
+    await expect(submit).not.toHaveAttribute('aria-describedby');
+    const forgot = page.getByRole('button', { name: 'Forgot?' });
+    await expect(forgot).toBeDisabled();
+    await expect(forgot).toHaveAttribute('aria-describedby', 'login-cooldown-notice');
+
+    // A repeated identical send must still reach the live region. Clear the
+    // client mirror the way an expired deadline would, delay the response, and
+    // observe the announcement reset before the same success copy returns.
+    await page.getByRole('tab', { name: /magic link/i }).click();
+    await page.evaluate(() => {
+      window.localStorage.removeItem('ifo:auth-email-cooldown:v1');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'ifo:auth-email-cooldown:v1' }));
+    });
+    await expect(submit).toBeEnabled();
+    await page.unroute('**/auth/v1/otp**');
+    await mockOtpSuccess(page, { delayMs: 500 });
+    await submit.click();
+    await expect(status).toHaveText('', { timeout: 1_000 });
+    await expect(status).toContainText('secure sign-in link');
+    await expect(status).toContainText('Email actions are paused');
 
     // The successful send starts the same 60-second pause the server enforces;
     // a reload must not immediately spend another slot of the email quota.
     await gotoHydrated(page, '/login');
     await page.locator('#login-email').fill('organizer@example.org');
     await expect(submit).toBeDisabled();
-    await expect(page.getByText('Email actions are paused')).toBeVisible();
+    await expect(page.locator('#login-cooldown-notice')).toBeVisible();
   });
 
   test('an already-open tab receives the cooldown without a reload', async ({ context, page }) => {
@@ -186,7 +217,7 @@ test.describe('login form email limits', () => {
     ).toBeVisible();
 
     await expect(second.locator('button[type="submit"]')).toBeDisabled();
-    await expect(second.getByText('Email actions are paused')).toBeVisible();
+    await expect(second.locator('#login-cooldown-notice')).toBeVisible();
     await second.close();
   });
 
@@ -210,7 +241,7 @@ test.describe('login form email limits', () => {
     ).toBeVisible();
     expect(recoverRequests).toBe(1);
     await expect(forgot).toBeDisabled();
-    await expect(page.getByText('Email actions are paused')).toBeVisible();
+    await expect(page.locator('#login-cooldown-notice')).toBeVisible();
 
     await gotoHydrated(page, '/login');
     await page.getByRole('tab', { name: /password/i }).click();
@@ -229,7 +260,7 @@ test.describe('login form email limits', () => {
     await submit.click();
     await expect(page.getByRole('status').filter({ hasText: 'Account created' })).toBeVisible();
     await expect(submit).toBeDisabled();
-    await expect(page.getByText('Email actions are paused')).toBeVisible();
+    await expect(page.locator('#login-cooldown-notice')).toBeVisible();
 
     await gotoHydrated(page, '/login');
     await expect(submit).toBeDisabled();
@@ -251,14 +282,82 @@ test.describe('login form email limits', () => {
     const submit = page.locator('button[type="submit"]');
     await submit.click();
 
-    await expect(page.getByRole('status').filter({ hasText: 'secure sign-in link' })).toBeVisible();
-    await expect(page.getByText('Email actions are paused')).toBeVisible();
+    const status = page.getByRole('status');
+    await expect(status).toContainText('secure sign-in link');
+    // The hook knows the difference between an absent deadline and a failed
+    // write, so the note can say the pause is memory-only rather than claiming
+    // it will survive a reload.
+    await expect(status).toContainText('could not save the pause');
+    await expect(page.locator('#login-cooldown-notice')).toBeVisible();
 
     // The interval used to treat the failed write as an empty store and clear
     // the pause on its first tick. The in-memory fallback must hold.
     await page.waitForTimeout(1600);
     await expect(submit).toBeDisabled();
-    await expect(page.getByText('Email actions are paused')).toBeVisible();
+    await expect(page.locator('#login-cooldown-notice')).toBeVisible();
+    await expect(status).toContainText('could not save the pause');
+  });
+
+  test('keeps the pause when cooldown storage becomes unreadable after a successful write', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const originalSetItem = Storage.prototype.setItem;
+      const originalGetItem = Storage.prototype.getItem;
+      let failReads = false;
+      Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
+        const result = originalSetItem.call(this, key, value);
+        if (key === 'ifo:auth-email-cooldown:v1') failReads = true;
+        return result;
+      };
+      Storage.prototype.getItem = function (this: Storage, key: string) {
+        if (failReads && key === 'ifo:auth-email-cooldown:v1') {
+          throw new DOMException('SecurityError');
+        }
+        return originalGetItem.call(this, key);
+      };
+    });
+    await mockOtpSuccess(page);
+    await gotoHydrated(page, '/login');
+    await page.locator('#login-email').fill('organizer@example.org');
+    const submit = page.locator('button[type="submit"]');
+    await submit.click();
+    await expect(submit).toBeDisabled();
+    await expect(page.locator('#login-cooldown-notice')).toContainText('Email actions are paused');
+
+    // The write succeeded, then the store became unreadable. A failed read must
+    // not look like an absent deadline: the interval's first reconciliation
+    // used to clear the pause here.
+    await page.waitForTimeout(1600);
+    await expect(submit).toBeDisabled();
+    await expect(page.locator('#login-cooldown-notice')).toContainText('Email actions are paused');
+    // No write failed, so the note must not claim the pause is memory-only.
+    await expect(page.locator('#login-cooldown-notice')).not.toContainText(
+      'could not save the pause'
+    );
+  });
+
+  test('warns when the saved cooldown cannot be read on first load', async ({ page }) => {
+    await page.addInitScript(() => {
+      const getItem = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (this: Storage, key: string) {
+        if (key === 'ifo:auth-email-cooldown:v1') {
+          throw new DOMException('SecurityError');
+        }
+        return getItem.call(this, key);
+      };
+    });
+    await gotoHydrated(page, '/login');
+
+    const warning = page.locator('#login-cooldown-storage-notice');
+    await expect(warning).toBeVisible();
+    await expect(warning).toContainText('could not read the saved email pause');
+    const submit = page.locator('button[type="submit"]');
+    await expect(submit).toBeEnabled();
+    await expect(submit).toHaveAttribute('aria-describedby', 'login-cooldown-storage-notice');
+    // The warning is explanatory, not a send result, so the one live region
+    // remains empty rather than announcing on mount.
+    await expect(page.getByRole('status')).toHaveText('');
   });
 
   test('names the hourly quota without inventing a cooldown', async ({ page }) => {

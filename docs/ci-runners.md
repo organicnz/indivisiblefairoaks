@@ -384,23 +384,27 @@ also failed on `3c034e47` at `Verify pool registration` on `pool-ghrunner-1`;
 that is fleet state, tracked by that workflow rather than here.
 
 **The partition is balanced for the pinned host, and that is a trade-off.**
-Shards 3 and 4 now carry 55 and 56 tests, because the cheap specs no longer have
-to be spread against a starved host's per-test cost; the count-based split's
-worst shard was 36 tests, and the first measured partition's was 54. If the
+The current shards carry 39, 3, 42 and 72 spec tests, because the cheap specs no
+longer have to be spread against a starved host's per-test cost; the count-based
+split's worst shard was 36 tests, and the first measured partition's was 54. If the
 `ram-4g` pin were dropped, the same host that measured 19 s per test would need
 about 17.5 minutes for those shards before setup — at the unchanged 20-minute
 ceiling. So the pin is load-bearing rather than an optimisation, and the reason
 the ceiling still holds is that the suite runs on the host that can hold it.
 
-**The partition was re-derived from that run, because the old weights no longer
-described the suite.** The 483/483/483/482 table came from run `46467956783`,
-where `load`-event waits and a single 42-scan a11y test dominated. On
-`pool-backend` those weights divided the suite 29 / 111 / 53 / 129 s — 4.4×
-between the lightest and the heaviest shard. The current table, measured per
-spec on the green run, is 90.4 / 78.8 / 76.4 / 76.4 s over 322 s of test time,
-with `a11y` and `ice-alerts` each alone in a shard. The per-shard JSON totals
-run about 13 s higher because each shard pays 3–4 s of worker startup and
-setup-project time; the weights deliberately exclude it.
+**The partition was re-derived from the current artifacts, because the old
+weights no longer described the suite.** The 483/483/483/482 table came from run
+`46467956783`, where `load`-event waits and a single 42-scan a11y test
+dominated. On `pool-backend` those weights divided the suite 29 / 111 / 53 /
+129 s — 4.4× between the lightest and the heaviest shard. The current table,
+measured per spec in the four `playwright-timings-*` artifacts of run
+`47961622802`, is 71.3 / 66.8 / 69.2 / 60.9 s over 268.2 s of spec time (264.4 s
+of CI spec time plus 3.6 s locally for the new account-entry coverage). The
+precise CI-plus-local sum is 268.0 s; one-decimal rounding accounts for 0.2 s.
+`ice-alerts` is the only spec over 60 s and shares shard 1 with four cheap
+checks; `a11y` is paired with the structure sweep in shard 2. The per-shard JSON
+totals run higher because each shard pays 3–4 s of worker startup and the admin
+shard pays setup time; the weights deliberately exclude it.
 
 `assertCostModel()` enforces that table at config load: every assigned spec
 must have a measured, positive weight, a shard may own at most one spec of
@@ -1214,7 +1218,7 @@ queue long.
 | types | `bun --bun tsrs --noEmit` |
 | e2e build (pre-push) | `NEXT_E2E_BUILD=true bun run build` — the production build is `bun run build` without the flag |
 | peer deps | `bun scripts/check-peer-deps.mjs --all` |
-| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 155 specs |
+| e2e | `bun node_modules/@playwright/test/cli.js test --workers=2` — 157 specs |
 
 A merge is only as trustworthy as the last full local run, so run all of them
 before merging anything that CI would otherwise have gated.

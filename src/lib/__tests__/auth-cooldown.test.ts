@@ -5,7 +5,7 @@ import {
   AUTH_COOLDOWN_STORAGE_KEY,
   type AuthCooldownStorage,
   clearAuthCooldown,
-  readAuthCooldown,
+  readAuthCooldownState,
   writeAuthCooldown,
 } from '@/lib/auth-cooldown';
 
@@ -18,29 +18,58 @@ describe('auth email cooldown storage', () => {
 
   it('round-trips an absolute deadline', () => {
     writeAuthCooldown(NOW + 60_000, NOW);
-    expect(readAuthCooldown(NOW + 1_000)).toBe(NOW + 60_000);
+    expect(readAuthCooldownState(NOW + 1_000).until).toBe(NOW + 60_000);
+  });
+
+  it('distinguishes an absent deadline from an unavailable store', () => {
+    expect(readAuthCooldownState(NOW)).toEqual({ until: 0, storageAvailable: true });
+
+    writeAuthCooldown(NOW + 60_000, NOW);
+    expect(readAuthCooldownState(NOW)).toEqual({
+      until: NOW + 60_000,
+      storageAvailable: true,
+    });
+
+    const unreadable: AuthCooldownStorage = {
+      getItem() {
+        throw new Error('SecurityError');
+      },
+      setItem() {},
+      removeItem() {},
+    };
+    expect(readAuthCooldownState(NOW, unreadable)).toEqual({
+      until: 0,
+      storageAvailable: false,
+    });
+    expect(readAuthCooldownState(NOW, null)).toEqual({ until: 0, storageAvailable: false });
+  });
+
+  it('reports a working store as available when the value is malformed', () => {
+    window.localStorage.setItem(AUTH_COOLDOWN_STORAGE_KEY, 'not a number');
+    expect(readAuthCooldownState(NOW)).toEqual({ until: 0, storageAvailable: true });
+    expect(window.localStorage.getItem(AUTH_COOLDOWN_STORAGE_KEY)).toBeNull();
   });
 
   it('expires at the deadline and removes the entry', () => {
     writeAuthCooldown(NOW + 1_000, NOW);
-    expect(readAuthCooldown(NOW + 1_000)).toBe(0);
+    expect(readAuthCooldownState(NOW + 1_000).until).toBe(0);
     expect(window.localStorage.getItem(AUTH_COOLDOWN_STORAGE_KEY)).toBeNull();
   });
 
   it('clears an expired or implausibly distant value on read', () => {
     window.localStorage.setItem(AUTH_COOLDOWN_STORAGE_KEY, String(NOW + AUTH_COOLDOWN_MAX_MS + 1));
-    expect(readAuthCooldown(NOW)).toBe(0);
+    expect(readAuthCooldownState(NOW).until).toBe(0);
     expect(window.localStorage.getItem(AUTH_COOLDOWN_STORAGE_KEY)).toBeNull();
 
     window.localStorage.setItem(AUTH_COOLDOWN_STORAGE_KEY, '0');
-    expect(readAuthCooldown(NOW)).toBe(0);
+    expect(readAuthCooldownState(NOW).until).toBe(0);
     expect(window.localStorage.getItem(AUTH_COOLDOWN_STORAGE_KEY)).toBeNull();
   });
 
   it('treats empty and malformed values as absent and removes them', () => {
     for (const raw of ['', 'not a number', 'NaN', 'Infinity', '-1']) {
       window.localStorage.setItem(AUTH_COOLDOWN_STORAGE_KEY, raw);
-      expect(readAuthCooldown(NOW)).toBe(0);
+      expect(readAuthCooldownState(NOW).until).toBe(0);
       expect(window.localStorage.getItem(AUTH_COOLDOWN_STORAGE_KEY)).toBeNull();
     }
   });
@@ -64,7 +93,7 @@ describe('auth email cooldown storage', () => {
       },
     };
 
-    expect(readAuthCooldown(NOW, racing)).toBe(0);
+    expect(readAuthCooldownState(NOW, racing).until).toBe(0);
     expect(store.get(key)).toBe(String(NOW + 60_000));
   });
 
@@ -75,15 +104,15 @@ describe('auth email cooldown storage', () => {
     // The 2-second timer fires after another tab has written the 60-second
     // deadline. Compare-and-delete must leave the newer value alone.
     clearAuthCooldown(NOW + 2_000);
-    expect(readAuthCooldown(NOW)).toBe(NOW + 60_000);
+    expect(readAuthCooldownState(NOW).until).toBe(NOW + 60_000);
 
     clearAuthCooldown(NOW + 60_000);
-    expect(readAuthCooldown(NOW)).toBe(0);
+    expect(readAuthCooldownState(NOW).until).toBe(0);
   });
 
   it('does nothing when there is no deadline to clear', () => {
     expect(() => clearAuthCooldown(NOW)).not.toThrow();
-    expect(readAuthCooldown(NOW)).toBe(0);
+    expect(readAuthCooldownState(NOW).until).toBe(0);
   });
 
   it('ignores an invalid write and does not erase a valid deadline', () => {
@@ -92,7 +121,7 @@ describe('auth email cooldown storage', () => {
 
     writeAuthCooldown(NOW + 60_000, NOW);
     writeAuthCooldown(NOW - 1, NOW);
-    expect(readAuthCooldown(NOW)).toBe(NOW + 60_000);
+    expect(readAuthCooldownState(NOW).until).toBe(NOW + 60_000);
   });
 
   it('reports whether a deadline was persisted', () => {
@@ -113,11 +142,11 @@ describe('auth email cooldown storage', () => {
   it('clears the entry on request', () => {
     writeAuthCooldown(NOW + 60_000, NOW);
     clearAuthCooldown();
-    expect(readAuthCooldown(NOW)).toBe(0);
+    expect(readAuthCooldownState(NOW).until).toBe(0);
   });
 
   it('treats a missing storage as absent', () => {
-    expect(readAuthCooldown(NOW, null)).toBe(0);
+    expect(readAuthCooldownState(NOW, null).until).toBe(0);
     expect(() => writeAuthCooldown(NOW + 60_000, NOW, null)).not.toThrow();
     expect(() => clearAuthCooldown(undefined, null)).not.toThrow();
   });
@@ -130,7 +159,7 @@ describe('auth email cooldown storage', () => {
       value: undefined,
     });
     try {
-      expect(readAuthCooldown(NOW)).toBe(0);
+      expect(readAuthCooldownState(NOW).until).toBe(0);
       expect(() => writeAuthCooldown(NOW + 60_000, NOW)).not.toThrow();
       expect(() => clearAuthCooldown()).not.toThrow();
     } finally {
@@ -145,7 +174,7 @@ describe('auth email cooldown storage', () => {
       },
     });
     try {
-      expect(readAuthCooldown(NOW)).toBe(0);
+      expect(readAuthCooldownState(NOW).until).toBe(0);
       expect(() => writeAuthCooldown(NOW + 60_000, NOW)).not.toThrow();
       expect(() => clearAuthCooldown()).not.toThrow();
     } finally {
@@ -167,7 +196,7 @@ describe('auth email cooldown storage', () => {
       },
     };
 
-    expect(readAuthCooldown(NOW, failing)).toBe(0);
+    expect(readAuthCooldownState(NOW, failing).until).toBe(0);
     expect(() => writeAuthCooldown(NOW + 60_000, NOW, failing)).not.toThrow();
     expect(() => clearAuthCooldown(undefined, failing)).not.toThrow();
   });
