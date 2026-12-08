@@ -51,16 +51,23 @@ export function ConfirmAction({
   const messageId = useId();
   const idleRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
-  const wasConfirmingRef = useRef(false);
+  // A confirm is in progress, and focus must return to the idle control once the
+  // action releases it. `busy` flips a render *after* `confirming` does, so an
+  // effect keyed only on `confirming` tried to focus a button that had just
+  // become disabled, the browser dropped focus to `body`, and nothing ran again
+  // when the action finished — leaving a keyboard user with no position at all
+  // after a failed removal.
+  const restoreFocusRef = useRef(false);
 
   useEffect(() => {
     if (confirming) {
       confirmRef.current?.focus();
-    } else if (wasConfirmingRef.current) {
+      restoreFocusRef.current = true;
+    } else if (restoreFocusRef.current && !busy && !disabled) {
+      restoreFocusRef.current = false;
       idleRef.current?.focus();
     }
-    wasConfirmingRef.current = confirming;
-  }, [confirming]);
+  }, [confirming, busy, disabled]);
 
   const setIdleRef = (node: HTMLButtonElement | null) => {
     idleRef.current = node;

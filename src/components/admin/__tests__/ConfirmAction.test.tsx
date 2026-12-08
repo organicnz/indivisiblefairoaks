@@ -99,6 +99,22 @@ describe('ConfirmAction', () => {
     expect(button('Cancel')?.getAttribute('aria-describedby')).toBe(describedBy);
   });
 
+  it('returns focus to the idle control once a busy action settles', () => {
+    render({ onConfirm: () => render({ busy: true }) });
+    const idle = container.querySelector<HTMLButtonElement>('button[aria-label="Delete page"]');
+    click(idle);
+    click(button('Confirm'));
+
+    // The action is in flight: the idle control is disabled and cannot hold
+    // focus. Focus must come back when `busy` clears, not when `confirming`
+    // changed — those are two different renders.
+    expect(document.activeElement).not.toBe(container.querySelector('button'));
+    render({ busy: false });
+    expect(document.activeElement).toBe(
+      container.querySelector('button[aria-label="Delete page"]')
+    );
+  });
+
   it('backs out on Cancel without firing', () => {
     render();
     click(button('🗑'));

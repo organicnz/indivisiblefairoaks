@@ -83,6 +83,7 @@ function MfaSettingsContent({
   const [verifying, setVerifying] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const recoveryBusyRef = useRef(false);
   const [recoveryError, setRecoveryError] = useState('');
   const [recoveryCopyState, setRecoveryCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [recoveryDownloadState, setRecoveryDownloadState] = useState<
@@ -182,6 +183,16 @@ function MfaSettingsContent({
         setPanelError(error.message);
         setEnrolling(false);
       } else if (data) {
+        // Cancel can land while `enroll()` is still in flight, before a factor id
+        // exists to clean up in `closeDialog`. Without this branch the response
+        // arrives after the dialog is gone, the unverified factor stays in the
+        // database, and the next Enable fails with "a factor with this type
+        // already exists" until a reload clears it.
+        if (enrollmentCancelledRef.current) {
+          await supabase.auth.mfa.unenroll({ factorId: data.id });
+          await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
+          return;
+        }
         const uri = getTotpEnrollmentUri(data.totp);
         if (!uri) {
           setPanelError('The authenticator enrollment URI was missing. Please try again.');
@@ -369,10 +380,13 @@ function MfaSettingsContent({
   }
 
   async function issueRecoveryCodes() {
+    if (recoveryBusyRef.current) return;
+    recoveryBusyRef.current = true;
     setRecoveryBusy(true);
     try {
       await generateAndShowRecoveryCodes();
     } finally {
+      recoveryBusyRef.current = false;
       setRecoveryBusy(false);
     }
   }
@@ -610,6 +624,10 @@ function MfaSettingsContent({
                 <div className="mt-3">
                   {recoveryStatus && recoveryStatus.total > 0 ? (
                     <ConfirmAction
+                      // The sheet is modal. Keep the control busy until it closes,
+                      // or the focus-restore effect would pull focus out of the
+                      // dialog and back to a button behind the overlay.
+                      busy={recoveryBusy || recoveryCodes.length > 0}
                       label="Replace recovery codes"
                       message="Replacing the set makes every unused recovery code stop working. Continue?"
                       confirmLabel="Replace"

@@ -18,6 +18,9 @@ import { generateTotp, msRemainingInStep } from './helpers/totp';
 const SUPABASE_URL = Bun.env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_KEY = Bun.env.SUPABASE_SECRET_KEY;
 const ALLOW_WRITES = Bun.env.E2E_ALLOW_DB_WRITES === '1';
+const EMAIL_PREFIX = 'e2e-mfa-lifecycle-';
+/** A previous run's user is stale after this; a concurrent run's is not. */
+const STALE_AFTER_MS = 60 * 60_000;
 
 const serviceHeaders = () => ({
   apikey: SERVICE_KEY as string,
@@ -42,6 +45,37 @@ async function createDisposableUser(email: string, password: string): Promise<st
     );
   }
   return body.id;
+}
+
+/**
+ * A hard-killed runner never reaches the `finally`. Clean up users left by an
+ * earlier interrupted run, but only ones old enough that they cannot belong to
+ * a concurrent invocation of this spec.
+ */
+async function deleteStaleLifecycleUsers(): Promise<number> {
+  let deleted = 0;
+  for (let page = 1; page <= 10; page += 1) {
+    const response = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?page=${page}&per_page=100`, {
+      headers: serviceHeaders(),
+    });
+    if (!response.ok) break;
+    const body = (await response.json().catch(() => null)) as {
+      users?: { id: string; email?: string; created_at?: string }[];
+    } | null;
+    const users = body?.users ?? [];
+    for (const user of users) {
+      if (!user.email?.startsWith(EMAIL_PREFIX)) continue;
+      const createdAt = user.created_at ? Date.parse(user.created_at) : Number.NaN;
+      if (!Number.isFinite(createdAt) || Date.now() - createdAt < STALE_AFTER_MS) continue;
+      const remove = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${user.id}`, {
+        method: 'DELETE',
+        headers: serviceHeaders(),
+      });
+      if (remove.ok) deleted += 1;
+    }
+    if (users.length < 100) break;
+  }
+  return deleted;
 }
 
 async function deleteDisposableUser(id: string): Promise<void> {
@@ -70,6 +104,22 @@ async function signInAtLogin(
   await page.locator('#login-password').fill(password);
   await page.getByRole('button', { name: /^authenticate$/i }).click();
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
+  // The client router can update the pathname before supabase-js commits the
+  // cookie; a server navigation in that window 307s back to `/login`. Ask the
+  // jar and then the server, the same postcondition the admin helper uses.
+  await expect
+    .poll(
+      async () =>
+        (await page.context().cookies()).some((cookie) => /^sb-.*-auth-token/.test(cookie.name)),
+      { timeout: 15_000, message: 'the Supabase auth cookie was not committed' }
+    )
+    .toBe(true);
+  await expect
+    .poll(async () => new URL((await page.request.get('/account?tab=settings')).url()).pathname, {
+      timeout: 15_000,
+      message: 'the server did not accept the new session',
+    })
+    .not.toBe('/login');
 }
 
 /**
@@ -108,7 +158,10 @@ test.describe('MFA removal and re-enrollment', () => {
   test.setTimeout(180_000);
 
   test('enrolls, removes the only factor, and enrolls again', async ({ page }) => {
-    const email = `e2e-mfa-lifecycle-${Date.now()}-${crypto.randomUUID().slice(0, 8)}@example.com`;
+    const stale = await deleteStaleLifecycleUsers();
+    if (stale > 0) console.log(`[e2e] removed ${stale} stale MFA lifecycle user(s)`);
+
+    const email = `${EMAIL_PREFIX}${Date.now()}-${crypto.randomUUID().slice(0, 8)}@example.com`;
     const password = disposablePassword();
     const userId = await createDisposableUser(email, password);
 
@@ -145,7 +198,13 @@ test.describe('MFA removal and re-enrollment', () => {
       // practice while this test still passed.
       expect(secondSecret).not.toBe(firstSecret);
     } finally {
-      await deleteDisposableUser(userId);
+      // Cleanup must not replace the assertion that failed with a deletion
+      // error; the next run removes anything this leaves behind.
+      try {
+        await deleteDisposableUser(userId);
+      } catch (cleanupError) {
+        console.error(`[e2e] could not delete disposable user ${userId}: ${cleanupError}`);
+      }
     }
   });
 });

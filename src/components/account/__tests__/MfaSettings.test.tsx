@@ -199,6 +199,77 @@ describe('MfaSettings mutation safety', () => {
   });
 
   /**
+   * Replacing the recovery set is a full delete-and-insert. Two confirms while
+   * the first RPC is in flight replace the set twice, and whichever response
+   * renders last can show a sheet the database has already superseded.
+   */
+  it('issues one replacement when Replace recovery codes is confirmed twice', async () => {
+    factors = [PHONE];
+    getMfaRecoveryCodeStatusAction.mockResolvedValue({ total: 10, remaining: 10 });
+    let resolveReplace: (value: unknown) => void = () => {};
+    generateMfaRecoveryCodesAction.mockReturnValue(
+      new Promise((resolve) => {
+        resolveReplace = resolve;
+      })
+    );
+
+    await renderPanel();
+    click(document.querySelector('button[aria-label="Replace recovery codes"]'));
+    click(buttonByText('Replace'));
+    await act(async () => {
+      await sleep(10);
+    });
+
+    const idle = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Replace recovery codes"]'
+    );
+    expect(idle?.disabled).toBe(true);
+    click(idle);
+    expect(document.querySelector('fieldset')).toBeNull();
+    expect(generateMfaRecoveryCodesAction).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveReplace({ codes: ['AAAA-BBBB-CCCC-DDDD'] });
+      await sleep(20);
+    });
+  });
+
+  /**
+   * `enroll()` is still in flight when the dialog is cancelled, so there is no
+   * factor id for `closeDialog` to remove. The response then arrived for a
+   * closed dialog, leaving an invisible unverified factor that made every later
+   * Enable fail with "a factor with this type already exists".
+   */
+  it('removes the factor when enrollment is cancelled before the response lands', async () => {
+    let resolveEnroll: (value: unknown) => void = () => {};
+    enroll.mockReturnValue(
+      new Promise((resolve) => {
+        resolveEnroll = resolve;
+      })
+    );
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(10);
+    });
+
+    const dialog = document.querySelector('[role="dialog"]');
+    const close = [...(dialog?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent?.includes('Close')
+    );
+    click(close);
+
+    await act(async () => {
+      resolveEnroll({ data: { id: 'new-factor', totp: {} }, error: null });
+      await sleep(40);
+    });
+
+    expect(unenroll).toHaveBeenCalledWith({ factorId: 'new-factor' });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  /**
    * The factor can disappear between the query and the action — another tab,
    * another device, a recovery-code reset. GoTrue answers "factor not found",
    * and without a refetch the panel keeps rendering a row that no longer
@@ -261,7 +332,12 @@ describe('MfaSettings mutation safety', () => {
       await sleep(40);
     });
 
-    expect(unenroll).toHaveBeenCalledWith({ factorId: 'factor-new' });
+    // Once from `closeDialog`, once from the reconciliation after the verify
+    // resolved. Asserting only the first would pass with the reconciliation
+    // deleted — the exact race this test exists for.
+    expect(unenroll).toHaveBeenCalledTimes(2);
+    expect(unenroll).toHaveBeenNthCalledWith(1, { factorId: 'factor-new' });
+    expect(unenroll).toHaveBeenNthCalledWith(2, { factorId: 'factor-new' });
     expect(document.body.textContent).not.toContain('2FA enabled successfully!');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
