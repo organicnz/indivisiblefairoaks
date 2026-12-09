@@ -42,3 +42,19 @@ export function authRedirectOrigin(origin: string, configuredOrigin?: string): s
   parsed.hostname = 'localhost';
   return parsed.origin;
 }
+
+/**
+ * The one place a sign-in or password-reset callback URL is built.
+ *
+ * Both `handleAuth` and `handleResetPassword` call this, so a change to the
+ * redirect shape cannot leave one of them behind. `next` is encoded, never
+ * interpolated raw; the caller passes an already-safe path (`getSafeNextPath`).
+ */
+export function authCallbackUrl(
+  origin: string,
+  configuredOrigin: string | undefined,
+  next?: string | null
+): string {
+  const callback = `${authRedirectOrigin(origin, configuredOrigin)}/auth/callback`;
+  return next ? `${callback}?next=${encodeURIComponent(next)}` : callback;
+}

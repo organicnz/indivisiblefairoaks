@@ -12,7 +12,7 @@
  * login error-copy surface test, plus a 20.0 s allowance for the opt-in MFA
  * lifecycle spec (23.4 s locally including the setup project). The precise
  * CI-plus-local sum is 289.6 s; one-decimal rounding accounts for 0.2 s. The
- * current suite is 160 tests (159 spec tests: 157 passed and 2 skipped — the
+ * current suite is 161 tests (160 spec tests: 158 passed and 2 skipped — the
  * CRM write test and the lifecycle test — plus setup); the next CI artifact
  * should replace the local allowance with its own measurement.
  *
@@ -79,6 +79,9 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'header-content.spec.ts': 0.8,
   'newsletter-filter.spec.ts': 0.9,
   'api-health.spec.ts': 0.7,
+  // One wildcard navigation, one intercepted OTP request. Locally measured
+  // within the 3–5 s band; 4.0 keeps the shard arithmetic conservative.
+  'auth-redirect-origin.spec.ts': 4.0,
   'admin-authenticated.spec.ts': 22.2,
   'primary-nav-order.spec.ts': 0.5,
   'visual-editor-shell.spec.ts': 9.3,
@@ -213,7 +216,7 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
     'mfa-challenge.spec.ts',
     'theme-toggle.spec.ts',
   ],
-  // 80.9 s — the remaining public-surface, header and API specs, plus the
+  // 84.9 s — the remaining public-surface, header and API specs, plus the
   // opt-in MFA lifecycle (which skips by default and then costs only startup).
   4: [
     'editability.spec.ts',
@@ -230,6 +233,7 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
     'instant.spec.ts',
     'search.spec.ts',
     'link-integrity.spec.ts',
+    'auth-redirect-origin.spec.ts',
     'mfa-lifecycle.spec.ts',
   ],
 };

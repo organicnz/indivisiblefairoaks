@@ -2,6 +2,7 @@ import { withSentryConfig } from '@sentry/nextjs/config';
 import type { NextConfig } from 'next';
 import { LEGACY_REDIRECTS } from './src/config/legacy-redirects';
 import { stagingNoIndexRules } from './src/config/staging-guard';
+import { buildSecurityHeaders, FIRST_PARTY_HOSTS } from './src/lib/security-headers';
 
 // Supabase hostname is derived from the build-time env so a project restore
 // or fork only needs a secret rotation — no code change.
@@ -34,80 +35,16 @@ const sentryHost = (() => {
 // analytics keeps the tighter policy it had before.
 const posthogHost = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN ? 'https://*.posthog.com' : '';
 
-// Hosts that may serve first-party imagery. All three apex spellings are listed
-// because CMS content migrated from Google Sites still references the bare apex
-// while newer entries use the `www` and staging hosts — omitting one silently
-// CSP-blocks those images in the browser.
-const firstPartyHosts = [
-  'indivisiblefairoaks.org',
-  'www.indivisiblefairoaks.org',
-  'test.indivisiblefairoaks.org',
-];
-
-// Content-Security-Policy allowlist: everything the storefront actually talks to.
-// 'unsafe-inline' on script-src is required because the static shell bakes inline
-// JSON-LD + framework bootstrap scripts, which cannot carry per-request nonces.
-// React and Turbopack's dev tooling reconstruct callstacks with eval(), and
-// the HMR socket is a ws:// connection to the dev server. A production policy
-// in development therefore breaks hydration and Fast Refresh instead of
-// protecting anything: the strict headers stay on for the served build.
+// The CSP and the shared security headers live in `src/lib/security-headers.ts`
+// so the dev/production split has a unit test. The config only supplies the
+// env-derived hosts and the mode.
 const isDev = process.env.NODE_ENV !== 'production';
-const csp = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} ${posthogHost}`.trim(),
-  "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: ${supabaseHost ? `https://${supabaseHost}` : ''} https://*.tile.openstreetmap.org https://upload.wikimedia.org https://thumb.wikimedia.org https://images.unsplash.com https://sites.google.com https://*.googleusercontent.com https://i.ytimg.com ${firstPartyHosts.map((h) => `https://${h}`).join(' ')} https://i0.wp.com https://i1.wp.com https://i2.wp.com`.replace(
-    /\s+/g,
-    ' '
-  ),
-  "font-src 'self' data:",
-  // Media comes from Supabase Storage or the legacy S3 bucket. The former
-  // bare `https:` wildcard let any CMS-entered video/audio URL load an
-  // arbitrary origin; external media must be uploaded to one of these hosts.
-  `media-src 'self' data: blob: ${supabaseHost ? `https://${supabaseHost}` : ''} https://*.supabase.co https://*.s3.amazonaws.com`.replace(
-    /\s+/g,
-    ' '
-  ),
-  // Sentry ingest is dynamically allowed when DSN is configured. Nominatim is
-  // the submit-only geocoder for the ICE map; it receives the location query,
-  // never report contents.
-  `connect-src 'self' ${isDev ? 'ws: wss:' : ''} ${supabaseHost ? `https://${supabaseHost}` : ''} https://nominatim.openstreetmap.org ${sentryHost ? `https://${sentryHost}` : ''} ${posthogHost}`.replace(
-    /\s+/g,
-    ' '
-  ),
-  "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://secure.actblue.com https://www.mobilize.us",
-  // Session replay is not enabled, so no `data:` worker is needed. `blob:`
-  // remains for workers created from bundled scripts.
-  "worker-src 'self' blob:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-  // Only in production. The dev server is plain HTTP, and this directive makes
-  // the browser rewrite every asset URL to https://<host>:<port>. That is
-  // correct behind the tunnel, but on a plain-HTTP dev host the rewritten URLs
-  // fail with ERR_SSL_PROTOCOL_ERROR and the app never hydrates. `localhost` and
-  // `127.0.0.1` are exempt as potentially trustworthy origins; a wildcard bind
-  // address (`0.0.0.0`) and a LAN IP are not, which is why opening the dev log's
-  // Network URL produced a dead page.
-  ...(process.env.NODE_ENV === 'production' ? ['upgrade-insecure-requests'] : []),
-].join('; ');
-
-const securityHeaders = [
-  { key: 'Content-Security-Policy', value: csp },
-  { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
-  { key: 'X-Content-Type-Options', value: 'nosniff' },
-  { key: 'X-Frame-Options', value: 'DENY' },
-  // Isolate this origin's browsing-context group. External links open in new
-  // tabs with rel="noopener" and there is no OAuth popup flow, so no legitimate
-  // window.opener relationship is severed. The print window is same-origin.
-  { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
-  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-  {
-    key: 'Permissions-Policy',
-    value: 'camera=(), microphone=(), geolocation=(self), browsing-topics=()',
-  },
-];
+const securityHeaders = buildSecurityHeaders({
+  isDev,
+  supabaseHost,
+  sentryHost,
+  posthogHost,
+});
 
 // Keep crawlers out of surfaces that have nothing to index. Matchers use `:path*`
 // so nested routes are covered — a bare `/admin` source only matches the exact
@@ -305,7 +242,7 @@ const nextConfig: NextConfig = {
       // First-party media only. Previously a wide-open pattern on the bare apex
       // hostname with no pathname restriction, which let any path on the domain
       // be pulled through the image proxy.
-      ...firstPartyHosts.flatMap((hostname) => [
+      ...FIRST_PARTY_HOSTS.flatMap((hostname) => [
         { protocol: 'https' as const, hostname, port: '', pathname: '/**' },
       ]),
       {
