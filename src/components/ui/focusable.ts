@@ -31,7 +31,6 @@ export function focusEditorFallback(): boolean {
 /** Visible, keyboard-reachable descendants of `root`, in document order. */
 export function getFocusableElements(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (element) =>
-      element.tabIndex !== -1 && !element.closest('[aria-hidden="true"], [hidden]')
+    (element) => element.tabIndex !== -1 && !element.closest('[aria-hidden="true"], [hidden]')
   );
 }

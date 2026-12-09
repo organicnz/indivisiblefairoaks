@@ -17,8 +17,8 @@ import {
 } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { focusEditorFallback } from '@/components/ui/focusable';
 import { clampFixedPanelPosition, type FixedPanelPosition } from './fixed-panel-position';
-import { focusEditorFallback } from './focusable';
 
 export interface SlashCommandItem {
   id: string;
@@ -378,12 +378,7 @@ export const SlashCommandMenu: React.FC<SlashCommandMenuProps> = ({
             No matching slash commands found
           </div>
         )}
-        <div
-          id={listboxId}
-          role="listbox"
-          aria-label="Slash commands"
-          className="space-y-0.5"
-        >
+        <div id={listboxId} role="listbox" aria-label="Slash commands" className="space-y-0.5">
           {filtered.map((cmd, idx) => {
             const isSelected = idx === activeIndex;
             return (

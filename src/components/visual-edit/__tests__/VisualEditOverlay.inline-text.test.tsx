@@ -514,37 +514,18 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     expect(save).not.toBeNull();
     expect(save?.disabled).toBe(false);
 
-    const selectedAtCommand: string[] = [];
-    const execCommand = vi.fn((command: string) => {
-      if (command === 'createLink') {
-        selectedAtCommand.push(window.getSelection()?.toString() ?? '');
-      }
-      return true;
-    });
-    const originalExecCommand = document.execCommand;
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      value: execCommand,
+    await act(async () => {
+      save?.click();
     });
 
-    try {
-      await act(async () => {
-        save?.click();
-      });
-    } finally {
-      if (originalExecCommand) {
-        Object.defineProperty(document, 'execCommand', {
-          configurable: true,
-          value: originalExecCommand,
-        });
-      } else {
-        Reflect.deleteProperty(document, 'execCommand');
-      }
-    }
-
-    expect(execCommand).toHaveBeenCalledWith('createLink', false, 'https://indivisible.org');
-    expect(selectedAtCommand).toEqual(['Mission']);
+    const anchor = heading?.querySelector<HTMLAnchorElement>('a');
+    expect(anchor?.getAttribute('href')).toBe('https://indivisible.org');
+    expect(anchor?.textContent).toBe('Mission');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    expect(saveContent.mock.calls[0]?.[0]?.body).toContain(
+      '<a href="https://indivisible.org">Mission</a>'
+    );
   });
 
   it('refuses a stale link range instead of creating a link elsewhere', async () => {

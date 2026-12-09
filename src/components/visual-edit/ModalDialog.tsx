@@ -1,7 +1,7 @@
 'use client';
 
 import { type MouseEvent, type ReactNode, useRef } from 'react';
-import { useFocusTrap } from './useFocusTrap';
+import { useFocusTrap } from '@/components/ui/useFocusTrap';
 
 const BACKDROP_CLASS =
   'fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in overscroll-contain touch-manipulation';
@@ -18,10 +18,7 @@ interface ModalDialogBaseProps {
 }
 
 type ModalDialogProps = ModalDialogBaseProps &
-  (
-    | { ariaLabel: string; labelledBy?: never }
-    | { ariaLabel?: never; labelledBy: string }
-  );
+  ({ ariaLabel: string; labelledBy?: never } | { ariaLabel?: never; labelledBy: string });
 
 /**
  * A modal with a real keyboard boundary.

@@ -13,11 +13,11 @@ import {
   useState,
 } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
+import { Editor, useLinkEntryDialog } from '@/components/editor';
 import {
   type InlineFormatCommand,
   InlineFormatToolbar,
 } from '@/components/visual-edit/InlineFormatToolbar';
-import { LinkEntryDialog, useLinkEntryDialog } from '@/components/visual-edit/LinkEntryDialog';
 import { stripTags } from '@/lib/blocks';
 import {
   applyInlineFormat,
@@ -207,7 +207,7 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
         }
       />
       {linkEntry.isOpen ? (
-        <LinkEntryDialog
+        <Editor.LinkDialog
           controller={linkEntry}
           presentation="inline"
           title="Insert link"

@@ -8,8 +8,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/Dialog';
+import { useFocusTrap } from '@/components/ui/useFocusTrap';
 import { validateLinkTarget } from '@/lib/trusted-links';
-import { useFocusTrap } from './useFocusTrap';
 
 /** A validated destination. */
 export type LinkEntryTarget = { href: string };
@@ -115,22 +115,11 @@ interface LinkEntryDialogProps<TContext> {
   description?: string;
   /** Editing an anchor whose href is empty still reads as an update. */
   editing?: boolean;
-  /** The overlay's modal offers same-site shortcuts. */
-  quickRoutes?: boolean;
+  /** Same-site shortcuts to offer in the modal, supplied by the caller. */
+  quickRoutes?: readonly string[];
   insertLabel?: string;
   updateLabel?: string;
 }
-
-const QUICK_ROUTES = [
-  '/',
-  '/events',
-  '/news',
-  '/gallery',
-  '/about',
-  '/donate',
-  '/voter-info',
-  '/contact',
-] as const;
 
 /** The inline presentation; it owns the focus trap the composer needs. */
 function InlineLinkEntryForm<TContext>({
@@ -218,7 +207,7 @@ export function LinkEntryDialog<TContext>({
   title = 'Insert link',
   description,
   editing = false,
-  quickRoutes = false,
+  quickRoutes = [],
   insertLabel = 'Insert link',
   updateLabel = 'Update link',
 }: LinkEntryDialogProps<TContext>) {
@@ -269,13 +258,13 @@ export function LinkEntryDialog<TContext>({
               placeholder="https://indivisiblefairoaks.org/about or /about"
               className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
             />
-            {quickRoutes ? (
+            {quickRoutes.length > 0 ? (
               <div className="pt-1.5 space-y-1">
                 <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
                   Quick route shortcuts:
                 </span>
                 <div className="flex flex-wrap gap-1">
-                  {QUICK_ROUTES.map((path) => (
+                  {quickRoutes.map((path) => (
                     <button
                       key={path}
                       type="button"

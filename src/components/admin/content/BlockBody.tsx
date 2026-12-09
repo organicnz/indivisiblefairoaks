@@ -33,7 +33,12 @@ interface BodyProps {
   index: number;
   registerRef: (id: string) => (el: HTMLElement | null) => void;
   onInput: (event: FormEvent<HTMLElement>, block: Block) => void;
-  onKeyDown: (event: KeyboardEvent<HTMLElement>, block: Block, index: number) => void;
+  onKeyDown: (
+    event: KeyboardEvent<HTMLElement>,
+    block: Block,
+    index: number,
+    itemIndex?: number
+  ) => void;
   /** Third argument is the undo intent; see the `onChange` prop for its meaning. */
   onUpdate: (id: string, patch: Partial<Block>, intent?: string | null) => void;
   /** Expose this block's inline region to the block-level link popover. */
@@ -394,6 +399,22 @@ export function BlockBody({
     const renderListRegion = (region: EditorInlineRegionApi) => (
       <div {...region.getRegionProps()} className="rounded-xl">
         <BlockTypeMenu block={block} onPick={onPickBlock} />
+        {/*
+          The list is one block with several contentEditables. The toolbar
+          applies to whichever item holds the selection, so each bullet gets
+          the same formatting and link affordances as a paragraph without
+          turning the list into one editable.
+        */}
+        <InlineToolbar
+          onApply={region.apply}
+          onOpenLinkEditor={onOpenLinkEditor}
+          onCloseLinkEditor={onCloseLinkEditor}
+          onApplyLink={onApplyLink}
+          onRemoveLink={onRemoveLink}
+          linkEditorOpen={linkEditorOpen}
+          linkEditorHref={linkEditorHref}
+          linkNotice={linkNotice}
+        />
         <ListTag className="cw-editor-canvas cw-list" ref={registerRef(block.id) as never}>
           {/* An index is a list item's identity. These <li> hold no React
               state — the DOM is the source of truth for their content by
@@ -414,14 +435,15 @@ export function BlockBody({
                   `type:item:${block.id}:${itemIndex}`
                 );
               }}
-              onKeyDown={(e) => onKeyDown(e, block, index)}
+              onKeyDown={(e) => onKeyDown(e, block, index, itemIndex)}
+              onFocus={onDismissLinkNotice}
               className="min-h-[1.5rem] rounded px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             />
           ))}
         </ListTag>
       </div>
     );
-    return <Editor.InlineRegion>{renderListRegion}</Editor.InlineRegion>;
+    return <Editor.InlineRegion ref={registerRegion}>{renderListRegion}</Editor.InlineRegion>;
   }
 
   // Textual blocks: paragraph, heading, quote, callout. Each is spelled out

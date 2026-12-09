@@ -14,9 +14,10 @@ the server schemas measure the same thing as the UI.
 
 | Piece | File | Job |
 |---|---|---|
-| Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Document`, `InlineRegion`, `Content`, `Toolbar`, `Field`, `Consumer`, `EmojiPicker` |
+| Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Document`, `InlineRegion`, `LinkDialog`, `Content`, `Toolbar`, `Field`, `Consumer`, `EmojiPicker` |
 | Document | `src/components/editor/EditorDocument.tsx` | Block-list ownership, order, parse/serialize and `replaceHtml` for external replacement |
 | Inline region | `src/components/editor/EditorInlineRegion.tsx` | Active contentEditable, remembered range, focus and inline command application; no `value`/`onChange` |
+| Link dialog | `src/components/editor/EditorLinkDialog.tsx` | The rich link controller and its inline/modal presentations; validates through `trusted-links.ts`, and takes quick routes from the caller rather than owning site navigation |
 | Root/context | `src/components/editor/EditorRoot.tsx` | Grapheme limit, refusal, caret/selection preservation, insertion, replacement |
 | Single line | `src/components/editor/EditorField.tsx` | The same contract for an `<input>` (email subjects) |
 | Status | `src/components/editor/EditorStatus.tsx` | The one count markup (Toolbar, Field, summary header) and limit notice (EditorContent, Field) |
@@ -135,14 +136,18 @@ constituent input from the editorial family.
   It covers textual blocks and list items. `ContentEditor` composes
   both and keeps only the persisted `body` snapshot for autosave, undo and
   revisions. The in-page visual overlay uses the same `useInlineRegion`
-  controller over its existing page element. A toolbar-owned shared rich link
-  dialog remains in #210; a shared `LinkEntryDialog`/`useLinkEntryDialog`
-  already exists for the composer and the overlay, but the editor family does
-  not own it yet. List items attach the region contract but have no inline
-  toolbar yet, so list formatting remains a separate sub-work item.
+  controller over its existing page element. `Editor.LinkDialog` owns the
+  shared rich link controller and both presentations, so the composer and the
+  overlay cannot validate or restore focus differently. The block link popover
+  remains its own compact field, backed by the same trusted-link rule and DOM
+  layer. List items now render the same inline toolbar as textual blocks; its
+  link action uses the block's region and writes back the changed item. A
+  single rich formatting toolbar shell, and making `Editor.Toolbar` its owner,
+  remain in #210.
 - **A shared `Editor.Toolbar`.** `Editor.Toolbar` still serves the plain/email
   fields; the block and inline surfaces keep `InlineToolbar` and the overlay
-  pill. The shared toolbar and its rich link dialog remain in #210.
+  pill. `Editor.LinkDialog` is now in the editor family, but the single rich
+  toolbar shell that owns it remains in #210.
 - **Shortcodes, skin tones, custom emoji and uploads.** These need a product
   choice (Erin / #193), not another local table.
 - **Browser-level admin verification.** The seeded Playwright suites
@@ -172,6 +177,14 @@ credential is involved.
   range capture/restore, active-editable targeting, the external in-page
   adapter and its link-command boundary, and the shared contentEditable
   contract.
+- `src/components/editor/__tests__/EditorLinkDialog.test.tsx` — inline refusal
+  stays open, modal trimming/confirm, caller-supplied quick routes, shared
+  cancel/Escape path.
+- `src/components/admin/content/__tests__/BlockEditor.list.test.tsx` — stored
+  list items render, the list toolbar targets the selected item, link
+  insert/update/remove changes only that item, Enter splits and focuses the new
+  item, empty-item Backspace and exit remove the bullet, and cancel restores
+  the item selection.
 - `src/components/admin/civic/__tests__/CivicEventEditorModal.test.tsx` — the
   picker is portalled outside the clipping form and dialog, computes
   `pointer-events: auto` while the modal body is `none`, is focused on its search

@@ -14,7 +14,13 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { CRMMediaLibraryModal } from '@/components/admin/crm/composer/CRMMediaLibraryModal';
-import { useInlineRegion } from '@/components/editor/EditorInlineRegion';
+import {
+  Editor,
+  type LinkEntryConfirmResult,
+  type LinkEntryTarget,
+  useInlineRegion,
+  useLinkEntryDialog,
+} from '@/components/editor';
 import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import { useThemeMode } from '@/components/layout/theme-store';
 import { useEditContext } from '@/components/layout/useEditContext';
@@ -22,6 +28,8 @@ import {
   registerVisualEditExitGuard,
   useVisualEditMode,
 } from '@/components/layout/visual-edit-store';
+import { focusEditorFallback } from '@/components/ui/focusable';
+import { ROUTES } from '@/config/routes';
 import {
   type ContentRevision,
   getContentBySlugForEdit,
@@ -66,6 +74,7 @@ import {
   undo as undoHistory,
 } from '@/lib/editor-history';
 import { saveDataPoint } from '@/lib/queries/civic-client';
+import { insertLinkAtSelection, linkInsertionRefusal } from '@/lib/rich-text-dom';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
 import { extractBlocksFromDOM } from '@/lib/visual-edit/extract-blocks-from-dom';
 import {
@@ -117,14 +126,7 @@ import {
 } from './EditorConfirmationDialogs';
 import { ElementInspectorHud } from './ElementInspectorHud';
 import { clampFixedPanelPosition, type FixedPanelPosition } from './fixed-panel-position';
-import { focusEditorFallback } from './focusable';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
-import {
-  type LinkEntryConfirmResult,
-  LinkEntryDialog,
-  type LinkEntryTarget,
-  useLinkEntryDialog,
-} from './LinkEntryDialog';
 import { PageA11yAuditor } from './PageA11yAuditor';
 import { PageNavigatorDrawer } from './PageNavigatorDrawer';
 import { PageSettingsDialog } from './PageSettingsDialog';
@@ -829,7 +831,8 @@ export function VisualEditOverlay() {
    * The in-page editable is not React's: the overlay enters and leaves an
    * existing element, and every toolbar or dialog takes focus away from it.
    * `Editor.InlineRegion` is the one owner of that selection lifecycle here;
-   * the link dialog below still owns its own URL/confirm state.
+   * `useLinkEntryDialog` is the one owner of the link dialog's URL, refusal and
+   * confirm/cancel state.
    */
   const inlineRegion = useInlineRegion({ element: inlineSession?.element ?? null });
   const [inlineCounts, setInlineCounts] = useState<{ chars: number; words: number }>({
@@ -1032,6 +1035,8 @@ export function VisualEditOverlay() {
     }
     focusEditorFallback();
   }, []);
+
+  const quickLinkRoutes = useMemo(() => ['/donate', ...ROUTES.map((route) => route.href)], []);
 
   const linkEntry = useLinkEntryDialog<LinkModalRequest>({
     onConfirm: (target, request) => handleConfirmLink(target, request),
@@ -5678,7 +5683,20 @@ export function VisualEditOverlay() {
         keepOpen: false,
       };
     }
-    document.execCommand('createLink', false, url);
+    const session = inlineSessionRef.current;
+    const sessionElement = session?.element;
+    if (!session || !sessionElement?.isConnected) {
+      return {
+        ok: false,
+        reason: 'The text is no longer editable. Select it again to add a link.',
+      };
+    }
+    const refusal = linkInsertionRefusal(sessionElement, linkRangeRef.current);
+    if (refusal) return { ok: false, reason: refusal };
+    if (!insertLinkAtSelection(sessionElement, url, linkRangeRef.current)) {
+      return { ok: false, reason: 'That selection cannot take a link.' };
+    }
+    void commitInlineEdit(session);
     clearLinkCapture();
     return { ok: true };
   }
@@ -6144,7 +6162,7 @@ export function VisualEditOverlay() {
       />
       {/* ── Shared link entry dialog (replaces browser prompt) ───────────── */}
       {linkEntry.isOpen && linkEntry.context ? (
-        <LinkEntryDialog
+        <Editor.LinkDialog
           controller={linkEntry}
           presentation="modal"
           title={linkEntry.context.editAnchor ? 'Edit link' : 'Insert link'}
@@ -6154,7 +6172,7 @@ export function VisualEditOverlay() {
               : 'Enter the destination URL for the selected text.'
           }
           editing={Boolean(linkEntry.context.editAnchor)}
-          quickRoutes
+          quickRoutes={quickLinkRoutes}
           insertLabel="Insert link"
           updateLabel={linkEntry.context.editAnchor ? 'Save link' : 'Update link'}
         />

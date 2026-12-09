@@ -2,12 +2,12 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getFocusableElements } from '@/components/ui/focusable';
 import type { ComposerDraftPreview } from '@/components/visual-edit/useComposerPagePreview';
 import {
   DEFAULT_VC_STYLES,
   VisualComposerInspector,
 } from '@/components/visual-edit/VisualComposerInspector';
-import { getFocusableElements } from '@/components/visual-edit/focusable';
 import { applyBlockShell, type Block } from '@/lib/blocks';
 import type { VisualComposerStyles } from '@/types/unified';
 
