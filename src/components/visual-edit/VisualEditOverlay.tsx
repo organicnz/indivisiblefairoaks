@@ -154,7 +154,12 @@ import {
   routeForPathname,
   wrapSelectionInBlock,
 } from './visual-edit-overlay-helpers';
-import type { ImageEditSession, InlineEditSession, LinkModalRequest } from './visual-edit-types';
+import type {
+  ImageEditSession,
+  ImageWriteOutcome,
+  InlineEditSession,
+  LinkModalRequest,
+} from './visual-edit-types';
 
 export type { ImageEditSession, InlineEditSession, LinkModalRequest } from './visual-edit-types';
 
@@ -185,7 +190,6 @@ const DOCUMENT_LOAD_TIMEOUT_MS = 20_000;
 let imageEditSequence = 0;
 
 type ImageBlock = Extract<Block, { type: 'image' }>;
-type ImageWriteOutcome = 'saved' | 'failed' | 'unsupported';
 
 /**
  * The canonical block-type list, used by the dock's Add Block menu and the
@@ -4363,6 +4367,7 @@ export function VisualEditOverlay() {
     isAdmin,
     contentRow,
     activeBlockIndex,
+    setActiveBlockIndex,
     selectedBlockIds,
     selectedBlockIndexes,
     blocksRef,

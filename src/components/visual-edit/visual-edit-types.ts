@@ -18,6 +18,9 @@ export interface LinkModalRequest {
   editAnchor?: HTMLAnchorElement | null;
 }
 
+/** The result of an image write: saved, failed, or no savable destination. */
+export type ImageWriteOutcome = 'saved' | 'failed' | 'unsupported';
+
 /** An open image edit, including its rollback history. */
 export interface ImageEditSession {
   element: HTMLImageElement;

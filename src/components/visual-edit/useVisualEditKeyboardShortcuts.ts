@@ -7,6 +7,7 @@ export interface VisualEditShortcutOptions {
   isAdmin: boolean;
   contentRow: unknown;
   activeBlockIndex: number | null;
+  setActiveBlockIndex: (index: number | null) => void;
   selectedBlockIds: ReadonlySet<string>;
   selectedBlockIndexes: ReadonlySet<number>;
   blocksRef: { current: unknown[] };
@@ -55,6 +56,7 @@ export function useVisualEditKeyboardShortcuts(options: VisualEditShortcutOption
     isAdmin,
     contentRow,
     activeBlockIndex,
+    setActiveBlockIndex,
     selectedBlockIds,
     selectedBlockIndexes,
     blocksRef,
@@ -145,8 +147,13 @@ export function useVisualEditKeyboardShortcuts(options: VisualEditShortcutOption
               const current = activeBlockIndex ?? (key === 'j' ? -1 : total);
               const step = key === 'j' ? 1 : -1;
               const next = Math.min(total - 1, Math.max(0, current + step));
-              selectBlockOnly(next);
+              // Move the frame first. Shift adds the block to the existing
+              // selection; a plain key replaces it. Calling selectBlockOnly
+              // before the toggle would replace the selection and then remove
+              // the very block just selected.
+              setActiveBlockIndex(next);
               if (event.shiftKey) toggleBlockSelection(next);
+              else selectBlockOnly(next);
               locate(next)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
               return;
             }
@@ -335,6 +342,7 @@ export function useVisualEditKeyboardShortcuts(options: VisualEditShortcutOption
     reorderConfirm,
     saveDocument,
     selectBlockOnly,
+    setActiveBlockIndex,
     selectedBlockIds,
     selectedBlockIndexes,
     setA11yAuditorOpen,

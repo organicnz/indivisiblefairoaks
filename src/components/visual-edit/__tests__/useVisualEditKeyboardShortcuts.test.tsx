@@ -23,6 +23,7 @@ describe('useVisualEditKeyboardShortcuts', () => {
       isAdmin: true,
       contentRow: null,
       activeBlockIndex: 0,
+      setActiveBlockIndex: vi.fn(),
       selectedBlockIds: new Set(),
       selectedBlockIndexes: new Set(),
       blocksRef: { current: [{ id: 'first' }] },
@@ -95,6 +96,24 @@ describe('useVisualEditKeyboardShortcuts', () => {
     expect(options.handleUndo).not.toHaveBeenCalled();
     expect(options.handleDuplicateSection).not.toHaveBeenCalled();
     input.remove();
+  });
+
+  it('moves the frame before a plain J and replaces the selection', () => {
+    options.blocksRef = { current: [{ id: 'first' }, { id: 'second' }] };
+    render();
+    press('j');
+    expect(options.setActiveBlockIndex).toHaveBeenCalledWith(1);
+    expect(options.selectBlockOnly).toHaveBeenCalledWith(1);
+    expect(options.toggleBlockSelection).not.toHaveBeenCalled();
+  });
+
+  it('adds to the selection on Shift+J instead of replacing it first', () => {
+    options.blocksRef = { current: [{ id: 'first' }, { id: 'second' }] };
+    render();
+    press('J', { shiftKey: true });
+    expect(options.setActiveBlockIndex).toHaveBeenCalledWith(1);
+    expect(options.toggleBlockSelection).toHaveBeenCalledWith(1);
+    expect(options.selectBlockOnly).not.toHaveBeenCalled();
   });
 
   it('closes the context menu on Escape before any dialog handling', () => {

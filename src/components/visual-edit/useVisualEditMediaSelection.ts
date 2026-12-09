@@ -4,7 +4,7 @@ import { useCallback } from 'react';
 import { toast } from 'sonner';
 import { type Block, nextBlockId } from '@/lib/blocks';
 import type { MediaTarget } from '@/types/unified';
-import type { ImageEditSession } from './visual-edit-types';
+import type { ImageEditSession, ImageWriteOutcome } from './visual-edit-types';
 
 export interface VisualMediaSelection {
   url: string;
@@ -15,7 +15,6 @@ export interface VisualMediaSelection {
 }
 
 type ImageBlock = Extract<Block, { type: 'image' }>;
-type ImageWriteOutcome = 'saved' | 'failed' | 'unsupported';
 
 export interface VisualEditMediaSelectionOptions {
   mediaTarget: MediaTarget;
