@@ -47,9 +47,14 @@ const firstPartyHosts = [
 // Content-Security-Policy allowlist: everything the storefront actually talks to.
 // 'unsafe-inline' on script-src is required because the static shell bakes inline
 // JSON-LD + framework bootstrap scripts, which cannot carry per-request nonces.
+// React and Turbopack's dev tooling reconstruct callstacks with eval(), and
+// the HMR socket is a ws:// connection to the dev server. A production policy
+// in development therefore breaks hydration and Fast Refresh instead of
+// protecting anything: the strict headers stay on for the served build.
+const isDev = process.env.NODE_ENV !== 'production';
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' ${posthogHost}`.trim(),
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} ${posthogHost}`.trim(),
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: ${supabaseHost ? `https://${supabaseHost}` : ''} https://*.tile.openstreetmap.org https://upload.wikimedia.org https://thumb.wikimedia.org https://images.unsplash.com https://sites.google.com https://*.googleusercontent.com https://i.ytimg.com ${firstPartyHosts.map((h) => `https://${h}`).join(' ')} https://i0.wp.com https://i1.wp.com https://i2.wp.com`.replace(
     /\s+/g,
@@ -66,7 +71,7 @@ const csp = [
   // Sentry ingest is dynamically allowed when DSN is configured. Nominatim is
   // the submit-only geocoder for the ICE map; it receives the location query,
   // never report contents.
-  `connect-src 'self' ${supabaseHost ? `https://${supabaseHost}` : ''} https://nominatim.openstreetmap.org ${sentryHost ? `https://${sentryHost}` : ''} ${posthogHost}`.replace(
+  `connect-src 'self' ${isDev ? 'ws: wss:' : ''} ${supabaseHost ? `https://${supabaseHost}` : ''} https://nominatim.openstreetmap.org ${sentryHost ? `https://${sentryHost}` : ''} ${posthogHost}`.replace(
     /\s+/g,
     ' '
   ),
@@ -78,7 +83,14 @@ const csp = [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
-  'upgrade-insecure-requests',
+  // Only in production. The dev server is plain HTTP, and this directive makes
+  // the browser rewrite every asset URL to https://<host>:<port>. That is
+  // correct behind the tunnel, but on a plain-HTTP dev host the rewritten URLs
+  // fail with ERR_SSL_PROTOCOL_ERROR and the app never hydrates. `localhost` and
+  // `127.0.0.1` are exempt as potentially trustworthy origins; a wildcard bind
+  // address (`0.0.0.0`) and a LAN IP are not, which is why opening the dev log's
+  // Network URL produced a dead page.
+  ...(process.env.NODE_ENV === 'production' ? ['upgrade-insecure-requests'] : []),
 ].join('; ');
 
 const securityHeaders = [

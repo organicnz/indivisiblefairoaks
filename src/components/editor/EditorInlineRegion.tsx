@@ -13,6 +13,7 @@ import {
   useRef,
 } from 'react';
 import {
+  editableForNode,
   focusRange,
   placeCaretAtEnd,
   rememberSelection,
@@ -81,12 +82,6 @@ function editableWithin(root: HTMLElement | null, target: EventTarget | null): H
   return editable;
 }
 
-/** The contentEditable a DOM node belongs to, if any. */
-function editableContaining(node: Node): HTMLElement | null {
-  const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
-  return element?.closest<HTMLElement>('[contenteditable="true"]') ?? null;
-}
-
 /**
  * The inline-region lifecycle shared by block text regions and the in-page
  * overlay.
@@ -129,7 +124,7 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
      */
     const live = window.getSelection();
     if (live && live.rangeCount > 0) {
-      const selected = editableContaining(live.getRangeAt(0).startContainer);
+      const selected = editableForNode(live.getRangeAt(0).startContainer);
       if (selected && (selected === root || root.contains(selected))) return selected;
     }
 
@@ -237,8 +232,8 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       const live = window.getSelection();
       const liveRange = live && live.rangeCount > 0 ? live.getRangeAt(0) : null;
       if (liveRange) {
-        const startEditable = editableContaining(liveRange.startContainer);
-        const endEditable = editableContaining(liveRange.endContainer);
+        const startEditable = editableForNode(liveRange.startContainer);
+        const endEditable = editableForNode(liveRange.endContainer);
         if (
           (startEditable && startEditable !== editable) ||
           (endEditable && endEditable !== editable)

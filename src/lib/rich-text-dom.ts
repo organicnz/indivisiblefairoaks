@@ -18,6 +18,11 @@ export function elementFor(node: Node): HTMLElement | null {
   return node.parentElement;
 }
 
+/** The contentEditable a DOM node belongs to, if any. */
+export function editableForNode(node: Node): HTMLElement | null {
+  return elementFor(node)?.closest<HTMLElement>('[contenteditable="true"]') ?? null;
+}
+
 /**
  * The last range the author made in each editable root.
  *

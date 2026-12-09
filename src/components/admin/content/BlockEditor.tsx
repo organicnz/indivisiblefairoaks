@@ -23,6 +23,7 @@ import {
 import { placeCaretAtEnd } from '@/lib/rich-text-dom';
 import { BlockBody } from './BlockBody';
 import { type BlockKind, definitionFor, searchBlocks } from './block-definitions';
+import { focusListItemAt, listItemHtml, listItemsIn, splitListItemAtCaret } from './list-dom';
 import { RowBlockCard } from './RowBlockCard';
 import { SlashMenu } from './SlashMenu';
 import { useBlockLinkEditor } from './useBlockLinkEditor';
@@ -101,6 +102,8 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<string | null>(null);
+  /** The list item to focus after a structural change has rendered. */
+  const pendingListItem = useRef<{ blockId: string; index: number; atEnd: boolean } | null>(null);
   /** Last HTML written into each block DOM, so input events that changed nothing
    *  do not push a new model value (and therefore a new revision) upstream. */
   const domHtml = useRef(new Map<string, string>());
@@ -231,6 +234,27 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
     []
   );
 
+  /**
+   * Populate the list items from the model, leaving the caret alone when
+   * possible.
+   *
+   * The list is one block with several contentEditables, so unlike a textual
+   * block it has no single `html` value to write. React renders the `<li>`
+   * shells; this effect fills their contents on first mount, after an item is
+   * added or removed, and after undo/revision restore. The equality check is
+   * the caret guard: while typing, the DOM already holds the next item.
+   */
+  const writeListDom = useCallback((block: Block) => {
+    if (block.type !== 'bulletList' && block.type !== 'orderedList') return;
+    const root = blockRefs.current.get(block.id);
+    if (!root) return;
+    const items = listItemsIn(root);
+    for (const [index, html] of block.items.entries()) {
+      const item = items[index];
+      if (item && item.innerHTML !== html) item.innerHTML = html;
+    }
+  }, []);
+
   /** Push model HTML into the DOM for one block, leaving the caret alone when possible. */
   const writeBlockDom = useCallback((block: Block) => {
     const el = blockRefs.current.get(block.id);
@@ -249,14 +273,24 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
   useLayoutEffect(() => {
     for (const block of blocks) {
       if (isTextualBlock(block)) writeBlockDom(block);
+      else if (block.type === 'bulletList' || block.type === 'orderedList') writeListDom(block);
     }
     const live = new Set(blocks.map((b) => b.id));
     for (const id of domHtml.current.keys()) {
       if (!live.has(id)) domHtml.current.delete(id);
     }
-  }, [blocks, writeBlockDom]);
+  }, [blocks, writeBlockDom, writeListDom]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const wantedItem = pendingListItem.current;
+    if (wantedItem) {
+      pendingListItem.current = null;
+      if (!blocks.some((block) => block.id === wantedItem.blockId)) return;
+      const root = blockRefs.current.get(wantedItem.blockId);
+      if (root) focusListItemAt(root, wantedItem.index, wantedItem.atEnd);
+      return;
+    }
+
     const wanted = pendingFocus.current;
     if (!wanted) return;
     // Only focus a block that survived the update. A block removed in the same
@@ -281,6 +315,30 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
 
   // ── Link editing ─────────────────────────────────────────────────────────
 
+  /**
+   * Write a link operation back into the block it changed.
+   *
+   * The hook targets the contentEditable the selection lives in; the block
+   * model is different for a paragraph and a list. Keeping that decision here
+   * means list items gain the same link editor without teaching the selection
+   * machinery a second block shape.
+   */
+  const commitLinkDom = useCallback(
+    (blockId: string, root: HTMLElement) => {
+      const block = liveBlocks().find((candidate) => candidate.id === blockId);
+      if (!block) return;
+      if (block.type === 'bulletList' || block.type === 'orderedList') {
+        update(blockId, { items: listItemHtml(root) } as Partial<Block>, null);
+        return;
+      }
+      if (!isTextualBlock(block)) return;
+      const html = root.innerHTML;
+      domHtml.current.set(blockId, html);
+      update(blockId, { html } as Partial<Block>, null);
+    },
+    [liveBlocks, update]
+  );
+
   const {
     linkEditor,
     linkRefusal,
@@ -289,7 +347,7 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
     applyLink,
     removeLink,
     clearLinkRefusal,
-  } = useBlockLinkEditor({ blockRefs, domHtml, regions: regionRefs, update });
+  } = useBlockLinkEditor({ blockRefs, regions: regionRefs, commitDom: commitLinkDom });
 
   // ── Block construction ──────────────────────────────────────────────────
   const makeBlock = useCallback((kind: BlockKind, tone: CalloutTone = 'info'): Block => {
@@ -406,13 +464,25 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
       // to carry the last *saved* words and silently revert what was on screen.
       if (isTextualBlock(current) && isTextualBlock(replacement)) {
         (replacement as { html: string }).html = current.html;
+      } else if (
+        isTextualBlock(current) &&
+        (replacement.type === 'bulletList' || replacement.type === 'orderedList')
+      ) {
+        // A list's words live in its items, so converting a paragraph has to
+        // carry the same HTML into the first item instead of dropping it.
+        (replacement as { items: string[] }).items = [current.html];
       }
       structural((current_) => {
         const next = [...current_];
         next[index] = replacement;
         return next;
       });
-      pendingFocus.current = replacement.id;
+      if (replacement.type === 'bulletList' || replacement.type === 'orderedList') {
+        pendingFocus.current = null;
+        pendingListItem.current = { blockId: replacement.id, index: 0, atEnd: true };
+      } else {
+        pendingFocus.current = replacement.id;
+      }
       setSlash(null);
     },
     [structural, liveBlocks, makeBlock]
@@ -457,7 +527,12 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
 
   // ── Keyboard handling ───────────────────────────────────────────────────
 
-  const onEditableKeyDown = (event: KeyboardEvent<HTMLElement>, block: Block, index: number) => {
+  const onEditableKeyDown = (
+    event: KeyboardEvent<HTMLElement>,
+    block: Block,
+    index: number,
+    itemIndex?: number
+  ) => {
     // Escape closes the menu without touching the document. The rest of the
     // menu's keys are handled inside `SlashMenu` itself — see the note there on
     // why they cannot live here: opening the menu moves focus into the search
@@ -468,26 +543,45 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
       return;
     }
 
+    const isList = block.type === 'bulletList' || block.type === 'orderedList';
+    const listItem = isList && itemIndex !== undefined ? event.currentTarget : null;
+    const emptyListItem = listItem ? stripTags(listItem.innerHTML).trim() === '' : false;
     const isEmpty = isTextualBlock(block) && stripTags(block.html).trim() === '';
 
     if (event.key === 'Enter' && !event.shiftKey) {
-      // In a list, Enter makes the next item and Enter on the last empty item
-      // exits the list — the behaviour every word processor has trained people on.
-      if (block.type === 'bulletList' || block.type === 'orderedList') {
+      // In a list, Enter splits the current item and puts the caret in the new
+      // one. Enter on the last empty item exits the list, the behaviour every
+      // word processor has trained people on.
+      if (isList && itemIndex !== undefined && listItem) {
         event.preventDefault();
         const items = [...block.items];
-        const last = items.length - 1;
-        const caretInLast = isCaretInLastListItem(event.currentTarget as HTMLElement);
-        if (caretInLast && stripTags(items[last] ?? '').trim() === '') {
-          const next = [...blocks];
-          next.splice(index + 1, 0, { id: nextBlockId(), type: 'paragraph', html: '' });
-          onChange(next);
-          pendingFocus.current = next[index + 1].id;
+
+        if (emptyListItem && itemIndex === items.length - 1) {
+          const remaining = items.slice(0, -1);
+          if (remaining.length === 0) {
+            const replacement: Block = { id: block.id, type: 'paragraph', html: '' };
+            structural((current) =>
+              current.map((candidate) => (candidate.id === block.id ? replacement : candidate))
+            );
+            pendingFocus.current = block.id;
+            return;
+          }
+          const paragraph: Block = { id: nextBlockId(), type: 'paragraph', html: '' };
+          structural((current) => {
+            const next = [...current];
+            next.splice(index, 1, { ...block, items: remaining } as Block);
+            next.splice(index + 1, 0, paragraph);
+            return next;
+          });
+          pendingFocus.current = paragraph.id;
           return;
         }
-        items.push('');
+
+        const split = splitListItemAtCaret(listItem);
+        items[itemIndex] = split.before;
+        items.splice(itemIndex + 1, 0, split.after);
         update(block.id, { items } as Partial<Block>);
-        focusLastListItem(event.currentTarget as HTMLElement);
+        pendingListItem.current = { blockId: block.id, index: itemIndex + 1, atEnd: false };
         return;
       }
 
@@ -499,10 +593,30 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
       }
     }
 
-    if (event.key === 'Backspace' && isEmpty) {
+    if (event.key === 'Backspace' && (isEmpty || emptyListItem)) {
       // Backspace on an empty block removes it and returns the caret upward,
-      // rather than leaving an invisible gap.
+      // rather than leaving an invisible gap. An empty list item behaves the
+      // same way inside its list, and the last one turns the list back into a
+      // paragraph instead of leaving an empty bullet behind.
       event.preventDefault();
+      if (isList && itemIndex !== undefined) {
+        const remaining = block.items.filter((_, candidate) => candidate !== itemIndex);
+        if (remaining.length === 0) {
+          const replacement: Block = { id: block.id, type: 'paragraph', html: '' };
+          structural((current) =>
+            current.map((candidate) => (candidate.id === block.id ? replacement : candidate))
+          );
+          pendingFocus.current = block.id;
+          return;
+        }
+        update(block.id, { items: remaining } as Partial<Block>);
+        pendingListItem.current = {
+          blockId: block.id,
+          index: Math.max(0, itemIndex - 1),
+          atEnd: true,
+        };
+        return;
+      }
       removeAt(index);
       return;
     }
@@ -739,22 +853,6 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
       </button>
     </div>
   );
-}
-
-function isCaretInLastListItem(el: HTMLElement): boolean {
-  const items = el.querySelectorAll('li');
-  if (items.length === 0) return true;
-  const selection = window.getSelection();
-  if (!selection?.anchorNode) return true;
-  return !!items[items.length - 1].contains(selection.anchorNode);
-}
-
-function focusLastListItem(el: HTMLElement) {
-  const items = el.querySelectorAll('li');
-  const last = items[items.length - 1];
-  if (!last) return;
-  last.setAttribute('contenteditable', 'true');
-  placeCaretAtEnd(last);
 }
 
 export { isSafeHref } from './is-safe-href';

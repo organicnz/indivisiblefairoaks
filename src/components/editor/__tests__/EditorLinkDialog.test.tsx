@@ -2,11 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  type LinkEntryConfirmResult,
-  LinkEntryDialog,
-  useLinkEntryDialog,
-} from '../LinkEntryDialog';
+import { Editor, type LinkEntryConfirmResult, useLinkEntryDialog } from '@/components/editor';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,11 +22,11 @@ function Harness({
         Open link dialog
       </button>
       {controller.isOpen ? (
-        <LinkEntryDialog
+        <Editor.LinkDialog
           controller={controller}
           presentation={presentation}
           title="Insert link"
-          quickRoutes
+          quickRoutes={['/', '/events']}
         />
       ) : null}
     </>

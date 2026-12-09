@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_STORAGE_STATE } from './helpers/admin-auth';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
 
@@ -30,28 +30,30 @@ const CONTENT_EDITABLE = 'li[data-block-type="paragraph"] [contenteditable="true
  */
 const ALLOW_DB_WRITES = Bun.env.E2E_ALLOW_DB_WRITES === '1';
 
+/** Select the first occurrence of `needle` inside one editable. */
+async function selectEditableText(editable: Locator, needle: string): Promise<void> {
+  await editable.evaluate((element, text) => {
+    const host = element as HTMLElement;
+    host.focus();
+    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const index = node.textContent?.indexOf(text) ?? -1;
+      if (index < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + text.length);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      return;
+    }
+    throw new Error(`No text ${text}`);
+  }, needle);
+}
+
 /** Select the first occurrence of `needle` in a paragraph block's editable. */
 async function selectBlockText(page: Page, blockIndex: number, needle: string): Promise<void> {
-  await page
-    .locator(CONTENT_EDITABLE)
-    .nth(blockIndex)
-    .evaluate((element, text) => {
-      const host = element as HTMLElement;
-      host.focus();
-      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const index = node.textContent?.indexOf(text) ?? -1;
-        if (index < 0) continue;
-        const range = document.createRange();
-        range.setStart(node, index);
-        range.setEnd(node, index + text.length);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-        return;
-      }
-      throw new Error(`No text ${text}`);
-    }, needle);
+  await selectEditableText(page.locator(CONTENT_EDITABLE).nth(blockIndex), needle);
 }
 
 /** Select from the start of one text node through the end of another. */
@@ -87,6 +89,14 @@ async function selectAcrossBlockText(
       },
       { start: startNeedle, end: endNeedle }
     );
+}
+
+/** Select text inside one bullet of the first list block. */
+async function selectListItemText(page: Page, itemIndex: number, needle: string): Promise<void> {
+  await selectEditableText(
+    page.locator('li[data-block-type="bulletList"] .cw-list > li').nth(itemIndex),
+    needle
+  );
 }
 
 /** A selection that starts in the first paragraph and ends in the second. */
@@ -294,6 +304,51 @@ test.describe('admin surfaces with a seeded session', () => {
     await input.fill('/calendar');
     await first.getByRole('button', { name: 'Apply', exact: true }).click();
     await expect(first.locator('a[href="/calendar"]')).toHaveText('/calendar');
+  });
+
+  test('a list renders its items, splits at the caret and edits the selected item', async ({
+    page,
+  }) => {
+    await page.goto('/admin/content/new');
+    const blocks = page.getByRole('list', { name: 'Page content blocks' });
+    const firstParagraph = blocks.locator('li[data-block-type="paragraph"]').first();
+    const paragraph = firstParagraph.locator('[contenteditable="true"]');
+    await expect(paragraph).toBeVisible({ timeout: 20_000 });
+
+    await paragraph.click();
+    await page.keyboard.type('Vote');
+    await page.waitForTimeout(250);
+
+    await firstParagraph.getByRole('button', { name: 'Text', exact: true }).click();
+    await page.getByRole('button', { name: /Bulleted list/ }).click();
+
+    const list = blocks.locator('li[data-block-type="bulletList"]');
+    const items = list.locator('.cw-list > li[contenteditable="true"]');
+    await expect(list).toBeVisible();
+    await expect(items).toHaveCount(1);
+    // The paragraph's words moved into the first item rather than being lost.
+    await expect(items.first()).toHaveText('Vote');
+
+    await items.first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.type('Organize');
+    await page.waitForTimeout(250);
+
+    // Enter split this item instead of appending a third item at the end.
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toHaveText('Vote');
+    await expect(items.nth(1)).toHaveText('Organize');
+
+    await selectListItemText(page, 1, 'Organize');
+    await list.getByRole('button', { name: 'Add or edit link' }).click();
+    const input = list.locator('input[aria-label="Link URL"]');
+    await input.fill('/events');
+    await list.getByRole('button', { name: 'Apply', exact: true }).click();
+
+    await expect(items.nth(1).locator('a[href="/events"]')).toHaveText('Organize');
+    await expect(items.nth(0)).toHaveText('Vote');
   });
 
   test('an in-page target and a cross-block selection are refused with a visible reason', async ({

@@ -14,6 +14,7 @@ import {
   useState,
 } from 'react';
 import { toast } from 'sonner';
+import { getFocusableElements } from '@/components/ui/focusable';
 import { type Block, serializeBlocks, structuralClassesForBlock } from '@/lib/blocks';
 import type { ThemeMode } from '@/lib/theme';
 import { sectionLabelForBlock } from '@/lib/visual-sections';
@@ -59,7 +60,6 @@ import {
   readComposerStylesFromBlock,
   revertKeys,
 } from './composer-style-model';
-import { getFocusableElements } from './focusable';
 import { useBeforeUnloadWarning } from './useBeforeUnloadWarning';
 import type { ComposerDraftPreview } from './useComposerPagePreview';
 

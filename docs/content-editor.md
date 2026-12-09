@@ -22,7 +22,7 @@ HTML; that separation is deliberate.
 | Block UI | `.../BlockEditor.tsx` | One row per block: toolbar, slash menu, drag handle. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
 | Block inventory | `.../block-definitions.tsx` | The 11 insertable block types: labels, hints, search keywords. |
-| Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/admin/content/useBlockLinkEditor.ts`, `src/components/visual-edit/LinkEntryDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's link editor prefills, updates and removes the anchor under the selection. Its hook owns the popover state, while the block's `Editor.InlineRegion` owns the captured range and focus return. |
+| Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/admin/content/useBlockLinkEditor.ts`, `src/components/editor/EditorLinkDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's link editor prefills, updates and removes the anchor under the selection. Its hook owns the popover state, while the block's `Editor.InlineRegion` owns the captured range and focus return. |
 | Links — **the rule** | `src/lib/trusted-links.ts` | `TRUSTED_DOMAINS`, `isTrustedHost`, `isTrustedLinkHref`, `untrustedLinkReason`. One source of truth. |
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
@@ -40,12 +40,13 @@ attaches its `getRegionProps()` to the existing wrapper and
 and classes do not change. The region remembers the active editable and range,
 restores them when the toolbar or a block link popover takes focus, and applies
 the shared command vocabulary. The in-page visual overlay uses the same
-`useInlineRegion` controller over its existing page element; the link dialog
-remains a separate surface and still owns its URL and confirm state. List items
-attach the same region contract but still have no inline toolbar, so list
-formatting remains in #210. The overlay's block-level slash transforms
-(quote/divider/callout) still use its block wrapper; the region owns the
-selection they restore, not their block semantics.
+`useInlineRegion` controller over its existing page element; `Editor.LinkDialog`
+owns the link controller and both its inline and modal presentations. List
+items attach the same region contract and render the same inline toolbar as a
+paragraph; the toolbar applies to the selected `<li>`, and the link editor
+writes the changed item back through the list model. The overlay's block-level
+slash transforms (quote/divider/callout) still use its block wrapper; the region
+owns the selection they restore, not their block semantics.
 
 ## Invariants
 
@@ -353,6 +354,20 @@ A pending flush is cancelled on unmount rather than committed: calling `onChange
 on a parent that has already dropped the document could resurrect a block the
 author deleted on the way out.
 
+Lists have several contentEditables behind one block, so they have no single
+`html` value to write. React renders the `<li>` shells and `writeListDom` fills
+each item from `block.items` on mount, after an item is added or removed, and
+after undo or revision restore. The same equality guard as a textual block is
+what keeps the caret: while the author is typing, the DOM already holds the
+next item, so the effect writes nothing.
+
+Enter splits the item at the caret, keeps the HTML on both sides, and focuses
+the new item after the model renders. Enter on the last empty item removes that
+item and exits to a paragraph; Backspace on an empty item removes it and
+focuses the previous item, turning a one-item list back into a paragraph. Those
+are the same list actions the toolbar now exposes, so the keyboard path and the
+pointer path cannot disagree about which item they change.
+
 `BlockEditor.debounce.test.tsx` is the regression suite. **It needs two blocks
 inside one window to fail** — with one block, one timer and one flush, the stale
 closure is correct by accident, which is why this shipped.
@@ -655,10 +670,11 @@ from the rule either. `src/lib/__tests__/trusted-links-parity.test.ts` asserts
 the two agree for every domain on the list, which is what makes adding one safe.
 
 The rich composer and the visual overlay consume one shared
-`LinkEntryDialog` and `useLinkEntryDialog` from
-`src/components/visual-edit/LinkEntryDialog.tsx`. The controller owns the open,
+`Editor.LinkDialog` and `useLinkEntryDialog` from
+`src/components/editor/EditorLinkDialog.tsx`. The controller owns the open,
 draft, refusal and confirm/cancel lifecycle; the component owns the inline and
-modal markup. Both surfaces previously used a host-unaware
+modal markup. The modal's quick-route list is passed by the caller, so the
+generic editor does not hardcode this site's navigation. Both surfaces previously used a host-unaware
 `normalizeLinkTarget`, which accepted any `http(s)` host, so an author could
 insert a link to an untrusted site, see it live in the editor, and have the
 publish sanitizer silently delete it. Now the shared dialog refuses that host
@@ -819,6 +835,7 @@ handle used to be a decorative `<span>`.
 - `src/components/editor/__tests__/EditorDocument.test.tsx` — initial composition, order + serialization with undo intent, external replacement and the transient-document boundary
 - `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command application after toolbar focus, foreign-selection refusal, range capture/restore, active-editable targeting, the in-page adapter and its link-command boundary
 - `__tests__/BlockEditor.test.tsx` — one editable per block, list items share the inline-region contract, the type menu, conversion keeps the words, `unsupported` stays read-only and serializable
+- `__tests__/BlockEditor.list.test.tsx` — stored list items render, the toolbar targets the selected item, link insert/update/remove changes only that item, Enter splits and focuses the new item, empty-item Backspace and exit remove the bullet, a foreign caret is refused, and cancel restores its selection
 - `__tests__/BlockEditor.debounce.test.tsx` — **needs two blocks inside one window to fail**; keeps both edits, Enter's new paragraph survives, conversion carries just-typed words, one intent per burst, and the key is order-independent
 - `__tests__/ContentImageInput.probe.test.tsx` — a typed URL is measured and re-emitted atomically; no probe for our own uploads, a half-typed URL, or a repeat; a failed probe changes nothing
 - `__tests__/BlockEditor.reorder.test.tsx` — drag, keyboard reorder, and link prefill/update/removal/Ctrl+K insertion, cross-block refusal with its self-clearing inline reason, mixed-selection normalization, named-target refusal, focus and selection return after cancel, keyboard activation
