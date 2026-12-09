@@ -234,12 +234,12 @@ export function LoginForm() {
         if (error) throw error;
         // A full document navigation, not router.push + router.refresh().
         //
-        // The client router prefetches the destination before navigating. When
-        // the destination is /account and the current tree is /login, that
-        // prefetch carries the /login/__PAGE__ segment tree and Next answers it
-        // with a cached 404 (`x-nextjs-prerender: 1`). The following refresh
-        // raced the push for the same reason. A document request carries the
-        // auth cookie supabase-js just wrote and always renders the real page.
+        // `router.refresh()` ran immediately after `router.push()`. The refresh
+        // named `/account` in its `next-url`, but it kept the current
+        // `/login/__PAGE__` segment tree. Next served that mismatched request
+        // from its prerender cache as a 404 (`x-nextjs-prerender: 1`), on every
+        // password sign-in. A document request carries the auth cookie
+        // supabase-js just wrote and renders the page without that race.
         window.location.assign(targetNext || '/account');
       }
     } catch (error: unknown) {

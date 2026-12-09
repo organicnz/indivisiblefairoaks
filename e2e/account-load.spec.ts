@@ -5,12 +5,12 @@ import { completeMfaChallenge, readAdminTotpSecret } from './helpers/admin-auth'
  * Repeated real loads of the account page must not request a missing RSC or
  * document from the account route family.
  *
- * The failure this pins: after the password form succeeded, `router.push`
- * prefetched `/account` with the `/login/__PAGE__` segment tree, and the
- * `router.refresh()` that followed raced that push. Next answered the prefetch
- * from the login tree with a cached 404. A full document navigation after
- * sign-in avoids both. The test attaches its listeners before sign-in, so it
- * fails on that pre-navigation request, not only on a later reload.
+ * The failure this pins: after the password form succeeded, `router.push` was
+ * followed by `router.refresh()`. The refresh named `/account` in its
+ * `next-url`, but kept the current `/login/__PAGE__` segment tree; Next served
+ * that mismatched prefetch from its prerender cache as a 404. A full document
+ * navigation after sign-in avoids it. The test attaches its listeners before
+ * sign-in, so it fails on that pre-navigation request, not only on a reload.
  *
  * The member half creates a disposable account, so it follows the repository's
  * write-test rule: `E2E_ALLOW_DB_WRITES=1` is a separate opt-in. The admin half
@@ -21,6 +21,9 @@ const SUPABASE_URL = Bun.env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_KEY = Bun.env.SUPABASE_SECRET_KEY;
 const ALLOW_WRITES = Bun.env.E2E_ALLOW_DB_WRITES === '1';
 const MEMBER_PREFIX = 'e2e-account-load-';
+const ADMIN_EMAIL = Bun.env.E2E_ADMIN_EMAIL;
+const ADMIN_PASSWORD = Bun.env.E2E_ADMIN_PASSWORD;
+const ADMIN_SECRET = readAdminTotpSecret();
 
 type AccountFailure = {
   url: string;
@@ -31,6 +34,11 @@ type AccountFailure = {
 
 function watchAccountRequests(page: Page): AccountFailure[] {
   const failures: AccountFailure[] = [];
+  // Count requests to the app under test. The local suite serves HTTP, and
+  // Chrome can upgrade a speculative `/account` prefetch to HTTPS; that becomes
+  // cross-origin against the HTTP test server and cannot connect. It is a
+  // harness artifact, not an app response, so it is outside this assertion.
+  // Production is HTTPS and runs the same spec against the same origin.
   const isAccount = (url: string) => {
     const parsed = new URL(url);
     return (
@@ -141,20 +149,41 @@ test.describe('account repeated loads', () => {
   test('seeded admin loads /account repeatedly without an account-route failure', async ({
     page,
   }) => {
+    test.skip(
+      !ADMIN_EMAIL || !ADMIN_PASSWORD || !ADMIN_SECRET,
+      'set E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD and E2E_ADMIN_TOTP_SECRET to run'
+    );
     const failures = watchAccountRequests(page);
 
-    await signInAtLogin(
-      page,
-      Bun.env.E2E_ADMIN_EMAIL as string,
-      Bun.env.E2E_ADMIN_PASSWORD as string
-    );
-    // The full navigation lands on /account before the server gate redirects
-    // an AAL1 admin to /auth/mfa. Give the gate that hop before deciding.
-    await page.waitForTimeout(2_000);
+    await signInAtLogin(page, ADMIN_EMAIL as string, ADMIN_PASSWORD as string);
+    // The document lands on /account before the server gate redirects an AAL1
+    // admin to /auth/mfa. Poll for the challenge or the real panel instead of
+    // sleeping; a slow runner gets the same answer without a fixed delay.
+    await expect
+      .poll(
+        async () => {
+          if (
+            await page
+              .locator('#code')
+              .isVisible()
+              .catch(() => false)
+          )
+            return 'mfa';
+          if (
+            await page
+              .getByText(/2FA is currently active/i)
+              .isVisible()
+              .catch(() => false)
+          ) {
+            return 'account';
+          }
+          return 'pending';
+        },
+        { timeout: 30_000, message: 'the account gate neither challenged nor rendered' }
+      )
+      .not.toBe('pending');
     if (new URL(page.url()).pathname === '/auth/mfa') {
-      const secret = readAdminTotpSecret();
-      expect(secret, 'E2E_ADMIN_TOTP_SECRET is required for the seeded admin').toBeTruthy();
-      await completeMfaChallenge(page, secret as string);
+      await completeMfaChallenge(page, ADMIN_SECRET as string);
     }
     await expect(page).toHaveURL(/\/account\?tab=settings/);
     await expectAdminPanel(page);
