@@ -2,7 +2,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ArrowRight, Eye, EyeOff, Fingerprint, Loader2, Lock, Shield } from 'lucide-react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DataPoint } from '@/components/ui/DataPoint';
 import { useDataPoints } from '@/hooks/useDataPoints';
@@ -65,7 +65,6 @@ export function LoginForm() {
     }
     return supabaseRef.current;
   }, []);
-  const router = useRouter();
   const otpTabRef = useRef<HTMLButtonElement>(null);
   const passwordTabRef = useRef<HTMLButtonElement>(null);
 
@@ -146,7 +145,7 @@ export function LoginForm() {
       void getSupabase()
         .then((supabase) => supabase.auth.getSession())
         .then(({ data: { session } }) => {
-          if (!cancelled && session) router.push(targetNext || '/account');
+          if (!cancelled && session) window.location.assign(targetNext || '/account');
         })
         .catch(() => {
           // The form still works; a failed preflight should not block sign-in.
@@ -164,7 +163,7 @@ export function LoginForm() {
       if (idleHandle !== undefined) window.cancelIdleCallback(idleHandle);
       if (timeoutHandle !== undefined) window.clearTimeout(timeoutHandle);
     };
-  }, [getSupabase, router, targetNext]);
+  }, [getSupabase, targetNext]);
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,8 +232,15 @@ export function LoginForm() {
           password,
         });
         if (error) throw error;
-        router.push(targetNext || '/account');
-        router.refresh();
+        // A full document navigation, not router.push + router.refresh().
+        //
+        // The client router prefetches the destination before navigating. When
+        // the destination is /account and the current tree is /login, that
+        // prefetch carries the /login/__PAGE__ segment tree and Next answers it
+        // with a cached 404 (`x-nextjs-prerender: 1`). The following refresh
+        // raced the push for the same reason. A document request carries the
+        // auth cookie supabase-js just wrote and always renders the real page.
+        window.location.assign(targetNext || '/account');
       }
     } catch (error: unknown) {
       reportAuthFailure(error, authMethod === 'otp' ? 'sign-in' : isSignUp ? 'sign-up' : 'sign-in');
