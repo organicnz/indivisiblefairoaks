@@ -1,4 +1,3 @@
-import type { SaveFailure } from '@/components/admin/editorial/useDocumentSession';
 import type { ContentRow } from '@/lib/actions/content';
 import type { ContentType } from '@/lib/content';
 import type { EditorFields } from './editor-fields';
@@ -28,12 +27,6 @@ export interface ContentEditorInitial {
    */
   updatedAt?: string | null;
   metadata?: Record<string, string> | null;
-}
-
-/** The one label for a failed write, shared by the header and the banner. */
-export function saveFailureLabel(failure: SaveFailure | null): string | null {
-  if (!failure) return null;
-  return failure.via === 'manual' ? 'Save failed' : 'Autosave failed';
 }
 
 /** The editable fields as they arrive from the server row. */

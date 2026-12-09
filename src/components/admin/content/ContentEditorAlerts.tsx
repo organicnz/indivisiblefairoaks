@@ -4,7 +4,12 @@ import { AlertCircle, RotateCcw } from 'lucide-react';
 import type { SaveFailure } from '@/components/admin/editorial/useDocumentSession';
 import type { StoredDraft } from '@/lib/draft-recovery';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
-import { saveFailureLabel } from './content-editor-model';
+
+/** The one label for a failed write, shared by the header and the banner. */
+export function saveFailureLabel(failure: SaveFailure | null): string | null {
+  if (!failure) return null;
+  return failure.via === 'manual' ? 'Save failed' : 'Autosave failed';
+}
 
 interface ContentEditorAlertsProps {
   error: string | null;

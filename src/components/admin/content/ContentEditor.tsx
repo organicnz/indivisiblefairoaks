@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useDocumentSession } from '@/components/admin/editorial/useDocumentSession';
 import {
   EDITOR_DRAFT_WRITE_DELAY_MS,
@@ -11,19 +11,17 @@ import { useEditorHistory } from '@/components/admin/editorial/useEditorHistory'
 import type { EditorDocumentChange } from '@/components/editor';
 import { contentComposeHref, readingStats } from '@/lib/content';
 import { htmlToExcerpt } from '@/lib/sanitize';
-import { ContentEditorAlerts } from './ContentEditorAlerts';
+import { ContentEditorAlerts, saveFailureLabel } from './ContentEditorAlerts';
 import { ContentEditorDocumentPanel } from './ContentEditorDocumentPanel';
 import { ContentEditorHeader } from './ContentEditorHeader';
 import { ContentEditorSettingsPanel } from './ContentEditorSettingsPanel';
 import { ContentPreview } from './ContentPreview';
-import { type ContentEditorInitial, saveFailureLabel } from './content-editor-model';
+import type { ContentEditorInitial } from './content-editor-model';
 import { RevisionsPanel } from './RevisionsPanel';
 import { useContentEditorActions } from './useContentEditorActions';
 import { useContentEditorFields } from './useContentEditorFields';
 import { useContentEditorSave } from './useContentEditorSave';
 import { useContentEditorShortcuts } from './useContentEditorShortcuts';
-
-export type { ContentEditorInitial };
 
 interface Props {
   initial: ContentEditorInitial;
@@ -49,6 +47,8 @@ interface Props {
  */
 export function ContentEditor({ initial, siteHost }: Props) {
   const router = useRouter();
+  const [showRevisions, setShowRevisions] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
 
   const {
     fields,
@@ -146,9 +146,9 @@ export function ContentEditor({ initial, siteHost }: Props) {
         onRedo={redo}
         onSetStatus={(next) => void save.handleSetStatus(next)}
         onDuplicate={() => void actions.duplicatePage()}
-        showRevisions={actions.showRevisions}
-        onToggleRevisions={actions.toggleRevisions}
-        onPreview={() => actions.setShowPreview(true)}
+        showRevisions={showRevisions}
+        onToggleRevisions={() => setShowRevisions((visible) => !visible)}
+        onPreview={() => setShowPreview(true)}
         onDelete={() => void actions.deletePage()}
         onSave={() => void save.handleSave()}
         saving={saving}
@@ -164,7 +164,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
         onRetrySave={() => void save.handleSave()}
       />
 
-      {actions.showRevisions && initial.id && (
+      {showRevisions && initial.id && (
         <RevisionsPanel
           revisions={actions.revisions}
           current={fields}
@@ -173,14 +173,14 @@ export function ContentEditor({ initial, siteHost }: Props) {
         />
       )}
 
-      {actions.showPreview && (
+      {showPreview && (
         <ContentPreview
           title={fields.title}
           body={fields.body}
           type={fields.type}
           featuredImage={fields.featuredImage}
           createdAt={initial.createdAt ?? null}
-          onClose={() => actions.setShowPreview(false)}
+          onClose={() => setShowPreview(false)}
         />
       )}
 

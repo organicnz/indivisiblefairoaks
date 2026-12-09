@@ -12,12 +12,8 @@ import {
   restoreContentRevision,
 } from '@/lib/actions/content';
 import { fieldsFromRow } from './content-editor-model';
+import type { ContentEditorRouter } from './content-editor-router';
 import type { EditorFields } from './editor-fields';
-
-interface ContentEditorRouter {
-  push(href: string): void;
-  refresh(): void;
-}
 
 /**
  * Duplicate, delete and version history.
@@ -36,17 +32,12 @@ export function useContentEditorActions({
 }: {
   contentId?: number;
   session: DocumentSession<EditorFields>;
-  applyFields: (fields: EditorFields) => void;
+  applyFields: (fields: EditorFields) => EditorFields;
   expectedUpdatedAt: { current: string | null };
   router: ContentEditorRouter;
 }) {
   const [revisions, setRevisions] = useState<ContentRevision[]>([]);
-  const [showRevisions, setShowRevisions] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
-
-  const toggleRevisions = useCallback(() => {
-    setShowRevisions((visible) => !visible);
-  }, []);
+  const { markSaved } = session;
 
   const loadRevisions = useCallback(async () => {
     if (!contentId) return;
@@ -109,26 +100,23 @@ export function useContentEditorActions({
         // rearrange a document already in hand.
         expectedUpdatedAt.current = reloaded.updated_at ?? null;
         const restoredFields = fieldsFromRow(reloaded);
-        applyFields(restoredFields);
-        // The baseline must describe the row the server now has. `applyFields`
-        // canonicalizes the on-screen body through the document handle; this
-        // snapshot is the raw row, exactly as the restore wrote it.
-        session.markSaved(restoredFields);
+        // `applyFields` canonicalizes the body through the document handle. The
+        // baseline must be that canonical document, not the raw row, or a
+        // legacy plain-text revision leaves the editor dirty after a successful
+        // restore and triggers a redundant autosave.
+        const applied = applyFields(restoredFields);
+        markSaved(applied);
       }
       const history = await getContentRevisions(contentId);
       if (history.success) setRevisions(history.data.revisions);
       toast.success('Version restored');
       router.refresh();
     },
-    [applyFields, contentId, expectedUpdatedAt, router, session]
+    [applyFields, contentId, expectedUpdatedAt, markSaved, router]
   );
 
   return {
     revisions,
-    showRevisions,
-    toggleRevisions,
-    showPreview,
-    setShowPreview,
     loadRevisions,
     restoreRevision: handleRestore,
     deletePage: handleDelete,

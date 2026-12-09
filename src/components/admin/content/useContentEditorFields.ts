@@ -44,11 +44,16 @@ export function useContentEditorFields(initial: ContentEditorInitial) {
    * revision restore. The document owns the blocks; `body` is the canonical
    * string the rest of the editor snapshots and saves.
    */
-  const applyFields = useCallback((next: EditorFields) => {
+  const applyFields = useCallback((next: EditorFields): EditorFields => {
     const canonical =
       documentRef.current?.replaceHtml(next.body) ?? canonicalDocumentHtml(next.body);
-    setFields({ ...next, body: canonical });
+    const applied = { ...next, body: canonical };
+    setFields(applied);
     setDocumentRevision((revision) => revision + 1);
+    // Return the canonical document so a restore can mark the exact document
+    // the editor now shows as saved. Marking the raw row would leave a legacy
+    // plain-text revision dirty after the body was converted to blocks.
+    return applied;
   }, []);
 
   const applySnapshot = useCallback(

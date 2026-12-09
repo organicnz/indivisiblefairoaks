@@ -11,13 +11,8 @@ import {
 import type { EditorDocumentHandle } from '@/components/editor';
 import { saveContent, setContentStatus } from '@/lib/actions/content';
 import type { ContentEditorInitial } from './content-editor-model';
+import type { ContentEditorRouter } from './content-editor-router';
 import type { EditorFields } from './editor-fields';
-
-interface ContentEditorRouter {
-  replace(href: string): void;
-  push(href: string): void;
-  refresh(): void;
-}
 
 interface Params {
   initial: ContentEditorInitial;
@@ -64,8 +59,7 @@ export function useContentEditorSave({
   setStatus,
   router,
 }: Params) {
-  const { dirty, saving, activeSaveFailure, markSaved, runSave } = session;
-  const { setError } = session;
+  const { dirty, saving, activeSaveFailure, markSaved, runSave, setError } = session;
   // A document that is still just the placeholder block has no content. Read
   // it once per render so the save guard and the autosave gate agree, and so
   // the callback depends on a boolean rather than a ref property.

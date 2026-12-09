@@ -78,6 +78,7 @@ describe('ContentEditor version history', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
+    saveContent.mockReset();
     saveContent.mockResolvedValue({ success: true, data: { id: 7 } });
     getContentRevisions.mockResolvedValue({ success: true, data: { revisions: [revision()] } });
     restoreContentRevision.mockResolvedValue({ success: true, data: { id: 7 } });
@@ -174,5 +175,42 @@ describe('ContentEditor version history', () => {
     expect(restoreContentRevision).toHaveBeenCalledTimes(1);
     expect(restoreContentRevision).toHaveBeenCalledWith(7, 11);
     expect(toast.success).toHaveBeenCalledWith('Version restored');
+  });
+
+  it('marks a canonicalized legacy restore as saved, not dirty', async () => {
+    // A legacy plain-text revision is converted to paragraph blocks on open.
+    // The saved baseline must be the canonical document the editor now shows;
+    // marking the raw row leaves the editor dirty and triggers a redundant
+    // autosave immediately after a successful restore.
+    getContentForEdit.mockResolvedValue({
+      title: 'Earlier title',
+      slug: 'meeting-notes',
+      excerpt: null,
+      type: 'post',
+      status: 'draft',
+      featured_image: null,
+      body: 'Legacy plain text',
+    });
+    render();
+    await openHistory();
+
+    act(() => {
+      button('Restore')?.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true })
+      );
+    });
+    await act(async () => {
+      button('Confirm restore')?.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true })
+      );
+    });
+
+    expect(container.querySelector('span[role="status"]')?.textContent).not.toMatch(
+      /unsaved changes/i
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(saveContent).not.toHaveBeenCalled();
   });
 });
