@@ -29,9 +29,7 @@ export interface VisualEditAutosaveOptions {
 }
 
 export interface VisualEditAutosaveApi {
-  autosaveFailure: { scope: string; snapshot: string } | null;
   setAutosaveFailure: (failure: { scope: string; snapshot: string } | null) => void;
-  autosavePaused: boolean;
 }
 
 /**
@@ -113,5 +111,5 @@ export function useVisualEditAutosave({
     savingBackend,
   ]);
 
-  return { autosaveFailure, setAutosaveFailure, autosavePaused };
+  return { setAutosaveFailure };
 }

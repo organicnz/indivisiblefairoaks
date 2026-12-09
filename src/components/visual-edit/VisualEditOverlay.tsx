@@ -23,13 +23,11 @@ import { focusEditorFallback } from '@/components/ui/focusable';
 import { ROUTES } from '@/config/routes';
 import {
   type ContentRevision,
-  getContentBySlugForEdit,
-  getContentForEdit,
   getContentRevisions,
   restoreContentRevision,
   saveContent,
 } from '@/lib/actions/content';
-import { getCRMEdgeFunctionHealth, uploadCRMMedia } from '@/lib/actions/crm';
+import { getCRMEdgeFunctionHealth } from '@/lib/actions/crm';
 import { getVisualPageContext } from '@/lib/actions/visual';
 import { moveBlockItem } from '@/lib/block-order';
 import {
@@ -63,10 +61,7 @@ import {
   undo as undoHistory,
 } from '@/lib/editor-history';
 import { insertLinkAtSelection, linkInsertionRefusal } from '@/lib/rich-text-dom';
-import { isStaleConflict } from '@/lib/visual-edit/conflict';
 import { extractBlocksFromDOM } from '@/lib/visual-edit/extract-blocks-from-dom';
-import { repairImageHistory, resolveImageBlockIndex } from '@/lib/visual-edit/image-history';
-import { readComposerContentId } from '@/lib/visual-edit-document';
 import { VISUAL_EDIT_EVENTS } from '@/lib/visual-edit-events';
 import { applyVisualEditRail } from '@/lib/visual-edit-layout';
 import { highlightPageSection } from '@/lib/visual-edit-mode';
@@ -99,6 +94,7 @@ import { BatchSelectionBar } from './BatchSelectionBar';
 import { BlockContextMenu } from './BlockContextMenu';
 import { BlockLibraryModal, type BlockTemplate } from './BlockLibraryModal';
 import { BreadcrumbBar } from './BreadcrumbBar';
+import { buildVisualComposerProps } from './buildVisualComposerProps';
 import { CommandPalette } from './CommandPalette';
 import { CRMPanel } from './CRMPanel';
 import { DataPointDrawer } from './DataPointDrawer';
@@ -126,8 +122,11 @@ import { useInlineEditCommit } from './useInlineEditCommit';
 import { useVisualEditAutosave } from './useVisualEditAutosave';
 import { useVisualEditChrome } from './useVisualEditChrome';
 import { useVisualEditContextMenu } from './useVisualEditContextMenu';
+import { type DocumentLoadState, useVisualEditDocumentLoad } from './useVisualEditDocumentLoad';
+import { useVisualEditImageEditing } from './useVisualEditImageEditing';
 import { useVisualEditKeyboardShortcuts } from './useVisualEditKeyboardShortcuts';
 import { useVisualEditMediaSelection } from './useVisualEditMediaSelection';
+import { useVisualEditPersist } from './useVisualEditPersist';
 import { useVisualEditPublication } from './useVisualEditPublication';
 import { useVisualEditSelection } from './useVisualEditSelection';
 import { useVisualEditViewport } from './useVisualEditViewport';
@@ -137,7 +136,6 @@ import {
   getStylesClipboard,
   readComposerStylesFromBlock,
   setStylesClipboard,
-  type VisualComposerInspectorProps,
 } from './VisualComposerInspector';
 import {
   type ModifiedBlockItem,
@@ -150,16 +148,10 @@ import {
   collectAnchorIds,
   findAnchorOwner,
   INLINE_EDITABLE_BLOCK_TYPES,
-  resolveBlockContentRoot,
   routeForPathname,
   wrapSelectionInBlock,
 } from './visual-edit-overlay-helpers';
-import type {
-  ImageEditSession,
-  ImageWriteOutcome,
-  InlineEditSession,
-  LinkModalRequest,
-} from './visual-edit-types';
+import type { ImageEditSession, InlineEditSession, LinkModalRequest } from './visual-edit-types';
 
 export type { ImageEditSession, InlineEditSession, LinkModalRequest } from './visual-edit-types';
 
@@ -185,11 +177,8 @@ export const VISUAL_EDIT_ROOT_ATTR = 'data-visual-edit-root';
  * locked forever gives the operator no state and no retry. The sidebar owns
  * the recovery path once this fires.
  */
-const DOCUMENT_LOAD_TIMEOUT_MS = 20_000;
 
 let imageEditSequence = 0;
-
-type ImageBlock = Extract<Block, { type: 'image' }>;
 
 /**
  * The canonical block-type list, used by the dock's Add Block menu and the
@@ -367,9 +356,7 @@ export function VisualEditOverlay() {
    * canvas is not writable during the gap, and keep `degraded` distinct from
    * both an empty document and a document with no row.
    */
-  const [documentLoadState, setDocumentLoadState] = useState<
-    'idle' | 'loading' | 'ready' | 'degraded'
-  >('loading');
+  const [documentLoadState, setDocumentLoadState] = useState<DocumentLoadState>('loading');
   const documentLoadStateRef = useRef(documentLoadState);
   documentLoadStateRef.current = documentLoadState;
   /**
@@ -1337,364 +1324,68 @@ export function VisualEditOverlay() {
   }, [enabled, isAdmin, applyComposerDraft]);
 
   // Load content row and blocks when visual editing is turned on
-  const loadContentData = useCallback(async () => {
-    /*
-     * A confirmed discard grants exactly one load attempt. Consume it before any
-     * guard can return: a stale-region return must not leave a standing bypass
-     * that a later navigation to the same path could reuse after new edits.
-     */
-    const allowDirtyRouteLoad = allowDirtyRouteLoadRef.current === pathname;
-    allowDirtyRouteLoadRef.current = null;
+  // The autosave hook is declared after the loader and writer, but both must
+  // clear its failure state. Resolve the setter through a ref so the write
+  // callbacks stay stable without reordering the autosave subscription.
+  const autosaveFailureSetterRef = useRef<
+    ((failure: { scope: string; snapshot: string } | null) => void) | null
+  >(null);
+  const setAutosaveFailureDeferred = useCallback(
+    (failure: { scope: string; snapshot: string } | null) => {
+      autosaveFailureSetterRef.current?.(failure);
+    },
+    []
+  );
 
-    /*
-     * A route change renders once with the previous route's active region still
-     * in state; the region-param effect clears it on the following pass. Do not
-     * load that region under the new pathname: it does not belong there, and
-     * succeeding would record the new route as the one its old blocks belong to.
-     * The effect will select the new page's document and load it normally.
-     */
-    if (activeRegionId && !pageRegions.some((region) => region.id === activeRegionId)) {
-      return;
-    }
-
-    // A region is addressed by its own slug; the whole page keeps the old
-    // slug-from-path behaviour, including the `home` fallback for `/`.
-    let slug: string | null = documentSlug;
-    const isRegion = activeRegionId !== null;
-    if (!isRegion && !slug && (pathname === '/' || pathname === '')) {
-      slug = 'home';
-    }
-    // The dedicated composer workspace names its row in the URL and in the
-    // DOM. The route is authoritative: the overlay lives in the root layout and
-    // can hydrate before a slow page has rendered its ContentSurface, so the
-    // marker may not exist yet. `/compose/13` does name the row even though it
-    // names no slug, and the row can be one the public path shadows. The marker
-    // remains the fallback, the edit URL is next for an ordinary page, and a
-    // region is never either row.
-    const composerPathMatch = /^\/compose\/(\d+)\/?$/.exec(pathname);
-    const composerPathRowId = composerPathMatch ? Number(composerPathMatch[1]) : null;
-    const validComposerPathRowId =
-      composerPathRowId !== null && Number.isSafeInteger(composerPathRowId) && composerPathRowId > 0
-        ? composerPathRowId
-        : null;
-    const declaredRowId = isRegion
-      ? null
-      : (validComposerPathRowId ?? readComposerContentId(document));
-    const rowId = isRegion
-      ? null
-      : (declaredRowId ??
-        (target?.editUrl ? Number.parseInt(target.editUrl.split('/').pop() || '', 10) : null));
-
-    /*
-     * What document this load is for.
-     *
-     * Keyed by the addressable document, not by the lookup used to fetch it: an
-     * edit-context response that arrives after the slug load and names the same
-     * row is a refresh, not a document switch. Including `rowId` here made that
-     * late arrival look like a different document and closed the panel over an
-     * unapplied draft.
-     */
-    const documentKey = isRegion
-      ? `region:${activeRegionId}`
-      : slug
-        ? `slug:${slug}`
-        : rowId
-          ? `row:${rowId}`
-          : `path:${pathname}`;
-    const previousDocumentKey = loadedDocumentKeyRef.current;
-    const documentChanged = previousDocumentKey !== null && previousDocumentKey !== documentKey;
-    const previousPathname = loadedPathnameRef.current;
-    const routeChanged = previousPathname !== null && previousPathname !== pathname;
-    const replacingDocument = documentChanged || routeChanged;
-
-    /*
-     * A load must never close the composer by itself.
-     *
-     * Refreshing the same document is exactly that — a refresh — and the panel
-     * keeps its draft. Replacing the document underneath an open panel is
-     * different: the blocks it addresses are about to disappear, so the panel
-     * has to go, but only after its own guard has asked about unsaved work. Ask
-     * through the token and remember the load; the effect below runs it once the
-     * panel has closed. A route change counts as a replacement even when the
-     * row is the same, because the page the panel is painting over has moved.
-     */
-    if (replacingDocument && isVisualComposerOpenRef.current) {
-      setReloadAfterComposerClose(true);
-      requestComposerClose();
-      return;
-    }
-
-    /*
-     * A route change is not a local document switch. The address bar has moved,
-     * but the blocks on screen still belong to the loaded route; if they are
-     * dirty, ask before replacing them. The dialog owns the restore/continue
-     * decision, so stop here until it answers. A route also invalidates any
-     * staged region switch from the previous page.
-     */
-    if (replacingDocument) setPendingRegionSwitch(null);
-
-    if (routeChanged && dirtyRef.current && !allowDirtyRouteLoad) {
-      if (!pendingRouteChangeRef.current) {
-        pendingRouteChangeRef.current = true;
-        setPendingRouteChange({
-          restoreRoute: loadedRouteRef.current ?? routeForPathname(previousPathname ?? pathname),
-        });
-      }
-      return;
-    }
-
-    /*
-     * A refresh of the document already on screen must not replace unsaved
-     * page edits with the server's older body. Saves clear `dirty` themselves;
-     * explicit server-state reloads (initialize, revision restore) set the
-     * bypass ref before asking for this load.
-     */
-    const allowSameDocumentReload = allowSameDocumentReloadRef.current;
-    allowSameDocumentReloadRef.current = false;
-    if (
-      !replacingDocument &&
-      previousDocumentKey !== null &&
-      dirtyRef.current &&
-      !allowSameDocumentReload
-    ) {
-      return;
-    }
-
-    /*
-     * Only an allowed load may supersede another. A guarded load that returns
-     * without fetching must not cancel the legitimate load already in flight —
-     * two effects call this on first mount, and the second used to invalidate
-     * the first region fetch before it could paint.
-     */
-    const generation = ++loadGenerationRef.current;
-
-    /*
-     * This load is allowed to replace the document, so the address on screen
-     * now belongs to the blocks it is about to install. A later route change
-     * uses this to restore the draft instead of leaving a newer URL over it.
-     */
-    loadedRouteRef.current = routeForPathname(pathname);
-    loadedPathnameRef.current = pathname;
-
-    /*
-     * Async writes are stamped with this epoch. Bump it as soon as a replacement
-     * load is allowed to start; a save from the previous document that resolves
-     * later must not clean or retitle the document now on screen.
-     */
-    if (replacingDocument || documentKey !== loadedDocumentKeyRef.current) {
-      documentEpochRef.current += 1;
-    }
-
-    if (replacingDocument) {
-      // A different document means a different set of blocks: ids from the
-      // previous one must not stay selected, and a batch target snapshot is
-      // meaningless once the underlying document changes.
-      setSelectedBlockIds(new Set());
-      // Modals seeded from the previous row must not sit over the new document.
-      // The revision list is destructive and is scoped to `revisionsContentId`.
-      setIsSettingsOpen(false);
-      setIsRevisionsOpen(false);
-      setRevisions([]);
-      setRevisionsContentId(null);
-      setActiveBlockIndex(null);
-      setVcSelectedBlockIds([]);
-      /*
-       * Undo, redo, and a recovered-draft banner describe the document that was
-       * on screen a moment ago. Carrying either across a switch would let an
-       * old region's blocks be restored into the new one.
-       */
-      historyRef.current = EMPTY_HISTORY;
-      setHistory(EMPTY_HISTORY);
-      setRecoveredDraft(null);
-      setAutosaveFailure(null);
-    }
-
-    /*
-     * A queued load belongs to the switch that queued it. Reaching this point
-     * means a load is running, so a switch that was superseded — the operator
-     * went back to the document already open — must not fire again when the
-     * panel later closes.
-     */
-    setReloadAfterComposerClose(false);
-
-    // The ids the panel is holding belong to the same document from here on.
-    const sameDocument = previousDocumentKey !== null && !replacingDocument;
-    loadedDocumentKeyRef.current = documentKey;
-
-    const carrySessionIds = (next: Block[]): Block[] =>
-      sameDocument
-        ? carrySessionBlockIds(next, blocksRef.current, {
-            openIndex: vcBlockIndexRef.current,
-            selectedIds: [...selectedBlockIdsRef.current],
-            batchIds: vcSelectedBlockIdsRef.current,
-          })
-        : next;
-
-    waitingForRegionRef.current = false;
-    setDocumentLoadState('loading');
-
-    let loadSettled = false;
-    let waitingForRegion = false;
-    const loadTimeout = window.setTimeout(() => {
-      if (loadSettled || !mountedRef.current || !editingActiveRef.current) return;
-      if (generation !== loadGenerationRef.current) return;
-      // A response that landed just before this callback owns the state now.
-      if (documentLoadStateRef.current !== 'loading') return;
-      setDocumentLoadState('degraded');
-      toast.error('The saved document took too long to open. Retry the document load.');
-    }, DOCUMENT_LOAD_TIMEOUT_MS);
-
-    try {
-      let row = null;
-      if (rowId && !Number.isNaN(rowId) && rowId > 0) {
-        try {
-          const res = await fetch(`/api/visual-edit/content?id=${rowId}`);
-          if (res.ok) {
-            const json = await res.json();
-            if (json.content) row = json.content;
-          }
-        } catch {
-          // Fall through to server action
-        }
-        if (!row) {
-          row = await getContentForEdit(rowId);
-        }
-        /*
-         * A row id is a declared document, not an optional path hint. The
-         * composer workspace puts it in the markup, and the edit context only
-         * returns an edit URL for a row that exists. If both reads come back
-         * empty, the body on screen is the rendered fallback, not the saved
-         * row — treating that as ready would let a save create a different
-         * document (or overwrite one the operator never read). Fall through to
-         * the failure state with the canvas locked instead.
-         */
-        if (!row) {
-          throw new Error('The declared CMS document could not be read.');
-        }
-      }
-      if (!row && slug) {
-        try {
-          const res = await fetch(`/api/visual-edit/content?slug=${encodeURIComponent(slug)}`);
-          if (res.ok) {
-            const json = await res.json();
-            if (json.content) row = json.content;
-          }
-        } catch {
-          // Fall through to server action
-        }
-        if (!row) {
-          row = await getContentBySlugForEdit(slug);
-        }
-      }
-
-      // The operator may have moved to another region while this read was in
-      // flight. That newer load owns the document now; this response is history.
-      if (generation !== loadGenerationRef.current) return;
-
-      if (row) {
-        setContentRow(row as VisualContentRow);
-        setPageTitle(row.title);
-        setPageSlug(row.slug);
-        setPageFeaturedImage(row.featured_image || '');
-        setPageStatus((row.status === 'publish' ? 'publish' : 'draft') as 'publish' | 'draft');
-        const parsed = carrySessionIds(parseHtml(row.body || ''));
-        blocksRef.current = parsed;
-        setBlocks(parsed);
-        // The loaded document is the baseline "saved" state. Without this the
-        // toolbar would report a freshly opened page as unsaved and offer to
-        // write a document that is already on the server.
-        setSavedBody(serializeBlocks(parsed));
-        loadSettled = true;
-        setDocumentLoadState('ready');
-      } else {
-        /*
-         * A region with no row yet is extracted from its own container. If
-         * that container has not rendered, there is no safe fallback: the
-         * marked root or `main` is the host page, and writing its blocks into
-         * the region row would replace the region with the page. Stay loading
-         * until the observer sees the real container and retries; the document
-         * timeout above still covers a region that never appears.
-         *
-         * A region with a saved row does not need this guard: its body is
-         * already known, and a later container repairs the frame pairing. Only
-         * the DOM-extraction fallback can capture the wrong document.
-         */
-        const regionRoot = activeRegionId
-          ? document.querySelector<HTMLElement>(`[data-copy-region="${activeRegionId}"]`)
-          : null;
-        if (isRegion && !regionRoot) {
-          waitingForRegionRef.current = true;
-          waitingForRegion = true;
-          return;
-        }
-
-        // Fallback for a page or region with no CMS row yet: extract real blocks
-        // from the live DOM, so the operator edits what they can see rather than
-        // an empty document.
-        setContentRow(null);
-        const resolvedSlug =
-          slug ||
-          pathname
-            .replace(/^\//, '')
-            .replace(/[^a-z0-9-]/gi, '-')
-            .toLowerCase() ||
-          'home';
-        setPageSlug(resolvedSlug);
-        setPageTitle(
-          (isRegion ? activeRegion?.label : null) ||
-            document.querySelector('h1')?.textContent?.trim() ||
-            target?.label ||
-            resolvedSlug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-        );
-        /*
-         * These fields belong to the document that just loaded, not the one the
-         * operator came from. Without resetting them, opening Settings on a
-         * rowless page showed the previous page's status and featured image and
-         * would have saved them into the new row. A copy region defaults to
-         * published because a draft region renders nowhere; a whole page keeps
-         * the safer draft default already used by Connect.
-         */
-        setPageFeaturedImage('');
-        setPageStatus(isRegion ? 'publish' : 'draft');
-        const root = regionRoot ?? rootRef.current ?? findEffectiveVisualEditRoot();
-        const extracted = carrySessionIds(root ? extractBlocksFromDOM(root) : []);
-        blocksRef.current = extracted;
-        setBlocks(extracted);
-        setSavedBody(serializeBlocks(extracted));
-        loadSettled = true;
-        setDocumentLoadState('ready');
-      }
-    } catch {
-      // A rejected read for a document the operator already left must not clear
-      // the region that replaced it.
-      if (generation !== loadGenerationRef.current) return;
-      // Non-fatal if loading row fails, extract from live DOM
-      const root = rootRef.current || findEffectiveVisualEditRoot();
-      const extracted = carrySessionIds(root ? extractBlocksFromDOM(root) : []);
-      blocksRef.current = extracted;
-      setBlocks(extracted);
-      setSavedBody(serializeBlocks(extracted));
-      loadSettled = true;
-      setDocumentLoadState('degraded');
-    } finally {
-      // A rowless region waiting for its container keeps the timeout armed: if
-      // the region never renders, the editor must fail recoverably rather than
-      // claim an empty document is ready.
-      if (!waitingForRegion) {
-        loadSettled = true;
-        window.clearTimeout(loadTimeout);
-      }
-    }
-  }, [
-    activeRegion,
-    activeRegionId,
-    documentSlug,
-    findEffectiveVisualEditRoot,
-    pageRegions,
-    pathname,
-    requestComposerClose,
-    target,
-  ]);
+  const loadContentData = useVisualEditDocumentLoad({
+    identity: { pathname, activeRegionId, pageRegions, documentSlug, activeRegion, target },
+    state: {
+      setBlocks,
+      setContentRow,
+      setPageTitle,
+      setPageSlug,
+      setPageFeaturedImage,
+      setPageStatus,
+      setSavedBody,
+      setDocumentLoadState,
+      setSelectedBlockIds,
+      setActiveBlockIndex,
+      setVcSelectedBlockIds,
+      setIsSettingsOpen,
+      setIsRevisionsOpen,
+      setRevisions,
+      setRevisionsContentId,
+      setRecoveredDraft,
+      setAutosaveFailure: setAutosaveFailureDeferred,
+      setHistory,
+      setPendingRegionSwitch,
+      setPendingRouteChange,
+      setReloadAfterComposerClose,
+    },
+    refs: {
+      allowDirtyRouteLoadRef,
+      allowSameDocumentReloadRef,
+      dirtyRef,
+      mountedRef,
+      editingActiveRef,
+      loadGenerationRef,
+      documentEpochRef,
+      loadedDocumentKeyRef,
+      loadedRouteRef,
+      loadedPathnameRef,
+      waitingForRegionRef,
+      blocksRef,
+      vcBlockIndexRef,
+      selectedBlockIdsRef,
+      vcSelectedBlockIdsRef,
+      historyRef,
+      rootRef,
+      isVisualComposerOpenRef,
+      documentLoadStateRef,
+      pendingRouteChangeRef,
+    },
+    actions: { requestComposerClose, findEffectiveVisualEditRoot },
+  });
 
   /**
    * Run the document load that was postponed for the composer.
@@ -2562,215 +2253,38 @@ export function VisualEditOverlay() {
 
   // --- CRUD Operations connected to Supabase Backend ---
 
-  const handlePersistBlocks = useCallback(
-    async (
-      newBlocks: Block[],
-      successMessage = 'Page saved',
-      toastOptions?: { action?: { label: string; onClick: () => void } },
-      statusOverride?: 'publish' | 'draft'
-    ): Promise<{
-      success: boolean;
-      error?: string;
-      updatedAt?: string | null;
-      stale?: boolean;
-    }> => {
-      /*
-       * This is the one write path every page-level save reaches. Keep the
-       * readiness check here as well as at the UI entry points: a future caller
-       * must not be able to turn a fallback canvas into a server write just by
-       * forgetting to disable a button.
-       */
-      const saveRefusal = describeUnsaveableDocument();
-      if (saveRefusal) {
-        toast.error(saveRefusal);
-        return { success: false, error: saveRefusal };
-      }
-      /*
-       * The block array does not contain an inline edit until that edit is
-       * committed. Reaching this path with one open would write the body from
-       * behind the text on screen; the inline commit clears its ref before it
-       * calls through here, so this only catches the other callers.
-       */
-      if (inlineSessionRef.current) {
-        const message = 'Save or cancel the inline text edit before saving the page.';
-        toast.info(message);
-        return { success: false, error: message };
-      }
-      // An image session must be allowed through: its own save reaches here.
-      setSavingBackend(true);
-      const newBody = serializeBlocks(newBlocks);
-      /*
-       * The document this write belongs to. If the operator switches regions
-       * before the request resolves, the response is still a successful write
-       * to the old row — but it must not become the new region's title, body,
-       * saved baseline, or draft.
-       */
-      const saveEpoch = documentEpochRef.current;
-
-      try {
-        // Client-side pre-check: catch an oversized body before it reaches the
-        // server, so the operator gets an actionable message instead of an opaque
-        // Zod rejection. The server-side MAX_BODY_BYTES check remains the boundary.
-        const oversized = describeOversizedBody(newBody);
-        if (oversized) {
-          toast.error(oversized);
-          return { success: false, error: oversized };
-        }
-
-        // The row already knows its slug; a region with no row yet falls back to
-        // the region's own slug, never the page's, so a first save of a region
-        // cannot land on the page document.
-        let slug = contentRow?.slug || documentSlug;
-        if (!slug) {
-          if (pathname === '/' || pathname === '') slug = 'home';
-          else
-            slug = pathname
-              .replace(/^\//, '')
-              .replace(/[^a-z0-9-]/gi, '-')
-              .toLowerCase();
-        }
-
-        const title =
-          contentRow?.title ||
-          (activeRegionId ? activeRegion?.label : null) ||
-          pageTitle ||
-          document.querySelector('h1')?.textContent?.trim() ||
-          target?.label ||
-          slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-
-        /*
-         * A copy region exists to replace visible JSX. A draft row renders
-         * nowhere, so the first composer save of a region must publish it or
-         * the operator gets a success toast over an unchanged page. Whole-page
-         * saves keep the draft/publish state already on the row.
-         */
-        const saveStatus: 'publish' | 'draft' =
-          statusOverride ??
-          (activeRegionId || contentRow?.status === 'publish' ? 'publish' : 'draft');
-        const res = await saveContentWithEdgeApi({
-          id: contentRow?.id,
-          title,
-          slug,
-          excerpt: contentRow?.excerpt || null,
-          type: (contentRow?.type as 'page' | 'post') || 'page',
-          status: saveStatus,
-          body: newBody,
-          featuredImage: contentRow?.featured_image || pageFeaturedImage || null,
-          publishedAt: contentRow?.published_at ?? undefined,
-          expectedUpdatedAt: contentRow?.updated_at ?? undefined,
-          metadata: contentRow?.metadata ?? {},
-        });
-
-        if (res.success) {
-          if (documentEpochRef.current !== saveEpoch) {
-            return { success: true, stale: true };
-          }
-          if (successMessage) {
-            if (toastOptions) {
-              toast.success(successMessage, toastOptions);
-            } else {
-              toast.success(successMessage);
-            }
-          }
-          const saved = res.data;
-          setContentRow((prev) => {
-            if (prev) {
-              return {
-                ...prev,
-                status: saveStatus,
-                body: newBody,
-                updated_at: saved?.updatedAt ?? prev.updated_at,
-                published_at:
-                  saved?.publishedAt ??
-                  prev.published_at ??
-                  (saveStatus === 'publish' ? new Date().toISOString() : null),
-              };
-            }
-            // Never invent an id for a row the server did not identify: the next
-            // save would then address whichever row happened to own that id.
-            if (!saved) return prev;
-            return {
-              id: saved.id,
-              title,
-              slug,
-              excerpt: null,
-              type: 'page',
-              status: saveStatus,
-              body: newBody,
-              featured_image: pageFeaturedImage || null,
-              metadata: {},
-              updated_at: saved.updatedAt,
-              created_at: new Date().toISOString(),
-              published_at:
-                saved.publishedAt ?? (saveStatus === 'publish' ? new Date().toISOString() : null),
-            };
-          });
-          /**
-           * The saved baseline is what the server acknowledged, not what was
-           * asked for.
-           *
-           * `saveContent` reports the version its `BEFORE UPDATE` trigger wrote,
-           * and that is the version the next save must be based on. Adopting a
-           * local timestamp instead is how the editor ends up conflicting with
-           * itself on the next autosave.
-           */
-          setPageStatus(saveStatus);
-          setSavedBody(newBody);
-          setRecoveredDraft(null);
-          setAutosaveFailure(null);
-          clearDraft(draftScope);
-          router.refresh();
-          return { success: true, updatedAt: res.data?.updatedAt };
-        } else if (isStaleConflict(res.error)) {
-          if (documentEpochRef.current !== saveEpoch) {
-            return { success: true, stale: true };
-          }
-          /**
-           * Someone else wrote this page while it was open.
-           *
-           * The previous behaviour was a toast, which is indistinguishable from
-           * every other failure and leaves the operator clicking Save into a
-           * wall. The document is still on screen and still unsaved, so say
-           * that, and offer the one action that resolves it.
-           */
-          toast.error(
-            'This page was edited by someone else. Reload to see their version before saving.',
-            { duration: 8000 }
-          );
-          return { success: false, error: res.error };
-        } else {
-          if (documentEpochRef.current !== saveEpoch) {
-            return { success: true, stale: true };
-          }
-          toast.error(res.error || 'Failed to save changes to backend');
-          return { success: false, error: res.error };
-        }
-      } catch (err) {
-        if (documentEpochRef.current !== saveEpoch) {
-          return { success: true, stale: true };
-        }
-        const errorMsg = err instanceof Error ? err.message : 'Error syncing with backend';
-        toast.error(errorMsg);
-        return { success: false, error: errorMsg };
-      } finally {
-        setSavingBackend(false);
-      }
-    },
-    [
-      activeRegion,
-      activeRegionId,
-      contentRow,
-      describeUnsaveableDocument,
-      documentSlug,
-      draftScope,
-      pageFeaturedImage,
-      pageTitle,
+  const persistBlocks = useVisualEditPersist({
+    document: {
+      row: contentRow,
+      slug: documentSlug,
       pathname,
-      router,
-      saveContentWithEdgeApi,
-      target,
-    ]
-  );
+      regionId: activeRegionId,
+      regionLabel: activeRegion?.label ?? null,
+      title: pageTitle,
+      featuredImage: pageFeaturedImage,
+      targetLabel: target?.label ?? null,
+    },
+    guards: {
+      refusal: describeUnsaveableDocument,
+      inlineEditOpen: () => inlineSessionRef.current !== null,
+    },
+    lifecycle: {
+      documentEpoch: () => documentEpochRef.current,
+      save: saveContentWithEdgeApi,
+      setSaving: setSavingBackend,
+    },
+    effects: {
+      setContentRow,
+      setPageStatus,
+      setSavedBody,
+      setRecoveredDraft,
+      setAutosaveFailure: setAutosaveFailureDeferred,
+      clearDraft,
+      refresh: router.refresh,
+    },
+    draftScope,
+  });
+  const handlePersistBlocks = persistBlocks;
 
   /**
    * Adopt a copy-region write into the active document.
@@ -2950,6 +2464,7 @@ export function VisualEditOverlay() {
     inlineSessionRef,
     imageSessionRef,
   });
+  autosaveFailureSetterRef.current = setAutosaveFailure;
 
   const handleTogglePageStatus = useVisualEditPublication({
     contentRow,
@@ -3197,145 +2712,33 @@ export function VisualEditOverlay() {
    * restore the preview only when there is no destination, not when a transient
    * backend failure leaves the new image worth retrying.
    */
-  const persistImageEdit = useCallback(
-    async (
-      session: ImageEditSession,
-      mutateImage: (block: ImageBlock) => Block,
-      messages: {
-        successMessage: string;
-        copyRegionSuccessMessage?: string;
-        errorMessage: string;
-        copyRegionErrorMessage?: string;
-      }
-    ): Promise<ImageWriteOutcome> => {
-      /*
-       * An image write saves the block model. If text is still uncommitted in
-       * the DOM, that model is missing the visible edit; refuse rather than
-       * replace the page around it. The click layer normally closes the inline
-       * session first, so this is the guard for the gap while it saves.
-       */
-      if (inlineSessionRef.current) {
-        toast.info('Save or cancel the inline text edit before changing this image.');
-        return 'failed';
-      }
-      const { element, copyRegionId } = session;
-      const blockIndex = resolveImageBlockIndex(blocksRef.current, session);
-      if (copyRegionId) {
-        const saved = await writeToCopyRegion({
-          copyRegionId,
-          successMessage: messages.copyRegionSuccessMessage ?? messages.successMessage,
-          errorMessage: messages.copyRegionErrorMessage ?? messages.errorMessage,
-        });
-        if (saved) {
-          session.baseSrc = element.src;
-          session.baseAlt = element.alt;
-        }
-        return saved ? 'saved' : 'failed';
-      }
-
-      const target = blockIndex >= 0 ? blocksRef.current[blockIndex] : null;
-      if (blockIndex < 0 || !target) return 'unsupported';
-
-      const beginWrite = (): string => {
-        session.writeCount += 1;
-        return `${session.historyKey}:${session.writeCount}`;
-      };
-
-      const finishWrite = (writeKey: string, saved: boolean): ImageWriteOutcome => {
-        if (!saved) {
-          if (!session.failureKey) session.failureKey = writeKey;
-          const failed = { src: element.src, alt: element.alt };
-          if (
-            !session.failedImages.some(
-              (image) => image.src === failed.src && image.alt === failed.alt
-            )
-          ) {
-            session.failedImages.push(failed);
-          }
-          return 'failed';
-        }
-
-        if (session.failureKey) {
-          const nextHistory = repairImageHistory(
-            historyRef.current,
-            session,
-            {
-              historyKey: session.historyKey,
-              failureKey: session.failureKey,
-              failedImages: session.failedImages,
-            },
-            session.baseSrc,
-            session.baseAlt,
-            { successfulKey: writeKey }
-          );
-          if (nextHistory !== historyRef.current) {
-            historyRef.current = nextHistory;
-            setHistory(nextHistory);
-          }
-        }
-
-        session.baseSrc = element.src;
-        session.baseAlt = element.alt;
-        session.failureKey = null;
-        session.failedImages = [];
-        return 'saved';
-      };
-
-      if (target.type === 'image') {
-        const writeKey = beginWrite();
-        const saved = await writeToBlock({
-          blockIndex,
-          blocks: blocksRef.current,
-          coalesceKey: writeKey,
-          successMessage: messages.successMessage,
-          errorMessage: messages.errorMessage,
-          mutate: (block) => (block.type === 'image' ? mutateImage(block) : undefined),
-        });
-        return finishWrite(writeKey, saved);
-      }
-
-      /**
-       * Images also live inside rich-text blocks. Persisting only the image
-       * block type made those edits a silent no-op: the attribute changed in the
-       * live DOM, the save reported success, and the next load forgot it.
-       * Serialize the block root that actually contains the image.
-       */
-      const blockRoot = locate(blockIndex);
-      const contentRoot = blockRoot ? resolveBlockContentRoot(element, blockRoot) : null;
-      if (
-        contentRoot &&
-        (target.type === 'paragraph' || target.type === 'quote' || target.type === 'callout')
-      ) {
-        const html = contentRoot.innerHTML;
-        const writeKey = beginWrite();
-        const saved = await writeToBlock({
-          blockIndex,
-          blocks: blocksRef.current,
-          coalesceKey: writeKey,
-          successMessage: messages.successMessage,
-          errorMessage: messages.errorMessage,
-          mutate: (block) =>
-            block.type === 'paragraph' || block.type === 'quote' || block.type === 'callout'
-              ? { ...block, html }
-              : undefined,
-        });
-        return finishWrite(writeKey, saved);
-      }
-
-      return 'unsupported';
+  const {
+    persistImageEdit,
+    restoreImageSession,
+    handleSaveImageAlt,
+    saveAltText,
+    cancelAltTextModal,
+    handleDirectImageUpload,
+  } = useVisualEditImageEditing({
+    sessions: {
+      imageSessionRef,
+      setImageSession,
+      setIsUploadingImage,
+      altTextModal,
+      setAltTextModal,
+      isSavingAlt,
+      setIsSavingAlt,
     },
-    [locate, writeToBlock, writeToCopyRegion, setHistory]
-  );
+    model: { blocksRef, historyRef, setHistory, commitBlocks, setBlocks, refreshSections, locate },
+    write: {
+      writeToBlock,
+      writeToCopyRegion,
+      inlineEditOpen: () => inlineSessionRef.current !== null,
+      documentReadRefusal,
+    },
+    focusFallback: focusEditorFallback,
+  });
 
-  /**
-   * Restore an image session's preview and the block model that contains it.
-   *
-   * Image saves are optimistic: `writeToBlock` commits before the backend
-   * responds. When a write fails, or the operator cancels after a failure, the
-   * DOM and the model must be rolled back together. Restoring only the DOM
-   * leaves the next save writing the failed value; restoring the whole block
-   * would discard unrelated edits. Restore the image fields in place.
-   */
   const selectMedia = useVisualEditMediaSelection({
     mediaTarget,
     imageSession,
@@ -3350,182 +2753,6 @@ export function VisualEditOverlay() {
     persistImageEdit,
     setMediaModalOpen,
   });
-
-  const restoreImageSession = useCallback(
-    (
-      session: ImageEditSession,
-      options: { src?: boolean; alt?: boolean; altValue?: string } = {}
-    ) => {
-      const nextSrc = options.src === false ? session.element.src : session.initialSrc;
-      const nextAlt =
-        options.altValue ?? (options.alt === false ? session.element.alt : session.initialAlt);
-      session.element.src = nextSrc;
-      session.element.alt = nextAlt;
-
-      const { copyRegionId } = session;
-      const blockIndex = resolveImageBlockIndex(blocksRef.current, session);
-      if (copyRegionId || blockIndex < 0) return;
-      const target = blocksRef.current[blockIndex];
-      if (!target) return;
-      const blockRoot = locate(blockIndex);
-      if (!blockRoot || !blockRoot.contains(session.element)) return;
-
-      const nextBlocks = [...blocksRef.current];
-
-      /**
-       * Apply the restored block without creating a history step for
-       * provisional work. Cancelling removes the failed run and rewrites later
-       * snapshots; earlier successful image writes stay in history.
-       */
-      const commitRestored = () => {
-        if (session.failureKey) {
-          const nextHistory = repairImageHistory(
-            historyRef.current,
-            session,
-            {
-              historyKey: session.historyKey,
-              failureKey: session.failureKey,
-              failedImages: session.failedImages,
-            },
-            nextSrc,
-            nextAlt
-          );
-          if (nextHistory !== historyRef.current) {
-            historyRef.current = nextHistory;
-            setHistory(nextHistory);
-          }
-          blocksRef.current = nextBlocks;
-          setBlocks(nextBlocks);
-          refreshSections(nextBlocks);
-          return;
-        }
-        commitBlocks(nextBlocks, null);
-      };
-
-      if (target.type === 'image') {
-        nextBlocks[blockIndex] = { ...target, src: nextSrc, alt: nextAlt };
-        commitRestored();
-        return;
-      }
-
-      const contentRoot = resolveBlockContentRoot(session.element, blockRoot);
-      if (
-        contentRoot &&
-        (target.type === 'paragraph' || target.type === 'quote' || target.type === 'callout')
-      ) {
-        nextBlocks[blockIndex] = { ...target, html: contentRoot.innerHTML };
-        commitRestored();
-      }
-    },
-    [commitBlocks, locate, refreshSections]
-  );
-
-  const handleSaveImageAlt = useCallback(
-    async (session: ImageEditSession, newAlt: string): Promise<boolean> => {
-      const refusal = documentReadRefusal();
-      if (refusal) {
-        toast.error(refusal);
-        return false;
-      }
-      const previousAlt = session.element.alt;
-      session.element.alt = newAlt;
-      const outcome = await persistImageEdit(session, (block) => ({ ...block, alt: newAlt }), {
-        successMessage: 'Image alt text updated',
-        copyRegionSuccessMessage: 'Alt text saved to copy region',
-        errorMessage: 'Failed to save alt text',
-      });
-      if (outcome === 'unsupported') {
-        session.element.alt = previousAlt;
-        toast.error('Alt text cannot be saved for this block type');
-        return false;
-      }
-      if (outcome === 'saved') {
-        session.initialAlt = newAlt;
-        session.initialSrc = session.element.src;
-        return true;
-      }
-      return false;
-    },
-    [persistImageEdit, documentReadRefusal]
-  );
-
-  const saveAltText = useCallback(async () => {
-    const modal = altTextModal;
-    if (!modal || isSavingAlt) return;
-    setIsSavingAlt(true);
-    try {
-      const saved = await handleSaveImageAlt(modal.session, modal.value);
-      if (saved) setAltTextModal(null);
-    } catch {
-      toast.error('Failed to save alt text');
-    } finally {
-      setIsSavingAlt(false);
-    }
-  }, [altTextModal, handleSaveImageAlt, isSavingAlt]);
-
-  const cancelAltTextModal = useCallback(() => {
-    const modal = altTextModal;
-    if (!modal || isSavingAlt) return;
-    const imageDetached = !modal.session.element.isConnected;
-    restoreImageSession(modal.session, { src: false, altValue: modal.previousAlt });
-    if (imageDetached) focusEditorFallback();
-    setAltTextModal(null);
-  }, [altTextModal, isSavingAlt, restoreImageSession]);
-
-  const handleDirectImageUpload = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file || !imageSessionRef.current) return;
-      const refusal = documentReadRefusal();
-      if (refusal) {
-        toast.error(refusal);
-        if (e.target) e.target.value = '';
-        return;
-      }
-      setIsUploadingImage(true);
-      try {
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('folder', 'content');
-        const res = await uploadCRMMedia(formData);
-        if (res.success && res.data?.url) {
-          if (res.warning) toast.warning(res.warning);
-          const newUrl = res.data.url;
-          const session = imageSessionRef.current;
-          const previousSrc = session.element.src;
-          session.element.src = newUrl;
-          const outcome = await persistImageEdit(session, (block) => ({ ...block, src: newUrl }), {
-            successMessage: 'Image replaced and saved',
-            copyRegionSuccessMessage: 'Image uploaded and saved to region!',
-            copyRegionErrorMessage: 'Image uploaded but region save failed',
-            errorMessage: 'Image uploaded but page save failed',
-          });
-          /*
-           * The upload succeeded, but the image has nowhere to be written or
-           * the write failed. Restore the old preview only when the target is
-           * unsupported; a transient backend failure keeps the new preview so
-           * Save can retry the same image. Either way the panel stays open.
-           */
-          if (outcome === 'unsupported') {
-            session.element.src = previousSrc;
-            toast.error('This image is not inside a savable block.');
-            return;
-          }
-          if (outcome === 'failed') return;
-          setImageSession(null);
-          imageSessionRef.current = null;
-        } else {
-          toast.error(res.error || 'Failed to upload image file');
-        }
-      } catch {
-        toast.error('Image upload failed');
-      } finally {
-        setIsUploadingImage(false);
-        if (e.target) e.target.value = '';
-      }
-    },
-    [persistImageEdit, documentReadRefusal]
-  );
 
   // In-place direct click-to-edit listener for sections, copy regions, and images
   useEffect(() => {
@@ -4774,36 +4001,38 @@ export function VisualEditOverlay() {
     }
   };
 
-  const composerProps: VisualComposerInspectorProps = {
-    open: isVisualComposerOpen,
-    onClose: closeVisualComposer,
-    block: vcBlockIndex !== null ? (blocks[vcBlockIndex] ?? null) : null,
-    blockIndex: vcBlockIndex,
-    onSaveBlock: handleSaveVcBlock,
-    onSaveBlocks: handleSaveVcBlocks,
-    selectedBlockIndexes: vcSelectedBlockIndexes,
-    selectedBlockTargets: vcSelectedTargets,
-    expectedSelectedCount: vcSelectedBlockIds.length,
-    takenAnchorIds: vcTakenAnchorIds,
-    onLocateBlock: revealBlock,
-    onNavigateBlock: navigateComposerBlock,
-    onMoveBlock: (dir) => {
-      if (vcBlockIndex !== null) {
-        handleMoveSection(vcBlockIndex, dir);
-      }
+  const composerProps = buildVisualComposerProps({
+    state: {
+      open: isVisualComposerOpen,
+      block: vcBlockIndex !== null ? (blocks[vcBlockIndex] ?? null) : null,
+      blockIndex: vcBlockIndex,
+      selectedBlockIndexes: vcSelectedBlockIndexes,
+      selectedBlockTargets: vcSelectedTargets,
+      expectedSelectedCount: vcSelectedBlockIds.length,
+      takenAnchorIds: vcTakenAnchorIds,
+      initialMode: vcMode,
+      closeRequest: composerCloseRequest,
+      applyBlockedReason: describeUnsaveableDocument() ?? undefined,
+      canNavigatePrevious: vcBlockIndex !== null && vcBlockIndex > 0,
+      canNavigateNext: vcBlockIndex !== null && vcBlockIndex < blocks.length - 1,
     },
-    canNavigatePrevious: vcBlockIndex !== null && vcBlockIndex > 0,
-    canNavigateNext: vcBlockIndex !== null && vcBlockIndex < blocks.length - 1,
-    initialMode: vcMode,
-    onPreviewChange: applyComposerDraft,
-    closeRequest: composerCloseRequest,
-    onCloseRequestCanceled: cancelDeferredDocumentChange,
-    onDeleteBlock: handleDeleteSection,
-    onDeleteBlocks: handleDeleteSections,
-    onCopyBlockJson: handleCopyBlockJson,
-    onPasteBlockJson: handlePasteBlockJson,
-    applyBlockedReason: describeUnsaveableDocument() ?? undefined,
-  };
+    actions: {
+      onClose: closeVisualComposer,
+      onSaveBlock: handleSaveVcBlock,
+      onSaveBlocks: handleSaveVcBlocks,
+      onLocateBlock: revealBlock,
+      onNavigateBlock: navigateComposerBlock,
+      onMoveBlock: (dir) => {
+        if (vcBlockIndex !== null) handleMoveSection(vcBlockIndex, dir);
+      },
+      onPreviewChange: applyComposerDraft,
+      onCloseRequestCanceled: cancelDeferredDocumentChange,
+      onDeleteBlock: handleDeleteSection,
+      onDeleteBlocks: handleDeleteSections,
+      onCopyBlockJson: handleCopyBlockJson,
+      onPasteBlockJson: handlePasteBlockJson,
+    },
+  });
 
   const pendingRegionLabel =
     pendingRegionSwitch?.stage !== 'page-confirm'

@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   useVisualEditAutosave,
   VISUAL_EDIT_AUTOSAVE_DELAY_MS,
-  type VisualEditAutosaveApi,
   type VisualEditAutosaveOptions,
 } from '@/components/visual-edit/useVisualEditAutosave';
 import type { Block } from '@/lib/blocks';
@@ -21,7 +20,6 @@ const block: Block = { id: 'block-1', type: 'paragraph', html: 'Text' };
 describe('useVisualEditAutosave', () => {
   let container: HTMLDivElement;
   let root: Root;
-  let api: VisualEditAutosaveApi;
   let options: VisualEditAutosaveOptions;
   let handlePersistBlocks: ReturnType<
     typeof vi.fn<(blocks: Block[], successMessage?: string) => Promise<{ success: boolean }>>
@@ -61,7 +59,7 @@ describe('useVisualEditAutosave', () => {
   });
 
   function Probe({ value }: { value: VisualEditAutosaveOptions }) {
-    api = useVisualEditAutosave(value);
+    useVisualEditAutosave(value);
     return null;
   }
 
@@ -97,9 +95,6 @@ describe('useVisualEditAutosave', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(VISUAL_EDIT_AUTOSAVE_DELAY_MS);
     });
-
-    expect(api.autosaveFailure).toEqual({ scope: '/about', snapshot: '<p>Text</p>' });
-    expect(api.autosavePaused).toBe(true);
 
     rerender();
     await act(async () => {
