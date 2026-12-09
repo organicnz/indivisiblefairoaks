@@ -85,6 +85,7 @@ describe('The editor cannot silently lose, unpublish, or misreport a page', () =
 
   beforeEach(() => {
     vi.useFakeTimers();
+    window.localStorage.clear();
     for (const m of [
       saveContent,
       setContentStatus,
@@ -471,8 +472,12 @@ describe('The editor cannot silently lose, unpublish, or misreport a page', () =
     expect(saveContent).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalledWith('Published');
     // The contradiction: the toast said "Published" and the indicator then said
-    // the work was still unsaved.
-    expect(bodyText()).not.toMatch(/unsaved changes/i);
+    // the work was still unsaved. The header indicator is the claim under test;
+    // the draft-recovery banner also says "unsaved changes" and is a different,
+    // accurate message about a local copy.
+    expect(container.querySelector('span[role="status"]')?.textContent).not.toMatch(
+      /unsaved changes/i
+    );
   });
 
   it('writes the document once when a publish stores it, not twice', async () => {

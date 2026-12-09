@@ -35,6 +35,7 @@ describe('ContentEditor autosave', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    window.localStorage.clear();
     resetBlockIds();
     saveContent.mockReset();
     saveContent.mockResolvedValue({ success: true, data: { id: 7 } });

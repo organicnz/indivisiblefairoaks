@@ -68,6 +68,7 @@ describe('ContentEditor undo/redo', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    window.localStorage.clear();
     saveContent.mockReset();
     saveContent.mockResolvedValue({ success: true, data: { id: 7 } });
     container = document.createElement('div');

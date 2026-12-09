@@ -314,6 +314,30 @@ describe('CivicNewsletterEditorModal', () => {
     expect(document.body.textContent).toContain('1 long sentence');
   });
 
+  it('refuses an issue longer than the limit even through keyboard submit', async () => {
+    const tooLong = { ...newsletter, body: 'x'.repeat(NEWSLETTER_LIMITS.body + 1) };
+    await act(async () => {
+      root.render(
+        <CivicNewsletterEditorModal
+          isOpen={true}
+          onClose={vi.fn()}
+          newsletter={tooLong}
+          onSaved={vi.fn()}
+        />
+      );
+    });
+
+    // The Save button is disabled by `canSave`, but Cmd+Enter calls
+    // requestSubmit directly, so the handler must enforce the same rule.
+    await act(async () => {
+      document.querySelector('form')?.requestSubmit();
+      await Promise.resolve();
+    });
+
+    expect(saveNewsletter).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('100,000 characters or fewer');
+  });
+
   it('sends the current draft to the admin test path without saving it', async () => {
     await act(async () => {
       root.render(

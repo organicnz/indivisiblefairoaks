@@ -49,6 +49,7 @@ describe('ContentEditor keeps a row intact through a save', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    window.localStorage.clear();
     saveContent.mockReset();
     saveContent.mockResolvedValue({ success: true, data: { id: 7 } });
     toast.error.mockReset();

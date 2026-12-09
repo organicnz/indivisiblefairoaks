@@ -7,6 +7,17 @@ import { toast } from 'sonner';
 import { BlockDocumentEditor } from '@/components/admin/editorial/BlockDocumentEditor';
 import { EditorialPanel, EditorialPanelHeading } from '@/components/admin/editorial/EditorialPanel';
 import {
+  type DocumentSaveOutcome,
+  EDITOR_AUTOSAVE_DELAY_MS,
+  useAutosave,
+  useDocumentSession,
+} from '@/components/admin/editorial/useDocumentSession';
+import {
+  EDITOR_DRAFT_WRITE_DELAY_MS,
+  useDraftRecovery,
+} from '@/components/admin/editorial/useDraftRecovery';
+import { useEditorHistory } from '@/components/admin/editorial/useEditorHistory';
+import {
   canonicalDocumentHtml,
   type EditorDocumentChange,
   type EditorDocumentHandle,
@@ -22,16 +33,6 @@ import {
   setContentStatus,
 } from '@/lib/actions/content';
 import { type ContentType, contentComposeHref, readingStats, slugifyTitle } from '@/lib/content';
-import { clearDraft, isWorthRecovering, readDraft, writeDraft } from '@/lib/draft-recovery';
-import {
-  canRedo,
-  canUndo,
-  type History as EditorHistory,
-  EMPTY_HISTORY,
-  record as recordHistory,
-  redo as redoHistory,
-  undo as undoHistory,
-} from '@/lib/editor-history';
 import { htmlToExcerpt } from '@/lib/sanitize';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
 import { ContentEditorHeader } from './ContentEditorHeader';
@@ -72,11 +73,6 @@ interface Props {
   /** Rendered on the server so the search preview has no hydration mismatch. */
   siteHost: string;
 }
-
-/** The shape compared to detect unsaved edits. Defined once so save, publish,
- *  restore and the indicator can never disagree about what "saved" means. */
-/** The failure branch of a save, so `persist` keeps a narrow union return type. */
-type SaveFailure = { success: false; error: string };
 
 /**
  * A save whose promise *rejected*, which is a different animal from a save that
@@ -167,31 +163,9 @@ export function ContentEditor({ initial, siteHost }: Props) {
    */
   const composeHref = initial.id ? contentComposeHref({ id: initial.id, slug }) : null;
 
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [revisions, setRevisions] = useState<ContentRevision[]>([]);
   const [showRevisions, setShowRevisions] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-
-  /**
-   * Autosave.
-   *
-   * The unsaved-changes warning is necessary but not sufficient: it protects a
-   * deliberate navigation and nothing else. A browser crash, a closed laptop, a
-   * dropped connection or a mis-click in another tab loses everything, and on a
-   * long page that is a real afternoon of someone's work.
-   *
-   * Three rules, each of which exists to prevent autosave making things worse:
-   *
-   *   1. It never changes a page's publish state. It re-persists the document
-   *      with the status it already has, so it cannot take a live page down and
-   *      cannot put a draft up. Publishing stays a deliberate act.
-   *   2. It never creates a page from nothing. A title with no body is not a
-   *      page, and a directory full of empty rows is worse than no autosave.
-   *   3. It backs off, and stops entirely on a failure, so a server error does
-   *      not become a retry loop hammering the database every few seconds.
-   */
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
 
   // `body` is the persisted document, not a second copy of the block model.
   // Editor.Document owns the blocks and is the only writer of this string, so
@@ -209,59 +183,9 @@ export function ContentEditor({ initial, siteHost }: Props) {
     [body, excerpt, featuredImage, metaDescription, metaTitle, slug, status, title, type]
   );
   const snapshot = useMemo(() => snapshotOf(fields), [fields]);
-  const [savedSnapshot, setSavedSnapshot] = useState(snapshot);
-  const dirty = snapshot !== savedSnapshot;
-
-  /**
-   * Undo/redo.
-   *
-   * Snapshot-based, and only the two directions are held — the live fields stay
-   * the present, so there is no second copy of the document to drift out of sync
-   * with what the author sees. The snapshot string is the same one that decides
-   * whether the page is dirty, so "undo restored a document" and "the page is
-   * clean" can never mean different things.
-   *
-   * History is recorded by diffing the snapshot, because by the time any effect
-   * can observe a change the model has already been replaced: the handler that
-   * caused it holds the *next* value, not the one being replaced. Reading the
-   * previous value from a ref is what makes undo return here rather than to
-   * wherever this hook happened to mount.
-   *
-   * `coalesceKey` is set by the handler that caused the change, because only it
-   * knows the intent. Typing in a block and deleting a block are both "the model
-   * changed", but one is a keystroke and the other is a decision, and undo has to
-   * tell them apart.
-   */
-  const [undoStack, setUndoStack] = useState<EditorHistory>(EMPTY_HISTORY);
-  const previousSnapshot = useRef(snapshot);
-  const coalesceKey = useRef<string | null>(null);
-  /**
-   * Set when a change is one we made ourselves — an undo, a redo, a restored
-   * draft. Without it, any snapshot that does not round-trip to the identical
-   * string (a draft written by an older version, say) is recorded as a fresh
-   * edit, and the author gets two steps to undo where they expect one.
-   */
-  const appliedByUs = useRef(false);
-
-  useEffect(() => {
-    // Both refs are read into locals first, and the ref is advanced before the
-    // state is set. A functional updater runs later, during the re-render, by
-    // which time this effect has already overwritten the refs — so reading them
-    // from inside the updater compares the new snapshot with itself, finds no
-    // change, and records nothing. Undo then has an empty stack and silently
-    // does nothing, which is the worst shape a broken feature can take.
-    const previous = previousSnapshot.current;
-    if (appliedByUs.current) {
-      appliedByUs.current = false;
-      previousSnapshot.current = snapshot;
-      return;
-    }
-    if (previous === snapshot) return;
-    const key = coalesceKey.current;
-    previousSnapshot.current = snapshot;
-    coalesceKey.current = null;
-    setUndoStack((h) => recordHistory(h, previous, snapshot, key));
-  }, [snapshot]);
+  const session = useDocumentSession({ snapshot });
+  const { dirty, saving, error, setError, saveState, activeSaveFailure, markSaved, runSave } =
+    session;
 
   /**
    * External replacement of the whole document: undo, redo, draft recovery or a
@@ -289,110 +213,22 @@ export function ContentEditor({ initial, siteHost }: Props) {
     [replaceDocument]
   );
 
-  /**
-   * Both directions read the stack directly rather than through a functional
-   * update, because restoring the document is a setState of its own and a
-   * functional updater is not a place to put one — React may run it twice, and
-   * the second run would apply the snapshot to a document already restored.
-   */
-  const handleUndo = useCallback(() => {
-    const result = undoHistory(undoStack, snapshot);
-    if (!result) return;
-    // Flag the ref before the state lands, so the recording effect knows this
-    // change was ours and does not push an entry for the undo itself.
-    appliedByUs.current = true;
-    previousSnapshot.current = result.restore;
-    applySnapshot(result.restore);
-    setUndoStack(result.history);
-  }, [applySnapshot, snapshot, undoStack]);
+  const editorHistory = useEditorHistory({ snapshot, restoreSnapshot: applySnapshot });
+  const { noteEdit, undo: handleUndo, redo: handleRedo, applyWithHistory } = editorHistory;
 
-  const handleRedo = useCallback(() => {
-    const result = redoHistory(undoStack, snapshot);
-    if (!result) return;
-    appliedByUs.current = true;
-    previousSnapshot.current = result.restore;
-    applySnapshot(result.restore);
-    setUndoStack(result.history);
-  }, [applySnapshot, snapshot, undoStack]);
+  const {
+    recovered,
+    accept: acceptRecovery,
+    discard: discardRecovery,
+  } = useDraftRecovery({
+    contentId: initial.id,
+    serverSnapshot: snapshot,
+    snapshot,
+    dirty,
+    applySnapshot: applyWithHistory,
+    writeDelayMs: EDITOR_DRAFT_WRITE_DELAY_MS,
+  });
 
-  /** Note the intent of an edit before it is committed. */
-  const noteEdit = useCallback((key: string | null) => {
-    coalesceKey.current = key;
-  }, []);
-
-  /**
-   * Local draft recovery.
-   *
-   * Autosave leaves a 2.5s window where the document exists only in this tab.
-   * A crash inside that window loses it, and `content_revisions` cannot help
-   * because it records persisted states. So a copy is kept in localStorage as the
-   * author types and offered back when they return.
-   *
-   * It is never applied automatically. A recovered draft is a claim — the author
-   * decides, and the alternative is a local copy silently reverting a colleague's
-   * newer edit.
-   */
-  const [recovered, setRecovered] = useState<{ snapshot: string; savedAt: number } | null>(null);
-
-  /**
-   * What the server sent at mount. Held in a ref so the one-time recovery check
-   * compares against it without depending on a value that changes on every
-   * keystroke — which is both the honest dependency and the correct semantics:
-   * the question is "does this draft differ from the page I was given", not
-   * "does it differ from what I have typed since".
-   */
-  const serverSnapshot = useRef(snapshot);
-
-  useEffect(() => {
-    if (!initial.id) return;
-    // Offered on arrival only. Re-checking on every render would re-prompt for a
-    // draft the author is already looking at.
-    const draft = readDraft(initial.id);
-    if (isWorthRecovering(draft, serverSnapshot.current)) setRecovered(draft);
-  }, [initial.id]);
-
-  useEffect(() => {
-    if (!initial.id || recovered) return;
-    if (!dirty) {
-      clearDraft(initial.id);
-      return;
-    }
-    const timer = setTimeout(() => writeDraft(initial.id as number, snapshot), 400);
-    return () => clearTimeout(timer);
-  }, [dirty, initial.id, recovered, snapshot]);
-
-  const acceptRecovery = useCallback(() => {
-    if (!recovered) return;
-    // Pushed as one undoable step, so accepting by mistake is recoverable rather
-    // than merely regrettable.
-    const restored = recovered.snapshot;
-    appliedByUs.current = true;
-    previousSnapshot.current = restored;
-    setUndoStack((h) => recordHistory(h, snapshot, restored, null));
-    applySnapshot(restored);
-    setRecovered(null);
-  }, [applySnapshot, recovered, snapshot]);
-
-  const discardRecovery = useCallback(() => {
-    setRecovered(null);
-    if (initial.id) clearDraft(initial.id);
-  }, [initial.id]);
-
-  /**
-   * A failed save belongs to the document that produced it, so it records the
-   * snapshot it was written against. The next edit produces a different snapshot
-   * and the failure stops applying — no clearing effect, and no way for a stale
-   * error to be showing against content that has since changed.
-   */
-  const [saveFailure, setSaveFailure] = useState<{
-    snapshot: string;
-    message: string;
-    /** Which path hit it. The banner is shared, but a Cmd+S failure is not
-     *  the same experience as an autosave failure, and named only the latter it
-     *  mislabelled the former. */
-    via: 'manual' | 'autosave';
-  } | null>(null);
-  const activeSaveFailure = saveFailure?.snapshot === snapshot ? saveFailure : null;
   const staleSaveConflict = isStaleConflict(activeSaveFailure?.message);
   const saveFailureLabel = activeSaveFailure?.via === 'manual' ? 'Save failed' : 'Autosave failed';
 
@@ -432,16 +268,6 @@ export function ContentEditor({ initial, siteHost }: Props) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
-
-  useEffect(() => {
-    const handler = (event: BeforeUnloadEvent) => {
-      if (!dirty) return;
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [dirty]);
 
   /**
    * The one path a block edit takes into the document, so the intent for undo
@@ -508,12 +334,10 @@ export function ContentEditor({ initial, siteHost }: Props) {
     async (
       nextStatus: 'publish' | 'draft'
     ): Promise<
-      | {
-          success: true;
-          data: { id: number; updatedAt: string | null; publishedAt: string | null };
-          status: 'publish' | 'draft';
-        }
-      | SaveFailure
+      DocumentSaveOutcome<{
+        data: { id: number; updatedAt: string | null; publishedAt: string | null };
+        status: 'publish' | 'draft';
+      }>
     > => {
       const result = await saveContent({
         id: initial.id,
@@ -539,25 +363,21 @@ export function ContentEditor({ initial, siteHost }: Props) {
         },
       });
       if (result.success) {
-        // Snapshot the document *as it was written*, which includes the status
-        // this save just set. `fields` is the render-time value, so its `status`
-        // is the one from before the write — snapshotting it left `dirty` true
-        // after a successful publish. The visible consequences, in order: the
-        // toast said "Published", the indicator immediately contradicted it with
-        // "Unsaved changes" in red, `beforeunload` started warning about work
-        // that was already stored, and 2.5s later the autosave effect wrote the
-        // identical document again — minting a second `content_revisions` row for
-        // a revision that changed nothing. `handleSetStatus` gets this right at
-        // its own `setSavedSnapshot`; this was the copy that did not.
-        setSavedSnapshot(snapshotOf({ ...fields, status: nextStatus }));
-        setStatus(nextStatus);
         // Adopt the version the trigger just wrote, so the next autosave
         // compares against this save rather than against the one before it.
         if (initial.id) expectedUpdatedAt.current = result.data.updatedAt;
         publishedAtRef.current = result.data.publishedAt ?? publishedAtRef.current;
-        return { success: true, data: result.data, status: nextStatus };
+        // Snapshot the document *as it was written*, which includes the status
+        // this save just set. `fields` is the render-time value, so its `status`
+        // is the one from before the write — snapshotting it left `dirty` true
+        // after a successful publish.
+        return {
+          ok: true,
+          value: { data: result.data, status: nextStatus },
+          savedSnapshot: snapshotOf({ ...fields, status: nextStatus }),
+        };
       }
-      return { success: false, error: result.error };
+      return { ok: false, error: result.error };
     },
     [
       body,
@@ -586,42 +406,29 @@ export function ContentEditor({ initial, siteHost }: Props) {
         setError('Add some content before saving.');
         return;
       }
-      setSaving(true);
-      setError(null);
-      // The `catch` is load-bearing. `setSaving(false)` on the line after the
-      // await is not a guaranteed statement — a rejected promise skips it — and
-      // `saving` is what disables the Save button. One unreachable save used to
-      // leave the editor permanently unable to save itself, recoverable only by
-      // reloading and losing the document.
-      let result: Awaited<ReturnType<typeof persist>>;
-      try {
-        result = await persist(nextStatus ?? status);
-      } catch (err) {
-        const message = describeUnreachableSave(err);
-        setSaving(false);
-        setError(message);
-        // Keyed by snapshot, so the author keeps their hands on the text and the
-        // next real change retries the write.
-        setSaveFailure({ snapshot, message, via: 'manual' });
-        toast.error(message);
-        return;
-      }
-      setSaving(false);
 
-      if (!result.success) {
-        setError(result.error);
-        setSaveFailure({ snapshot, message: result.error, via: 'manual' });
+      // The shared session owns the spinner, the error banner and the promise
+      // rejection. It marks the snapshot only after the server confirms the
+      // write, so a failed save keeps the document dirty.
+      const result = await runSave({
+        via: 'manual',
+        snapshot,
+        save: () => persist(nextStatus ?? status),
+        describeError: describeUnreachableSave,
+      });
+      if (!result.ok) {
         toast.error(result.error);
         return;
       }
-      setSaveFailure(null);
-      toast.success(result.status === 'publish' ? 'Published' : 'Draft saved');
+
+      setStatus(result.value.status);
+      toast.success(result.value.status === 'publish' ? 'Published' : 'Draft saved');
       if (!initial.id) {
-        router.replace(`/admin/content/${result.data.id}`);
+        router.replace(`/admin/content/${result.value.data.id}`);
       }
       router.refresh();
     },
-    [body, initial.id, persist, router, saving, snapshot, status, title]
+    [body, initial.id, persist, router, runSave, saving, setError, snapshot, status, title]
   );
 
   // Cmd+S reaches the same guarded path as the button.
@@ -652,55 +459,27 @@ export function ContentEditor({ initial, siteHost }: Props) {
    * `handleSetStatus` — the Publish button or the Status select, which is why
    * that function takes the target state instead of toggling it.
    */
-  useEffect(() => {
-    // Nothing worth saving yet. A title with no body is not a page.
-    if (!title.trim() || (documentRef.current?.isTransient() ?? body === '<p></p>')) return;
-    // Only an existing page is autosaved. Creating a row from a half-typed title
-    // and then navigating away would leave an empty page behind.
-    if (!initial.id) return;
-    if (!dirty) return;
-    // A failed write keeps failing until the author changes something, so stop
-    // hammering the database and surface the reason instead.
-    if (activeSaveFailure) return;
+  const autosave = useCallback(() => {
+    void runSave({
+      via: 'autosave',
+      snapshot,
+      save: () => persist(status),
+      describeError: describeUnreachableSave,
+    });
+  }, [persist, runSave, snapshot, status]);
 
-    // The revision is this effect's trigger, not a value it computes with: a
-    // structural change can serialize to byte-identical HTML, which `body`
-    // cannot distinguish. Reading it here keeps that dependency intentional.
-    void documentRevision;
-    const timer = setTimeout(() => {
-      setSaveState('saving');
-      void persist(status)
-        .then((result) => {
-          setSaveState(result.success ? 'saved' : 'idle');
-          setSaveFailure(
-            result.success ? null : { snapshot, message: result.error, via: 'autosave' }
-          );
-        })
-        // A rejection is the autosave equivalent of the caught branch in
-        // `handleSave`. Without it the indicator sat on "Saving…" for the rest of
-        // the session — the author was told their work was being stored while
-        // none of it was — and `activeSaveFailure` was never set, so the banner
-        // explaining why stayed hidden too. Same state, same wording: the write
-        // did not happen, and the fix is to change something and let it retry.
-        .catch((err: unknown) => {
-          const message = describeUnreachableSave(err);
-          setSaveState('idle');
-          setSaveFailure({ snapshot, message, via: 'autosave' });
-        });
-    }, 2500);
-
-    return () => clearTimeout(timer);
-  }, [
-    activeSaveFailure,
-    body,
-    dirty,
-    documentRevision,
-    initial.id,
-    persist,
+  useAutosave({
+    enabled:
+      Boolean(initial.id) &&
+      Boolean(title.trim()) &&
+      !(documentRef.current?.isTransient() ?? body === '<p></p>') &&
+      dirty &&
+      !activeSaveFailure,
+    delayMs: EDITOR_AUTOSAVE_DELAY_MS,
     snapshot,
-    status,
-    title,
-  ]);
+    revision: documentRevision,
+    onSave: autosave,
+  });
 
   const handleDelete = useCallback(async () => {
     if (!initial.id) return;
@@ -793,11 +572,11 @@ export function ContentEditor({ initial, siteHost }: Props) {
       // Matches the snapshot `persist` takes, deliberately. Two snapshots of the
       // same document that disagree on `status` is precisely what made a publish
       // report success and then claim it was unsaved.
-      setSavedSnapshot(snapshotOf({ ...fields, status: next }));
+      markSaved(snapshotOf({ ...fields, status: next }));
       toast.success(next === 'publish' ? 'Published' : 'Moved to drafts');
       router.refresh();
     },
-    [dirty, fields, handleSave, initial.id, router]
+    [dirty, fields, handleSave, initial.id, markSaved, router]
   );
 
   const loadRevisions = useCallback(async () => {
@@ -849,12 +628,12 @@ export function ContentEditor({ initial, siteHost }: Props) {
           ...reloaded,
           metadata: reloaded.metadata as Record<string, string> | null,
         };
-        setSavedSnapshot(snapshotOf(fieldsFromRow(row)));
+        markSaved(snapshotOf(fieldsFromRow(row)));
       }
       toast.success('Version restored');
       router.refresh();
     },
-    [initial.id, replaceDocument, router]
+    [initial.id, markSaved, replaceDocument, router]
   );
 
   return (
@@ -867,8 +646,8 @@ export function ContentEditor({ initial, siteHost }: Props) {
         saveState={saveState}
         dirty={dirty}
         saveFailureLabel={activeSaveFailure ? saveFailureLabel : null}
-        canUndo={canUndo(undoStack)}
-        canRedo={canRedo(undoStack)}
+        canUndo={editorHistory.canUndo}
+        canRedo={editorHistory.canRedo}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onSetStatus={(next) => void handleSetStatus(next)}

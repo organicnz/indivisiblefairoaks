@@ -35,18 +35,11 @@
  * Exit 0 = clean or UNKNOWN, 1 = a finding.
  */
 import path from 'node:path';
+import { knownAuthHosts } from './auth-redirect-hosts.mjs';
 import { PROJECT_REF } from './hooks/_project-ref.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const LIVE = process.argv.includes('--live');
-
-/** Hosts an auth redirect may legitimately name. Anything else is drift. */
-const KNOWN_HOSTS = new Set([
-  'indivisiblefairoaks.org',
-  'www.indivisiblefairoaks.org',
-  'test.indivisiblefairoaks.org',
-  'localhost',
-]);
 
 /**
  * The origin this deployment serves, and therefore the only host the hosted
@@ -206,6 +199,10 @@ async function checkLive() {
   }
 
   const entries = parseAllowList(config.uri_allow_list);
+  // Derived from the configured origin, never a second literal list. Extras
+  // come from `AUTH_REDIRECT_ALLOWED_HOSTS`, so a rollback host is a variable
+  // change rather than a code change.
+  const knownHosts = knownAuthHosts(origin);
 
   if (!entries.includes(expectedCallback)) {
     findings.push({
@@ -232,7 +229,7 @@ async function checkLive() {
   for (const entry of entries) {
     let host;
     try {
-      host = new URL(entry).host;
+      host = new URL(entry).hostname;
     } catch {
       findings.push({
         label: 'allow-list entry is not a URL',
@@ -241,7 +238,7 @@ async function checkLive() {
       });
       continue;
     }
-    if (!KNOWN_HOSTS.has(host)) {
+    if (!knownHosts.has(host.toLowerCase())) {
       findings.push({
         label: 'allow-list names an unrelated host',
         detail: `${host} (from ${entry})`,

@@ -3,6 +3,7 @@
 import { AlertCircle, CalendarClock, Check, Loader2, Send } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { useDocumentSession } from '@/components/admin/editorial/useDocumentSession';
 import { NewsletterBasicsFields } from '@/components/admin/news/NewsletterBasicsFields';
 import { NewsletterPreviewCard } from '@/components/admin/news/NewsletterPreviewCard';
 import { NewsletterPublicationField } from '@/components/admin/news/NewsletterPublicationField';
@@ -101,14 +102,18 @@ export function CivicNewsletterEditorModal({
   const [draft, setDraft] = useState<NewsletterDraft>(() =>
     newsletter ? draftFrom(newsletter) : emptyDraft()
   );
-  const [baseline, setBaseline] = useState<NewsletterDraft>(() =>
-    newsletter ? draftFrom(newsletter) : emptyDraft()
-  );
+  // The first baseline is the draft the dialog mounted with. Re-opening with a
+  // different bulletin moves it through `resetBaseline` below.
+  const [initialSnapshot] = useState(() => draftSnapshot(draft));
+  const session = useDocumentSession({
+    snapshot: draftSnapshot(draft),
+    initialSnapshot,
+    warnBeforeUnload: isOpen,
+  });
+  const { dirty, saving, error, setError, resetBaseline, runSave } = session;
   const [topicInput, setTopicInput] = useState('');
   const [slugTouched, setSlugTouched] = useState(Boolean(newsletter));
-  const [saving, setSaving] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [confirmingClose, setConfirmingClose] = useState(false);
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -126,31 +131,17 @@ export function CivicNewsletterEditorModal({
       next.publishedAt = instantToPacificInput(new Date().toISOString());
     }
     setDraft(next);
-    setBaseline(next);
+    resetBaseline(draftSnapshot(next));
     setTopicInput('');
     setSlugTouched(Boolean(newsletter));
-    setSaving(false);
     setSendingTest(false);
-    setError(null);
     setConfirmingClose(false);
     justSavedRef.current = false;
-  }, [isOpen, newsletter]);
+  }, [isOpen, newsletter, resetBaseline]);
 
   useEffect(() => {
     if (confirmingClose) keepEditingRef.current?.focus();
   }, [confirmingClose]);
-
-  const dirty = useMemo(() => draftSnapshot(draft) !== draftSnapshot(baseline), [draft, baseline]);
-
-  useEffect(() => {
-    if (!isOpen || !dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty, isOpen]);
 
   const previewTopics = useMemo(
     () => normalizeNewsletterTopics([...draft.topics, ...parseNewsletterTopicInput(topicInput)]),
@@ -251,6 +242,12 @@ export function CivicNewsletterEditorModal({
       setError(`Use ${NEWSLETTER_LIMITS.topics} topics or fewer.`);
       return;
     }
+    if (countPersistedGraphemes(draft.body) > NEWSLETTER_LIMITS.body) {
+      setError(
+        `Issue text must be ${NEWSLETTER_LIMITS.body.toLocaleString('en-US')} characters or fewer.`
+      );
+      return;
+    }
 
     const publishedAt = draft.publishedAt
       ? pacificWallToInstant(draft.publishedAt)
@@ -260,55 +257,69 @@ export function CivicNewsletterEditorModal({
       return;
     }
 
-    setSaving(true);
-    setError(null);
-    try {
-      const result = await saveCivicNewsletter({
-        slug: draft.slug.trim() || undefined,
-        original_slug: newsletter?.slug,
-        title,
-        date_label: dateLabel,
-        description,
-        body: draft.body.trim(),
-        pdf_url: draft.pdfUrl.trim() || null,
-        archive_url: draft.archiveUrl.trim() || null,
-        topics,
-        sort_order: draft.sortOrder,
-        published_at: publishedAt,
-      });
+    const savedDraft: NewsletterDraft = {
+      ...draft,
+      title,
+      dateLabel,
+      description,
+      body: draft.body.trim(),
+      pdfUrl: draft.pdfUrl.trim(),
+      archiveUrl: draft.archiveUrl.trim(),
+      topics,
+    };
+    const result = await runSave({
+      via: 'manual',
+      snapshot: draftSnapshot(draft),
+      describeError: () =>
+        'The bulletin was not saved. Your text is still on screen; copy it before reloading.',
+      save: async () => {
+        const saved = await saveCivicNewsletter({
+          slug: draft.slug.trim() || undefined,
+          original_slug: newsletter?.slug,
+          title,
+          date_label: dateLabel,
+          description,
+          body: savedDraft.body,
+          pdf_url: savedDraft.pdfUrl || null,
+          archive_url: savedDraft.archiveUrl || null,
+          topics,
+          sort_order: draft.sortOrder,
+          published_at: publishedAt,
+        });
 
-      if (!result.success) {
-        setError(result.error);
+        if (!saved.success) return { ok: false, error: saved.error };
+        if (!saved.data) {
+          return {
+            ok: false,
+            error: 'The bulletin was saved, but its record could not be read. Refresh to confirm.',
+          };
+        }
+        return {
+          ok: true,
+          value: saved.data,
+          // The write trims the body and URLs. Marking the untrimmed draft as
+          // saved would leave the dialog dirty after a successful write.
+          savedSnapshot: draftSnapshot(savedDraft),
+        };
+      },
+    });
+
+    if (!result.ok) {
+      // The read-back failure is already shown in the banner. It is not a save
+      // failure, so it must not get the save-error toast.
+      if (
+        result.error !==
+        'The bulletin was saved, but its record could not be read. Refresh to confirm.'
+      ) {
         toast.error(result.error || 'Failed to save bulletin');
-        return;
       }
-      if (!result.data) {
-        setError('The bulletin was saved, but its record could not be read. Refresh to confirm.');
-        return;
-      }
-
-      justSavedRef.current = true;
-      setBaseline({
-        ...draft,
-        title,
-        dateLabel,
-        description,
-        body: draft.body.trim(),
-        pdfUrl: draft.pdfUrl.trim(),
-        archiveUrl: draft.archiveUrl.trim(),
-        topics,
-      });
-      toast.success(newsletter ? 'Bulletin updated' : 'Bulletin added');
-      onSaved(result.data, newsletter?.slug ?? null);
-      onClose();
-    } catch {
-      const message =
-        'The bulletin was not saved. Your text is still on screen; copy it before reloading.';
-      setError(message);
-      toast.error(message);
-    } finally {
-      setSaving(false);
+      return;
     }
+
+    justSavedRef.current = true;
+    toast.success(newsletter ? 'Bulletin updated' : 'Bulletin added');
+    onSaved(result.value, newsletter?.slug ?? null);
+    onClose();
   };
 
   const handleSendTest = async () => {

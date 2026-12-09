@@ -66,6 +66,7 @@ describe('Publishing does not discard unsaved edits', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    window.localStorage.clear();
     for (const m of [
       saveContent,
       setContentStatus,

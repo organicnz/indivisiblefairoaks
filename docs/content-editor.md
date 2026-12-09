@@ -26,7 +26,10 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Model + parser | `src/lib/blocks/` | `Block[]` ↔ HTML. The only source of truth. |
 | Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
 | Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return and inline command application for block text, list items and the in-page overlay. |
-| Editor shell | `src/components/admin/content/ContentEditor.tsx` | Persisted `body` snapshot, autosave, save state, revisions, settings. |
+| Editor shell | `src/components/admin/content/ContentEditor.tsx` | Persisted `body` snapshot, revisions panel, settings, delete/duplicate/preview, keyboard shortcuts. |
+| Save lifecycle | `src/components/admin/editorial/useDocumentSession.ts` | Shared dirty/saved snapshot, manual and autosave state, failures, beforeunload, and the one debounce constant. Used by the content editor and the bulletin modal. |
+| Undo/redo | `src/components/admin/editorial/useEditorHistory.ts` | Snapshot history, coalescing intent and external restore as one step. Pure stack logic stays in `src/lib/editor-history.ts`. |
+| Draft recovery | `src/components/admin/editorial/useDraftRecovery.ts` | Local copy read/write/offer. A pending offer keeps the stored copy until the author accepts or discards it. |
 | Shared block document | `src/components/admin/editorial/BlockDocumentEditor.tsx` | `Editor.Document` plus `BlockEditor`, with an optional ref and accessible name; used by pages, posts and newsletter issues. |
 | Shared reader | `src/components/editorial/EditorialBody.tsx` | One public/preview body renderer: sanitized block HTML or legacy plain-text paragraphs. |
 | Body boundary | `src/lib/editorial-body.ts` | Block detection, legacy plain-text-to-block conversion for edit, and plain-text reduction for the broadcast email. |
@@ -44,7 +47,9 @@ editor keeps `body`, the exact HTML column the server stores, because autosave,
 dirty-state, undo snapshots and revisions all need a stable persisted value.
 Undo, redo, draft recovery and revision restore call the document's
 `replaceHtml`; it returns the canonical HTML the shell stores, so the save path
-and the preview cannot drift from the blocks on screen.
+and the preview cannot drift from the blocks on screen. Pages, posts and news
+all render this shell; the bulletin modal consumes `useDocumentSession` for the
+same dirty/saved/failure contract without gaining block undo or autosave.
 
 `Editor.InlineRegion` owns the DOM half of inline editing. Each textual block
 attaches its `getRegionProps()` to the existing wrapper and
@@ -124,8 +129,8 @@ only recovery was a reload, which discards the document. The autosave path was
 "Saving…" for the rest of the session while nothing was written, and
 `activeSaveFailure` was never set, so the banner explaining why stayed hidden too.
 
-Both are caught now, and both report through the same `setSaveFailure` + toast
-path as a returned failure. The wording does the work a status code cannot: it
+Both are caught now by `useDocumentSession`, and both report through the same
+save-failure state + toast path as a returned failure. The wording does the work a status code cannot: it
 says the change is **not saved**, that the text is **still on screen**, and to
 **copy it before reloading** — because the reflex on seeing a failed save is to
 reload, and reload is what loses the work. Pinned by
@@ -134,9 +139,9 @@ reload, and reload is what loses the work. Pinned by
 ### A failed save names its source; a stale version offers only reload
 
 The same banner serves manual saves and autosave, but a failed Cmd+S is not an
-autosave failure. `saveFailure` therefore records whether the write came `via:
-'manual'` or `via: 'autosave'`, and both the status indicator and the banner use
-that source in their wording.
+autosave failure. The shared session therefore records whether the write came
+`via: 'manual'` or `via: 'autosave'`, and both the status indicator and the
+banner use that source in their wording.
 
 A stale optimistic-concurrency refusal is a different failure from a validation
 or connectivity failure. It is recognised by `STALE_SAVE_CONFLICT_PREFIX`, and
@@ -168,10 +173,12 @@ produced. Two snapshots of one document that disagree is a whole class of bug.
 
 ### Autosave backs off, and stops on failure
 
-2.5s debounced, existing pages only, never creates a row from a half-typed
-title. A failed write is recorded against the *snapshot* that produced it, so the
-next keystroke clears it — no clearing effect, and a stale error can never be
-showing against text that has since changed.
+`EDITOR_AUTOSAVE_DELAY_MS` (2.5s) debounced, existing pages only, never creates
+a row from a half-typed title. A failed write is recorded against the
+*snapshot* that produced it, so the next keystroke clears it — no clearing
+effect, and a stale error can never be showing against text that has since
+changed. The delay and the pending-offer draft write are named constants, not
+per-surface literals.
 
 `Cmd/Ctrl+S` reaches the same guarded path as the button.
 
