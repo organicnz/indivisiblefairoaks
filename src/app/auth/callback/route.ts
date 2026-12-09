@@ -1,9 +1,23 @@
 import { NextResponse } from 'next/server';
+import { authRedirectOrigin } from '@/lib/auth-origin';
+import { env } from '@/lib/env';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { createServerClient } from '@/lib/supabase-server';
 
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams, origin: requestOrigin } = new URL(request.url);
+  /*
+   * The standalone production server builds `request.url` from its bind
+   * address (`http://0.0.0.0:3000`), not from the public Host header. Using
+   * that origin for the post-callback redirect sent a successful magic-link
+   * sign-in to `0.0.0.0/login`, where no browser can connect.
+   *
+   * The configured public site is the same origin the sign-in email already
+   * names. `authRedirectOrigin` keeps a real request host (local dev, tests)
+   * and replaces only a wildcard bind address, so this cannot redirect a
+   * production callback to the container's internal address.
+   */
+  const origin = authRedirectOrigin(requestOrigin, env.NEXT_PUBLIC_SITE_URL);
   const code = searchParams.get('code');
   const explicitNext = getSafeNextPath(searchParams.get('next'));
 

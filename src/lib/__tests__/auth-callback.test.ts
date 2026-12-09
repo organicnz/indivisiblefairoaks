@@ -41,8 +41,11 @@ import { GET } from '../../app/auth/callback/route';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function makeRequest(params: Record<string, string>): Request {
-  const url = new URL('https://indivisiblefairoaks.org/auth/callback');
+function makeRequest(
+  params: Record<string, string>,
+  origin = 'https://indivisiblefairoaks.org'
+): Request {
+  const url = new URL('/auth/callback', origin);
   for (const [k, v] of Object.entries(params)) {
     url.searchParams.set(k, v);
   }
@@ -196,5 +199,17 @@ describe('GET /auth/callback', () => {
     expect(res.headers.get('location')).toBe(
       'https://indivisiblefairoaks.org/login?error=Invalid_Token'
     );
+  });
+
+  it('never sends a wildcard server origin to the browser', async () => {
+    // The production standalone server reports its bind address as the request
+    // origin. Following a valid magic link must not redirect there.
+    const req = makeRequest({}, 'http://0.0.0.0:3000');
+    const res = await GET(req);
+
+    const location = res.headers.get('location');
+    expect(location).not.toBeNull();
+    expect(new URL(location as string).hostname).not.toBe('0.0.0.0');
+    expect(new URL(location as string).pathname).toBe('/login');
   });
 });

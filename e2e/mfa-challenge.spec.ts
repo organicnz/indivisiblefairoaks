@@ -111,7 +111,9 @@ test.describe('MFA step-up challenge', () => {
     await page.locator('#code').fill(wrong);
     await page.getByRole('button', { name: /verify & continue/i }).click();
 
-    const alert = page.locator('[role="alert"]');
+    // Scope to the challenge's own alert. The Next route announcer is also
+    // `role="alert"`, and a broad locator resolves both.
+    const alert = page.locator('#mfa-error');
     await expect(alert).toBeVisible({ timeout: 15_000 });
     await expect(alert).not.toBeEmpty();
     await expect(page).toHaveURL(/\/auth\/mfa/);
