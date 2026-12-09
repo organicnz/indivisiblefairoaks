@@ -16,9 +16,11 @@
  *
  *   --offline (default in pre-commit)  No network, no token. Proves the
  *       repository cannot reintroduce the code-side cause: an absolute auth
- *       redirect URL baked into source. The login page builds its callback from
- *       `window.location.origin`, so the app is correct by construction and the
- *       hosted settings are the only place the origin can go wrong.
+ *       redirect URL baked into source. The login page derives its callback
+ *       from `window.location.origin` (via `authRedirectOrigin`, which maps a
+ *       wildcard bind address to the configured public origin), so the app is
+ *       correct by construction and the hosted settings are the only place the
+ *       origin can go wrong.
  *
  *   --live (nightly, in `secret-audit.yml`)  Reconciles the hosted settings
  *       against the origin this deployment actually serves.

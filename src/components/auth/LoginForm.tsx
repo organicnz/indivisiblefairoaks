@@ -8,7 +8,9 @@ import { DataPoint } from '@/components/ui/DataPoint';
 import { useDataPoints } from '@/hooks/useDataPoints';
 import { useEmailCooldown } from '@/hooks/useEmailCooldown';
 import { type AuthAction, describeAuthFailure } from '@/lib/auth-error-message';
+import { authRedirectOrigin } from '@/lib/auth-origin';
 import { describeLoginErrorCode } from '@/lib/login-error-copy';
+import { publicEnv } from '@/lib/public-env';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
 
@@ -184,9 +186,14 @@ export function LoginForm() {
     // before the async work so the next success is a DOM mutation again.
     setAnnouncement('');
 
+    // The page can be opened at a wildcard bind address (0.0.0.0, [::]) when
+    // a dev or preview server prints it. That host is not a usable page
+    // origin, so a link built from it is dead. `authRedirectOrigin` names the
+    // configured public site instead. See that module.
+    const origin = authRedirectOrigin(window.location.origin, publicEnv.NEXT_PUBLIC_SITE_URL);
     const callbackUrl = targetNext
-      ? `${window.location.origin}/auth/callback?next=${encodeURIComponent(targetNext)}`
-      : `${window.location.origin}/auth/callback`;
+      ? `${origin}/auth/callback?next=${encodeURIComponent(targetNext)}`
+      : `${origin}/auth/callback`;
 
     try {
       const supabase = await getSupabase();
@@ -256,7 +263,7 @@ export function LoginForm() {
     try {
       const supabase = await getSupabase();
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth/callback?next=/account/update-password`,
+        redirectTo: `${authRedirectOrigin(window.location.origin, publicEnv.NEXT_PUBLIC_SITE_URL)}/auth/callback?next=/account/update-password`,
       });
 
       if (error) {
