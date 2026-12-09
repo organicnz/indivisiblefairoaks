@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MfaSettings } from '@/components/account/MfaSettings';
+import { DataPointsProvider } from '@/components/ui/DataPointsProvider';
 
 /**
  * The panel's mutation paths.
@@ -87,12 +88,33 @@ afterEach(() => {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function renderPanel(props: { required?: boolean; autoEnroll?: boolean } = {}) {
+/**
+ * The copy production actually serves for the two keys that used to drive this
+ * panel. The migration seeds them, the root layout sends the whole `account`
+ * group, and a `DataPoint` prefers the stored value over its fallback — so a
+ * policy sentence inside one of those keys would never render.
+ */
+const SEEDED_MFA_COPY = {
+  'account.mfa.subtitle': 'Secure your account with TOTP',
+  'account.mfa.desc_disabled':
+    'Add an extra layer of security to your account. When enabled, you will be asked for a verification code from your mobile device when signing in.',
+};
+
+async function renderPanel(
+  props: { required?: boolean; autoEnroll?: boolean; dataPoints?: Record<string, string> } = {}
+) {
+  const panel = <MfaSettings required={props.required} autoEnroll={props.autoEnroll} />;
   // Two commits: the first mounts the provider and subscribes the query, the
   // second lets its resolved promise notify React. Sleeping inside the mount
   // act alone can return while the query is still pending.
   await act(async () => {
-    root.render(<MfaSettings {...props} />);
+    root.render(
+      props.dataPoints ? (
+        <DataPointsProvider dataPoints={props.dataPoints}>{panel}</DataPointsProvider>
+      ) : (
+        panel
+      )
+    );
   });
   await act(async () => {
     await sleep(60);
@@ -923,17 +945,33 @@ describe('MfaSettings mutation safety', () => {
  */
 describe('MfaSettings policy', () => {
   it('presents enrollment as optional for an ordinary account', async () => {
-    await renderPanel();
+    await renderPanel({ dataPoints: SEEDED_MFA_COPY });
 
     expect(document.body.textContent).toContain('Optional for your account');
+    expect(document.body.textContent).toContain('Optional: add an extra layer of security');
     expect(buttonByText('Enable 2FA')).toBeDefined();
   });
 
   it('marks MFA as required for an administrator', async () => {
-    await renderPanel({ required: true });
+    await renderPanel({ required: true, dataPoints: SEEDED_MFA_COPY });
 
     expect(document.body.textContent).toContain('Required for administrators');
     expect(document.body.textContent).toContain('must keep two-factor authentication on');
+  });
+
+  it('renders the role policy over the seeded data-point values', async () => {
+    // This is the regression the fallback-only test missed: with the seeded
+    // `account.mfa.subtitle` mounted, a DataPoint-wrapped policy line would
+    // render "Secure your account with TOTP" on both roles. The role sentence
+    // must be outside those keys, and the seeded value must not appear.
+    factors = [PHONE];
+
+    await renderPanel({ required: true, dataPoints: SEEDED_MFA_COPY });
+
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('Required for administrators');
+    expect(text).not.toContain(SEEDED_MFA_COPY['account.mfa.subtitle']);
+    expect(buttonByText('Remove Phone')).toBeUndefined();
   });
 
   it('starts enrollment automatically for an administrator with no factor', async () => {
@@ -942,7 +980,7 @@ describe('MfaSettings policy', () => {
       error: null,
     });
 
-    await renderPanel({ autoEnroll: true, required: true });
+    await renderPanel({ autoEnroll: true, required: true, dataPoints: SEEDED_MFA_COPY });
 
     expect(enroll).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
@@ -951,7 +989,7 @@ describe('MfaSettings policy', () => {
   it("does not offer removal of an administrator's last authenticator", async () => {
     factors = [PHONE];
 
-    await renderPanel({ required: true });
+    await renderPanel({ required: true, dataPoints: SEEDED_MFA_COPY });
 
     expect(buttonByText('Remove Phone')).toBeUndefined();
     expect(document.body.textContent).toContain('Required');
