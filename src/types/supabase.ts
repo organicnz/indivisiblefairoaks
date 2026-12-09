@@ -1458,6 +1458,13 @@ export type Database = {
         Args: { p_code_hashes: string[]; p_user_id: string }
         Returns: undefined
       }
+      requeue_exhausted_ice_crawl_discoveries: {
+        Args: { p_cooldown?: string; p_limit?: number; p_max_requeues?: number }
+        Returns: {
+          requeued: number
+          skipped: number
+        }[]
+      }
       search_content: {
         Args: { max_rows?: number; search_query: string }
         Returns: {
