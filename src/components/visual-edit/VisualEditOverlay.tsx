@@ -1,17 +1,8 @@
 'use client';
 
-import { GripVertical, History } from 'lucide-react';
+import { GripVertical } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
-import {
-  type KeyboardEvent as ReactKeyboardEvent,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CRMMediaLibraryModal } from '@/components/admin/crm/composer/CRMMediaLibraryModal';
 import {
@@ -37,7 +28,6 @@ import {
   getContentRevisions,
   restoreContentRevision,
   saveContent,
-  setContentStatus,
 } from '@/lib/actions/content';
 import { getCRMEdgeFunctionHealth, uploadCRMMedia } from '@/lib/actions/crm';
 import { getVisualPageContext } from '@/lib/actions/visual';
@@ -58,7 +48,6 @@ import {
 } from '@/lib/blocks';
 import { describeOversizedBody, describeSlugConflict } from '@/lib/content';
 import { COPY_REGION_VERSION_ATTR, copyRegionSlug, getPageCopyRegions } from '@/lib/copy-regions';
-import { dataPointGroup } from '@/lib/data-point-groups';
 import { clearDraft, isWorthRecovering, readDraft, writeDraft } from '@/lib/draft-recovery';
 import { cmsSlugForPath } from '@/lib/edit-target';
 // Aliased: `History` is the DOM's own global type. Importing it unaliased would
@@ -73,15 +62,10 @@ import {
   redo as redoHistory,
   undo as undoHistory,
 } from '@/lib/editor-history';
-import { saveDataPoint } from '@/lib/queries/civic-client';
 import { insertLinkAtSelection, linkInsertionRefusal } from '@/lib/rich-text-dom';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
 import { extractBlocksFromDOM } from '@/lib/visual-edit/extract-blocks-from-dom';
-import {
-  type ImageHistoryFailure,
-  repairImageHistory,
-  resolveImageBlockIndex,
-} from '@/lib/visual-edit/image-history';
+import { repairImageHistory, resolveImageBlockIndex } from '@/lib/visual-edit/image-history';
 import { readComposerContentId } from '@/lib/visual-edit-document';
 import { VISUAL_EDIT_EVENTS } from '@/lib/visual-edit-events';
 import { applyVisualEditRail } from '@/lib/visual-edit-layout';
@@ -125,11 +109,11 @@ import {
   RouteLeaveDialog,
 } from './EditorConfirmationDialogs';
 import { ElementInspectorHud } from './ElementInspectorHud';
-import { clampFixedPanelPosition, type FixedPanelPosition } from './fixed-panel-position';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
 import { PageA11yAuditor } from './PageA11yAuditor';
 import { PageNavigatorDrawer } from './PageNavigatorDrawer';
 import { PageSettingsDialog } from './PageSettingsDialog';
+import { RecoveredDraftBanner } from './RecoveredDraftBanner';
 import { RevisionsHistoryDialog } from './RevisionsHistoryDialog';
 import { SectionOverlayLayer } from './SectionOverlayLayer';
 import { SlashCommandMenu } from './SlashCommandMenu';
@@ -138,7 +122,14 @@ import { useBeforeUnloadWarning } from './useBeforeUnloadWarning';
 import { useBlockDrag } from './useBlockDrag';
 import { type CopyRegionSaveResult, useBlockWriter } from './useBlockWriter';
 import { useComposerPagePreview } from './useComposerPagePreview';
+import { useInlineEditCommit } from './useInlineEditCommit';
+import { useVisualEditAutosave } from './useVisualEditAutosave';
 import { useVisualEditChrome } from './useVisualEditChrome';
+import { useVisualEditContextMenu } from './useVisualEditContextMenu';
+import { useVisualEditKeyboardShortcuts } from './useVisualEditKeyboardShortcuts';
+import { useVisualEditMediaSelection } from './useVisualEditMediaSelection';
+import { useVisualEditPublication } from './useVisualEditPublication';
+import { useVisualEditSelection } from './useVisualEditSelection';
 import { useVisualEditViewport } from './useVisualEditViewport';
 import { ViewportDeviceBar } from './ViewportDeviceBar';
 import {
@@ -159,11 +150,13 @@ import {
   collectAnchorIds,
   findAnchorOwner,
   INLINE_EDITABLE_BLOCK_TYPES,
-  readInlineListItems,
   resolveBlockContentRoot,
   routeForPathname,
   wrapSelectionInBlock,
 } from './visual-edit-overlay-helpers';
+import type { ImageEditSession, InlineEditSession, LinkModalRequest } from './visual-edit-types';
+
+export type { ImageEditSession, InlineEditSession, LinkModalRequest } from './visual-edit-types';
 
 /**
  * Visual editing surface for every page across the site.
@@ -180,9 +173,6 @@ import {
 
 export const VISUAL_EDIT_ROOT_ATTR = 'data-visual-edit-root';
 
-/** A quiet period after the last document change before autosave writes. */
-const AUTOSAVE_DELAY_MS = 2500;
-
 /**
  * How long a saved-document read may take before the editor stops pretending
  * it is still opening. The read has a DOM fallback for a missing row, but a
@@ -191,46 +181,6 @@ const AUTOSAVE_DELAY_MS = 2500;
  * the recovery path once this fires.
  */
 const DOCUMENT_LOAD_TIMEOUT_MS = 20_000;
-
-export interface InlineEditSession {
-  element: HTMLElement;
-  initialHtml: string;
-  dataPointKey: string | null;
-  copyRegionId: string | null;
-  blockIndex: number | null;
-  href: string | null;
-  top: number;
-  left: number;
-}
-
-/** What the overlay needs to remember while a link dialog is open. */
-export interface LinkModalRequest {
-  url: string;
-  editAnchor?: HTMLAnchorElement | null;
-}
-
-export interface ImageEditSession {
-  element: HTMLImageElement;
-  initialSrc: string;
-  initialAlt: string;
-  copyRegionId: string | null;
-  blockIndex: number | null;
-  /** Stable block identity, so a reorder cannot retarget an image edit. */
-  blockId: string | null;
-  /** Position of this image among the block's images, for snapshot rewrites. */
-  imageOrdinal: number;
-  /** Identifies this image session; each write appends its sequence. */
-  historyKey: string;
-  /** Monotonic suffix so every optimistic write has its own history entry. */
-  writeCount: number;
-  /** First failed write in the current run, cleared after a persisted write. */
-  failureKey: string | null;
-  /** Every image state a failed write installed in the current run. */
-  failedImages: ImageHistoryFailure[];
-  /** Last image state in this session that reached the backend. */
-  baseSrc: string;
-  baseAlt: string;
-}
 
 let imageEditSequence = 0;
 
@@ -528,52 +478,19 @@ export function VisualEditOverlay() {
   const [showSectionBadges, setShowSectionBadges] = useState(true);
   const [showAllSectionBorders, setShowAllSectionBorders] = useState(true);
   const [sectionOverlays, setSectionOverlays] = useState<VisualSectionOverlayItem[]>([]);
-  /** The block the operator is working on, for the highlighted frame. */
-  const [activeBlockIndex, setActiveBlockIndex] = useState<number | null>(null);
+  /** The live blocks, for effects that must see the current document. */
+  const blocksRef = useRef<Block[]>([]);
 
-  // ── Multi-block selection ────────────────────────────────────────────────
-  // Selection is stored by block id, not by index. Reordering, deleting or
-  // inserting a section shifts every index after it, and a selection held by
-  // index would then style the wrong blocks — or the right blocks minus one.
-  // Ids survive those edits, and an index that no longer resolves is simply
-  // dropped from the derived set below.
-  const [selectedBlockIds, setSelectedBlockIds] = useState<Set<string>>(new Set());
-
-  /** Selected block ids resolved against the blocks that exist right now. */
-  const selectedBlockIndexes = useMemo(() => {
-    const indexes = new Set<number>();
-    blocks.forEach((block, index) => {
-      if (selectedBlockIds.has(block.id)) indexes.add(index);
-    });
-    return indexes;
-  }, [blocks, selectedBlockIds]);
-
-  /** Replace the selection with a single block (plain click). */
-  const selectBlockOnly = useCallback((index: number) => {
-    const block = blocksRef.current[index];
-    if (!block) return;
-    setSelectedBlockIds(new Set([block.id]));
-    setActiveBlockIndex(index);
-  }, []);
-
-  /** Toggle one block into/out of a multi-selection (Cmd/Ctrl+click). */
-  const toggleBlockSelection = useCallback((index: number) => {
-    const block = blocksRef.current[index];
-    if (!block) return;
-    setSelectedBlockIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(block.id)) next.delete(block.id);
-      else next.add(block.id);
-      return next;
-    });
-    setActiveBlockIndex(index);
-  }, []);
-
-  /** Clear the selection entirely. */
-  const clearSelection = useCallback(() => {
-    setSelectedBlockIds(new Set());
-    setActiveBlockIndex(null);
-  }, []);
+  const {
+    activeBlockIndex,
+    setActiveBlockIndex,
+    selectedBlockIds,
+    setSelectedBlockIds,
+    selectedBlockIndexes,
+    selectBlockOnly,
+    toggleBlockSelection,
+    clearSelection,
+  } = useVisualEditSelection(blocks, blocksRef);
 
   // ── Undo, dirty tracking and autosave ────────────────────────────────────
   // The overlay used to write every keystroke straight to `content`, which made
@@ -601,11 +518,6 @@ export function VisualEditOverlay() {
    * failure on one page cannot pause another, and compared to the live body so
    * the next edit is a fresh attempt rather than a blind retry of the same one.
    */
-  const [autosaveFailure, setAutosaveFailure] = useState<{
-    scope: string;
-    snapshot: string;
-  } | null>(null);
-
   /**
    * The live blocks, for the effects below.
    *
@@ -613,7 +525,6 @@ export function VisualEditOverlay() {
    * that exist *now* and re-subscribing them on every edit would tear down the
    * scroll listener on every keystroke.
    */
-  const blocksRef = useRef<Block[]>([]);
   /**
    * The current `commitBlocks`, for callbacks declared before it.
    *
@@ -847,137 +758,14 @@ export function VisualEditOverlay() {
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const imageFileInputRef = useRef<HTMLInputElement>(null);
 
-  // On-Canvas Right-Click Context Menu State
-  const [contextMenu, setContextMenu] = useState<{
-    x: number;
-    y: number;
-    blockIndex: number;
-  } | null>(null);
-  const contextMenuRef = useRef<HTMLDivElement>(null);
-  const contextMenuReturnFocusRef = useRef<HTMLElement | null>(null);
-  const [contextMenuPosition, setContextMenuPosition] = useState<FixedPanelPosition | null>(null);
-
-  const closeContextMenu = useCallback((restoreFocus = false) => {
-    const returnFocus = contextMenuReturnFocusRef.current;
-    contextMenuReturnFocusRef.current = null;
-    setContextMenu(null);
-    if (!restoreFocus) return;
-    queueMicrotask(() => {
-      if (document.activeElement && document.activeElement !== document.body) return;
-      if (returnFocus?.isConnected) {
-        returnFocus.focus({ preventScroll: true });
-        return;
-      }
-      focusEditorFallback();
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!contextMenu) {
-      setContextMenuPosition(null);
-      return;
-    }
-    const menu = contextMenuRef.current;
-    if (!menu) return;
-    const rect = menu.getBoundingClientRect();
-    setContextMenuPosition(
-      clampFixedPanelPosition({
-        x: contextMenu.x,
-        y: contextMenu.y,
-        width: rect.width,
-        height: rect.height,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-      })
-    );
-  }, [contextMenu]);
-
-  const handleContextMenuKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if ((event.target as HTMLElement).closest('fieldset')) {
-        event.stopPropagation();
-        return;
-      }
-      if (event.key === 'Escape' || event.key === 'Tab') {
-        event.preventDefault();
-        event.stopPropagation();
-        closeContextMenu(true);
-        return;
-      }
-      if (
-        event.key !== 'ArrowDown' &&
-        event.key !== 'ArrowUp' &&
-        event.key !== 'Home' &&
-        event.key !== 'End'
-      ) {
-        event.stopPropagation();
-        return;
-      }
-
-      const menu = contextMenuRef.current;
-      if (!menu) return;
-      const items = Array.from(
-        menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')
-      );
-      if (items.length === 0) {
-        event.stopPropagation();
-        return;
-      }
-
-      event.preventDefault();
-      event.stopPropagation();
-      const current = items.indexOf(document.activeElement as HTMLElement);
-      let next: number;
-      if (event.key === 'Home') next = 0;
-      else if (event.key === 'End') next = items.length - 1;
-      else if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
-      else next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
-      items[next]?.focus({ preventScroll: true });
-    },
-    [closeContextMenu]
-  );
-
-  useEffect(() => {
-    if (!contextMenu) return;
-    const menu = contextMenuRef.current;
-    if (!menu) return;
-    const first = menu.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])');
-    (first ?? menu).focus({ preventScroll: true });
-  }, [contextMenu]);
-
-  useEffect(() => {
-    if (!contextMenu) return;
-    const dismissOnPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (target instanceof Node && contextMenuRef.current?.contains(target)) return;
-      closeContextMenu(false);
-    };
-    const dismissOnViewportChange = () => closeContextMenu(false);
-    window.addEventListener('pointerdown', dismissOnPointerDown, true);
-    window.addEventListener('scroll', dismissOnViewportChange, true);
-    window.addEventListener('resize', dismissOnViewportChange);
-    return () => {
-      window.removeEventListener('pointerdown', dismissOnPointerDown, true);
-      window.removeEventListener('scroll', dismissOnViewportChange, true);
-      window.removeEventListener('resize', dismissOnViewportChange);
-    };
-  }, [contextMenu, closeContextMenu]);
-
-  // A menu of structural edits is not an invitation to make while the document
-  // is loading, failed, or has no savable destination. Its actions are guarded,
-  // but the menu itself should not appear over a read-only canvas.
-  //
-  // The open-time guard already refuses a menu over a document that had not
-  // settled, so a background reload that re-enters `loading` must not pull the
-  // menu out from under the click that opened it — the actions stay guarded
-  // until the load settles again. Only a *settled* refusal is this effect's
-  // verdict: a document that ends up degraded, or whose row cannot be saved,
-  // still closes the menu here.
-  useEffect(() => {
-    if (!contextMenu) return;
-    if (documentLoadState === 'loading' || documentLoadState === 'idle') return;
-    if (describeUnsaveableDocument()) closeContextMenu();
-  }, [contextMenu, describeUnsaveableDocument, closeContextMenu, documentLoadState]);
+  const {
+    contextMenu,
+    contextMenuPosition,
+    contextMenuRef,
+    openContextMenu,
+    closeContextMenu,
+    handleContextMenuKeyDown,
+  } = useVisualEditContextMenu({ documentLoadState, describeUnsaveableDocument });
 
   // ── Link insertion dialog (replaces browser prompt) ─────────────────────
   // The dialog's draft, refusal and open/closed state live in the shared
@@ -2418,8 +2206,6 @@ export function VisualEditOverlay() {
     return () => registerVisualEditExitGuard(null);
   }, [canExitVisualEditing, enabled, isAdmin]);
 
-  const autosavePaused = autosaveFailure?.scope === draftScope && autosaveFailure.snapshot === body;
-
   /**
    * The page-level unsaved guard kept the route from loading.
    *
@@ -3144,133 +2930,37 @@ export function VisualEditOverlay() {
     savedBody,
   ]);
 
-  /**
-   * Autosave, on the same three rules the CMS editor holds.
-   *
-   * **It never changes publish state** — an autosave that published a draft
-   * would put a half-written page on the public site. **It never creates a page
-   * from nothing** — that is `handlePersistBlocks`, reached deliberately.
-   * **It stops after a failure** — retrying into a wall is how an editor
-   * convinces someone their work is saved when it is not.
-   *
-   * `body` is a dependency, so this is a debounce from the last keystroke, not
-   * a one-shot timer from the first dirty render. The successful write is
-   * silent: the sidebar already reports the saved state, and a toast every idle
-   * interval is noise. A failure records the exact snapshot it attempted, so
-   * the same unchanged document is not retried; the next edit changes the body
-   * and clears the pause naturally.
-   */
-  useEffect(() => {
-    if (
-      !enabled ||
-      !isAdmin ||
-      !contentRow ||
-      !dirty ||
-      savingBackend ||
-      inlineSession ||
-      imageSession ||
-      documentLoadState !== 'ready'
-    ) {
-      return;
-    }
-    if (autosavePaused) return;
-    const snapshot = body;
-    const timer = window.setTimeout(() => {
-      // A session that opened after this timer was armed still owns the text on
-      // screen. Stop and let the session commit; the next edit re-arms autosave.
-      if (inlineSessionRef.current || imageSessionRef.current) return;
-      void handlePersistBlocks(blocksRef.current, '')
-        .then((result) => {
-          if (!result.success) {
-            setAutosaveFailure({ scope: draftScope, snapshot });
-          }
-        })
-        .catch(() => {
-          setAutosaveFailure({ scope: draftScope, snapshot });
-          toast.error('Autosave failed — your changes are still on this page.');
-        });
-    }, AUTOSAVE_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [
-    autosavePaused,
-    body,
+  const { setAutosaveFailure } = useVisualEditAutosave({
+    enabled,
+    isAdmin,
     contentRow,
     dirty,
-    draftScope,
-    documentLoadState,
-    enabled,
-    handlePersistBlocks,
-    imageSession,
-    inlineSession,
-    isAdmin,
     savingBackend,
-  ]);
+    inlineSession,
+    imageSession,
+    documentLoadState,
+    body,
+    draftScope,
+    handlePersistBlocks,
+    blocksRef,
+    inlineSessionRef,
+    imageSessionRef,
+  });
 
-  const handleTogglePageStatus = async () => {
-    if (!contentRow) return;
-    if (refuseDocumentMutation()) return;
-    if (inlineSessionRef.current) {
-      toast.info('Save or cancel the inline text edit before changing publication status.');
-      return;
-    }
-    if (imageSessionRef.current) {
-      toast.info('Save or cancel the image edit before changing publication status.');
-      return;
-    }
-    if (isVisualComposerOpenRef.current) {
-      toast.info('Close the composer before changing publication status.');
-      return;
-    }
-    const nextStatus = contentRow.status === 'publish' ? 'draft' : 'publish';
-    /*
-     * A status-only write leaves unsaved body edits out of the row, while the
-     * refresh that follows replaces the rendered body with the server's older
-     * one. Publish the whole document in that case, exactly as the content
-     * editor does, so the status and the copy the operator is looking at land
-     * together. The narrow write is still right for a clean page: it avoids
-     * minting a revision for a status change.
-     */
-    if (dirtyRef.current) {
-      await handlePersistBlocks(
-        blocksRef.current,
-        `Page marked as ${nextStatus}`,
-        undefined,
-        nextStatus as 'publish' | 'draft'
-      );
-      return;
-    }
-    setSavingBackend(true);
-    try {
-      const res = await setContentStatus(contentRow.id, nextStatus as 'publish' | 'draft');
-      if (res.success) {
-        toast.success(`Page marked as ${nextStatus}`);
-        setContentRow((prev) =>
-          prev
-            ? {
-                ...prev,
-                status: nextStatus,
-                // The status write moved the row's version. Adopt it here or the
-                // next block save sends the pre-toggle timestamp and is refused
-                // as a conflict with this editor's own write.
-                updated_at: res.data?.updatedAt ?? prev.updated_at,
-                published_at:
-                  res.data?.publishedAt ??
-                  prev.published_at ??
-                  (nextStatus === 'publish' ? new Date().toISOString() : null),
-              }
-            : null
-        );
-        setPageStatus(nextStatus as 'publish' | 'draft');
-        router.refresh();
-      } else {
-        toast.error(res.error || 'Failed to update publication status');
-      }
-    } catch {
-      toast.error('Failed to update publication status');
-    } finally {
-      setSavingBackend(false);
-    }
-  };
+  const handleTogglePageStatus = useVisualEditPublication({
+    contentRow,
+    refuseDocumentMutation,
+    inlineSessionRef,
+    imageSessionRef,
+    isVisualComposerOpenRef,
+    dirtyRef,
+    blocksRef,
+    handlePersistBlocks,
+    setSavingBackend,
+    setContentRow,
+    setPageStatus,
+    router,
+  });
 
   const handleOpenEditSection = useCallback(
     (blockIndex: number) => {
@@ -3425,298 +3115,18 @@ export function VisualEditOverlay() {
     [commitBlocks, openVisualComposer, refuseDocumentMutation]
   );
 
-  const cancelInlineEdit = useCallback((session: InlineEditSession) => {
-    session.element.contentEditable = 'false';
-    session.element.classList.remove('visual-inline-active');
-    session.element.innerHTML = session.initialHtml;
-    inlineSessionRef.current = null;
-    setInlineSession(null);
-    toast.info('Changes cancelled');
-  }, []);
-
-  const commitInlineEdit = useCallback(
-    async (session: InlineEditSession) => {
-      const { element, initialHtml, dataPointKey, copyRegionId, blockIndex } = session;
-      /*
-       * Close the session before the refusal check leaves. A blocked commit is
-       * still a finished edit: leaving contentEditable on would let the next
-       * keystroke mutate a canvas the operator has been told is not writable.
-       */
-      const refusal = documentReadRefusal();
-      if (refusal) {
-        element.contentEditable = 'false';
-        element.classList.remove('visual-inline-active');
-        element.innerHTML = initialHtml;
-        inlineSessionRef.current = null;
-        setInlineSession(null);
-        toast.error(refusal);
-        return;
-      }
-      element.contentEditable = 'false';
-      element.classList.remove('visual-inline-active');
-      // Clear the ref synchronously, not only on the next render: the save path
-      // below reaches `handlePersistBlocks`, whose open-inline guard must not
-      // mistake this commit for a still-open session.
-      inlineSessionRef.current = null;
-      setInlineSession(null);
-
-      const updatedHtml = element.innerHTML;
-      /*
-       * `innerHTML` serializes an element's children, so when the session's
-       * element is the <a> itself, changing its href does not change
-       * `updatedHtml` at all. The href comparison is what makes a link-only
-       * edit visible; without it the early return below silently drops it.
-       */
-      const anchorInElement =
-        element.tagName === 'A' ? (element as HTMLAnchorElement) : element.querySelector('a');
-      const hrefChanged = Boolean(
-        anchorInElement && session.href !== null && anchorInElement.href !== session.href
-      );
-
-      if (updatedHtml === initialHtml && !hrefChanged) {
-        return;
-      }
-
-      if (dataPointKey) {
-        setSavingBackend(true);
-        try {
-          const textVal = element.textContent?.trim() || '';
-          const groupName = dataPointGroup(dataPointKey);
-          const res = await saveDataPoint({
-            key: dataPointKey,
-            value: textVal,
-            group_name: groupName,
-            label: dataPointKey,
-          });
-          if (res.success) {
-            toast.success(`Data point "${dataPointKey}" saved to database`);
-            window.dispatchEvent(
-              new CustomEvent('data-point-saved', {
-                detail: { key: dataPointKey, value: textVal },
-              })
-            );
-            router.refresh();
-          } else {
-            toast.error(res.error || 'Failed to save data point');
-            element.innerHTML = initialHtml;
-          }
-        } catch {
-          toast.error('Failed to save changes');
-          element.innerHTML = initialHtml;
-        } finally {
-          setSavingBackend(false);
-        }
-        return;
-      }
-
-      if (copyRegionId) {
-        await writeToCopyRegion({
-          copyRegionId,
-          successMessage: `Region "${copyRegionId}" updated and published`,
-          errorMessage: 'Failed to save copy region',
-          onRollback: () => {
-            element.innerHTML = initialHtml;
-          },
-        });
-        return;
-      }
-
-      /*
-       * The session element is often a CHILD of the block's rendered element —
-       * a link inside a paragraph, a span inside a callout. `element.innerHTML`
-       * is then only that fragment, and persisting it as the block's `html`
-       * would replace the whole paragraph with the link's text. The block's own
-       * root is what the model stores, so read the HTML from there whenever the
-       * session element sits inside it.
-       */
-      const blockRoot = blockIndex !== null ? locate(blockIndex) : null;
-      /*
-       * A block with no block-sized content root cannot be written without
-       * capturing its layout wrapper — the section on a coded page. Roll the
-       * edit back and say so instead of persisting a whole section as one
-       * block's content.
-       */
-      const contentRoot = resolveBlockContentRoot(element, blockRoot);
-      if (blockIndex !== null && !contentRoot) {
-        element.innerHTML = initialHtml;
-        toast.info('Edit the text inside this section — the section frame is not a block.');
-        return;
-      }
-      /*
-       * Roll back a page-level edit that has no document to be saved into.
-       * The guard inside `handlePersistBlocks` would stop the request, but the
-       * typed text is already in the live DOM; leaving it there shows a change
-       * that will disappear on the next load.
-       */
-      if (blockIndex !== null) {
-        const lateRefusal = describeUnsaveableDocument();
-        if (lateRefusal) {
-          element.innerHTML = initialHtml;
-          toast.error(lateRefusal);
-          return;
-        }
-      }
-      const blockHtml = contentRoot ? contentRoot.innerHTML : updatedHtml;
-
-      if (hrefChanged && anchorInElement) {
-        if (blockIndex !== null && blocksRef.current[blockIndex]?.type === 'button') {
-          await writeToBlock({
-            blockIndex,
-            blocks: blocksRef.current,
-            successMessage: 'Button link saved to backend',
-            mutate: (target) => {
-              if (target.type === 'button') {
-                return {
-                  ...target,
-                  label: element.textContent?.trim() || target.label,
-                  href: anchorInElement.getAttribute('href') || target.href,
-                };
-              }
-              return undefined;
-            },
-          });
-          return;
-        }
-        const targetBlock = blockIndex !== null ? blocksRef.current[blockIndex] : undefined;
-
-        if (targetBlock?.type === 'bulletList' || targetBlock?.type === 'orderedList') {
-          const items = readInlineListItems(blockRoot, contentRoot);
-          if (!items) {
-            element.innerHTML = initialHtml;
-            toast.error('This list could not be read, so the link edit was not saved.');
-            return;
-          }
-          await writeToBlock({
-            blockIndex: blockIndex as number,
-            blocks: blocksRef.current,
-            successMessage: 'List saved to backend',
-            mutate: (target) =>
-              target.type === 'bulletList' || target.type === 'orderedList'
-                ? { ...target, items }
-                : undefined,
-          });
-          return;
-        }
-
-        if (targetBlock?.type === 'code') {
-          await writeToBlock({
-            blockIndex: blockIndex as number,
-            blocks: blocksRef.current,
-            successMessage: 'Code block saved to backend',
-            mutate: (target) =>
-              target.type === 'code'
-                ? { ...target, text: contentRoot?.textContent ?? '' }
-                : undefined,
-          });
-          return;
-        }
-
-        if (targetBlock) {
-          await writeToBlock({
-            blockIndex: blockIndex as number,
-            blocks: blocksRef.current,
-            successMessage: 'Link saved to backend',
-            mutate: (target) => {
-              if (
-                target.type === 'heading' ||
-                target.type === 'paragraph' ||
-                target.type === 'quote' ||
-                target.type === 'callout'
-              ) {
-                return { ...target, html: blockHtml };
-              }
-              return undefined;
-            },
-          });
-          return;
-        }
-        /*
-         * A header or footer link can be selected by the click layer, but it
-         * is not part of the saved block document. Do not claim it was saved:
-         * the page will render the old destination again on the next load.
-         */
-        element.innerHTML = initialHtml;
-        if (element.tagName === 'A' && session.href !== null) {
-          (element as HTMLAnchorElement).href = session.href;
-        }
-        toast.error('This link is outside the saved page document, so it cannot be saved.');
-        return;
-      }
-
-      const targetBlock = blockIndex !== null ? blocksRef.current[blockIndex] : undefined;
-
-      if (targetBlock?.type === 'bulletList' || targetBlock?.type === 'orderedList') {
-        const items = readInlineListItems(blockRoot, contentRoot);
-        if (!items) {
-          element.innerHTML = initialHtml;
-          toast.error('This list could not be read, so the edit was not saved.');
-          return;
-        }
-        await writeToBlock({
-          blockIndex: blockIndex as number,
-          blocks: blocksRef.current,
-          successMessage: 'List saved to backend',
-          mutate: (target) =>
-            target.type === 'bulletList' || target.type === 'orderedList'
-              ? { ...target, items }
-              : undefined,
-        });
-        return;
-      }
-
-      if (targetBlock?.type === 'code') {
-        await writeToBlock({
-          blockIndex: blockIndex as number,
-          blocks: blocksRef.current,
-          successMessage: 'Code block saved to backend',
-          mutate: (target) =>
-            target.type === 'code'
-              ? { ...target, text: contentRoot?.textContent ?? '' }
-              : undefined,
-        });
-        return;
-      }
-
-      if (targetBlock) {
-        await writeToBlock({
-          blockIndex: blockIndex as number,
-          blocks: blocksRef.current,
-          successMessage: 'Section saved to backend',
-          mutate: (target) => {
-            if (
-              target.type === 'heading' ||
-              target.type === 'paragraph' ||
-              target.type === 'quote' ||
-              target.type === 'callout'
-            ) {
-              return { ...target, html: blockHtml };
-            }
-            if (target.type === 'button') {
-              return { ...target, label: element.textContent?.trim() || target.label };
-            }
-            return undefined;
-          },
-        });
-        return;
-      }
-
-      /*
-       * The click layer can reach header and footer copy, but those elements
-       * are not represented in the saved block document. Revert the DOM and
-       * say so rather than reporting a success that the next render erases.
-       */
-      element.innerHTML = initialHtml;
-      toast.error('This text is outside the saved page document, so it cannot be saved.');
-    },
-    [
-      router,
-      writeToBlock,
-      writeToCopyRegion,
-      locate,
-      describeUnsaveableDocument,
-      documentReadRefusal,
-    ]
-  );
+  const { commitInlineEdit, cancelInlineEdit } = useInlineEditCommit({
+    documentReadRefusal,
+    describeUnsaveableDocument,
+    locate,
+    blocksRef,
+    writeToBlock,
+    writeToCopyRegion,
+    router,
+    setSavingBackend,
+    inlineSessionRef,
+    setInlineSession,
+  });
 
   /**
    * The save every entry point uses.
@@ -3922,6 +3332,21 @@ export function VisualEditOverlay() {
    * leaves the next save writing the failed value; restoring the whole block
    * would discard unrelated edits. Restore the image fields in place.
    */
+  const selectMedia = useVisualEditMediaSelection({
+    mediaTarget,
+    imageSession,
+    imageSessionRef,
+    setImageSession,
+    vcBlockIndex,
+    blocksRef,
+    commitBlocks,
+    setPageFeaturedImage,
+    describeUnsaveableDocument,
+    documentReadRefusal,
+    persistImageEdit,
+    setMediaModalOpen,
+  });
+
   const restoreImageSession = useCallback(
     (
       session: ImageEditSession,
@@ -4216,7 +3641,7 @@ export function VisualEditOverlay() {
         }
         setActiveBlockIndex(section.blockIndex);
         openVisualComposer('block', section.blockIndex);
-        setContextMenu(null);
+        closeContextMenu();
         return;
       }
 
@@ -4258,7 +3683,7 @@ export function VisualEditOverlay() {
         }
 
         openVisualComposer('block', composerBlockIndex);
-        setContextMenu(null);
+        closeContextMenu();
         return;
       }
 
@@ -4460,7 +3885,7 @@ export function VisualEditOverlay() {
       };
       inlineSessionRef.current = session;
       setInlineSession(session);
-      setContextMenu(null);
+      closeContextMenu();
     };
 
     const handleContextMenuCapture = (e: MouseEvent) => {
@@ -4490,12 +3915,11 @@ export function VisualEditOverlay() {
         e.stopPropagation();
         const blockIdx = matchedBlockIdx ?? activeBlockIndex ?? 0;
         const active = document.activeElement;
-        contextMenuReturnFocusRef.current =
-          active instanceof HTMLElement && active !== document.body ? active : null;
-        setContextMenu({
+        openContextMenu({
           x: e.clientX,
           y: e.clientY,
           blockIndex: blockIdx,
+          returnFocus: active instanceof HTMLElement && active !== document.body ? active : null,
         });
       }
     };
@@ -4934,251 +4358,45 @@ export function VisualEditOverlay() {
     [commitBlocks, handlePersistBlocks, refuseDocumentMutation]
   );
 
-  // ⌘Z / ⌘⇧Z, ⌘S, and section shortcuts (⌘D, ⌘⇧↑/↓, ⌘⇧⌫)
-  // Placed after all handler declarations to avoid use-before-declaration.
-  useEffect(() => {
-    if (!enabled || !isAdmin) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && contextMenu) {
-        event.preventDefault();
-        closeContextMenu(true);
-        return;
-      }
-      const target = event.target as HTMLElement;
-      const key = event.key.toLowerCase();
-      const mod = event.metaKey || event.ctrlKey;
-      const isTyping =
-        target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.tagName === 'SELECT' ||
-        target.isContentEditable;
-      /*
-       * A field owns its editing shortcuts. Letting ⌘Z, ⌘D, ⌘⌫ or formatting
-       * keys fall through here made typing in the alt-text or link dialog undo,
-       * duplicate, or delete the page behind the dialog. Save is the one
-       * document command that still applies while a field has focus.
-       */
-      if (isTyping && !(mod && key === 's')) return;
-
-      if (
-        key === 'escape' &&
-        (pendingRegionSwitch?.stage === 'page-confirm' ||
-          deleteConfirmIndexes !== null ||
-          reorderConfirm !== null)
-      ) {
-        event.preventDefault();
-        setPendingRegionSwitch(null);
-        setDeleteConfirmIndexes(null);
-        setReorderConfirm(null);
-        return;
-      }
-
-      /*
-       * Plain-key navigation: J/K move the selected section, Enter edits it.
-       * These are the shortcuts the cheat sheet has always advertised, and they
-       * only run where no field, dialog or menu owns the keyboard — otherwise
-       * typing "j" in a URL field would jump the page.
-       */
-      if (!mod && !event.altKey) {
-        const overlayOpen = Boolean(
-          document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
-        );
-        if (!isTyping && !overlayOpen && !isVisualComposerOpen) {
-          if (key === 'j' || key === 'k') {
-            const total = blocksRef.current.length;
-            if (total > 0) {
-              event.preventDefault();
-              const current = activeBlockIndex ?? (key === 'j' ? -1 : total);
-              const step = key === 'j' ? 1 : -1;
-              const next = Math.min(total - 1, Math.max(0, current + step));
-              setActiveBlockIndex(next);
-              if (event.shiftKey) toggleBlockSelection(next);
-              else selectBlockOnly(next);
-              locate(next)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              return;
-            }
-          }
-          if (key === 'enter' && activeBlockIndex !== null) {
-            const onControl =
-              typeof target?.closest === 'function' &&
-              Boolean(
-                target.closest(
-                  'button, a[href], input, textarea, select, [role="button"], [role="menuitem"]'
-                )
-              );
-            if (!onControl) {
-              event.preventDefault();
-              handleOpenEditSection(activeBlockIndex);
-              return;
-            }
-          }
-          if ((key === 'delete' || key === 'backspace') && activeBlockIndex !== null) {
-            const onControl =
-              typeof target?.closest === 'function' &&
-              Boolean(
-                target.closest(
-                  'button, a[href], input, textarea, select, [role="button"], [role="menuitem"]'
-                )
-              );
-            if (!onControl) {
-              event.preventDefault();
-              if (selectedBlockIndexes.size > 1) {
-                setDeleteConfirmIndexes(Array.from(selectedBlockIndexes));
-              } else {
-                setDeleteConfirmIndexes([activeBlockIndex]);
-              }
-              return;
-            }
-          }
-        }
-        // Escape collapses a multi-selection back to the active block. A single
-        // selection is left alone: it is the normal working state, not a mode.
-        // While the composer is open it owns Escape: collapsing the selection
-        // behind the panel would change what the operator is looking at without
-        // anything on screen explaining why.
-        if (key === 'escape' && !isTyping && !isVisualComposerOpen && selectedBlockIds.size > 1) {
-          if (activeBlockIndex !== null) selectBlockOnly(activeBlockIndex);
-          else clearSelection();
-          return;
-        }
-      }
-
-      if (!mod) return;
-      // Command palette spotlight (⌘K / Ctrl+K)
-      if (key === 'k') {
-        const sel = window.getSelection();
-        if (inlineSessionRef.current && sel && !sel.isCollapsed && sel.toString().trim()) {
-          return;
-        }
-        event.preventDefault();
-        setIsCommandPaletteOpen((prev) => !prev);
-        return;
-      }
-      if (key === 's') {
-        event.preventDefault();
-        void saveDocument(contentRow ? 'Page saved to Supabase' : 'Page connected to Supabase CMS');
-        return;
-      }
-      if (key === 'z') {
-        event.preventDefault();
-        if (event.shiftKey) handleRedo();
-        else handleUndo();
-        return;
-      }
-      // Section navigation shortcuts
-      if (key === 'arrowup' && event.shiftKey) {
-        event.preventDefault();
-        if (activeBlockIndex !== null && activeBlockIndex > 0) {
-          handleMoveSection(activeBlockIndex, 'up');
-        }
-        return;
-      }
-      if (key === 'arrowdown' && event.shiftKey) {
-        event.preventDefault();
-        if (activeBlockIndex !== null && activeBlockIndex < blocksRef.current.length - 1) {
-          handleMoveSection(activeBlockIndex, 'down');
-        }
-        return;
-      }
-      // Duplicate section (⌘D)
-      if (key === 'd' && !event.shiftKey && activeBlockIndex !== null) {
-        event.preventDefault();
-        handleDuplicateSection(activeBlockIndex);
-        return;
-      }
-      // Delete section (⌘⌫ or ⌘Delete) with confirmation
-      if (key === 'backspace' || key === 'delete') {
-        event.preventDefault();
-        if (selectedBlockIndexes.size > 1) {
-          setDeleteConfirmIndexes(Array.from(selectedBlockIndexes));
-        } else if (activeBlockIndex !== null) {
-          setDeleteConfirmIndexes([activeBlockIndex]);
-        }
-        return;
-      }
-      // Toggle shortcuts help (⌘/)
-      if (key === '/') {
-        event.preventDefault();
-        setIsShortcutsOpen((prev) => !prev);
-        return;
-      }
-      // Visual Diff Review (⌘⇧V or ⌘⇧R)
-      if ((key === 'v' || key === 'r') && event.shiftKey) {
-        event.preventDefault();
-        setIsDiffModalOpen((prev) => !prev);
-        return;
-      }
-      // Visual Composer Inspector (⌘E)
-      if (key === 'e' && !event.shiftKey) {
-        event.preventDefault();
-        if (isVisualComposerOpen) closeVisualComposer();
-        else openVisualComposer('block', activeBlockIndex ?? 0);
-        return;
-      }
-      // Visual Composer Block Library (⌘⇧E)
-      if (key === 'e' && event.shiftKey) {
-        event.preventDefault();
-        handleOpenBlockLibrary(activeBlockIndex);
-        return;
-      }
-      // Visual Composer Structure Navigator & Tree (⌘7)
-      if (key === '7' || (key === 'n' && event.shiftKey)) {
-        event.preventDefault();
-        setIsPageNavigatorOpen((prev) => !prev);
-        return;
-      }
-      // DataPoints Matrix Drawer (⌘⇧D)
-      if (key === 'd' && event.shiftKey) {
-        event.preventDefault();
-        setIsDataPointDrawerOpen((prev) => !prev);
-        return;
-      }
-      // Civic A11y & Health Audit (⌘⇧A)
-      if (key === 'a' && event.shiftKey) {
-        event.preventDefault();
-        setIsA11yAuditorOpen((prev) => !prev);
-        return;
-      }
-      // Inspector HUD Toggle (⌘I without shift, outside editable target)
-      if (key === 'i' && !event.shiftKey) {
-        const isEditable =
-          target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
-        if (!isEditable) {
-          event.preventDefault();
-          toggleInspector();
-          return;
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    saveDocument,
+  useVisualEditKeyboardShortcuts({
     enabled,
-    handleRedo,
-    handleUndo,
     isAdmin,
+    contentRow,
     activeBlockIndex,
+    selectedBlockIds,
+    selectedBlockIndexes,
+    blocksRef,
+    inlineSessionRef,
+    locate,
+    saveDocument,
+    handleUndo,
+    handleRedo,
     handleMoveSection,
     handleDuplicateSection,
-    commitInlineEdit,
-    contentRow,
-    toggleInspector,
-    contextMenu,
-    closeContextMenu,
     handleOpenEditSection,
-    locate,
     selectBlockOnly,
     toggleBlockSelection,
     clearSelection,
-    selectedBlockIds.size,
-    selectedBlockIndexes,
     isVisualComposerOpen,
     closeVisualComposer,
     openVisualComposer,
+    handleOpenBlockLibrary,
+    toggleInspector,
+    contextMenu,
+    closeContextMenu,
     deleteConfirmIndexes,
     pendingRegionSwitch,
-  ]);
+    reorderConfirm,
+    setPendingRegionSwitch,
+    setDeleteConfirmIndexes: (value) => setDeleteConfirmIndexes(value),
+    setReorderConfirm: (value) => setReorderConfirm(value),
+    setCommandPaletteOpen: setIsCommandPaletteOpen,
+    setShortcutsOpen: setIsShortcutsOpen,
+    setDiffOpen: setIsDiffModalOpen,
+    setPageNavigatorOpen: setIsPageNavigatorOpen,
+    setDataPointDrawerOpen: setIsDataPointDrawerOpen,
+    setA11yAuditorOpen: setIsA11yAuditorOpen,
+  });
 
   // Revisions management — restore is destructive; the confirm step lives at the
   // button level via ConfirmAction (JSX component: label/message/danger/onConfirm),
@@ -5703,53 +4921,24 @@ export function VisualEditOverlay() {
 
   return (
     <>
-      {/*
-        ── Recovered draft ──────────────────────────────────────────────────
-
-        A local copy from a previous session, offered rather than applied. It
-        disappears the moment the operator does anything else, because after
-        that the decision has been made for them and the banner would be a lie.
-      */}
-      {recoveredDraft && !dirty && (
-        <div
-          role="status"
-          className="fixed inset-x-3 top-20 z-50 mx-auto flex max-w-2xl items-center gap-3 rounded-2xl border border-accent-gold/40 bg-secondary/95 px-4 py-3 text-ink-on-dark shadow-float backdrop-blur-md"
-        >
-          <History size={16} className="shrink-0 text-accent-gold" aria-hidden="true" />
-          <p className="flex-1 text-xs font-semibold">
-            An unsaved copy of this page from your last session was found.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              if (recoveredDraftBlockedReason) {
-                toast.error(recoveredDraftBlockedReason);
-                return;
-              }
-              commitBlocks(recoveredDraft, null);
-              setRecoveredDraft(null);
-              toast.success('Recovered draft restored');
-            }}
-            disabled={Boolean(recoveredDraftBlockedReason)}
-            title={
-              recoveredDraftBlockedReason ?? 'Restore the unsaved copy onto the loaded document'
-            }
-            className="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-ink-strong hover:bg-accent-gold disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-accent"
-          >
-            Restore
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              clearDraft(draftScope);
-              setRecoveredDraft(null);
-            }}
-            className="rounded-lg border border-white/15 px-2.5 py-1 text-xs font-bold text-ink-on-dark hover:bg-white/10"
-          >
-            Discard
-          </button>
-        </div>
-      )}
+      <RecoveredDraftBanner
+        visible={Boolean(recoveredDraft) && !dirty}
+        blockedReason={recoveredDraftBlockedReason}
+        onRestore={() => {
+          if (recoveredDraftBlockedReason) {
+            toast.error(recoveredDraftBlockedReason);
+            return;
+          }
+          if (!recoveredDraft) return;
+          commitBlocks(recoveredDraft, null);
+          setRecoveredDraft(null);
+          toast.success('Recovered draft restored');
+        }}
+        onDiscard={() => {
+          clearDraft(draftScope);
+          setRecoveredDraft(null);
+        }}
+      />
       {/* ── In-Page Visual Section Overlays ────────────────────────────── */}
       {showSectionBadges && sectionOverlays.length > 0 && sectionActionsAvailable && (
         <SectionOverlayLayer
@@ -6046,89 +5235,7 @@ export function VisualEditOverlay() {
         <CRMMediaLibraryModal
           isOpen={mediaModalOpen}
           onClose={() => setMediaModalOpen(false)}
-          onSelectMedia={async (item) => {
-            /*
-             * Every media target writes into the page: an image block, the
-             * featured image, or a copy region. None of them may land while the
-             * saved document is unreadable, or a later autosave would publish a
-             * change the operator made over a fallback.
-             */
-            const mediaRefusal =
-              mediaTarget === 'section' ? describeUnsaveableDocument() : documentReadRefusal();
-            if (mediaRefusal) {
-              toast.error(mediaRefusal);
-              setMediaModalOpen(false);
-              return;
-            }
-            if (mediaTarget === 'image-replace' && imageSession) {
-              const { element: imgEl } = imageSession;
-              const previousSrc = imgEl.src;
-              const previousAlt = imgEl.alt;
-              const nextAlt = item.alt || item.name;
-              imgEl.src = item.url;
-              if (nextAlt) imgEl.alt = nextAlt;
-              const outcome = await persistImageEdit(
-                imageSession,
-                (target) => ({
-                  ...target,
-                  src: item.url,
-                  alt: nextAlt || target.alt,
-                  width: item.width ?? target.width,
-                  height: item.height ?? target.height,
-                }),
-                {
-                  successMessage: 'Image updated from S3 storage',
-                  copyRegionSuccessMessage: imageSession.copyRegionId
-                    ? `Region "${imageSession.copyRegionId}" image updated from S3`
-                    : undefined,
-                  errorMessage: 'Image selected from storage could not be saved',
-                  copyRegionErrorMessage: 'Failed to save copy region',
-                }
-              );
-              if (outcome === 'unsupported') {
-                imgEl.src = previousSrc;
-                imgEl.alt = previousAlt;
-                toast.error('This image is not inside a savable block.');
-              } else if (outcome === 'saved') {
-                imageSessionRef.current = null;
-                setImageSession(null);
-              }
-              setMediaModalOpen(false);
-              return;
-            }
-            if (mediaTarget === 'featured') {
-              setPageFeaturedImage(item.url);
-              toast.success('Featured image selected from Supabase storage');
-            } else if (vcBlockIndex !== null && blocksRef.current[vcBlockIndex]?.type === 'image') {
-              const currentBlock = blocksRef.current[vcBlockIndex];
-              // Image replacement is a committed document change, not a preview:
-              // it must participate in undo and re-pair the section frames.
-              const nextBlocks = [...blocksRef.current];
-              nextBlocks[vcBlockIndex] = {
-                ...currentBlock,
-                src: item.url,
-                alt: item.alt || item.name,
-                width: item.width ?? null,
-                height: item.height ?? null,
-              };
-              commitBlocks(nextBlocks, `media-replace:${vcBlockIndex}`);
-              toast.success('Image selected from Supabase storage');
-            } else {
-              const newImageBlock: Block = {
-                id: nextBlockId(),
-                type: 'image',
-                src: item.url,
-                alt: item.alt || item.name,
-                caption: item.name,
-                width: item.width ?? null,
-                height: item.height ?? null,
-              };
-              const nextBlocks = [...blocksRef.current, newImageBlock];
-              commitBlocks(nextBlocks);
-              toast.success(`Inserted "${item.name}" as a new image section`);
-            }
-            setMediaModalOpen(false);
-          }}
+          onSelectMedia={selectMedia}
           initialFolder="content"
         />
       )}

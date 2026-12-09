@@ -49,6 +49,28 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
 
+### In-page visual editor modules
+
+The overlay is a consumer of the same block model, not a second editor. Its
+large concerns live beside it and keep the overlay as composition:
+
+| Piece | File | Job |
+|---|---|---|
+| Overlay shell | `src/components/visual-edit/VisualEditOverlay.tsx` | Wires the units below to the live page document. |
+| Session types | `src/components/visual-edit/visual-edit-types.ts` | `InlineEditSession`, `ImageEditSession`, `LinkModalRequest`; re-exported from the overlay so existing imports do not move. |
+| Selection | `src/components/visual-edit/useVisualEditSelection.ts` | Active block and id-based multi-selection. |
+| Inline text commit | `src/components/visual-edit/useInlineEditCommit.ts` | Commit, cancel and rollback for the live `contentEditable` element, including the data-point, copy-region and block write shapes. |
+| Autosave | `src/components/visual-edit/useVisualEditAutosave.ts` | Quiet-period write, failed-snapshot identity and the stop-after-failure rule. |
+| Publication | `src/components/visual-edit/useVisualEditPublication.ts` | Clean status-only write versus publishing the dirty document. |
+| Media selection | `src/components/visual-edit/useVisualEditMediaSelection.ts` | Featured image, image-block replace, new image block and open image session. |
+| Keyboard | `src/components/visual-edit/useVisualEditKeyboardShortcuts.ts` | Save, undo/redo, section shortcuts, navigation and panel toggles. |
+| Context menu | `src/components/visual-edit/useVisualEditContextMenu.ts` | Position, focus, keyboard navigation and every dismissal route. |
+| Recovered draft | `src/components/visual-edit/RecoveredDraftBanner.tsx` | The offer to restore or discard a local copy. |
+
+Image rollback history stays in the overlay: a failed write mutates the open
+session across retries, and moving that state would change the retry and undo
+semantics the image tests pin.
+
 `Editor.Document` owns the block model and is the only serializer. The content
 editor keeps `body`, the exact HTML column the server stores, because autosave,
 dirty-state, undo snapshots and revisions all need a stable persisted value.
