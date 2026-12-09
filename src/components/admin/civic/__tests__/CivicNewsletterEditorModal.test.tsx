@@ -112,6 +112,41 @@ describe('CivicNewsletterEditorModal', () => {
     expect(onSaved).toHaveBeenCalledWith(newsletter, 'summer-bulletin');
   });
 
+  it('warns before unload only while the dialog is open and dirty', async () => {
+    const render = async (isOpen: boolean) => {
+      await act(async () => {
+        root.render(
+          <CivicNewsletterEditorModal
+            isOpen={isOpen}
+            onClose={vi.fn()}
+            newsletter={newsletter}
+            onSaved={vi.fn()}
+          />
+        );
+      });
+    };
+    const warns = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    await render(true);
+    expect(warns()).toBe(false);
+
+    const title = document.querySelector<HTMLInputElement>('#civic-news-title');
+    if (!title) throw new Error('title field did not render');
+    await act(async () => {
+      setInputValue(title, 'Summer Bulletin revised');
+    });
+    expect(warns()).toBe(true);
+
+    // The dialog gate, not the draft state: the same dirty draft must stop
+    // warning once the modal is closed.
+    await render(false);
+    expect(warns()).toBe(false);
+  });
+
   it('opens the full issue in the shared block editor', async () => {
     await act(async () => {
       root.render(

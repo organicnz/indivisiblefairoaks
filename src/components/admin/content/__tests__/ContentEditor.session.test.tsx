@@ -7,7 +7,8 @@ import { ContentEditor } from '@/components/admin/content/ContentEditor';
 /**
  * The pages, posts and news surfaces all render `ContentEditor`. This test is
  * the wiring proof: it fails if ContentEditor stops consuming the shared
- * persistence hook and grows a private copy of the save lifecycle again.
+ * persistence hook, stops handing it the document itself, or grows a private
+ * copy of the save lifecycle and its snapshot definition again.
  */
 const useDocumentSession = vi.hoisted(() => vi.fn());
 
@@ -47,7 +48,7 @@ describe('ContentEditor shared document session', () => {
     container.remove();
   });
 
-  it('consumes useDocumentSession for the page, post and news editor', () => {
+  it('consumes useDocumentSession with the document, not a surface snapshot', () => {
     act(() => {
       root.render(
         <ContentEditor
@@ -67,6 +68,11 @@ describe('ContentEditor shared document session', () => {
       );
     });
 
-    expect(useDocumentSession).toHaveBeenCalled();
+    expect(useDocumentSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        document: expect.objectContaining({ title: 'Meeting notes', type: 'post' }),
+      })
+    );
+    expect(useDocumentSession.mock.calls[0]?.[0]).not.toHaveProperty('snapshot');
   });
 });

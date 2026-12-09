@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 /**
  * The save lifecycle shared by every document surface.
@@ -11,10 +11,13 @@ import { useCallback, useEffect, useState } from 'react';
  * close should warn. Keeping those transitions here means the two surfaces
  * cannot disagree about what "saved" means.
  *
- * The actual persist function stays with the surface. A page save carries a
- * version precondition and a publish status; a bulletin save carries topics and
- * a publication date. This hook owns the state machine around those writes, not
- * the payload.
+ * The document itself is the input, not a snapshot string. This module owns
+ * the one definition of "the same document" used by dirty tracking, undo
+ * history and save outcomes, so a surface cannot quietly redefine it with its
+ * own serializer. The actual persist function stays with the surface: a page
+ * save carries a version precondition and a publish status; a bulletin save
+ * carries topics and a publication date. This hook owns the state machine
+ * around those writes, not the payload.
  */
 
 /** One name for the debounce every document surface uses. */
@@ -22,15 +25,28 @@ export const EDITOR_AUTOSAVE_DELAY_MS = 2_500;
 
 export type SaveVia = 'manual' | 'autosave';
 
-export interface DocumentSaveSuccess<T> {
+/**
+ * The one serialization that defines document identity.
+ *
+ * Callers pass a stable object shape. Field order is part of the snapshot, and
+ * that is deliberate: both surfaces build their document from one literal, so
+ * an added field changes the snapshot rather than hiding inside a set
+ * comparison. Nothing outside this module should call `JSON.stringify` to
+ * decide whether a document changed.
+ */
+function documentSnapshot(document: unknown): string {
+  return JSON.stringify(document);
+}
+
+export interface DocumentSaveSuccess<TDocument, TResult> {
   ok: true;
-  value: T;
+  value: TResult;
   /**
-   * The exact snapshot the server now has. This can differ from the visible
-   * snapshot when the write normalizes fields (the bulletin trims its body, and
+   * The exact document the server now has. This can differ from the visible
+   * document when the write normalizes fields (the bulletin trims its body, and
    * a publish adopts its new status).
    */
-  savedSnapshot: string;
+  savedDocument: TDocument;
 }
 
 export interface DocumentSaveFailure {
@@ -38,7 +54,9 @@ export interface DocumentSaveFailure {
   error: string;
 }
 
-export type DocumentSaveOutcome<T> = DocumentSaveSuccess<T> | DocumentSaveFailure;
+export type DocumentSaveOutcome<TDocument, TResult> =
+  | DocumentSaveSuccess<TDocument, TResult>
+  | DocumentSaveFailure;
 
 export interface SaveFailure {
   snapshot: string;
@@ -46,60 +64,63 @@ export interface SaveFailure {
   via: SaveVia;
 }
 
-export interface DocumentSession {
+export interface DocumentSession<TDocument> {
+  /** The visible document, serialized by this module. */
+  snapshot: string;
+  /** The document at mount, before any local edit. */
+  initialSnapshot: string;
   dirty: boolean;
   saving: boolean;
   error: string | null;
   setError: (error: string | null) => void;
   saveState: 'idle' | 'saving' | 'saved';
-  saveFailure: SaveFailure | null;
   /** A failure that still belongs to the document on screen. */
   activeSaveFailure: SaveFailure | null;
-  markSaved: (snapshot: string) => void;
+  markSaved: (document: TDocument) => void;
   /** Reset the baseline when a surface loads a different document. */
-  resetBaseline: (snapshot: string) => void;
-  runSave: <T>(options: {
+  resetBaseline: (document: TDocument) => void;
+  runSave: <TResult>(options: {
     via: SaveVia;
-    snapshot: string;
-    save: () => Promise<DocumentSaveOutcome<T>>;
+    /** The document that initiated this write, used to tag a failure. */
+    document: TDocument;
+    save: () => Promise<DocumentSaveOutcome<TDocument, TResult>>;
     describeError: (error: unknown) => string;
-  }) => Promise<DocumentSaveOutcome<T>>;
+  }) => Promise<DocumentSaveOutcome<TDocument, TResult>>;
 }
 
-interface UseDocumentSessionOptions {
-  /** The visible document, as a stable serialized snapshot. */
-  snapshot: string;
-  /** The stored document at mount. Later baselines move through markSaved. */
-  initialSnapshot?: string;
+interface UseDocumentSessionOptions<TDocument> {
+  /** The visible document. Serialization and comparison happen here. */
+  document: TDocument;
   /** Whether a close should warn. The bulletin gates this on its dialog. */
   warnBeforeUnload?: boolean;
 }
 
-export function useDocumentSession({
-  snapshot,
-  initialSnapshot = snapshot,
+export function useDocumentSession<TDocument>({
+  document,
   warnBeforeUnload = true,
-}: UseDocumentSessionOptions): DocumentSession {
+}: UseDocumentSessionOptions<TDocument>): DocumentSession<TDocument> {
+  const [initialSnapshot] = useState(() => documentSnapshot(document));
   const [savedSnapshot, setSavedSnapshot] = useState(initialSnapshot);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [saveFailure, setSaveFailure] = useState<SaveFailure | null>(null);
 
+  const snapshot = useMemo(() => documentSnapshot(document), [document]);
   const dirty = snapshot !== savedSnapshot;
   // A failure belongs to the document that produced it. The next edit changes
   // the snapshot and retires the banner without a clearing effect.
   const activeSaveFailure = saveFailure?.snapshot === snapshot ? saveFailure : null;
 
-  const markSaved = useCallback((nextSnapshot: string) => {
-    setSavedSnapshot(nextSnapshot);
+  const markSaved = useCallback((nextDocument: TDocument) => {
+    setSavedSnapshot(documentSnapshot(nextDocument));
     setSaveFailure(null);
     setSaveState('saved');
     setError(null);
   }, []);
 
-  const resetBaseline = useCallback((nextSnapshot: string) => {
-    setSavedSnapshot(nextSnapshot);
+  const resetBaseline = useCallback((nextDocument: TDocument) => {
+    setSavedSnapshot(documentSnapshot(nextDocument));
     setSaveFailure(null);
     setSaveState('idle');
     setError(null);
@@ -107,17 +128,18 @@ export function useDocumentSession({
   }, []);
 
   const runSave = useCallback(
-    async <T>({
+    async <TResult>({
       via,
-      snapshot: writeSnapshot,
+      document: writeDocument,
       save,
       describeError,
     }: {
       via: SaveVia;
-      snapshot: string;
-      save: () => Promise<DocumentSaveOutcome<T>>;
+      document: TDocument;
+      save: () => Promise<DocumentSaveOutcome<TDocument, TResult>>;
       describeError: (error: unknown) => string;
-    }): Promise<DocumentSaveOutcome<T>> => {
+    }): Promise<DocumentSaveOutcome<TDocument, TResult>> => {
+      const writeSnapshot = documentSnapshot(writeDocument);
       // Manual saves own the button spinner. An autosave owns the small
       // "Saving…" indicator, but must not disable the Save button: the author
       // may want to force a write without waiting for the debounce.
@@ -128,7 +150,7 @@ export function useDocumentSession({
       try {
         const result = await save();
         if (result.ok) {
-          markSaved(result.savedSnapshot);
+          markSaved(result.savedDocument);
           return result;
         }
 
@@ -161,12 +183,13 @@ export function useDocumentSession({
   }, [dirty, warnBeforeUnload]);
 
   return {
+    snapshot,
+    initialSnapshot,
     dirty,
     saving,
     error,
     setError,
     saveState,
-    saveFailure,
     activeSaveFailure,
     markSaved,
     resetBaseline,

@@ -13,10 +13,10 @@ import {
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function SessionProbe({ warnBeforeUnload = true }: { warnBeforeUnload?: boolean }) {
-  const [snapshot, setSnapshot] = useState('A');
-  const session = useDocumentSession({ snapshot, warnBeforeUnload });
+  const [document, setDocument] = useState('A');
+  const session = useDocumentSession({ document, warnBeforeUnload });
   const [deferred, setDeferred] = useState<{
-    resolve: (value: { ok: true; value: null; savedSnapshot: string }) => void;
+    resolve: (value: { ok: true; value: null; savedDocument: string }) => void;
   } | null>(null);
 
   return (
@@ -26,13 +26,14 @@ function SessionProbe({ warnBeforeUnload = true }: { warnBeforeUnload?: boolean 
       <span data-testid="state">{session.saveState}</span>
       <span data-testid="error">{session.error ?? ''}</span>
       <span data-testid="failure">{session.activeSaveFailure?.via ?? ''}</span>
-      <button type="button" onClick={() => setSnapshot((value) => (value === 'A' ? 'B' : 'C'))}>
+      <span data-testid="initial">{session.initialSnapshot}</span>
+      <button type="button" onClick={() => setDocument((value) => (value === 'A' ? 'B' : 'C'))}>
         edit
       </button>
-      <button type="button" onClick={() => session.markSaved(snapshot)}>
+      <button type="button" onClick={() => session.markSaved(document)}>
         mark
       </button>
-      <button type="button" onClick={() => session.resetBaseline(snapshot)}>
+      <button type="button" onClick={() => session.resetBaseline(document)}>
         reset
       </button>
       <button
@@ -40,9 +41,9 @@ function SessionProbe({ warnBeforeUnload = true }: { warnBeforeUnload?: boolean 
         onClick={() =>
           void session.runSave({
             via: 'manual',
-            snapshot,
+            document,
             describeError: () => 'offline',
-            save: async () => ({ ok: true, value: null, savedSnapshot: snapshot }),
+            save: async () => ({ ok: true, value: null, savedDocument: document }),
           })
         }
       >
@@ -53,7 +54,7 @@ function SessionProbe({ warnBeforeUnload = true }: { warnBeforeUnload?: boolean 
         onClick={() =>
           void session.runSave({
             via: 'manual',
-            snapshot,
+            document,
             describeError: () => 'offline',
             save: async () => ({ ok: false, error: 'refused' }),
           })
@@ -66,7 +67,7 @@ function SessionProbe({ warnBeforeUnload = true }: { warnBeforeUnload?: boolean 
         onClick={() =>
           void session.runSave({
             via: 'autosave',
-            snapshot,
+            document,
             describeError: () => 'offline',
             save: async () => ({ ok: false, error: 'refused' }),
           })
@@ -79,10 +80,10 @@ function SessionProbe({ warnBeforeUnload = true }: { warnBeforeUnload?: boolean 
         onClick={() =>
           void session.runSave({
             via: 'manual',
-            snapshot,
+            document,
             describeError: () => 'offline',
             save: () =>
-              new Promise<{ ok: true; value: null; savedSnapshot: string }>((resolve) =>
+              new Promise<{ ok: true; value: null; savedDocument: string }>((resolve) =>
                 setDeferred({ resolve })
               ),
           })
@@ -92,7 +93,7 @@ function SessionProbe({ warnBeforeUnload = true }: { warnBeforeUnload?: boolean 
       </button>
       <button
         type="button"
-        onClick={() => deferred?.resolve({ ok: true, value: null, savedSnapshot: 'B' })}
+        onClick={() => deferred?.resolve({ ok: true, value: null, savedDocument: 'B' })}
       >
         resolve
       </button>
@@ -150,7 +151,8 @@ describe('useDocumentSession', () => {
   const text = (testId: string) =>
     container.querySelector(`[data-testid="${testId}"]`)?.textContent ?? '';
 
-  it('derives dirty from the saved snapshot', () => {
+  it('owns the mount snapshot and derives dirty from it', () => {
+    expect(text('initial')).toBe('"A"');
     expect(text('dirty')).toBe('false');
     click('edit');
     expect(text('dirty')).toBe('true');

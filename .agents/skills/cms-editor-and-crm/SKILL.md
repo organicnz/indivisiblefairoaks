@@ -115,10 +115,10 @@ failure-only branch must not adopt the optimistic snapshot.
 
 ### 2c. A shared failure banner must name its write path, and a stale version must not offer retry
 
-A failed Cmd+S is not an autosave failure. Record `via: 'manual' | 'autosave'`
-on `saveFailure` and use it in both the status indicator and the banner. The old
-shared label named only autosave, so an author who had just pressed Cmd+S was
-told the editor had failed on its own.
+A failed Cmd+S is not an autosave failure. The shared document session records
+`via: 'manual' | 'autosave'` on the active failure, and both the status indicator
+and the banner use it. The old shared label named only autosave, so an author who
+had just pressed Cmd+S was told the editor had failed on its own.
 
 Recognise an optimistic-concurrency refusal with `STALE_SAVE_CONFLICT_PREFIX`.
 Its recovery is reload, not retry: explain that another editor saved first, tell

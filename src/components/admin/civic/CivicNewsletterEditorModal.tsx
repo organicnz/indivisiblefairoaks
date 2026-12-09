@@ -89,10 +89,6 @@ function currentIssueLabel(): string {
   }).format(new Date());
 }
 
-function draftSnapshot(draft: NewsletterDraft): string {
-  return JSON.stringify(draft);
-}
-
 export function CivicNewsletterEditorModal({
   isOpen,
   onClose,
@@ -102,14 +98,10 @@ export function CivicNewsletterEditorModal({
   const [draft, setDraft] = useState<NewsletterDraft>(() =>
     newsletter ? draftFrom(newsletter) : emptyDraft()
   );
-  // The first baseline is the draft the dialog mounted with. Re-opening with a
-  // different bulletin moves it through `resetBaseline` below.
-  const [initialSnapshot] = useState(() => draftSnapshot(draft));
-  const session = useDocumentSession({
-    snapshot: draftSnapshot(draft),
-    initialSnapshot,
-    warnBeforeUnload: isOpen,
-  });
+  // The shared session owns document identity; this modal only supplies the
+  // draft object. Re-opening with a different bulletin moves the baseline
+  // through `resetBaseline` below.
+  const session = useDocumentSession({ document: draft, warnBeforeUnload: isOpen });
   const { dirty, saving, error, setError, resetBaseline, runSave } = session;
   const [topicInput, setTopicInput] = useState('');
   const [slugTouched, setSlugTouched] = useState(Boolean(newsletter));
@@ -131,7 +123,7 @@ export function CivicNewsletterEditorModal({
       next.publishedAt = instantToPacificInput(new Date().toISOString());
     }
     setDraft(next);
-    resetBaseline(draftSnapshot(next));
+    resetBaseline(next);
     setTopicInput('');
     setSlugTouched(Boolean(newsletter));
     setSendingTest(false);
@@ -269,7 +261,7 @@ export function CivicNewsletterEditorModal({
     };
     const result = await runSave({
       via: 'manual',
-      snapshot: draftSnapshot(draft),
+      document: draft,
       describeError: () =>
         'The bulletin was not saved. Your text is still on screen; copy it before reloading.',
       save: async () => {
@@ -299,7 +291,7 @@ export function CivicNewsletterEditorModal({
           value: saved.data,
           // The write trims the body and URLs. Marking the untrimmed draft as
           // saved would leave the dialog dirty after a successful write.
-          savedSnapshot: draftSnapshot(savedDraft),
+          savedDocument: savedDraft,
         };
       },
     });

@@ -26,8 +26,15 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Model + parser | `src/lib/blocks/` | `Block[]` ↔ HTML. The only source of truth. |
 | Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
 | Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return and inline command application for block text, list items and the in-page overlay. |
-| Editor shell | `src/components/admin/content/ContentEditor.tsx` | Persisted `body` snapshot, revisions panel, settings, delete/duplicate/preview, keyboard shortcuts. |
-| Save lifecycle | `src/components/admin/editorial/useDocumentSession.ts` | Shared dirty/saved snapshot, manual and autosave state, failures, beforeunload, and the one debounce constant. Used by the content editor and the bulletin modal. |
+| Editor shell | `src/components/admin/content/ContentEditor.tsx` | Composition only: fields, session, save, history, actions and the panels below. |
+| Document fields | `src/components/admin/content/useContentEditorFields.ts` | One `EditorFields` object, the block-document handle, external replacement and per-field edit handlers. |
+| Content model | `src/components/admin/content/content-editor-model.ts` | Initial row shape, row-to-fields conversion and the one save-failure label. |
+| Save + status | `src/components/admin/content/useContentEditorSave.ts` | Row payload, version precondition, autosave, guarded publish/draft change and the session write calls. |
+| Editor actions | `src/components/admin/content/useContentEditorActions.ts` | Duplicate, delete, preview visibility and revision load/restore. |
+| Shortcuts | `src/components/admin/content/useContentEditorShortcuts.ts` | Window-level Cmd/Ctrl+S, Z, Shift+Z and Y, with fresh callbacks in refs. |
+| Alert banners | `src/components/admin/content/ContentEditorAlerts.tsx` | Error, recovered draft and save-failure banners, including the no-retry stale-version rule. |
+| Document panel | `src/components/admin/content/ContentEditorDocumentPanel.tsx` | Title, reading stats, keyboard hints and the shared block document. |
+| Save lifecycle | `src/components/admin/editorial/useDocumentSession.ts` | Owns document identity (the one serializer), dirty/saved state, manual and autosave state, failures, beforeunload, and the one debounce constant. Used by the content editor and the bulletin modal. |
 | Undo/redo | `src/components/admin/editorial/useEditorHistory.ts` | Snapshot history, coalescing intent and external restore as one step. Pure stack logic stays in `src/lib/editor-history.ts`. |
 | Draft recovery | `src/components/admin/editorial/useDraftRecovery.ts` | Local copy read/write/offer. A pending offer keeps the stored copy until the author accepts or discards it. |
 | Shared block document | `src/components/admin/editorial/BlockDocumentEditor.tsx` | `Editor.Document` plus `BlockEditor`, with an optional ref and accessible name; used by pages, posts and newsletter issues. |
@@ -50,6 +57,11 @@ Undo, redo, draft recovery and revision restore call the document's
 and the preview cannot drift from the blocks on screen. Pages, posts and news
 all render this shell; the bulletin modal consumes `useDocumentSession` for the
 same dirty/saved/failure contract without gaining block undo or autosave.
+
+The shared session receives the document object and owns the snapshot. Neither
+surface calls `JSON.stringify` to decide whether its document changed, and a
+save returns the exact document the server stored. That is what keeps dirty
+tracking, undo and the save baseline on one definition of document identity.
 
 `Editor.InlineRegion` owns the DOM half of inline editing. Each textual block
 attaches its `getRegionProps()` to the existing wrapper and

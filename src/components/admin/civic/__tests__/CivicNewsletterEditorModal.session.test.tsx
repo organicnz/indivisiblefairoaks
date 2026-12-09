@@ -42,7 +42,7 @@ describe('CivicNewsletterEditorModal shared document session', () => {
     container.remove();
   });
 
-  it('consumes useDocumentSession for the bulletin surface', () => {
+  it('consumes useDocumentSession with the document, not a surface snapshot', () => {
     act(() => {
       root.render(
         <CivicNewsletterEditorModal
@@ -54,6 +54,9 @@ describe('CivicNewsletterEditorModal shared document session', () => {
       );
     });
 
-    expect(useDocumentSession).toHaveBeenCalled();
+    expect(useDocumentSession).toHaveBeenCalledWith(
+      expect.objectContaining({ document: expect.objectContaining({ title: '' }) })
+    );
+    expect(useDocumentSession.mock.calls[0]?.[0]).not.toHaveProperty('snapshot');
   });
 });
