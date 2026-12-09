@@ -20,3 +20,16 @@ export function hasSupabaseAuthCookie(): boolean {
     return name ? isSupabaseAuthCookieName(name) : false;
   });
 }
+
+/**
+ * A magic link can return its session in the URL fragment instead of the
+ * `?code=` query. Browsers never send a fragment to the server, so the
+ * callback route cannot exchange it. It forwards to `/login`, where the
+ * browser auth client must consume the fragment itself.
+ *
+ * Keep the check narrow: only the parameters supabase-js writes for an
+ * implicit sign-in count. An arbitrary `#section` must not load the auth SDK.
+ */
+export function hasAuthHash(hash: string): boolean {
+  return /(?:^#|&)(?:access_token|refresh_token|error|error_code|error_description)=/.test(hash);
+}

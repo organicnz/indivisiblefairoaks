@@ -13,7 +13,7 @@ import { describeLoginErrorCode } from '@/lib/login-error-copy';
 import { publicEnv } from '@/lib/public-env';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { createClient } from '@/lib/supabase';
-import { hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
+import { hasAuthHash, hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
 
 const COOLDOWN_NOTICE = 'Please wait for the cooldown to finish before requesting another email.';
 const COOLDOWN_RESTORED_NOTICE =
@@ -130,6 +130,56 @@ export function LoginForm() {
     const copy = describeLoginErrorCode(searchParams.get('error'));
     if (copy) setMessage({ type: 'error', text: `❌ ${copy}` });
   }, [searchParams]);
+
+  // Implicit magic links put the session in the URL fragment, which the
+  // server-side callback cannot read. It forwards here with the fragment
+  // intact, so create the browser client and let supabase-js consume it.
+  // New links use PKCE and finish in the callback; this keeps older links and
+  // admin-generated links working instead of showing a sign-in page with no
+  // session.
+  useEffect(() => {
+    if (!hasAuthHash(window.location.hash)) return;
+
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const accessToken = params.get('access_token');
+    const refreshToken = params.get('refresh_token');
+    if (!accessToken || !refreshToken) {
+      setMessage({
+        type: 'error',
+        text: `❌ ${describeLoginErrorCode('Invalid_Token')}`,
+      });
+      return;
+    }
+
+    let cancelled = false;
+    void getSupabase()
+      .then((supabase) =>
+        supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken })
+      )
+      .then(({ error }) => {
+        if (cancelled) return;
+        if (!error) {
+          window.location.replace(targetNext || '/account');
+          return;
+        }
+        setMessage({
+          type: 'error',
+          text: `❌ ${describeLoginErrorCode('Invalid_Token')}`,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMessage({
+            type: 'error',
+            text: `❌ ${describeLoginErrorCode('Invalid_Token')}`,
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [getSupabase, targetNext]);
 
   // If already authenticated, redirect to destination. Visitors who are not
   // signed in do not load the auth SDK just to render the form; when a session
