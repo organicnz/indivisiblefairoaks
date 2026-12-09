@@ -1,11 +1,13 @@
 'use client';
 
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Loader2, Plus, Shield, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { KeyRound, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { MfaEnrollmentDialog } from '@/components/account/MfaEnrollmentDialog';
+import { MfaPanelHeader } from '@/components/account/MfaPanelHeader';
+import { MfaPanelLoading } from '@/components/account/MfaPanelLoading';
 import { MfaRecoveryCodesDialog } from '@/components/account/MfaRecoveryCodesDialog';
 import {
   type Factor,
@@ -120,8 +122,17 @@ function MfaSettingsContent({
   const supabase = createClient();
   const queryClient = useQueryClient();
 
-  const { data: factors = [], isLoading } = useQuery({
+  const {
+    data: factors = [],
+    isLoading,
+    isError: factorsErrorState,
+    error: factorsError,
+    refetch: refetchFactors,
+  } = useQuery({
     queryKey: ['mfa-factors'],
+    // A failed read must be visible, not retried into a longer blank state.
+    // The panel renders an explicit error with a Try again button.
+    retry: false,
     queryFn: async () => {
       const { data, error } = await supabase.auth.mfa.listFactors();
       if (error) throw error;
@@ -583,15 +594,50 @@ function MfaSettingsContent({
     if (recoveryCodes.length === 0 && !enrolling) removalSuccessRef.current?.focus();
   }, [success, recoveryCodes.length, enrolling]);
 
-  if (isLoading)
+  if (isLoading) return <MfaPanelLoading required={required} />;
+
+  // A failed factor query used to be indistinguishable from "no factors": the
+  // empty list rendered the Enable button, and an administrator could be sent
+  // into a second enrollment while the first was still active. Keep the panel
+  // visible and say the read failed; a retry is the only safe action because
+  // the local list is unknown, not empty.
+  if (factorsErrorState) {
+    const detail =
+      process.env.NODE_ENV !== 'production' && factorsError instanceof Error
+        ? factorsError.message
+        : '';
     return (
-      <div className="flex justify-center p-8">
-        <Loader2
-          className="animate-spin text-primary dark:text-primary-on-dark"
-          aria-label="Loading 2FA settings"
-        />
-      </div>
+      <section
+        role="alert"
+        data-testid="mfa-settings-load-error"
+        className="civic-panel mt-12 overflow-hidden p-8"
+      >
+        <MfaPanelHeader required={required} active={false} />
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-accent-red dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-400">
+          <div className="flex items-start gap-3">
+            <ShieldAlert size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-bold">Could not load your two-factor settings</p>
+              <p className="mt-1 text-xs font-medium leading-relaxed">
+                Your authenticators were not changed. Check your connection and try again.
+              </p>
+              {detail ? (
+                <p className="mt-2 break-words font-mono text-[11px] leading-relaxed">{detail}</p>
+              ) : null}
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            className="mt-4"
+            onClick={() => void refetchFactors()}
+          >
+            Try again
+          </Button>
+        </div>
+      </section>
     );
+  }
 
   const otherTypes = (factors as Factor[]).filter(
     (f) => f.status === 'verified' && f.factor_type !== 'totp'
@@ -600,39 +646,7 @@ function MfaSettingsContent({
 
   return (
     <div className="civic-panel mt-12 overflow-hidden p-8">
-      <div className="flex items-center gap-4 mb-6">
-        <div
-          className={`p-3 rounded-2xl ${activeFactor ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400' : 'bg-surface-muted text-muted-foreground'}`}
-        >
-          {activeFactor ? <ShieldCheck size={24} /> : <Shield size={24} />}
-        </div>
-        <div>
-          <h3 className="text-lg font-black text-foreground uppercase tracking-tight">
-            <DataPoint as="span" name="account.mfa.title">
-              Two-Factor Authentication
-            </DataPoint>
-          </h3>
-          {/*
-            Policy copy, not editable data. The seeded `account.mfa.subtitle`
-            says "Secure your account with TOTP" and would override a DataPoint
-            here, so the one sentence that tells an administrator this is
-            mandatory and everyone else that it is optional would never render.
-          */}
-          <p className="text-xs text-muted-foreground font-bold uppercase tracking-widest">
-            {required ? 'Required for administrators' : 'Optional for your account'}
-          </p>
-        </div>
-      </div>
-
-      {required && (
-        <p
-          role="note"
-          className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
-        >
-          Administrator accounts must keep two-factor authentication on. Keep at least one
-          authenticator enrolled.
-        </p>
-      )}
+      <MfaPanelHeader required={required} active={Boolean(activeFactor)} />
 
       <div className="space-y-6">
         {/*

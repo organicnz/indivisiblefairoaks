@@ -1,5 +1,5 @@
 import { LogoutButton } from '@/components/account/LogoutButton';
-import { MfaSettingsLazy } from '@/components/account/MfaSettingsLazy';
+import { MfaSettingsPanel } from '@/components/account/MfaSettingsPanel';
 import { UserSettings } from '@/components/account/UserSettings';
 import { DataPoint } from '@/components/ui/DataPoint';
 
@@ -21,7 +21,7 @@ export function AccountPanel({
   return (
     <div className="max-w-2xl space-y-12">
       <UserSettings />
-      <MfaSettingsLazy autoEnroll={autoEnroll} returnTo={returnTo} required={isAdmin} />
+      <MfaSettingsPanel autoEnroll={autoEnroll} returnTo={returnTo} required={isAdmin} />
       <div className="pt-8 border-t border-border">
         <h3 className="civic-meta text-foreground mb-1">
           <DataPoint name="account.session.title" initialData={dataPoints}>

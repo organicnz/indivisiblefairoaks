@@ -994,4 +994,17 @@ describe('MfaSettings policy', () => {
     expect(buttonByText('Remove Phone')).toBeUndefined();
     expect(document.body.textContent).toContain('Required');
   });
+
+  it('shows a visible error and retry when the factor read fails', async () => {
+    listFactors.mockResolvedValueOnce({ data: null, error: { message: 'offline' } });
+
+    await renderPanel({ required: true, dataPoints: SEEDED_MFA_COPY });
+
+    expect(document.querySelector('[data-testid="mfa-settings-load-error"]')).not.toBeNull();
+    expect(document.body.textContent).toContain('Could not load your two-factor settings');
+    expect(buttonByText('Try again')).toBeDefined();
+    // The old empty-list render showed this, so a failed read looked like a
+    // working account with no factors. It must not appear on the error path.
+    expect(buttonByText('Enable 2FA')).toBeUndefined();
+  });
 });
