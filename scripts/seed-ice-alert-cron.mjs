@@ -286,7 +286,7 @@ begin
         'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'ice_alert_cron_secret')
       ),
       body := '{}'::jsonb,
-      timeout_milliseconds := 30000
+      timeout_milliseconds := 55000
     );
     $job$
   );

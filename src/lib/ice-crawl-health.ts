@@ -273,6 +273,30 @@ export type IceCrawlOperationalAlert = {
 export const PROVIDER_QUOTA_ALERT_FINGERPRINT = 'provider-quota-blocked';
 
 /**
+ * The durable alert for a requeue pass that did not run.
+ *
+ * The count of overdue rows is evidence of a failed requeue only when there is
+ * something to count. A failed RPC with a zero count — a missing migration, a
+ * permissions change, an invalid argument — leaves the backlog unretried while
+ * `/api/health` would otherwise look clean. This alert is raised from the
+ * attempt itself, so the failure is durable even when no row has aged past its
+ * cooldown yet.
+ */
+export const REQUEUE_FAILED_ALERT_FINGERPRINT = 'ice-requeue-failed';
+
+/** One durable row for a requeue attempt that failed. */
+export function buildRequeueFailureAlert(detail: string): IceCrawlOperationalAlert {
+  const clean = detail.replace(/\s+/g, ' ').trim().slice(0, 300) || 'no detail';
+  return {
+    fingerprint: REQUEUE_FAILED_ALERT_FINGERPRINT,
+    kind: REQUEUE_FAILED_ALERT_FINGERPRINT,
+    severity: 'critical',
+    message: `Discovery requeue failed: ${clean}. Exhausted candidates cannot return to the queue until this pass works; the intake and the watchdog call the same function.`,
+    details: { detail: clean },
+  };
+}
+
+/**
  * Turn an owner-action classification into the alert row the watchdog writes.
  *
  * The message is the classifier's own, not a second copy: the printed line and
@@ -867,11 +891,13 @@ export type OperationalAlertPlan = {
 export function planOperationalAlerts(
   health: IceCrawlHealthEvaluation | null,
   exhaustedDiscoveries: number | null,
-  providerQuota?: { alert: ProviderThrottleAlert | null; observed: boolean } | null
+  providerQuota?: { alert: ProviderThrottleAlert | null; observed: boolean } | null,
+  requeueFailure?: { failed: boolean; detail: string } | null
 ): OperationalAlertPlan {
   const raise = health ? buildStaleCrawlAlerts(health) : [];
   const exhausted = buildExhaustedDiscoveryAlert(exhaustedDiscoveries);
   if (exhausted) raise.push(exhausted);
+  if (requeueFailure?.failed) raise.push(buildRequeueFailureAlert(requeueFailure.detail));
   const quota = buildProviderQuotaAlert(providerQuota?.alert ?? null);
   if (quota) raise.push(quota);
 
@@ -886,6 +912,10 @@ export function planOperationalAlerts(
   // Only a successful read of the cooldown rows can retire the quota alert; a
   // failed health read must leave it open, like every other observed condition.
   if (providerQuota?.observed) observed.push(PROVIDER_QUOTA_ALERT_FINGERPRINT);
+  // The requeue is attempted on every pass, so a successful attempt is an
+  // observation that can retire the failure alert. A failed attempt is in
+  // `raised`, and the filter below will not retire it.
+  if (requeueFailure) observed.push(REQUEUE_FAILED_ALERT_FINGERPRINT);
 
   return { raise, resolve: observed.filter((fingerprint) => !raised.has(fingerprint)) };
 }

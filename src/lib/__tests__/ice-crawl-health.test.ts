@@ -916,13 +916,23 @@ describe('alert plan symmetry', () => {
       throttledUntil: null,
       now: NOW,
     });
-    const raised = planOperationalAlerts(stale, 4, { alert: ownerAction, observed: true })
+    const raised = planOperationalAlerts(
+      stale,
+      4,
+      { alert: ownerAction, observed: true },
+      { failed: true, detail: 'rpc unavailable' }
+    )
       .raise.map((alert) => alert.fingerprint)
       .sort();
-    const retired = planOperationalAlerts(evaluateIceCrawlHealth(healthRow(), NOW), 0, {
-      alert: { level: 'none', message: '' },
-      observed: true,
-    })
+    const retired = planOperationalAlerts(
+      evaluateIceCrawlHealth(healthRow(), NOW),
+      0,
+      {
+        alert: { level: 'none', message: '' },
+        observed: true,
+      },
+      { failed: false, detail: '' }
+    )
       .resolve.slice()
       .sort();
 

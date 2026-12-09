@@ -129,8 +129,9 @@ is no test for bucket deletion; the exact-path re-check is the control.
   three times with 500 ms exponential backoff (capped at 4 s, `Retry-After`
   honored), and a source slice must never be pushed past its budget for one.
 - Treating `exhausted` as terminal. It is a six-hour cooldown: the requeue
-  function returns the row to `pending` with a fresh budget, and only the third
-  cycle is a terminal `rejected` with the publisher's last failure.
+  function returns the row to `pending` with a fresh budget. A row is
+  terminally `rejected` only after it has received all three requeues and spent
+  the last budget, with the publisher's last failure kept as the reason.
 - Letting the watchdog heartbeat depend on GitHub alone. pg_cron calls
   `/api/ice-watchdog/run` every twenty minutes; the workflow is the independent
   auditor, not the only writer.

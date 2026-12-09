@@ -317,6 +317,7 @@ else if (throttleAlert.level === 'warning') warnings.push(throttleAlert.message)
 // condition this watchdog owns. The write is idempotent; the app-side tick may
 // have already done it.
 let requeueResult = null;
+let requeueFailure = { failed: false, detail: '' };
 try {
   const row = await rest('rpc/requeue_exhausted_ice_crawl_discoveries', {
     method: 'POST',
@@ -333,8 +334,12 @@ try {
   };
 } catch (error) {
   // A missing migration is a delivery fault, not a reason to skip the rest of
-  // the audit: the other gates still run and the failure is named.
-  failures.push(`discovery requeue failed: ${error instanceof Error ? error.message : String(error)}`);
+  // the audit: the other gates still run and the failure is named. The plan
+  // also raises a durable alert, so a pass that fails with no overdue rows
+  // cannot look clean from /api/health.
+  const detail = error instanceof Error ? error.message : String(error);
+  failures.push(`discovery requeue failed: ${detail}`);
+  requeueFailure = { failed: true, detail };
 }
 
 let exhaustedDiscoveries = null;
@@ -396,12 +401,17 @@ if (!skipAlerts) {
   // One plan for raising and retiring. The fingerprints live in
   // `planOperationalAlerts`, so a condition cannot be raised by this path and
   // never retired by it, and a failed read cannot retire anything.
-  const plan = planOperationalAlerts(crawlEvaluation ?? null, exhaustedDiscoveries, {
-    alert: throttleAlert,
-    // A failed health read cannot retire the quota alert; only an observed one
-    // can, the same rule the stale and exhausted alerts follow.
-    observed: Boolean(health),
-  });
+  const plan = planOperationalAlerts(
+    crawlEvaluation ?? null,
+    exhaustedDiscoveries,
+    {
+      alert: throttleAlert,
+      // A failed health read cannot retire the quota alert; only an observed one
+      // can, the same rule the stale and exhausted alerts follow.
+      observed: Boolean(health),
+    },
+    requeueFailure
+  );
   try {
     await applyOperationalAlertPlan(plan, rest, runAt);
     alertsRecorded = true;

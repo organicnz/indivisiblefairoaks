@@ -3,7 +3,10 @@ import { isE2EMode } from '@/lib/e2e-mode';
 import { env } from '@/lib/env';
 import { runIceWatchdog } from '@/lib/ice-watchdog-run';
 
-export const maxDuration = 30;
+// The pass makes several sequential REST reads and writes, each with a 5s
+// timeout. Thirty seconds was tight for a slow database; fifty-five covers the
+// worst case without exceeding the pg_cron request timeout.
+export const maxDuration = 55;
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 

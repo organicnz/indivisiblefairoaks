@@ -139,6 +139,8 @@ describe('runIceWatchdog', () => {
     expect(result.overdueExhausted).toBe(0);
     expect(result.crawlStatus).toBe('ok');
     expect(result.alerts.resolved).toContain('ice-discoveries-exhausted');
+    // A successful requeue is an observation that can retire the failure alert.
+    expect(result.alerts.resolved).toContain('ice-requeue-failed');
   });
 
   it('raises the stale-schedule alerts and fails the pass without suppressing the heartbeat', async () => {
@@ -189,6 +191,33 @@ describe('runIceWatchdog', () => {
     expect(result.ok).toBe(false);
   });
 
+  it('raises a durable requeue-failed alert even when no row is overdue', async () => {
+    // The count is evidence of a failed requeue only when there is something
+    // to count. A failed RPC with nothing overdue is still a broken lifecycle;
+    // the attempt itself has to leave a durable mark.
+    const { result, calls } = await run({ requeueError: true, overdue: 0 });
+
+    expect(result.ok).toBe(false);
+    expect(result.requeue).toBeNull();
+    expect(result.overdueExhausted).toBe(0);
+
+    const alerts = calls
+      .filter((call) => call.init.method === 'POST' && call.url.includes('/ice_operational_alerts'))
+      .map((call) => bodyOf(call));
+    const alert = alerts.find((row) => row.fingerprint === 'ice-requeue-failed');
+    expect(alert).toBeDefined();
+    expect(alert?.severity).toBe('critical');
+    expect(String(alert?.message)).toMatch(/requeue unavailable/);
+
+    // A failed attempt must not be retired by the same run.
+    const resolved = calls.find(
+      (call) =>
+        call.url.includes('fingerprint=eq.ice-requeue-failed') &&
+        call.url.includes('resolved_at=is.null')
+    );
+    expect(resolved).toBeUndefined();
+  });
+
   it('does not warn on rows that are still inside their cooldown window', async () => {
     const { result } = await run({ overdue: 0 });
 
@@ -237,9 +266,13 @@ describe('runIceWatchdog', () => {
     expect(result.ok).toBe(false);
     expect(result.crawlStatus).toBe('unknown');
     expect(result.failures.join(' ')).toMatch(/crawl health read failed/);
-    // The exhausted count was read, so that alert may still be retired; the
-    // stale-schedule alerts are not observed and must stay open.
-    expect(result.alerts.resolved).toEqual(['ice-discoveries-exhausted']);
+    // The exhausted count and the requeue were both observed, so those alerts
+    // may still be retired; the stale-schedule alerts are not observed and
+    // must stay open.
+    expect(result.alerts.resolved.sort()).toEqual([
+      'ice-discoveries-exhausted',
+      'ice-requeue-failed',
+    ]);
     expect(result.alerts.raised).toEqual([]);
   });
 });

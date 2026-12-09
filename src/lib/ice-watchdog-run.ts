@@ -28,7 +28,8 @@ import {
  * The pass owns the pipeline conditions it can fix or describe:
  *
  *   - requeue candidates whose retry budget is spent (or skip them terminally);
- *   - raise and retire the stale-crawl and exhausted-backlog alerts;
+ *   - raise and retire the stale-crawl, exhausted-backlog and failed-requeue
+ *     alerts;
  *   - advance the heartbeat, but only when the alert plan was applied.
  *
  * It deliberately leaves the provider-quota alert to the GitHub workflow. That
@@ -127,7 +128,10 @@ export async function runIceWatchdog(input: {
 
   // 1. Requeue first, so the count below measures a requeue that did not run
   //    rather than the routine cooldown of a row that just spent its budget.
+  //    The attempt itself is reported: a failed RPC with zero overdue rows is
+  //    still a broken lifecycle, and the count alone would look clear.
   let requeue: { requeued: number; skipped: number } | null = null;
+  let requeueFailure: { failed: boolean; detail: string } = { failed: false, detail: '' };
   try {
     const response = await rest('rpc/requeue_exhausted_ice_crawl_discoveries', {
       method: 'POST',
@@ -147,7 +151,9 @@ export async function runIceWatchdog(input: {
       skipped: Number(row?.skipped ?? 0),
     };
   } catch (error) {
-    failures.push(`discovery requeue failed: ${messageOf(error)}`);
+    const detail = messageOf(error);
+    failures.push(`discovery requeue failed: ${detail}`);
+    requeueFailure = { failed: true, detail };
   }
 
   // 2. Read the crawl view. A missing view is a real failure, not `unknown`:
@@ -217,7 +223,7 @@ export async function runIceWatchdog(input: {
     failures.push('a scheduled crawl is stale; the durable alert carries the detail');
   }
 
-  const plan = planOperationalAlerts(evaluation, overdueExhausted, null);
+  const plan = planOperationalAlerts(evaluation, overdueExhausted, null, requeueFailure);
   let alertsApplied = false;
   try {
     await applyOperationalAlertPlan(plan, write, runAt);

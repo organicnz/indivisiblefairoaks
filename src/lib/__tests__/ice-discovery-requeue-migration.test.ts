@@ -56,6 +56,29 @@ describe('discovery requeue migration', () => {
     expect(MIGRATION).toMatch(/reviewed_at = now\(\)/);
   });
 
+  it('bounds both cycle branches through the effective clock', () => {
+    // The two predicates are the policy: below the maximum requeues, at or
+    // above it terminally skips. The due predicate uses the same coalesce as
+    // the partial index, so a row with a missing timestamp is still selected.
+    expect(MIGRATION).toMatch(/due\.requeue_count < max_requeues/);
+    expect(MIGRATION).toMatch(/due\.requeue_count >= max_requeues/);
+    expect(MIGRATION).toMatch(
+      /coalesce\(d\.exhausted_at, d\.last_attempt_at, d\.discovered_at\) <= now\(\) - cooldown/
+    );
+  });
+
+  it('keeps the Edge intake on the same policy', () => {
+    // The Edge function cannot import the TypeScript constants (its Deno
+    // bundle does not resolve the `@/` alias), so the literals are pinned to
+    // them here. A policy change that misses this caller fails the test.
+    const edge = readFileSync(
+      resolve(process.cwd(), 'supabase/functions/ice-scan/index.ts'),
+      'utf8'
+    );
+    expect(edge).toContain(`p_cooldown: '${ICE_DISCOVERY_REQUEUE_COOLDOWN_HOURS} hours'`);
+    expect(edge).toContain(`p_max_requeues: ${ICE_DISCOVERY_MAX_REQUEUES}`);
+  });
+
   it('keeps the SQL defaults in step with the TypeScript callers', () => {
     expect(MIGRATION).toContain(`interval '${ICE_DISCOVERY_REQUEUE_COOLDOWN_HOURS} hours'`);
     expect(MIGRATION).toMatch(

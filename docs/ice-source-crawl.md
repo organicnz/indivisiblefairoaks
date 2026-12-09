@@ -320,7 +320,8 @@ warning reported a backlog nothing was working on.
 The state is now cyclic and bounded. `requeue_exhausted_ice_crawl_discoveries()`
 returns rows whose `exhausted_at` is older than the cooldown to `pending` with a
 fresh attempt budget (`attempt_count = 0`, `requeue_count + 1`). After the third
-cycle the row is terminally `rejected` with
+requeue's fresh budget is spent, the next pass terminally skips the row as
+`rejected` with
 `auto: skipped after 3 retry cycles; last failure: …`, which keeps the reason and
 stops spending work on a publisher that has refused every attempt. The Edge
 intake, the Next intake and the watchdog all call the function, so the two
