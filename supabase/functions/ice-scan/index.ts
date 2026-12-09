@@ -797,6 +797,30 @@ async function runIntake(
   deadline: number,
 ): Promise<PhaseResult> {
   const source = await ensureDiscoverySource(client);
+  // Requeue overdue exhausted candidates before selecting the batch: a spent
+  // budget is a cooldown, not a dead end. The function also terminally skips a
+  // row that has used every cycle, so the pending read below contains only
+  // work a queue will actually run. Six hours and three cycles match the
+  // TypeScript constants and the watchdog's requeue call; a project without
+  // the migration answers with an RPC error, which is logged rather than
+  // failing the batch.
+  const requeueResult = await client.rpc('requeue_exhausted_ice_crawl_discoveries', {
+    p_limit: 50,
+    p_cooldown: '6 hours',
+    p_max_requeues: 3,
+  });
+  if (requeueResult.error) {
+    log('ice_scan_requeue_failed', { error: requeueResult.error.message });
+  } else {
+    const [requeue] = requeueResult.data ?? [];
+    if (Number(requeue?.requeued ?? 0) > 0 || Number(requeue?.skipped ?? 0) > 0) {
+      log('ice_scan_requeue', {
+        requeued: Number(requeue.requeued),
+        skipped: Number(requeue.skipped),
+      });
+    }
+  }
+
   const pending = await listPending(client, limit);
   const errors: string[] = [];
 

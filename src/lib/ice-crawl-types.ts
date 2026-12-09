@@ -55,6 +55,18 @@ export type IceCrawlDiscoveryStatus = 'pending' | 'approved' | 'rejected' | 'exh
  * and the database now forbids that shape outright.
  */
 export const ICE_DISCOVERY_MAX_ATTEMPTS = 6;
+/**
+ * A spent budget cools down before the candidate gets another one. The value is
+ * passed to `requeue_exhausted_ice_crawl_discoveries`, so the SQL function and
+ * every caller agree on the window; the migration's defaults match it.
+ */
+export const ICE_DISCOVERY_REQUEUE_COOLDOWN_HOURS = 6;
+/**
+ * Fresh budgets a candidate may receive. After the last cycle it is skipped
+ * terminally (`rejected` with the last failure), not left in `exhausted` where
+ * no queue would ever select it again.
+ */
+export const ICE_DISCOVERY_MAX_REQUEUES = 3;
 export type IceCrawlDiscoveryTriageConfidence = 'high' | 'medium' | 'low';
 export type IceCrawlDiscoveryTriageRelevance =
   | 'enforcement'
@@ -79,6 +91,10 @@ export type IceCrawlDiscovery = {
   last_attempt_at: string | null;
   /** Transient fetch attempts; at the limit the row is review-only. */
   attempt_count: number;
+  /** Fresh retry budgets already granted; at the policy maximum the row is skipped. */
+  requeue_count?: number;
+  /** When the current budget was spent; the requeue cooldown starts here. */
+  exhausted_at?: string | null;
   /** AI relevance score 0-100; null until the triage pass runs. */
   triage_score: number | null;
   triage_confidence: IceCrawlDiscoveryTriageConfidence | null;

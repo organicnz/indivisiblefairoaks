@@ -32,6 +32,7 @@ vi.mock('@/lib/ice-crawl-store', () => ({
   listPendingIceCrawlDiscoveries: mocks.listPending,
   promoteDiscoveryReport: vi.fn(),
   recordIceCrawlDiscoveryAttempt: mocks.recordAttempt,
+  requeueExhaustedIceCrawlDiscoveries: vi.fn(async () => ({ requeued: 0, skipped: 0 })),
   reviewIceCrawlDiscovery: mocks.review,
   rotateIceCrawlDiscovery: mocks.rotate,
   upsertIceCrawlPage: vi.fn(),

@@ -821,13 +821,14 @@ export function buildStaleCrawlAlerts(
 }
 
 /**
- * Candidates whose automatic retry budget is spent.
+ * Candidates that are past their requeue window.
  *
- * A warning rather than a failure: the state is reachable by design, and a hard
- * gate here would block every deploy for as long as the backlog holds one. But
- * it is a durable alert row, not a printed number. Before `exhausted` existed
- * these rows were still `pending` — invisible to every queue and every count an
- * operator read — and a provider outage added more on every run.
+ * `exhausted` is a cooldown, not a terminal state: the requeue function returns
+ * a row to `pending` with a fresh budget, and only skips it after the cycle
+ * maximum. So a non-zero count here does not mean "a candidate failed"; it
+ * means the requeue itself did not run. That is the condition this alert owns,
+ * and it is a warning rather than a failure because a deploy must not be
+ * blocked while one backlog row waits for its next pass.
  */
 export function buildExhaustedDiscoveryAlert(
   count: number | null
@@ -837,7 +838,7 @@ export function buildExhaustedDiscoveryAlert(
     fingerprint: 'ice-discoveries-exhausted',
     kind: 'ice-discoveries-exhausted',
     severity: 'warning',
-    message: `${count} ICE discovery candidate(s) have spent their automatic retry budget; they stay in the review queue with their last failure reason until a human decides them.`,
+    message: `${count} ICE discovery candidate(s) are past their requeue window; the automatic requeue did not run. They stay in the review queue with their last failure reason until the next requeue pass.`,
     details: { count },
   };
 }

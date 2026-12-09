@@ -105,7 +105,10 @@ historical record, not current counts.
 bun --bun vitest run \
   src/lib/__tests__/ice-crawl-cursor.test.ts \
   src/lib/__tests__/ice-crawl-justice.test.ts \
-  src/lib/__tests__/ice-crawl-extract.test.ts
+  src/lib/__tests__/ice-crawl-extract.test.ts \
+  src/lib/__tests__/ice-discovery-requeue-migration.test.ts \
+  src/lib/__tests__/ice-watchdog-run.test.ts \
+  src/lib/__tests__/ice-watchdog-route.test.ts
 
 bun --bun tsrs --noEmit
 bun scripts/check-doc-claims.mjs
@@ -125,6 +128,12 @@ is no test for bucket deletion; the exact-path re-check is the control.
 - Adding a retry outside the source deadline. Transient fetches retry at most
   three times with 500 ms exponential backoff (capped at 4 s, `Retry-After`
   honored), and a source slice must never be pushed past its budget for one.
+- Treating `exhausted` as terminal. It is a six-hour cooldown: the requeue
+  function returns the row to `pending` with a fresh budget, and only the third
+  cycle is a terminal `rejected` with the publisher's last failure.
+- Letting the watchdog heartbeat depend on GitHub alone. pg_cron calls
+  `/api/ice-watchdog/run` every twenty minutes; the workflow is the independent
+  auditor, not the only writer.
 - Treating `max_pages` as the way to reach older DOJ pages. It is a manual-run
   bound; the frontier is the resumable path.
 - Re-fetching pages 0–11 on every tick while backfilling. The cursor deliberately

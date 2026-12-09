@@ -38,6 +38,7 @@ import {
   listPendingIceCrawlDiscoveries,
   promoteDiscoveryReport,
   recordIceCrawlDiscoveryAttempt,
+  requeueExhaustedIceCrawlDiscoveries,
   reviewIceCrawlDiscovery,
   rotateIceCrawlDiscovery,
   upsertIceCrawlPage,
@@ -185,6 +186,30 @@ export async function processPendingDiscoveries(
   // stays invisible to every public reader until an admin confirms rights.
   const autoPublish = parseIceDiscoveryAutoPublish(env.ICE_DISCOVERY_AUTO_PUBLISH);
   const publicationStatus = discoveryPublicationStatus(autoPublish);
+  // Give overdue candidates a fresh budget before selecting the batch. A row
+  // that has used every cycle is terminally skipped by the same function, so
+  // the batch never contains work no queue would pick up. Best-effort: a
+  // deploy that lands before the migration must still drain the pending rows.
+  try {
+    const requeue = await requeueExhaustedIceCrawlDiscoveries(store);
+    if (requeue.requeued > 0 || requeue.skipped > 0) {
+      console.info(
+        JSON.stringify({
+          event: 'ice_discovery_requeue',
+          requeued: requeue.requeued,
+          skipped: requeue.skipped,
+        })
+      );
+    }
+  } catch (error) {
+    console.info(
+      JSON.stringify({
+        event: 'ice_discovery_requeue_failed',
+        error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200),
+      })
+    );
+  }
+
   const pending = await listPendingIceCrawlDiscoveries(store, limit);
   const source = await getOrCreateDiscoverySource(store);
   const outcomes: DiscoveryIntakeOutcome[] = [];

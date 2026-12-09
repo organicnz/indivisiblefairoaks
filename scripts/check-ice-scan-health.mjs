@@ -53,11 +53,15 @@ import {
   formatAgeMinutes,
   planOperationalAlerts,
   providerThrottleAlert,
-  SOURCE_CRAWL_WINDOW_MINUTES,
   recordWatchdogHeartbeat,
+  SOURCE_CRAWL_WINDOW_MINUTES,
   stalePipelineOwnerAction,
   watchdogExitCode,
 } from '../src/lib/ice-crawl-health.ts';
+import {
+  ICE_DISCOVERY_MAX_REQUEUES,
+  ICE_DISCOVERY_REQUEUE_COOLDOWN_HOURS,
+} from '../src/lib/ice-crawl-types.ts';
 
 const supabaseUrl = (Bun.env.NEXT_PUBLIC_SUPABASE_URL ?? Bun.env.SUPABASE_URL ?? '')
   .trim()
@@ -306,13 +310,43 @@ if (throttleAlert.level === 'failure') failures.push(throttleAlert.message);
 else if (throttleAlert.level === 'owner-action') ownerActions.push(throttleAlert.message);
 else if (throttleAlert.level === 'warning') warnings.push(throttleAlert.message);
 
-// Candidates whose automatic retry budget is spent. They are not failures — the
-// state is reachable by design — but they must be reported: before the
-// `exhausted` status existed these rows were still `pending` and simply vanished
-// from this accounting while remaining in the view's pending count.
-let exhaustedDiscoveries = null;
+// Requeue overdue exhausted candidates before counting. `exhausted` is a
+// cooldown, not a terminal state: a row gets a fresh budget after the cooldown
+// and is skipped terminally once the cycle maximum is spent. So the count below
+// is only rows past the cooldown, which means the requeue did not run — the
+// condition this watchdog owns. The write is idempotent; the app-side tick may
+// have already done it.
+let requeueResult = null;
 try {
-  exhaustedDiscoveries = await countRows('ice_crawl_discoveries?select=id&status=eq.exhausted');
+  const row = await rest('rpc/requeue_exhausted_ice_crawl_discoveries', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_limit: 200,
+      p_cooldown: `${ICE_DISCOVERY_REQUEUE_COOLDOWN_HOURS} hours`,
+      p_max_requeues: ICE_DISCOVERY_MAX_REQUEUES,
+    }),
+  });
+  const [value] = Array.isArray(row) ? row : [row];
+  requeueResult = {
+    requeued: Number(value?.requeued ?? 0),
+    skipped: Number(value?.skipped ?? 0),
+  };
+} catch (error) {
+  // A missing migration is a delivery fault, not a reason to skip the rest of
+  // the audit: the other gates still run and the failure is named.
+  failures.push(`discovery requeue failed: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+let exhaustedDiscoveries = null;
+const exhaustedCutoff = new Date(
+  Date.now() - ICE_DISCOVERY_REQUEUE_COOLDOWN_HOURS * 60 * 60 * 1_000
+).toISOString();
+try {
+  exhaustedDiscoveries = await countRows(
+    `ice_crawl_discoveries?select=id&status=eq.exhausted&exhausted_at=lt.${encodeURIComponent(
+      exhaustedCutoff
+    )}`
+  );
 } catch {
   // The count is diagnostics; an unreadable table must not mask the real gates.
 }
@@ -440,7 +474,12 @@ if (!edgeReadFailed) {
   // Every row this pipeline installs is required here, including the crawl
   // dispatch: it is the one whose absence a freshness warning cannot tell
   // apart from a successful enqueue.
-  const requiredJobs = ['ice-scan-discover', 'ice-scan-intake', 'ice-source-crawl'];
+  const requiredJobs = [
+    'ice-scan-discover',
+    'ice-scan-intake',
+    'ice-source-crawl',
+    'ice-watchdog',
+  ];
   for (const name of requiredJobs) {
     const job = cron.find((row) => row.jobname === name);
     if (!job) {
@@ -475,6 +514,7 @@ if (jsonOutput) {
         cron,
         runs,
         exhaustedDiscoveries,
+        requeue: requeueResult,
         providers: {
           throttledUntil: throttleActive ? throttleUntil : null,
           kind: health?.provider_throttle_kind ?? null,
@@ -538,7 +578,11 @@ if (jsonOutput) {
     }`
   );
   console.log(`  pending discoveries : ${health?.pending_discoveries ?? '?'}`);
-  console.log(`  exhausted candidates: ${exhaustedDiscoveries ?? '?'}`);
+  console.log(
+    `  exhausted candidates: ${exhaustedDiscoveries ?? '?'} overdue${
+      requeueResult ? ` (requeued ${requeueResult.requeued}, skipped ${requeueResult.skipped} this run)` : ''
+    }`
+  );
   console.log(`  unconfirmed reports : ${health?.unconfirmed_reports ?? '?'}`);
   console.log(
     `  evidence images     : ${health?.evidence_images ?? '?'} (last ${formatAgeMinutes(

@@ -298,6 +298,41 @@ scanner without claiming the watchdog completed. The threshold is
 `WATCHDOG_STALE_AFTER_MINUTES` in `src/lib/ice-crawl-health.ts`; the cron
 caveat above is why it is not 20 minutes.
 
+The heartbeat has two writers on purpose. The GitHub script still advances it
+on every run, and `POST /api/ice-watchdog/run` advances it on the pg_cron
+`ice-watchdog` job every twenty minutes. The application path exists because
+GitHub's scheduled workflows are best-effort: on 2026-12-09 the crawl was
+fresh, but the twenty-minute workflow had not run for three and a half hours,
+and `/api/health` reported `watchdog.stale` for a verifier that had no
+scheduled chance to run. The pg_cron path is the reliable tick; the workflow
+remains the independent auditor that wakes the scanner and owns the provider
+quota channel. The app pass deliberately does not write
+`provider-quota-blocked`: two writers for one owner channel add nothing.
+
+### A spent retry budget is a cooldown, not a dead end
+
+`exhausted` originally ended a candidate's automatic life: the row stayed
+reviewable, but no queue selected it again, and the `ice-discoveries-exhausted`
+alert could not clear without a human. On 2026-12-09 25 candidates had sat
+there for up to two weeks after transient publisher failures, so a permanent
+warning reported a backlog nothing was working on.
+
+The state is now cyclic and bounded. `requeue_exhausted_ice_crawl_discoveries()`
+returns rows whose `exhausted_at` is older than the cooldown to `pending` with a
+fresh attempt budget (`attempt_count = 0`, `requeue_count + 1`). After the third
+cycle the row is terminally `rejected` with
+`auto: skipped after 3 retry cycles; last failure: …`, which keeps the reason and
+stops spending work on a publisher that has refused every attempt. The Edge
+intake, the Next intake and the watchdog all call the function, so the two
+intakes cannot disagree about when a row returns.
+
+The alert changed meaning with the state: it now counts only rows **past** the
+six-hour cooldown, which means the requeue itself did not run. A row inside its
+cooldown is the design working, not a condition. `ICE_DISCOVERY_MAX_ATTEMPTS`
+(six per cycle), `ICE_DISCOVERY_REQUEUE_COOLDOWN_HOURS` and
+`ICE_DISCOVERY_MAX_REQUEUES` in `src/lib/ice-crawl-types.ts` are the shared
+values; the migration's SQL defaults are pinned to them by a test.
+
 **The trigger is retried only when the function did not answer.** A refused run
 is a response, not a transport failure: `ice-scan` returns `ok: false` with
 `errors`, `intake.fatal` and the per-phase `errors` already in the body. The
@@ -820,7 +855,10 @@ object. Arithmetic checks:
 bun --bun vitest run \
   src/lib/__tests__/ice-crawl-cursor.test.ts \
   src/lib/__tests__/ice-crawl-justice.test.ts \
-  src/lib/__tests__/ice-crawl-extract.test.ts
+  src/lib/__tests__/ice-crawl-extract.test.ts \
+  src/lib/__tests__/ice-discovery-requeue-migration.test.ts \
+  src/lib/__tests__/ice-watchdog-run.test.ts \
+  src/lib/__tests__/ice-watchdog-route.test.ts
 
 bun --bun tsrs --noEmit
 bun scripts/check-doc-claims.mjs
@@ -863,5 +901,7 @@ and the federal lane in `ice_rapid_feed_cache` must be empty.
 | `supabase/functions/_shared/ice-source-policy.ts` | Federal newsroom policy shared by app and Edge |
 | `supabase/functions/_shared/ice-community-publishers.ts` | Curated regional publisher list |
 | `src/app/api/ice-crawl/run/route.ts` | Cron auth, 35-second budget, `mode=sources`, `limit` |
-| `scripts/seed-ice-alert-cron.mjs` | `*/10` source-crawl schedule and vault-backed URL/secret |
+| `src/app/api/ice-watchdog/run/route.ts` | Cron-auth application watchdog tick (requeue, alerts, heartbeat) |
+| `src/lib/ice-watchdog-run.ts` | One watchdog pass, injected credentials and transport |
+| `scripts/seed-ice-alert-cron.mjs` | `*/10` source-crawl, `*/20` watchdog schedules and vault-backed URL/secret |
 | `supabase/migrations/*ice_crawl*` | Frontier, image index, and watchdog schema |

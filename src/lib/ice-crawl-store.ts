@@ -14,6 +14,8 @@ import {
 } from '@/lib/ice-crawl-health';
 import {
   ICE_DISCOVERY_MAX_ATTEMPTS,
+  ICE_DISCOVERY_MAX_REQUEUES,
+  ICE_DISCOVERY_REQUEUE_COOLDOWN_HOURS,
   type IceCrawlDiscovery,
   type IceCrawlDiscoveryStatus,
   type IceCrawlDiscoveryTriageConfidence,
@@ -357,6 +359,10 @@ type IceCrawlDatabase = {
         Args: { p_id: string; p_note: string; p_max_attempts?: number };
         Returns: Array<{ status: string; attempt_count: number }>;
       };
+      requeue_exhausted_ice_crawl_discoveries: {
+        Args: { p_limit?: number; p_cooldown?: string; p_max_requeues?: number };
+        Returns: Array<{ requeued: number; skipped: number }>;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
@@ -523,6 +529,42 @@ export type IceCrawlDiscoveryAttempt = {
   outcome: 'retry' | 'exhausted';
   attemptCount: number;
 };
+
+export type IceCrawlDiscoveryRequeue = {
+  requeued: number;
+  skipped: number;
+};
+
+/**
+ * Return overdue exhausted candidates to the retry queue, or skip them once
+ * they have used every requeue cycle.
+ *
+ * `exhausted` used to be terminal: the row stayed reviewable but no automatic
+ * path selected it again, so transient publisher failures accumulated there
+ * forever behind a warning nothing could clear. The SQL function owns the
+ * policy (cooldown, maximum cycles, terminal reason), and every caller — the
+ * Edge intake, this intake and the watchdog — passes the same constants.
+ *
+ * A project that has not applied the requeue migration yet answers with an
+ * RPC error; callers treat this as best-effort so a deploy that lands before
+ * the migration does not fail the intake.
+ */
+export async function requeueExhaustedIceCrawlDiscoveries(
+  store: IceCrawlStore,
+  limit = 50
+): Promise<IceCrawlDiscoveryRequeue> {
+  const { data, error } = await store.rpc('requeue_exhausted_ice_crawl_discoveries', {
+    p_limit: limit,
+    p_cooldown: `${ICE_DISCOVERY_REQUEUE_COOLDOWN_HOURS} hours`,
+    p_max_requeues: ICE_DISCOVERY_MAX_REQUEUES,
+  });
+  if (error) throw new Error(`crawl discovery requeue failed: ${error.message}`);
+  const row = Array.isArray(data) ? data[0] : data;
+  return {
+    requeued: Number(row?.requeued ?? 0),
+    skipped: Number(row?.skipped ?? 0),
+  };
+}
 
 /**
  * Spend one transient-fetch attempt. The SQL function owns the ceiling so the

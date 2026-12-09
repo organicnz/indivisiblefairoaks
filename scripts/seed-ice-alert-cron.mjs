@@ -269,6 +269,28 @@ begin
     $job$
   );
 
+  -- The watchdog is scheduled beside the pipeline rather than left to GitHub's
+  -- best-effort cron. The heartbeat it writes is what /api/health reads, and a
+  -- schedule that can be delayed for hours turns a healthy pipeline into a
+  -- permanent watchdog stale condition. The GitHub workflow still runs as the
+  -- independent auditor; this tick is the reliable one.
+  perform cron.schedule(
+    'ice-watchdog',
+    '*/20 * * * *',
+    $job$
+    select net.http_post(
+      url := (select decrypted_secret from vault.decrypted_secrets where name = 'ice_alert_app_url')
+             || '/api/ice-watchdog/run',
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'ice_alert_cron_secret')
+      ),
+      body := '{}'::jsonb,
+      timeout_milliseconds := 30000
+    );
+    $job$
+  );
+
   -- Pending and unsubscribed subscriber rows are retained for 7 and 30 days
   -- respectively. The route owns the cutoffs so the windows stay testable.
   perform cron.schedule(
@@ -290,9 +312,9 @@ begin
 
   if (
     select count(*) from cron.job
-     where jobname in ('ice-scan-discover', 'ice-scan-intake', 'ice-source-crawl')
-  ) <> 3 then
-    raise exception 'ICE scan and crawl jobs were not scheduled';
+     where jobname in ('ice-scan-discover', 'ice-scan-intake', 'ice-source-crawl', 'ice-watchdog')
+  ) <> 4 then
+    raise exception 'ICE scan, crawl and watchdog jobs were not scheduled';
   end if;
 end
 $seed$;
@@ -351,5 +373,5 @@ if (dbUrl) {
 
 console.log(`✅ ICE scan and alert cron installed for project ${ref}`);
 console.log('   Edge scan:    /functions/v1/ice-scan (discover */15, intake 2-59/5)');
-console.log('   Next routes:  /api/ice-rapid/notify (*/5), /api/ice-crawl/run (*/10), /api/ice-rapid/purge (daily)');
+console.log('   Next routes:  /api/ice-rapid/notify (*/5), /api/ice-crawl/run (*/10), /api/ice-watchdog/run (*/20), /api/ice-rapid/purge (daily)');
 console.log('   Secrets:      Supabase Vault (app URL, cron secret, functions URL, service key)');
