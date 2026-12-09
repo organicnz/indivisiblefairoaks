@@ -919,11 +919,15 @@ jobs:
           # project runs only in the shard that selects the admin suite. The TOTP
           # secret is read by e2e/helpers/admin-auth.ts in the e2e build/CI and by
           # the local seed script when it rotates the factor.
-          # All three are optional so an unseeded project skips rather than
+          # All five are optional so an unseeded project skips rather than
           # weakening an assertion; declared in scripts/ci-env.mjs.
           E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
           E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
           E2E_ADMIN_TOTP_SECRET: ${{ secrets.E2E_ADMIN_TOTP_SECRET }}
+          # Seeded non-admin member, no MFA factor: the account panel's optional
+          # policy and the member half of the repeated-load regression.
+          E2E_MEMBER_EMAIL: ${{ secrets.E2E_MEMBER_EMAIL }}
+          E2E_MEMBER_PASSWORD: ${{ secrets.E2E_MEMBER_PASSWORD }}
           # Admin pages perform server-side Supabase reads with this key. The
           # job-level env has only the public values, so without it `/admin/crm`
           # renders the error boundary before the MFA challenge. Server-only:

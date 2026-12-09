@@ -7,15 +7,14 @@
  * ran the 155-test delivery suite: 26 spec files, 154 spec tests (153 passed,
  * 1 intentionally skipped) plus the one `auth.setup.ts` test. That run measured
  * 264.4 s of spec test time and 10.3 s of setup. The one-decimal weights below
- * total 317.8 s: the CI seconds plus 5.2 s locally for the new account-entry
+ * total 321.8 s: the CI seconds plus 5.2 s locally for the new account-entry
  * tests, the repeated-send assertion, the sign-in tab keyboard test and the
  * login error-copy surface test, a 20.0 s allowance for the opt-in MFA
- * lifecycle spec (23.4 s locally including the setup project), and a 24.0 s
- * allowance for the account repeated-load spec. The current suite is 165 tests
- * (164 spec tests: 161 passed and 3 skipped — the CRM write test, the lifecycle
- * test and the disposable-member half of the account-load spec — plus setup);
- * the next CI artifact should replace the local allowance with its own
- * measurement.
+ * lifecycle spec (23.4 s locally including the setup project), and a 28.0 s
+ * allowance for the account repeated-load spec, which now runs both roles by
+ * default. The current suite is 165 tests (164 spec tests: 163 passed and 2
+ * skipped — the CRM write test and the lifecycle test — plus setup); the next
+ * CI artifact should replace the local allowance with its own measurement.
  *
  * The unit suite on the same tree passed 454 files / 6,214 tests in 118.63 s
  * with `bun --bun vitest run`.
@@ -92,9 +91,10 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   // rounded down and kept here so an opt-in run still lands in a balanced
   // shard.
   'mfa-lifecycle.spec.ts': 20.0,
-  // Seeded-admin sign-in plus three authenticated /account loads, and the
-  // opt-in disposable-member half (skips without E2E_ALLOW_DB_WRITES=1).
-  'account-load.spec.ts': 24.0,
+  // Seeded admin and seeded member, each signing in and loading /account four
+  // times. Both halves run by default; the 28.0 s is the measured local time
+  // including the setup project, rounded up for a slower CI runner.
+  'account-load.spec.ts': 28.0,
 };
 
 /**
@@ -211,7 +211,7 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
   ],
   // 66.8 s — the two-route axe sweep paired with the structure sweep.
   2: ['a11y.spec.ts', 'structure.spec.ts'],
-  // 94.8 s plus 10.3 s of setup — the authenticated/admin surface together.
+  // 98.8 s plus 10.3 s of setup — the authenticated/admin surface together.
   3: [
     'admin-authenticated.spec.ts',
     'theme-a11y.spec.ts',

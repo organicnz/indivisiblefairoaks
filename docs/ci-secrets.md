@@ -77,21 +77,24 @@ Two things about that worth keeping:
 | `RUNNERS_TOKEN` | Fine-grained PAT | `runner-health.yml` (optional — falls back to `GITHUB_TOKEN`) |
 | `SENTRY_AUTH_TOKEN` | Sentry user token (`sntryu_`) | `ci.yml` build job — source-map upload only; never inlined, never read by runtime code. `next.config.ts` passes `undefined` for e2e builds so undeployed bundles never upload. The host image reads its own copy from the rendered environment. |
 
-### Optional E2E admin fixture
+### Optional E2E fixtures
 
 The authenticated Playwright specs skip when these are absent; they are kept as
-secrets because the password and TOTP seed are credentials for a test admin.
+secrets because the passwords and TOTP seed are credentials for test accounts.
 
 | Name | Used by |
 |---|---|
 | `E2E_ADMIN_EMAIL` | `ci.yml` E2E jobs — MFA-enrolled admin on the configured Supabase project |
 | `E2E_ADMIN_PASSWORD` | `ci.yml` E2E jobs — password for that admin |
 | `E2E_ADMIN_TOTP_SECRET` | `ci.yml` E2E jobs — base32 seed of its verified TOTP factor |
+| `E2E_MEMBER_EMAIL` | `ci.yml` E2E jobs — non-admin member with no MFA factor |
+| `E2E_MEMBER_PASSWORD` | `ci.yml` E2E jobs — password for that member |
 
-`E2E_SEED_ALLOW_REMOTE=1 bun scripts/seed-e2e-users.mjs` creates or rotates the
-fixture and writes the values to the git-ignored `.env.local`; it prints the
-names, never the values. The opt-in is required for a non-loopback project
-because the script rotates an admin password and TOTP factor. `e2e/helpers/admin-auth.ts`
+`E2E_SEED_ALLOW_REMOTE=1 bun scripts/seed-e2e-users.mjs` creates or rotates both
+fixtures and writes the values to the git-ignored `.env.local`; it prints the
+names, never the values. `--member-only` rotates just the member and leaves the
+admin fixture untouched. The opt-in is required for a non-loopback project
+because the script rotates passwords and an admin TOTP factor. `e2e/helpers/admin-auth.ts`
 reads the TOTP seed only when `NEXT_E2E_BUILD=true` or `CI=true`, and application
 code never imports it; the seed script also reads it locally to step up before
 rotating the factor. Re-enrolling the factor invalidates the secret, so rotate
@@ -102,8 +105,10 @@ server-side Supabase reads with it, and without it the page renders the error
 boundary before the MFA challenge. The setup skips the admin suite when that key
 is absent rather than pretending the surface passed.
 
-The one remaining skip in the admin suite is the CRM create/edit/delete test,
-which writes a real row and requires `E2E_ALLOW_DB_WRITES=1`.
+The member has no MFA factor, so `e2e/account-load.spec.ts` can assert the
+optional account policy and Enable 2FA on the default run. The remaining write
+tests are the CRM create/edit/delete test and the MFA lifecycle test; both
+require `E2E_ALLOW_DB_WRITES=1`.
 
 `SUPABASE_READ_ONLY_ACCESS_TOKEN` is for the read-only Management API checks
 only. The generated-types endpoint and the database-query endpoint both accept

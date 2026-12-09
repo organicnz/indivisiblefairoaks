@@ -142,12 +142,14 @@ export const SECRETS = {
     note: 'Fine-grained PAT, repository permissions limited to Actions -> Secrets: read. Read-only.',
   },
   /**
-   * Seeded admin credentials for the authenticated e2e suite.
+   * Seeded credentials for the authenticated e2e suite.
    *
-   * One account, not two. Admin pages require a verified TOTP factor, so a
-   * non-MFA admin can no longer reach them; the same MFA-enrolled admin drives
-   * `/admin`, `/auth/mfa` and the content editor. The setup project answers the
-   * challenge and writes the storage state the admin suite consumes.
+   * The admin has a verified TOTP factor because admin pages require one; the
+   * same MFA-enrolled admin drives `/admin`, `/auth/mfa` and the content
+   * editor. The member is non-admin and has no factor, because the account
+   * panel's optional policy and the member repeated-load test need that state.
+   * The setup project answers the challenge and writes the storage state the
+   * admin suite consumes.
    *
    * All optional, and all absent by default. The specs `test.skip` rather than
    * weaken an assertion, so an unseeded project skips instead of failing — and
@@ -178,6 +180,14 @@ export const SECRETS = {
   E2E_ADMIN_TOTP_SECRET: {
     required: false,
     note: 'Base32 secret of the admin fixture\'s verified TOTP factor. Read by e2e/helpers/admin-auth.ts in the e2e build/CI, and by scripts/seed-e2e-users.mjs locally to step up before rotating the factor. Never read by app code.',
+  },
+  E2E_MEMBER_EMAIL: {
+    required: false,
+    note: 'Non-admin member with no MFA factor on the configured Supabase project. Enables the member half of e2e/account-load.spec.ts and its optional-policy panel assertions.',
+  },
+  E2E_MEMBER_PASSWORD: {
+    required: false,
+    note: 'Password for E2E_MEMBER_EMAIL. The member signs in without an MFA challenge.',
   },
   /**
    * Sentry user auth token. Build-time only: the Sentry Next.js plugin reads it

@@ -344,12 +344,13 @@ that runs.
 
 ### The e2e spec shares one seeded admin
 
-`E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD` and `E2E_ADMIN_TOTP_SECRET`. There is one
-account, not two: admin pages require a verified TOTP factor, so a non-MFA admin
-cannot reach them. The same MFA-enrolled admin drives the authenticated admin
-suite and this step-up suite; the setup project obtains its session only in the
-shard that selects the admin suite. All three are optional; the specs
-`test.skip` when they are absent rather than weakening an assertion.
+`E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD` and `E2E_ADMIN_TOTP_SECRET`. Admin pages
+require a verified TOTP factor, so a non-MFA admin cannot reach them. The same
+MFA-enrolled admin drives the authenticated admin suite and this step-up suite;
+the setup project obtains its session only in the shard that selects the admin
+suite. The separate `E2E_MEMBER_EMAIL` / `E2E_MEMBER_PASSWORD` fixture has no
+factor and covers the account panel's optional policy. All five are optional;
+the specs `test.skip` when they are absent rather than weakening an assertion.
 
 `E2E_ADMIN_TOTP_SECRET` is a base32 seed and is the most sensitive of the three:
 it is a *current* credential for an admin account at every 30-second step, with

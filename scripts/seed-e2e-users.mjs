@@ -4,13 +4,14 @@ import { createClient } from '@supabase/supabase-js';
 import { generateTotp, msRemainingInStep } from '../e2e/helpers/totp.ts';
 
 /**
- * Seed the e2e admin fixture the browser suites need.
+ * Seed the e2e fixtures the browser suites need: an MFA-enrolled admin and a
+ * member with no MFA factor.
  *
- * There is one account, not two. Admin pages require a verified TOTP factor, so
- * a non-MFA admin can no longer reach them; the same MFA-enrolled admin is used
- * by `e2e/auth.setup.ts`, `e2e/admin-authenticated.spec.ts` and
- * `e2e/mfa-challenge.spec.ts`. Keeping a second, non-MFA account would be a
- * parallel auth path whose only purpose is to be half-covered.
+ * The admin is used by `e2e/auth.setup.ts`, `e2e/admin-authenticated.spec.ts`
+ * and `e2e/mfa-challenge.spec.ts`. The member is used by
+ * `e2e/account-load.spec.ts`: the account panel shows different policy for an
+ * ordinary account, and that role needs no TOTP challenge. The member is not a
+ * parallel admin path — it is non-admin and cannot reach an admin page.
  *
  * What it does:
  *   1. find-or-create the auth user (service_role), confirm the email, set a
@@ -23,15 +24,22 @@ import { generateTotp, msRemainingInStep } from '../e2e/helpers/totp.ts';
  *      removal is allowed; an unknown secret stops the script rather than
  *      creating a second factor;
  *   4. enroll one TOTP factor, verify it with a locally computed code, and leave
- *      it verified.
+ *      it verified;
+ *   5. find-or-create the member, confirm the email, set a generated password,
+ *      and assert it has no MFA factor.
  *
- * The generated password and TOTP secret are written to the git-ignored
+ * The generated passwords and TOTP secret are written to the git-ignored
  * `.env.local` for local runs, and their names are printed for the GitHub
  * secrets store — **values are never printed**. It deliberately does NOT set
- * E2E_ALLOW_DB_WRITES: the write test creates a row in the real constituent
- * directory, and that switch stays a separate opt-in.
+ * E2E_ALLOW_DB_WRITES: the MFA lifecycle test creates and deletes a real auth
+ * user, and that switch stays a separate opt-in.
  *
  * Usage: E2E_SEED_ALLOW_REMOTE=1 bun scripts/seed-e2e-users.mjs
+ *        E2E_SEED_ALLOW_REMOTE=1 bun scripts/seed-e2e-users.mjs --member-only
+ *
+ * `--member-only` creates or rotates just the member and writes
+ * E2E_MEMBER_EMAIL / E2E_MEMBER_PASSWORD. It does not touch the admin password
+ * or TOTP factor, so it is the safe way to add the member to an existing seed.
  *
  * The opt-in is required for any non-loopback Supabase URL: this script creates
  * auth factors and rotates an admin password, so it must never be pointed at a
@@ -77,6 +85,11 @@ if (!isLoopback && Bun.env.E2E_SEED_ALLOW_REMOTE !== '1') {
 const ADMIN = {
   email: 'e2e-admin@example.com',
   fullName: 'E2E Admin',
+};
+
+const MEMBER = {
+  email: 'e2e-member@example.com',
+  fullName: 'E2E Member',
 };
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
@@ -127,7 +140,7 @@ function printGrantInstructions(email) {
  * column is deliberately absent here: the owner grants it once, and re-seeding
  * credentials must leave it alone.
  */
-async function upsertProfile(userId, email, fullName) {
+async function upsertProfile(userId, email, fullName, announceGrant = true) {
   const { data: existing, error: readError } = await admin
     .from('profiles')
     .select('id, is_admin')
@@ -146,7 +159,7 @@ async function upsertProfile(userId, email, fullName) {
       .eq('id', existing.id);
     if (error) throw new Error(`profile update failed for ${email}: ${error.message}`);
     console.log(`  profile updated (is_admin=${existing.is_admin})`);
-    if (!existing.is_admin) printGrantInstructions(email);
+    if (!existing.is_admin && announceGrant) printGrantInstructions(email);
     return existing.is_admin ? 'ok' : 'grant-needed';
   }
 
@@ -160,7 +173,7 @@ async function upsertProfile(userId, email, fullName) {
   });
   if (error) throw new Error(`profile insert failed for ${email}: ${error.message}`);
   console.log('  profile created (is_admin=false)');
-  printGrantInstructions(email);
+  if (announceGrant) printGrantInstructions(email);
   return 'grant-needed';
 }
 
@@ -172,7 +185,7 @@ async function upsertProfile(userId, email, fullName) {
  * previous run; if it is absent, stop with an actionable error instead of
  * enrolling a second factor and leaving the fixture with two possible codes.
  */
-async function clearFactors(userClient, email) {
+async function clearFactors(userClient, email, existingSecret = Bun.env.E2E_ADMIN_TOTP_SECRET) {
   const { data, error } = await userClient.auth.mfa.listFactors();
   if (error) throw new Error(`listFactors failed for ${email}: ${error.message}`);
   const factors = data.all ?? [];
@@ -181,7 +194,6 @@ async function clearFactors(userClient, email) {
   );
 
   if (verifiedTotp) {
-    const existingSecret = Bun.env.E2E_ADMIN_TOTP_SECRET;
     if (!existingSecret) {
       throw new Error(
         `${email} already has a verified TOTP factor and E2E_ADMIN_TOTP_SECRET is not set. ` +
@@ -253,6 +265,60 @@ async function enrollTotp(userClient, email) {
   throw new Error(`TOTP verify failed 3 times for ${email}`);
 }
 
+/** The member fixture must stay factor-free; that is what its panel asserts. */
+async function assertNoFactors(userClient, email) {
+  const { data, error } = await userClient.auth.mfa.listFactors();
+  if (error) throw new Error(`listFactors failed for ${email}: ${error.message}`);
+  const factors = data.all ?? [];
+  if (factors.length > 0) {
+    throw new Error(
+      `${email} already has ${factors.length} MFA factor(s); the member fixture must have none. ` +
+        'Remove them in the Supabase dashboard, then re-run.'
+    );
+  }
+}
+
+async function seedMember() {
+  console.log(`Seeding ${MEMBER.email} ...`);
+  const password = generatePassword();
+
+  let user = await findUser(MEMBER.email);
+  if (!user) {
+    const { data, error } = await admin.auth.admin.createUser({
+      email: MEMBER.email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: MEMBER.fullName },
+    });
+    if (error) throw new Error(`createUser failed for ${MEMBER.email}: ${error.message}`);
+    user = data.user;
+    console.log(`  auth user created (${user.id})`);
+  } else {
+    const { error } = await admin.auth.admin.updateUserById(user.id, {
+      password,
+      email_confirm: true,
+    });
+    if (error) throw new Error(`password reset failed for ${MEMBER.email}: ${error.message}`);
+    console.log(`  existing auth user found (${user.id}) — password rotated, email confirmed`);
+  }
+
+  // The member is deliberately non-admin, so the grant instructions do not
+  // apply. `is_admin` is never written by this helper.
+  await upsertProfile(user.id, MEMBER.email, MEMBER.fullName, false);
+
+  const userClient = createClient(SUPABASE_URL, ANON_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { error: signInError } = await userClient.auth.signInWithPassword({
+    email: MEMBER.email,
+    password,
+  });
+  if (signInError) throw new Error(`sign-in failed for ${MEMBER.email}: ${signInError.message}`);
+  await assertNoFactors(userClient, MEMBER.email);
+  await userClient.auth.signOut();
+  return password;
+}
+
 async function writeEnvLocal(entries) {
   const path = resolve(process.cwd(), '.env.local');
   let text = '';
@@ -275,6 +341,18 @@ async function writeEnvLocal(entries) {
 }
 
 async function main() {
+  if (process.argv.includes('--member-only')) {
+    const memberPassword = await seedMember();
+    await writeEnvLocal({
+      E2E_MEMBER_EMAIL: MEMBER.email,
+      E2E_MEMBER_PASSWORD: memberPassword,
+    });
+    console.log('\nWrote the member fixture to .env.local (git-ignored) for local runs.');
+    console.log('Set these GitHub Actions secrets from that file (values are not printed):');
+    for (const key of ['E2E_MEMBER_EMAIL', 'E2E_MEMBER_PASSWORD']) console.log(`  ${key}`);
+    return;
+  }
+
   console.log(`Seeding ${ADMIN.email} ...`);
   const password = generatePassword();
 
@@ -314,17 +392,29 @@ async function main() {
   console.log('  TOTP factor enrolled and verified');
   await userClient.auth.signOut();
 
+  const memberPassword = await seedMember();
+
   await writeEnvLocal({
     E2E_ADMIN_EMAIL: ADMIN.email,
     E2E_ADMIN_PASSWORD: password,
     E2E_ADMIN_TOTP_SECRET: secret,
+    E2E_MEMBER_EMAIL: MEMBER.email,
+    E2E_MEMBER_PASSWORD: memberPassword,
   });
-  console.log('\nWrote the fixture to .env.local (git-ignored) for local runs.');
+  console.log('\nWrote the fixtures to .env.local (git-ignored) for local runs.');
   console.log('Set these GitHub Actions secrets from that file (values are not printed):');
-  for (const key of ['E2E_ADMIN_EMAIL', 'E2E_ADMIN_PASSWORD', 'E2E_ADMIN_TOTP_SECRET']) {
+  for (const key of [
+    'E2E_ADMIN_EMAIL',
+    'E2E_ADMIN_PASSWORD',
+    'E2E_ADMIN_TOTP_SECRET',
+    'E2E_MEMBER_EMAIL',
+    'E2E_MEMBER_PASSWORD',
+  ]) {
     console.log(`  ${key}`);
   }
-  console.log('\nE2E_ALLOW_DB_WRITES intentionally not set — the directory write test stays skipped.');
+  console.log(
+    '\nE2E_ALLOW_DB_WRITES intentionally not set — the MFA lifecycle and CRM write tests stay skipped.'
+  );
 }
 
 main().catch((error) => {

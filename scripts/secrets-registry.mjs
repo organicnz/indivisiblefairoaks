@@ -450,10 +450,11 @@ export const REGISTRY = {
   /**
    * Seeded credentials for the authenticated e2e suite.
    *
-   * One admin, not two. Admin pages require a verified TOTP factor, so a
-   * non-MFA admin cannot reach them; the same MFA-enrolled admin drives
-   * `/admin`, `/auth/mfa` and the content editor. Before these existed, `/admin`
-   * and `/auth/mfa` had no browser coverage at all.
+   * The admin needs a verified TOTP factor, so the same MFA-enrolled admin
+   * drives `/admin`, `/auth/mfa` and the content editor. The member is
+   * non-admin and factor-free: the account panel's optional policy and the
+   * member repeated-load regression need that state. Before these existed,
+   * `/admin` and `/auth/mfa` had no browser coverage at all.
    *
    * `privileged`, and deliberately so — possession is sign-in as an
    * administrator on the configured Supabase project, which is full read/write
@@ -462,7 +463,7 @@ export const REGISTRY = {
    * not database-isolated. A production admin's password here would make the
    * test suite a way to reach production.
    *
-   * All three are optional. The specs `test.skip` when they are absent rather
+   * All five are optional. The specs `test.skip` when they are absent rather
    * than weakening an assertion, so an unseeded repository runs the rest of the
    * suite unchanged. A skipped auth suite must never read as a passing one,
    * which is what the registry entries make visible in the audit.
@@ -504,6 +505,23 @@ export const REGISTRY = {
       'script to step up before rotating the factor. The helper derives each code ' +
       'locally (HMAC-SHA1 over the 30-second counter) — no provisioning service, ' +
       'no network call. Re-enrolling the factor invalidates this value.',
+  },
+  E2E_MEMBER_EMAIL: {
+    exposure: EXPOSURE.privileged,
+    owner: OWNERS['repo-maintainer'],
+    stores: ['github-secret'],
+    note:
+      'Non-admin member with no MFA factor. Enables the member half of ' +
+      'e2e/account-load.spec.ts: the account panel must show the optional policy ' +
+      'and Enable 2FA. `profiles.is_admin` is false for this user.',
+  },
+  E2E_MEMBER_PASSWORD: {
+    exposure: EXPOSURE.privileged,
+    owner: OWNERS['repo-maintainer'],
+    stores: ['github-secret'],
+    note:
+      'Password for E2E_MEMBER_EMAIL. The member signs in without an MFA challenge; ' +
+      'the seed script asserts the account has no factor.',
   },
 
   // ── Edge Function runtime ─────────────────────────────────────────────────
