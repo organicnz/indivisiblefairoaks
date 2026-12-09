@@ -108,8 +108,9 @@ async function walk(dir) {
  * Flag an absolute `…/auth/callback` URL in source.
  *
  * This is the shape that reintroduces the bug locally. `window.location.origin`
- * is correct on every host and needs no configuration; a literal is correct on
- * exactly one, so it silently breaks staging and previews — and it breaks them
+ * is correct on every real host; `authCallbackUrl` handles the wildcard bind
+ * address. A literal is correct on exactly one host, so it silently breaks
+ * staging and previews — and it breaks them
  * the same way this project was broken, which is why it is worth a guard rather
  * than a review convention.
  */

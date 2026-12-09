@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, type Request, test } from '@playwright/test';
 import { APP_URL } from './helpers/ports';
 
 /**
- * The sign-in email must name the configured public site, never the browser
- * host when that host is a wildcard bind address.
+ * The sign-in and reset emails must name the configured public site, never the
+ * browser host when that host is a wildcard bind address.
  *
  * ## Why this navigates to `0.0.0.0`
  *
@@ -12,9 +12,9 @@ import { APP_URL } from './helpers/ports';
  * Chromium. Both `window.location` and `location.origin` are non-configurable:
  * `Object.defineProperty` throws even when called from `addInitScript`. So the
  * test does the stronger thing and loads the app at the real wildcard address.
- * The server binds all interfaces, and the init script below asserts that the
- * page really is a wildcard origin, so the test cannot silently drift back to
- * localhost.
+ * The server binds all interfaces, and the explicit host assertion below
+ * requires the page to really be a wildcard origin, so the test cannot
+ * silently drift back to localhost.
  *
  * ## Why the document CSP is adjusted
  *
@@ -46,35 +46,48 @@ const AUTH_CORS_HEADERS = {
 // change, and a describe-scoped `use` would not apply to the browser it reuses.
 test.use({ launchOptions: { args: ['--disable-web-security'] } });
 
+/**
+ * supabase-js sends the target in the query string, not the JSON body. Read
+ * both so a future SDK change cannot make these assertions vacuous.
+ */
+function redirectTarget(request: Request): string | null {
+  const url = new URL(request.url());
+  let body: { redirect_to?: string } = {};
+  try {
+    body = request.postDataJSON() as { redirect_to?: string };
+  } catch {
+    // An empty or non-JSON body is not an error here; the query is primary.
+  }
+  return url.searchParams.get('redirect_to') ?? body.redirect_to ?? null;
+}
+
+async function openWildcardLogin(page: Page) {
+  await page.route(`${WILDCARD_URL}/**`, async (route) => {
+    if (route.request().resourceType() !== 'document') {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    const headers = { ...response.headers() };
+    const csp = headers['content-security-policy'];
+    if (csp) {
+      headers['content-security-policy'] = csp.replace(/;\s*upgrade-insecure-requests\b/, '');
+      // The body is already decoded by `fetch()`; the original length and
+      // encoding describe the wire form, not this one.
+      delete headers['content-length'];
+      delete headers['content-encoding'];
+    }
+    await route.fulfill({ response, headers });
+  });
+
+  await page.goto(`${WILDCARD_URL}/login`);
+  expect(new URL(page.url()).hostname).toBe('0.0.0.0');
+  await expect(page.locator('main')).toBeVisible();
+}
+
 test.describe('sign-in redirect origin', () => {
   test('a wildcard page origin sends the callback to the configured site', async ({ page }) => {
     test.skip(!SITE_URL, 'NEXT_PUBLIC_SITE_URL is not configured');
-
-    await page.addInitScript(() => {
-      // The real origin, not a fake: Chromium will not let a script replace
-      // window.location. Fail loudly if the server redirects off the wildcard.
-      if (window.location.hostname !== '0.0.0.0') {
-        throw new Error(`expected a wildcard page origin, got ${window.location.origin}`);
-      }
-    });
-
-    await page.route(`${WILDCARD_URL}/**`, async (route) => {
-      if (route.request().resourceType() !== 'document') {
-        await route.continue();
-        return;
-      }
-      const response = await route.fetch();
-      const headers = { ...response.headers() };
-      const csp = headers['content-security-policy'];
-      if (csp) {
-        headers['content-security-policy'] = csp.replace(/;\s*upgrade-insecure-requests\b/, '');
-        // The body is already decoded by `fetch()`; the original length and
-        // encoding describe the wire form, not this one.
-        delete headers['content-length'];
-        delete headers['content-encoding'];
-      }
-      await route.fulfill({ response, headers });
-    });
 
     let redirectTo: string | null = null;
     await page.route('**/auth/v1/otp**', async (route) => {
@@ -82,16 +95,7 @@ test.describe('sign-in redirect origin', () => {
         await route.fulfill({ status: 204, headers: AUTH_CORS_HEADERS });
         return;
       }
-      // supabase-js sends the target in the query string, not the JSON body.
-      // Read both so a future SDK change cannot make this assertion vacuous.
-      const url = new URL(route.request().url());
-      let body: { redirect_to?: string } = {};
-      try {
-        body = route.request().postDataJSON() as { redirect_to?: string };
-      } catch {
-        // An empty or non-JSON body is not an error here; the query is primary.
-      }
-      redirectTo = url.searchParams.get('redirect_to') ?? body.redirect_to ?? null;
+      redirectTo = redirectTarget(route.request());
       await route.fulfill({
         status: 200,
         headers: AUTH_CORS_HEADERS,
@@ -100,9 +104,7 @@ test.describe('sign-in redirect origin', () => {
       });
     });
 
-    await page.goto(`${WILDCARD_URL}/login`);
-    expect(new URL(page.url()).hostname).toBe('0.0.0.0');
-    await expect(page.locator('main')).toBeVisible();
+    await openWildcardLogin(page);
 
     const submit = page.locator('button[type="submit"]');
     await expect(submit).toBeEnabled();
@@ -113,6 +115,41 @@ test.describe('sign-in redirect origin', () => {
 
     const configuredOrigin = new URL(SITE_URL).origin;
     expect(redirectTo).toBe(`${configuredOrigin}/auth/callback`);
+    expect(redirectTo).not.toContain('0.0.0.0');
+  });
+
+  test('a wildcard page origin sends the reset callback to the configured site', async ({
+    page,
+  }) => {
+    test.skip(!SITE_URL, 'NEXT_PUBLIC_SITE_URL is not configured');
+
+    let redirectTo: string | null = null;
+    await page.route('**/auth/v1/recover**', async (route) => {
+      if (route.request().method() === 'OPTIONS') {
+        await route.fulfill({ status: 204, headers: AUTH_CORS_HEADERS });
+        return;
+      }
+      redirectTo = redirectTarget(route.request());
+      await route.fulfill({
+        status: 200,
+        headers: AUTH_CORS_HEADERS,
+        contentType: 'application/json',
+        body: '{}',
+      });
+    });
+
+    await openWildcardLogin(page);
+
+    await page.getByRole('tab', { name: 'Password' }).click();
+    await page.locator('#login-email').fill('redirect-origin@example.org');
+    const forgot = page.getByRole('button', { name: /forgot/i });
+    await expect(forgot).toBeEnabled();
+    await forgot.click();
+
+    await expect.poll(() => redirectTo, { timeout: 15_000 }).not.toBeNull();
+
+    const configuredOrigin = new URL(SITE_URL).origin;
+    expect(redirectTo).toBe(`${configuredOrigin}/auth/callback?next=%2Faccount%2Fupdate-password`);
     expect(redirectTo).not.toContain('0.0.0.0');
   });
 });

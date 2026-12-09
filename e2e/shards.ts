@@ -12,13 +12,12 @@
  * login error-copy surface test, plus a 20.0 s allowance for the opt-in MFA
  * lifecycle spec (23.4 s locally including the setup project). The precise
  * CI-plus-local sum is 289.6 s; one-decimal rounding accounts for 0.2 s. The
- * current suite is 161 tests (160 spec tests: 158 passed and 2 skipped — the
+ * current suite is 163 tests (162 spec tests: 160 passed and 2 skipped — the
  * CRM write test and the lifecycle test — plus setup); the next CI artifact
  * should replace the local allowance with its own measurement.
  *
- * The unit suite on the same tree passed 443 files / 6,140 tests in 126.58 s
- * with `bun --bun vitest run --coverage` (98.4 statements / 92.05 branches /
- * 99.86 functions / 99.79 lines).
+ * The unit suite on the same tree passed 454 files / 6,213 tests in 122.51 s
+ * with `bun --bun vitest run`.
  *
  * Local seconds are not used for the pinned-host weights, except for the new
  * account-entry coverage: the pinned `ram-4g` host has different costs (for
