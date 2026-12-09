@@ -29,6 +29,12 @@ import { createClient } from '@/lib/supabase';
 type MfaSettingsProps = {
   autoEnroll?: boolean;
   returnTo?: string;
+  /**
+   * True for administrators. The policy is mandatory for them and optional for
+   * every other account; the server action enforces the same invariant, so this
+   * prop is the explanation rather than the lock.
+   */
+  required?: boolean;
 };
 
 /**
@@ -59,6 +65,7 @@ export function MfaSettings(props: MfaSettingsProps = {}) {
 function MfaSettingsContent({
   autoEnroll = false,
   returnTo = '/account?tab=settings',
+  required = false,
 }: MfaSettingsProps = {}) {
   const router = useRouter();
   const [enrolling, setEnrolling] = useState(false);
@@ -605,13 +612,27 @@ function MfaSettingsContent({
               Two-Factor Authentication
             </DataPoint>
           </h3>
+          {/*
+            Policy copy, not editable data. The seeded `account.mfa.subtitle`
+            says "Secure your account with TOTP" and would override a DataPoint
+            here, so the one sentence that tells an administrator this is
+            mandatory and everyone else that it is optional would never render.
+          */}
           <p className="text-xs text-muted-foreground font-bold uppercase tracking-widest">
-            <DataPoint as="span" name="account.mfa.subtitle">
-              Secure your account with TOTP
-            </DataPoint>
+            {required ? 'Required for administrators' : 'Optional for your account'}
           </p>
         </div>
       </div>
+
+      {required && (
+        <p
+          role="note"
+          className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          Administrator accounts must keep two-factor authentication on. Keep at least one
+          authenticator enrolled.
+        </p>
+      )}
 
       <div className="space-y-6">
         {/*
@@ -648,22 +669,28 @@ function MfaSettingsContent({
                     <ShieldCheck size={14} aria-hidden="true" className="shrink-0" />
                     <span className="truncate">{factor.friendly_name || 'Authenticator app'}</span>
                   </span>
-                  <ConfirmAction
-                    busy={removingFactorId !== ''}
-                    label={`Remove ${factor.friendly_name || 'this authenticator'}`}
-                    message={
-                      verified.length === 1
-                        ? 'Removing your only authenticator locks you out if you lose this device. Continue?'
-                        : 'You will still be able to sign in with your other authenticator. Remove this one?'
-                    }
-                    confirmLabel="Remove"
-                    danger
-                    idleClassName="text-[10px] font-black text-rose-500 uppercase tracking-widest hover:underline inline-flex items-center gap-1.5"
-                    onConfirm={() => void unenrollFactor(factor.id)}
-                  >
-                    <Trash2 size={12} aria-hidden="true" />
-                    Remove
-                  </ConfirmAction>
+                  {required && verified.length === 1 ? (
+                    <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700/70 dark:text-emerald-400/70">
+                      Required
+                    </span>
+                  ) : (
+                    <ConfirmAction
+                      busy={removingFactorId !== ''}
+                      label={`Remove ${factor.friendly_name || 'this authenticator'}`}
+                      message={
+                        verified.length === 1
+                          ? 'Removing your only authenticator locks you out if you lose this device. Continue?'
+                          : 'You will still be able to sign in with your other authenticator. Remove this one?'
+                      }
+                      confirmLabel="Remove"
+                      danger
+                      idleClassName="text-[10px] font-black text-rose-500 uppercase tracking-widest hover:underline inline-flex items-center gap-1.5"
+                      onConfirm={() => void unenrollFactor(factor.id)}
+                    >
+                      <Trash2 size={12} aria-hidden="true" />
+                      Remove
+                    </ConfirmAction>
+                  )}
                 </li>
               ))}
             </ul>
@@ -673,9 +700,11 @@ function MfaSettingsContent({
               difference between "I lost my phone" and "I am locked out".
             */}
             <p className="mt-4 text-[11px] font-medium text-emerald-900/80 dark:text-emerald-300/80">
-              {verified.length === 1
-                ? 'Add a second authenticator — a phone you no longer carry, say — so losing this one does not lock you out. If you lose every authenticator, use a recovery code to reset the setup and enroll again.'
-                : 'You can sign in with any of the authenticators above, or use a recovery code if you lose all of them.'}
+              {required
+                ? 'Administrator accounts must keep at least one authenticator. Add another before removing this one.'
+                : verified.length === 1
+                  ? 'Add a second authenticator — a phone you no longer carry, say — so losing this one does not lock you out. If you lose every authenticator, use a recovery code to reset the setup and enroll again.'
+                  : 'You can sign in with any of the authenticators above, or use a recovery code if you lose all of them.'}
             </p>
           </div>
         )}
@@ -774,10 +803,9 @@ function MfaSettingsContent({
         ) : (
           <>
             <p className="text-sm text-muted-foreground font-medium leading-relaxed">
-              <DataPoint as="span" name="account.mfa.desc_disabled">
-                Add an extra layer of security to your account. When enabled, you will be asked for
-                a verification code from your mobile device when signing in.
-              </DataPoint>
+              {required
+                ? 'Administrator accounts must use two-factor authentication. Set up an authenticator to continue.'
+                : 'Optional: add an extra layer of security to your account. When enabled, you will be asked for a verification code from your mobile device when signing in.'}
             </p>
             <Button
               onClick={startEnrollment}

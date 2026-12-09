@@ -10,6 +10,32 @@ happens when the answer is "they have no authenticator at all".
 
 ---
 
+## Who must use it
+
+**Administrators must keep MFA on. Every other account chooses it.**
+
+| Account | Enrollment | Step-up |
+|---|---|---|
+| Administrator | Required. `/admin/*` passes `requireEnrollment: true`, and `/account` auto-opens enrollment for an admin with no verified TOTP factor. | Required for admin pages, admin actions and account mutations. |
+| Ordinary user | Optional. "Enable 2FA" in account settings. | Only after the user enrolls. With no verified TOTP factor there is nothing to challenge and account routes pass. |
+
+The invariant for administrators is "at least one verified TOTP factor".
+`unenrollMfaFactorAction` reads the profile role before it removes anything and
+refuses to remove an administrator's last one; adding a second authenticator
+and then removing the first is allowed. A role read that fails stops the
+removal rather than guessing, because the account might be an admin. The count
+uses `verifiedTotpFactors()` from the guard, so the gate and the removal check
+cannot disagree about which factors count, and an id the SDK reports in both
+buckets is counted once. The check and the removal are separate requests, so
+two simultaneous removals are not serialized; if that ever happens the admin
+gate sends the account back to enrollment before `/admin` loads.
+
+A redeemed recovery code is the deliberate exception: it resets the TOTP
+factor so the user can sign in again, and an administrator is then sent back to
+enrollment before `/admin` will load.
+
+---
+
 ## The two assurance levels
 
 `getAuthenticatorAssuranceLevel()` returns two values, and confusing them is the
@@ -49,7 +75,7 @@ The gates, and they are not interchangeable.
 | `/admin/*` (actions) | `requireAdminClient()` in `app/admin/actions.ts` | `throw` with `name = 'MfaStepUpRequired'` or `name = 'MfaEnrollmentRequired'` |
 | account settings writes | `assertMfaVerified()` via `actions/settings.ts` | `return { error, reason }` |
 | `/account/update-password` | `updatePasswordAction` via `account/update-password/actions.ts` | `return { error, reason }`; the page renders the step-up prompt on `step_up_required` |
-| verified-factor removal | `unenrollMfaFactorAction` via `actions/settings.ts` | `return { error, reason }`; the panel renders the step-up link on `step_up_required` |
+| verified-factor removal | `unenrollMfaFactorAction` via `actions/settings.ts` | `return { error, reason }`; the panel renders the step-up link on `step_up_required`, and the action refuses an administrator's last verified TOTP factor |
 | recovery-code generation | `generateMfaRecoveryCodesAction` via `actions/mfa-recovery.ts` | requires AAL2 and a verified TOTP factor; returns `{ error, reason }` otherwise |
 | recovery-code redemption | `redeemMfaRecoveryCodeAction` via `actions/mfa-recovery.ts` | consumes one code and removes verified TOTP factors; the user must sign in and re-enroll |
 | `/auth/mfa` itself | `middleware.ts` matcher | `redirect('/login?next=…')` for a visitor with no session at all |
@@ -304,9 +330,10 @@ project through a seeded admin rather than a local one.
 | `src/lib/__tests__/mfa.test.ts` | The `otpauth://totp/` prefix validator. |
 | `src/lib/__tests__/mfa-recovery.test.ts` | Code entropy, normalization, formatting and hashing. |
 | `src/lib/__tests__/mfa-recovery-actions.test.ts` | AAL2-only generation, ten hashes stored, status counts, one-time redemption and TOTP-only factor removal. |
+| `src/lib/__tests__/settings-action.test.ts` | The removal action's step-up gate, plus the administrator invariant: the last verified TOTP factor cannot be removed, two factors allow one removal, an ordinary user can remove their only one, a factor reported in both SDK buckets counts once, an omitted `factor_type` counts as TOTP, and an unreadable role fails closed. |
 | `src/app/auth/mfa/__tests__/MfaChallengePage.test.tsx` | The rendered gate: which factors render a box, the explained (not bounced) `no-factor` state, `?next=` handling including the dot-segment cases, the submit path's own re-filter, choosing among multiple authenticators, the disappeared-factor fallback, and recovery-code redemption. |
 | `src/components/account/__tests__/MfaEnrollmentDialog.test.tsx` | The enrollment dialog's own contract: a rejected code is announced inside the modal, Enter submits through the form, a second submit while in flight is ignored, and a pasted code is stripped to its digits. |
-| `src/components/account/__tests__/MfaSettings.test.tsx` | The panel's mutation owners: one `enroll()` for a double click, one challenge for a double verify, every removal control disabled while one is in flight, focus handed to the removal outcome, one recovery-set replacement for a double confirm, no second generation while the automatic first set is in flight, a verification that succeeds after Cancel is removed again, a late verify cannot touch or unlock a newer attempt, a failed cleanup says so in an alert before its refetch settles and its immediate retry clears the stale setup even when the close removal already won, an abandoned cleanup's late error cannot surface over a newer attempt, a malformed fresh list stops the retry rather than reusing cached data, an enrollment cancelled before its response is removed, an unverified phone factor left untouched, and a stale factor row refetched away after a refused removal. |
+| `src/components/account/__tests__/MfaSettings.test.tsx` | The panel's mutation owners: one `enroll()` for a double click, one challenge for a double verify, every removal control disabled while one is in flight, focus handed to the removal outcome, one recovery-set replacement for a double confirm, no second generation while the automatic first set is in flight, a verification that succeeds after Cancel is removed again, a late verify cannot touch or unlock a newer attempt, a failed cleanup says so in an alert before its refetch settles and its immediate retry clears the stale setup even when the close removal already won, an abandoned cleanup's late error cannot surface over a newer attempt, a malformed fresh list stops the retry rather than reusing cached data, an enrollment cancelled before its response is removed, an unverified phone factor left untouched, a stale factor row refetched away after a refused removal, and the role-aware policy: optional copy for an ordinary account, required copy for an administrator, and no removal control for an administrator's last authenticator. |
 | `e2e/mfa-challenge.spec.ts` | The thing no unit test can: that GoTrue actually upgrades the session to AAL2 and the destination gate then lets the page through. |
 | `e2e/mfa-lifecycle.spec.ts` | The full lifecycle on a **disposable** user: enroll, remove the only factor, enroll again — through the real settings panel, dialogs, recovery sheets and server action. Opt-in (`E2E_ALLOW_DB_WRITES=1`) because it creates and deletes an auth user; it skips rather than leaving an account behind. |
 

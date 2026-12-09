@@ -44,6 +44,7 @@ export type MfaGuardOptions = {
 };
 
 export interface MfaFactorLike {
+  id?: string;
   status?: string;
   factor_type?: string;
 }
@@ -63,13 +64,31 @@ function deny(reason: MfaFailureReason, error: string): MfaGuardResult {
  * `totp` is the SDK bucket; `all` is the fallback for versions that do not
  * populate it. A phone or webauthn factor is deliberately not enrollment here:
  * both step-up surfaces render a TOTP box and cannot answer those factors.
+ *
+ * Deduplicated by id because the SDK populates both buckets from the same
+ * factors. Callers that count what is enrolled would otherwise see two factors
+ * where the account has one — which is how an administrator's last-factor
+ * removal check could be bypassed. Fixed buckets may omit `factor_type`; the
+ * `totp` bucket is TOTP by construction and `all` entries historically omitted
+ * it too, so an absent type counts as TOTP here. This is the one place that
+ * rule lives.
  */
-export function hasVerifiedTotpFactor(factors: MfaFactorsLike | null | undefined): boolean {
+export function verifiedTotpFactors(factors: MfaFactorsLike | null | undefined): MfaFactorLike[] {
   const totpFactors = factors?.totp ?? [];
   const allFactors = factors?.all ?? [];
-  return [...totpFactors, ...allFactors].some(
-    (f) => f.status === 'verified' && (f.factor_type === undefined || f.factor_type === 'totp')
-  );
+  const byId = new Map<string, MfaFactorLike>();
+  let anonymous = 0;
+  for (const factor of [...totpFactors, ...allFactors]) {
+    if (factor.status !== 'verified') continue;
+    if (factor.factor_type !== undefined && factor.factor_type !== 'totp') continue;
+    const key = factor.id ?? `without-id-${anonymous++}`;
+    byId.set(key, factor);
+  }
+  return [...byId.values()];
+}
+
+export function hasVerifiedTotpFactor(factors: MfaFactorsLike | null | undefined): boolean {
+  return verifiedTotpFactors(factors).length > 0;
 }
 
 /**

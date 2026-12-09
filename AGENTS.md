@@ -2250,7 +2250,10 @@ Two admin surfaces own the material a volunteer actually edits. They have their
 own docs, because their failure modes are invisible to review and to unit tests.
 
 - **Two-factor authentication** — [`docs/mfa.md`](./docs/mfa.md). Enrolment,
-  the step-up contract, and the five gates. Read it before changing
+  the step-up contract, and the five gates. MFA is mandatory for administrators
+  and optional for every other account: admin routes require enrollment, the
+  account page auto-enrolls an admin with no factor, and the removal action
+  keeps an administrator's last authenticator. Read it before changing
   `src/app/auth/mfa/`, `src/lib/mfa-guard.ts` or `MfaSettings.tsx`. Three things
   there are load-bearing and each has failed visibly:
 

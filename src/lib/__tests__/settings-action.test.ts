@@ -45,7 +45,8 @@ let upsertErrorOverride: { message: string } | null = null;
 
 const mockSingle = vi.fn();
 const mockEq = vi.fn(() => ({ single: mockSingle }));
-const mockSelect = vi.fn(() => ({ eq: mockEq }));
+const mockOr = vi.fn(() => ({ single: mockSingle }));
+const mockSelect = vi.fn(() => ({ eq: mockEq, or: mockOr }));
 
 const mockUpsert = vi.fn((payload: Record<string, unknown>) => {
   capturedUpsertPayload = payload;
@@ -469,6 +470,9 @@ describe('unenrollMfaFactorAction', () => {
       error: null,
     });
     mockUnenroll.mockResolvedValue({ data: {}, error: null });
+    // The role read that makes MFA mandatory for administrators. Default is an
+    // ordinary account; the admin-removal tests override it.
+    mockSingle.mockResolvedValue({ data: { is_admin: false }, error: null });
   });
 
   it('rejects an empty factor id without touching the gate or the write', async () => {
@@ -514,6 +518,135 @@ describe('unenrollMfaFactorAction', () => {
 
     expect(await unenrollMfaFactorAction('factor-1')).toEqual({ success: true });
     expect(mockUnenroll).toHaveBeenCalledWith({ factorId: 'factor-1' });
+  });
+
+  it("refuses to remove an administrator's last verified authenticator", async () => {
+    mockSingle.mockResolvedValue({ data: { is_admin: true }, error: null });
+    mockListFactors.mockResolvedValue({
+      data: { all: [{ id: 'factor-1', status: 'verified', factor_type: 'totp' }] },
+      error: null,
+    });
+    mockGetAal.mockResolvedValue({
+      data: { currentLevel: 'aal2', nextLevel: 'aal2' },
+      error: null,
+    });
+
+    const result = await unenrollMfaFactorAction('factor-1');
+
+    expect(result).toEqual({
+      error: expect.stringContaining('Administrator accounts must keep at least one authenticator'),
+    });
+    expect(mockUnenroll).not.toHaveBeenCalled();
+  });
+
+  it('counts a factor that appears in both SDK buckets once', async () => {
+    // The SDK populates `totp` and `all` from the same factors. Concatenating
+    // them made one authenticator look like two, which let the last-factor
+    // removal through.
+    mockSingle.mockResolvedValue({ data: { is_admin: true }, error: null });
+    mockListFactors.mockResolvedValue({
+      data: {
+        totp: [{ id: 'factor-1', status: 'verified', factor_type: 'totp' }],
+        all: [{ id: 'factor-1', status: 'verified', factor_type: 'totp' }],
+      },
+      error: null,
+    });
+    mockGetAal.mockResolvedValue({
+      data: { currentLevel: 'aal2', nextLevel: 'aal2' },
+      error: null,
+    });
+
+    const result = await unenrollMfaFactorAction('factor-1');
+
+    expect(result).toEqual({ error: expect.stringContaining('must keep at least one') });
+    expect(mockUnenroll).not.toHaveBeenCalled();
+  });
+
+  it('counts a verified factor with no factor_type as TOTP', async () => {
+    // Some SDK versions omit `factor_type`. The guard accepts that as TOTP, so
+    // the removal check must too, or the gate and the invariant disagree.
+    mockSingle.mockResolvedValue({ data: { is_admin: true }, error: null });
+    mockListFactors.mockResolvedValue({
+      data: { all: [{ id: 'factor-1', status: 'verified' }] },
+      error: null,
+    });
+    mockGetAal.mockResolvedValue({
+      data: { currentLevel: 'aal2', nextLevel: 'aal2' },
+      error: null,
+    });
+
+    const result = await unenrollMfaFactorAction('factor-1');
+
+    expect(result).toEqual({ error: expect.stringContaining('must keep at least one') });
+    expect(mockUnenroll).not.toHaveBeenCalled();
+  });
+
+  it('counts a verified factor in the totp bucket', async () => {
+    mockSingle.mockResolvedValue({ data: { is_admin: true }, error: null });
+    mockListFactors.mockResolvedValue({
+      data: { totp: [{ id: 'factor-1', status: 'verified' }] },
+      error: null,
+    });
+    mockGetAal.mockResolvedValue({
+      data: { currentLevel: 'aal2', nextLevel: 'aal2' },
+      error: null,
+    });
+
+    const result = await unenrollMfaFactorAction('factor-1');
+
+    expect(result).toEqual({ error: expect.stringContaining('must keep at least one') });
+    expect(mockUnenroll).not.toHaveBeenCalled();
+  });
+
+  it('lets an administrator remove one of two authenticators', async () => {
+    mockSingle.mockResolvedValue({ data: { is_admin: true }, error: null });
+    mockListFactors.mockResolvedValue({
+      data: {
+        all: [
+          { id: 'factor-1', status: 'verified', factor_type: 'totp' },
+          { id: 'factor-2', status: 'verified', factor_type: 'totp' },
+        ],
+      },
+      error: null,
+    });
+    mockGetAal.mockResolvedValue({
+      data: { currentLevel: 'aal2', nextLevel: 'aal2' },
+      error: null,
+    });
+
+    expect(await unenrollMfaFactorAction('factor-2')).toEqual({ success: true });
+    expect(mockUnenroll).toHaveBeenCalledWith({ factorId: 'factor-2' });
+  });
+
+  it('lets an ordinary user remove their only authenticator', async () => {
+    mockListFactors.mockResolvedValue({
+      data: { all: [{ id: 'factor-1', status: 'verified', factor_type: 'totp' }] },
+      error: null,
+    });
+    mockGetAal.mockResolvedValue({
+      data: { currentLevel: 'aal2', nextLevel: 'aal2' },
+      error: null,
+    });
+
+    expect(await unenrollMfaFactorAction('factor-1')).toEqual({ success: true });
+  });
+
+  it("fails closed when an administrator's role cannot be read", async () => {
+    mockSingle.mockResolvedValue({
+      data: null,
+      error: { code: '08006', message: 'connection failure' },
+    });
+    mockGetAal.mockResolvedValue({
+      data: { currentLevel: 'aal2', nextLevel: 'aal2' },
+      error: null,
+    });
+
+    const result = await unenrollMfaFactorAction('factor-1');
+
+    expect(result).toEqual({
+      error: 'Could not verify your account role. Nothing was removed — try again.',
+    });
+    expect(mockUnenroll).not.toHaveBeenCalled();
   });
 
   it('removes the factor when nothing verified is enrolled, without demanding a code', async () => {

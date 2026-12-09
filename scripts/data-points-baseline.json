@@ -33,6 +33,8 @@
     "account.settings.currency_label": "no matching UI — obsolete ecommerce/store artifact decommissioned (#158)",
     "account.settings.security_sub": "no matching UI — the settings screen has no security & credentials panel",
     "account.settings.security_title": "no matching UI — the settings screen has no security & credentials panel",
+    "account.mfa.desc_disabled": "superseded — the MFA panel renders role-aware policy copy (required for administrators, optional for members) that CMS data must not override",
+    "account.mfa.subtitle": "superseded — the MFA panel renders role-aware policy copy (required for administrators, optional for members) that CMS data must not override",
     "account.settings.ships_label": "no matching UI — obsolete ecommerce/store artifact decommissioned (#158)",
     "account.settings.ships_val": "no matching UI — obsolete ecommerce/store artifact decommissioned (#158)",
     "account.tab.all_orders": "no matching UI — the screen was removed with the catalog-only storefront",
