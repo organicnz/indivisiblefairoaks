@@ -16,7 +16,7 @@
  * CRM write test and the lifecycle test — plus setup); the next CI artifact
  * should replace the local allowance with its own measurement.
  *
- * The unit suite on the same tree passed 454 files / 6,213 tests in 122.51 s
+ * The unit suite on the same tree passed 454 files / 6,214 tests in 118.63 s
  * with `bun --bun vitest run`.
  *
  * Local seconds are not used for the pinned-host weights, except for the new

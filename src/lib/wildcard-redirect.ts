@@ -12,12 +12,20 @@ import { authRedirectOrigin } from '@/lib/auth-origin';
  * The target comes from `NEXT_PUBLIC_SITE_URL` (the same variable the auth
  * callback uses), so a custom dev port or scheme needs no code change.
  * `authRedirectOrigin` falls back to localhost only when the variable is
- * unset, and leaves a real host untouched.
+ * unset, and leaves a real host untouched. `next` is kept on the redirect:
+ * an admin deep link must not lose its destination on the way to localhost.
  */
-export function devLoginRedirectUrl(host: string | null, configuredOrigin?: string): string | null {
+export function devLoginRedirectUrl(
+  host: string | null,
+  configuredOrigin?: string,
+  next?: string | null
+): string | null {
   if (!host) return null;
 
   const current = new URL(`http://${host}/login`);
   const target = authRedirectOrigin(current.origin, configuredOrigin);
-  return target === current.origin ? null : `${target}/login`;
+  if (target === current.origin) return null;
+
+  const loginUrl = `${target}/login`;
+  return next ? `${loginUrl}?next=${encodeURIComponent(next)}` : loginUrl;
 }

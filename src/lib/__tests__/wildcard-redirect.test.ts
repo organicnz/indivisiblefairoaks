@@ -16,6 +16,12 @@ describe('devLoginRedirectUrl', () => {
     expect(devLoginRedirectUrl('0.0.0.0:3031')).toBe('http://localhost:3031/login');
   });
 
+  it('keeps a safe next path on the redirect', () => {
+    expect(devLoginRedirectUrl('0.0.0.0:3031', 'http://localhost:3031', '/admin?tab=news')).toBe(
+      'http://localhost:3031/login?next=%2Fadmin%3Ftab%3Dnews'
+    );
+  });
+
   it('moves an IPv6 wildcard document', () => {
     expect(devLoginRedirectUrl('[::]:3031', 'http://localhost:3031')).toBe(
       'http://localhost:3031/login'

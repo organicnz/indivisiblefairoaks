@@ -85,10 +85,10 @@ async function openWildcardLogin(page: Page) {
   await expect(page.locator('main')).toBeVisible();
 }
 
+if (!SITE_URL) throw new Error('NEXT_PUBLIC_SITE_URL is required for the redirect tests');
+
 test.describe('sign-in redirect origin', () => {
   test('a wildcard page origin sends the callback to the configured site', async ({ page }) => {
-    test.skip(!SITE_URL, 'NEXT_PUBLIC_SITE_URL is not configured');
-
     let redirectTo: string | null = null;
     await page.route('**/auth/v1/otp**', async (route) => {
       if (route.request().method() === 'OPTIONS') {
@@ -121,8 +121,6 @@ test.describe('sign-in redirect origin', () => {
   test('a wildcard page origin sends the reset callback to the configured site', async ({
     page,
   }) => {
-    test.skip(!SITE_URL, 'NEXT_PUBLIC_SITE_URL is not configured');
-
     let redirectTo: string | null = null;
     await page.route('**/auth/v1/recover**', async (route) => {
       if (route.request().method() === 'OPTIONS') {
