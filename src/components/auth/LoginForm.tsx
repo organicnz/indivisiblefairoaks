@@ -8,7 +8,7 @@ import { DataPoint } from '@/components/ui/DataPoint';
 import { useDataPoints } from '@/hooks/useDataPoints';
 import { useEmailCooldown } from '@/hooks/useEmailCooldown';
 import { type AuthAction, describeAuthFailure } from '@/lib/auth-error-message';
-import { authRedirectOrigin } from '@/lib/auth-origin';
+import { authCallbackUrl } from '@/lib/auth-origin';
 import { describeLoginErrorCode } from '@/lib/login-error-copy';
 import { publicEnv } from '@/lib/public-env';
 import { getSafeNextPath } from '@/lib/safe-redirect';
@@ -186,14 +186,14 @@ export function LoginForm() {
     // before the async work so the next success is a DOM mutation again.
     setAnnouncement('');
 
-    // The page can be opened at a wildcard bind address (0.0.0.0, [::]) when
-    // a dev or preview server prints it. That host is not a usable page
-    // origin, so a link built from it is dead. `authRedirectOrigin` names the
-    // configured public site instead. See that module.
-    const origin = authRedirectOrigin(window.location.origin, publicEnv.NEXT_PUBLIC_SITE_URL);
-    const callbackUrl = targetNext
-      ? `${origin}/auth/callback?next=${encodeURIComponent(targetNext)}`
-      : `${origin}/auth/callback`;
+    // One helper owns the callback URL, including the wildcard-host case.
+    // A page opened at 0.0.0.0 is not a usable origin, so the configured
+    // public site is named instead. See `auth-origin.ts`.
+    const callbackUrl = authCallbackUrl(
+      window.location.origin,
+      publicEnv.NEXT_PUBLIC_SITE_URL,
+      targetNext
+    );
 
     try {
       const supabase = await getSupabase();
@@ -263,7 +263,11 @@ export function LoginForm() {
     try {
       const supabase = await getSupabase();
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${authRedirectOrigin(window.location.origin, publicEnv.NEXT_PUBLIC_SITE_URL)}/auth/callback?next=/account/update-password`,
+        redirectTo: authCallbackUrl(
+          window.location.origin,
+          publicEnv.NEXT_PUBLIC_SITE_URL,
+          '/account/update-password'
+        ),
       });
 
       if (error) {

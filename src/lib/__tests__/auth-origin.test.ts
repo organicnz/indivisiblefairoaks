@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { authRedirectOrigin } from '@/lib/auth-origin';
+import { authCallbackUrl, authRedirectOrigin } from '@/lib/auth-origin';
 
 describe('authRedirectOrigin', () => {
   it('leaves a real host alone', () => {
@@ -46,7 +46,44 @@ describe('authRedirectOrigin', () => {
     );
   });
 
+  it('normalizes a configured origin to its bare origin', () => {
+    // Credentials, a port, a path and a query must not leak into the redirect
+    // target. `URL.origin` is the normalization; this pins it.
+    expect(
+      authRedirectOrigin(
+        'http://0.0.0.0:3031',
+        'https://organizer:secret@test.example.org:8443/some/path?next=%2Fadmin#frag'
+      )
+    ).toBe('https://test.example.org:8443');
+  });
+
   it('returns a value it cannot parse unchanged', () => {
     expect(authRedirectOrigin('not an origin')).toBe('not an origin');
+  });
+});
+
+describe('authCallbackUrl', () => {
+  it('builds the callback from the configured site, not the browser host', () => {
+    expect(authCallbackUrl('http://0.0.0.0:3031', 'https://test.example.org')).toBe(
+      'https://test.example.org/auth/callback'
+    );
+  });
+
+  it('encodes a safe next path and keeps it on the configured site', () => {
+    expect(
+      authCallbackUrl('http://0.0.0.0:3031', 'https://test.example.org', '/admin?tab=news')
+    ).toBe('https://test.example.org/auth/callback?next=%2Fadmin%3Ftab%3Dnews');
+  });
+
+  it('keeps the browser origin on a real host', () => {
+    expect(
+      authCallbackUrl('https://test.example.org', 'https://other.example.org', '/account')
+    ).toBe('https://test.example.org/auth/callback?next=%2Faccount');
+  });
+
+  it('omits the query when there is no next path', () => {
+    expect(authCallbackUrl('http://localhost:3031', undefined, null)).toBe(
+      'http://localhost:3031/auth/callback'
+    );
   });
 });
