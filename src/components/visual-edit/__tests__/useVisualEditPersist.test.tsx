@@ -75,16 +75,6 @@ describe('useVisualEditPersist', () => {
         })),
         setSaving: vi.fn(),
       },
-      effects: {
-        setContentRow: vi.fn(),
-        setPageStatus: vi.fn(),
-        setSavedBody: vi.fn(),
-        setRecoveredDraft: vi.fn(),
-        setAutosaveFailure: vi.fn(),
-        clearDraft: vi.fn(),
-        refresh: vi.fn(),
-      },
-      draftScope: '/about',
     };
   });
 
@@ -117,9 +107,15 @@ describe('useVisualEditPersist', () => {
         expectedUpdatedAt: '2026-12-01T00:00:00Z',
       })
     );
-    expect(scope.effects.setSavedBody).toHaveBeenCalledWith('<p>serialized</p>');
-    expect(scope.effects.clearDraft).toHaveBeenCalledWith('/about');
-    expect(scope.effects.refresh).toHaveBeenCalled();
+    expect(result.saved).toEqual(
+      expect.objectContaining({
+        body: '<p>serialized</p>',
+        status: 'draft',
+        title: 'About',
+        slug: 'about',
+        data: expect.objectContaining({ updatedAt: '2026-12-02T00:00:00Z' }),
+      })
+    );
     expect(scope.lifecycle.setSaving).toHaveBeenNthCalledWith(1, true);
     expect(scope.lifecycle.setSaving).toHaveBeenLastCalledWith(false);
   });
@@ -131,8 +127,7 @@ describe('useVisualEditPersist', () => {
 
     expect(result).toEqual({ success: false, error: 'Nope' });
     expect(toast.error).toHaveBeenCalledWith('Nope');
-    expect(scope.effects.setSavedBody).not.toHaveBeenCalled();
-    expect(scope.effects.clearDraft).not.toHaveBeenCalled();
+    expect(result.saved).toBeUndefined();
     expect(scope.lifecycle.setSaving).toHaveBeenLastCalledWith(false);
   });
 
@@ -152,8 +147,7 @@ describe('useVisualEditPersist', () => {
     const result = await act(async () => persist([block]));
 
     expect(result).toEqual({ success: true, stale: true });
-    expect(scope.effects.setSavedBody).not.toHaveBeenCalled();
-    expect(scope.effects.clearDraft).not.toHaveBeenCalled();
+    expect(result.saved).toBeUndefined();
   });
 
   it('refuses before calling the server when the document is not savable', async () => {

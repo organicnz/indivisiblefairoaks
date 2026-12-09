@@ -10,6 +10,7 @@ import { type History as EditorHistory, EMPTY_HISTORY } from '@/lib/editor-histo
 import { extractBlocksFromDOM } from '@/lib/visual-edit/extract-blocks-from-dom';
 import { readComposerContentId } from '@/lib/visual-edit-document';
 import type { VisualContentRow } from '@/types/unified';
+import type { VisualEditDocumentStateApi } from './useVisualEditDocumentState';
 import { carrySessionBlockIds, routeForPathname } from './visual-edit-overlay-helpers';
 
 const DOCUMENT_LOAD_TIMEOUT_MS = 20_000;
@@ -26,31 +27,30 @@ export interface VisualEditLoadIdentity {
   target: CmsEditTarget | null;
 }
 
-/** The state a load installs, and the UI that a document replacement resets. */
+/** The state a load installs, grouped by the owner that resets it. */
 export interface VisualEditLoadState {
-  setBlocks: Dispatch<SetStateAction<Block[]>>;
-  setContentRow: Dispatch<SetStateAction<VisualContentRow | null>>;
-  setPageTitle: Dispatch<SetStateAction<string>>;
-  setPageSlug: Dispatch<SetStateAction<string>>;
-  setPageFeaturedImage: Dispatch<SetStateAction<string>>;
-  setPageStatus: Dispatch<SetStateAction<'publish' | 'draft'>>;
-  setSavedBody: Dispatch<SetStateAction<string>>;
-  setDocumentLoadState: Dispatch<SetStateAction<DocumentLoadState>>;
-  setSelectedBlockIds: Dispatch<SetStateAction<Set<string>>>;
-  setActiveBlockIndex: (index: number | null) => void;
-  setVcSelectedBlockIds: Dispatch<SetStateAction<string[]>>;
-  setIsSettingsOpen: Dispatch<SetStateAction<boolean>>;
-  setIsRevisionsOpen: Dispatch<SetStateAction<boolean>>;
-  setRevisions: Dispatch<SetStateAction<import('@/lib/actions/content').ContentRevision[]>>;
-  setRevisionsContentId: Dispatch<SetStateAction<number | null>>;
-  setRecoveredDraft: Dispatch<SetStateAction<Block[] | null>>;
-  setAutosaveFailure: (failure: { scope: string; snapshot: string } | null) => void;
-  setHistory: Dispatch<SetStateAction<EditorHistory>>;
-  setPendingRegionSwitch: Dispatch<
-    SetStateAction<{ stage: 'page-confirm' | 'composer-close'; regionId: string | null } | null>
-  >;
-  setPendingRouteChange: Dispatch<SetStateAction<{ restoreRoute: string } | null>>;
-  setReloadAfterComposerClose: Dispatch<SetStateAction<boolean>>;
+  document: VisualEditDocumentStateApi;
+  selection: {
+    setSelectedBlockIds: Dispatch<SetStateAction<Set<string>>>;
+    setActiveBlockIndex: (index: number | null) => void;
+  };
+  dialogs: {
+    setIsSettingsOpen: Dispatch<SetStateAction<boolean>>;
+    setIsRevisionsOpen: Dispatch<SetStateAction<boolean>>;
+    setRevisions: Dispatch<SetStateAction<import('@/lib/actions/content').ContentRevision[]>>;
+    setRevisionsContentId: Dispatch<SetStateAction<number | null>>;
+  };
+  session: {
+    setAutosaveFailure: (failure: { scope: string; snapshot: string } | null) => void;
+    resetComposerSelection: () => void;
+    setPendingRegionSwitch: Dispatch<
+      SetStateAction<{ stage: 'page-confirm' | 'composer-close'; regionId: string | null } | null>
+    >;
+    setPendingRouteChange: Dispatch<SetStateAction<{ restoreRoute: string } | null>>;
+    setReloadAfterComposerClose: Dispatch<SetStateAction<boolean>>;
+  };
+  history: { setHistory: Dispatch<SetStateAction<EditorHistory>> };
+  recoveredDraft: { setRecoveredDraft: Dispatch<SetStateAction<Block[] | null>> };
 }
 
 /** Refs shared with the rest of the overlay. The loader is their only load writer. */
@@ -67,14 +67,17 @@ export interface VisualEditLoadRefs {
   loadedPathnameRef: MutableRefObject<string | null>;
   waitingForRegionRef: MutableRefObject<boolean>;
   blocksRef: MutableRefObject<Block[]>;
-  vcBlockIndexRef: MutableRefObject<number | null>;
   selectedBlockIdsRef: MutableRefObject<Set<string>>;
-  vcSelectedBlockIdsRef: MutableRefObject<string[]>;
   historyRef: MutableRefObject<EditorHistory>;
   rootRef: MutableRefObject<HTMLElement | null>;
-  isVisualComposerOpenRef: MutableRefObject<boolean>;
   documentLoadStateRef: MutableRefObject<DocumentLoadState>;
   pendingRouteChangeRef: MutableRefObject<boolean>;
+}
+
+/** The composer session, through its stable readers. */
+export interface VisualEditLoadComposer {
+  isOpen: () => boolean;
+  readState: () => { blockIndex: number | null; selectedIds: string[] };
 }
 
 /** The only collaborators the loader calls. */
@@ -87,6 +90,7 @@ export interface VisualEditDocumentLoadScope {
   identity: VisualEditLoadIdentity;
   state: VisualEditLoadState;
   refs: VisualEditLoadRefs;
+  composer: VisualEditLoadComposer;
   actions: VisualEditLoadActions;
 }
 
@@ -99,7 +103,7 @@ export interface VisualEditDocumentLoadScope {
  * late response must not paint over the document that replaced it.
  */
 export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
-  const { identity, state, refs, actions } = scope;
+  const { identity, state, refs, composer, actions } = scope;
   const { pathname, activeRegionId, pageRegions, documentSlug, activeRegion, target } = identity;
   const {
     setBlocks,
@@ -110,20 +114,19 @@ export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
     setPageStatus,
     setSavedBody,
     setDocumentLoadState,
-    setSelectedBlockIds,
-    setActiveBlockIndex,
-    setVcSelectedBlockIds,
-    setIsSettingsOpen,
-    setIsRevisionsOpen,
-    setRevisions,
-    setRevisionsContentId,
-    setRecoveredDraft,
-    setAutosaveFailure,
     setHistory,
+  } = state.document;
+  const { setSelectedBlockIds, setActiveBlockIndex } = state.selection;
+  const { setIsSettingsOpen, setIsRevisionsOpen, setRevisions, setRevisionsContentId } =
+    state.dialogs;
+  const {
+    setAutosaveFailure,
+    resetComposerSelection,
     setPendingRegionSwitch,
     setPendingRouteChange,
     setReloadAfterComposerClose,
-  } = state;
+  } = state.session;
+  const { setRecoveredDraft } = state.recoveredDraft;
   const {
     allowDirtyRouteLoadRef,
     allowSameDocumentReloadRef,
@@ -137,12 +140,9 @@ export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
     loadedPathnameRef,
     waitingForRegionRef,
     blocksRef,
-    vcBlockIndexRef,
     selectedBlockIdsRef,
-    vcSelectedBlockIdsRef,
     historyRef,
     rootRef,
-    isVisualComposerOpenRef,
     documentLoadStateRef,
     pendingRouteChangeRef,
   } = refs;
@@ -229,7 +229,7 @@ export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
      * panel has closed. A route change counts as a replacement even when the
      * row is the same, because the page the panel is painting over has moved.
      */
-    if (replacingDocument && isVisualComposerOpenRef.current) {
+    if (replacingDocument && composer.isOpen()) {
       setReloadAfterComposerClose(true);
       requestComposerClose();
       return;
@@ -308,7 +308,7 @@ export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
       setRevisions([]);
       setRevisionsContentId(null);
       setActiveBlockIndex(null);
-      setVcSelectedBlockIds([]);
+      resetComposerSelection();
       /*
        * Undo, redo, and a recovered-draft banner describe the document that was
        * on screen a moment ago. Carrying either across a switch would let an
@@ -335,9 +335,9 @@ export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
     const carrySessionIds = (next: Block[]): Block[] =>
       sameDocument
         ? carrySessionBlockIds(next, blocksRef.current, {
-            openIndex: vcBlockIndexRef.current,
+            openIndex: composer.readState().blockIndex,
             selectedIds: [...selectedBlockIdsRef.current],
-            batchIds: vcSelectedBlockIdsRef.current,
+            batchIds: composer.readState().selectedIds,
           })
         : next;
 

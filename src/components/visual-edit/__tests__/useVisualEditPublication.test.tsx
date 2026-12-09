@@ -52,7 +52,7 @@ describe('useVisualEditPublication', () => {
       refuseDocumentMutation: () => false,
       inlineSessionRef: { current: null },
       imageSessionRef: { current: null },
-      isVisualComposerOpenRef: { current: false },
+      isComposerOpen: () => false,
       dirtyRef: { current: false },
       blocksRef: { current: [block] },
       handlePersistBlocks,

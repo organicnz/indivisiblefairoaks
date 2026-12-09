@@ -1,6 +1,6 @@
 'use client';
 
-import { type Dispatch, type SetStateAction, useCallback } from 'react';
+import { useCallback } from 'react';
 import { toast } from 'sonner';
 import type { ActionResult, ContentInput } from '@/lib/actions/content';
 import { type Block, serializeBlocks } from '@/lib/blocks';
@@ -32,17 +32,6 @@ export interface VisualEditPersistLifecycle {
   setSaving: (saving: boolean) => void;
 }
 
-/** State adoption after the server acknowledges a write. */
-export interface VisualEditPersistEffects {
-  setContentRow: Dispatch<SetStateAction<VisualContentRow | null>>;
-  setPageStatus: (status: 'publish' | 'draft') => void;
-  setSavedBody: (body: string) => void;
-  setRecoveredDraft: Dispatch<SetStateAction<Block[] | null>>;
-  setAutosaveFailure: (failure: { scope: string; snapshot: string } | null) => void;
-  clearDraft: (scope: string) => void;
-  refresh: () => void;
-}
-
 export interface SavedContent {
   id: number;
   updatedAt: string | null;
@@ -53,8 +42,15 @@ export interface VisualEditPersistScope {
   document: VisualEditPersistDocument;
   guards: VisualEditPersistGuards;
   lifecycle: VisualEditPersistLifecycle;
-  effects: VisualEditPersistEffects;
-  draftScope: string;
+}
+
+export interface VisualEditPersistedWrite {
+  body: string;
+  title: string;
+  slug: string;
+  featuredImage: string | null;
+  status: 'publish' | 'draft';
+  data: SavedContent | undefined;
 }
 
 export interface VisualEditPersistResult {
@@ -62,6 +58,7 @@ export interface VisualEditPersistResult {
   error?: string;
   updatedAt?: string | null;
   stale?: boolean;
+  saved?: VisualEditPersistedWrite;
 }
 
 /**
@@ -80,7 +77,7 @@ export function useVisualEditPersist(
   toastOptions?: { action?: { label: string; onClick: () => void } },
   statusOverride?: 'publish' | 'draft'
 ) => Promise<VisualEditPersistResult> {
-  const { document: documentSource, guards, lifecycle, effects, draftScope } = scope;
+  const { document: documentSource, guards, lifecycle } = scope;
   const {
     row: contentRow,
     slug: documentSlug,
@@ -100,29 +97,13 @@ export function useVisualEditPersist(
       return lifecycle.documentEpoch();
     },
   };
-  const {
-    setContentRow,
-    setPageStatus,
-    setSavedBody,
-    setRecoveredDraft,
-    setAutosaveFailure,
-    clearDraft,
-    refresh: routerRefresh,
-  } = effects;
-  const router = { refresh: routerRefresh };
-
   return useCallback(
     async (
       newBlocks: Block[],
       successMessage = 'Page saved',
       toastOptions?: { action?: { label: string; onClick: () => void } },
       statusOverride?: 'publish' | 'draft'
-    ): Promise<{
-      success: boolean;
-      error?: string;
-      updatedAt?: string | null;
-      stale?: boolean;
-    }> => {
+    ): Promise<VisualEditPersistResult> => {
       /*
        * This is the one write path every page-level save reaches. Keep the
        * readiness check here as well as at the UI entry points: a future caller
@@ -222,54 +203,18 @@ export function useVisualEditPersist(
             }
           }
           const saved = res.data;
-          setContentRow((prev) => {
-            if (prev) {
-              return {
-                ...prev,
-                status: saveStatus,
-                body: newBody,
-                updated_at: saved?.updatedAt ?? prev.updated_at,
-                published_at:
-                  saved?.publishedAt ??
-                  prev.published_at ??
-                  (saveStatus === 'publish' ? new Date().toISOString() : null),
-              };
-            }
-            // Never invent an id for a row the server did not identify: the next
-            // save would then address whichever row happened to own that id.
-            if (!saved) return prev;
-            return {
-              id: saved.id,
+          return {
+            success: true,
+            updatedAt: saved?.updatedAt,
+            saved: {
+              body: newBody,
               title,
               slug,
-              excerpt: null,
-              type: 'page',
+              featuredImage: pageFeaturedImage || null,
               status: saveStatus,
-              body: newBody,
-              featured_image: pageFeaturedImage || null,
-              metadata: {},
-              updated_at: saved.updatedAt,
-              created_at: new Date().toISOString(),
-              published_at:
-                saved.publishedAt ?? (saveStatus === 'publish' ? new Date().toISOString() : null),
-            };
-          });
-          /**
-           * The saved baseline is what the server acknowledged, not what was
-           * asked for.
-           *
-           * `saveContent` reports the version its `BEFORE UPDATE` trigger wrote,
-           * and that is the version the next save must be based on. Adopting a
-           * local timestamp instead is how the editor ends up conflicting with
-           * itself on the next autosave.
-           */
-          setPageStatus(saveStatus);
-          setSavedBody(newBody);
-          setRecoveredDraft(null);
-          setAutosaveFailure(null);
-          clearDraft(draftScope);
-          router.refresh();
-          return { success: true, updatedAt: res.data?.updatedAt };
+              data: saved,
+            },
+          };
         } else if (isStaleConflict(res.error)) {
           if (documentEpochRef.current !== saveEpoch) {
             return { success: true, stale: true };
@@ -311,11 +256,9 @@ export function useVisualEditPersist(
       contentRow,
       describeUnsaveableDocument,
       documentSlug,
-      draftScope,
       pageFeaturedImage,
       pageTitle,
       pathname,
-      router,
       saveContentWithEdgeApi,
       target,
     ]

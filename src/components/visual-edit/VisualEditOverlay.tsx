@@ -31,7 +31,6 @@ import { getCRMEdgeFunctionHealth } from '@/lib/actions/crm';
 import { getVisualPageContext } from '@/lib/actions/visual';
 import { moveBlockItem } from '@/lib/block-order';
 import {
-  applyBlockShell,
   type Block,
   type CalloutTone,
   cloneBlockWithFreshIds,
@@ -48,14 +47,9 @@ import { describeOversizedBody, describeSlugConflict } from '@/lib/content';
 import { COPY_REGION_VERSION_ATTR, copyRegionSlug, getPageCopyRegions } from '@/lib/copy-regions';
 import { clearDraft, isWorthRecovering, readDraft, writeDraft } from '@/lib/draft-recovery';
 import { cmsSlugForPath } from '@/lib/edit-target';
-// Aliased: `History` is the DOM's own global type. Importing it unaliased would
-// make this a `useState<History>` of the browser's, not the editor's — and the
-// two are not assignable in either direction.
 import {
   canRedo,
   canUndo,
-  type History as EditorHistory,
-  EMPTY_HISTORY,
   record as recordHistory,
   redo as redoHistory,
   undo as undoHistory,
@@ -85,11 +79,11 @@ import type {
   MediaTarget,
   MoveSectionDetail,
   ToggleSectionDetail,
-  VisualContentRow,
   VisualPageContext,
   VisualSectionOverlayItem,
 } from '@/types/unified';
 import { AltTextDialog } from './AltTextDialog';
+import { adoptPersistedWrite } from './adoptPersistedWrite';
 import { BatchSelectionBar } from './BatchSelectionBar';
 import { BlockContextMenu } from './BlockContextMenu';
 import { BlockLibraryModal, type BlockTemplate } from './BlockLibraryModal';
@@ -121,8 +115,10 @@ import { useComposerPagePreview } from './useComposerPagePreview';
 import { useInlineEditCommit } from './useInlineEditCommit';
 import { useVisualEditAutosave } from './useVisualEditAutosave';
 import { useVisualEditChrome } from './useVisualEditChrome';
+import { useVisualEditComposer, type VisualEditComposerPreview } from './useVisualEditComposer';
 import { useVisualEditContextMenu } from './useVisualEditContextMenu';
-import { type DocumentLoadState, useVisualEditDocumentLoad } from './useVisualEditDocumentLoad';
+import { useVisualEditDocumentLoad } from './useVisualEditDocumentLoad';
+import { useVisualEditDocumentState } from './useVisualEditDocumentState';
 import { useVisualEditImageEditing } from './useVisualEditImageEditing';
 import { useVisualEditKeyboardShortcuts } from './useVisualEditKeyboardShortcuts';
 import { useVisualEditMediaSelection } from './useVisualEditMediaSelection';
@@ -145,8 +141,6 @@ import {
 import { VisualEditorSidebar } from './VisualEditorSidebar';
 import {
   carrySessionBlockIds,
-  collectAnchorIds,
-  findAnchorOwner,
   INLINE_EDITABLE_BLOCK_TYPES,
   routeForPathname,
   wrapSelectionInBlock,
@@ -344,7 +338,31 @@ export function VisualEditOverlay() {
    * `src/lib/visual-sections.ts` for why the two cannot be the same number.
    */
   const [sections, setSections] = useState<VisualSection[]>([]);
-  const [contentRow, setContentRow] = useState<VisualContentRow | null>(null);
+  const documentState = useVisualEditDocumentState();
+  const {
+    blocks,
+    setBlocks,
+    blocksRef,
+    contentRow,
+    setContentRow,
+    pageTitle,
+    setPageTitle,
+    pageSlug,
+    setPageSlug,
+    pageFeaturedImage,
+    setPageFeaturedImage,
+    pageStatus,
+    setPageStatus,
+    savedBody,
+    setSavedBody,
+    documentLoadState,
+    documentLoadStateRef,
+    history,
+    setHistory,
+    historyRef,
+    recoveredDraft,
+    setRecoveredDraft,
+  } = documentState;
   /**
    * Whether the saved CMS document has actually arrived.
    *
@@ -356,9 +374,6 @@ export function VisualEditOverlay() {
    * canvas is not writable during the gap, and keep `degraded` distinct from
    * both an empty document and a document with no row.
    */
-  const [documentLoadState, setDocumentLoadState] = useState<DocumentLoadState>('loading');
-  const documentLoadStateRef = useRef(documentLoadState);
-  documentLoadStateRef.current = documentLoadState;
   /**
    * True while a rowless region is waiting for its own container to render.
    *
@@ -448,7 +463,6 @@ export function VisualEditOverlay() {
     return false;
   }, [describeUnsaveableDocument]);
 
-  const [blocks, setBlocks] = useState<Block[]>([]);
   const [backendStatus, setBackendStatus] = useState<BackendStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
   const [savingBackend, setSavingBackend] = useState(false);
@@ -469,9 +483,6 @@ export function VisualEditOverlay() {
   const [showSectionBadges, setShowSectionBadges] = useState(true);
   const [showAllSectionBorders, setShowAllSectionBorders] = useState(true);
   const [sectionOverlays, setSectionOverlays] = useState<VisualSectionOverlayItem[]>([]);
-  /** The live blocks, for effects that must see the current document. */
-  const blocksRef = useRef<Block[]>([]);
-
   const {
     activeBlockIndex,
     setActiveBlockIndex,
@@ -482,6 +493,8 @@ export function VisualEditOverlay() {
     toggleBlockSelection,
     clearSelection,
   } = useVisualEditSelection(blocks, blocksRef);
+  const selectedBlockIdsRef = useRef<Set<string>>(new Set());
+  selectedBlockIdsRef.current = selectedBlockIds;
 
   // ── Undo, dirty tracking and autosave ────────────────────────────────────
   // The overlay used to write every keystroke straight to `content`, which made
@@ -489,7 +502,6 @@ export function VisualEditOverlay() {
   // keeps the same two guards the `/admin/content` editor keeps: a snapshot
   // history grouped by intent, and a dirty flag derived from the serialized
   // body rather than flipped by hand.
-  const [history, setHistory] = useState<EditorHistory>(EMPTY_HISTORY);
   /**
    * The stack as imperative handlers see it.
    *
@@ -498,12 +510,8 @@ export function VisualEditOverlay() {
    * over. Keeping this ref synchronous also lets a failed write and its
    * rollback identify the exact entries they added.
    */
-  const historyRef = useRef<EditorHistory>(EMPTY_HISTORY);
-  historyRef.current = history;
   /** The serialized body the last successful save wrote. */
-  const [savedBody, setSavedBody] = useState<string>('');
   /** The local draft offered back on arrival, or null when there is nothing. */
-  const [recoveredDraft, setRecoveredDraft] = useState<Block[] | null>(null);
   /**
    * The snapshot whose autosave failed. It is scoped to the document so a
    * failure on one page cannot pause another, and compared to the live body so
@@ -527,41 +535,6 @@ export function VisualEditOverlay() {
   const commitBlocksRef = useRef<(next: Block[], coalesceKey?: string | null) => void>(() => {});
   blocksRef.current = blocks;
 
-  /**
-   * The block the composer is editing, held by id rather than by index.
-   *
-   * The panel used to store its index. Moving the edited block behind the open
-   * panel then left the panel on the same index — which is now a different
-   * block — so the draft could be rebuilt from that block's markup, and an
-   * Apply could write it onto a block the operator never opened. A move does
-   * not change a block's id, so the index is derived from the current list
-   * instead: the panel follows the block it is editing through a reorder,
-   * keeping the same session and the same draft.
-   */
-  const [vcBlockId, setVcBlockId] = useState<string | null>(null);
-  /**
-   * Where that block currently sits, or null when it is no longer on the page.
-   *
-   * Derived during render, not corrected in an effect: the inspector rebuilds
-   * its draft as soon as it is handed a different block, so a state update
-   * that arrived one render later would already have discarded the draft.
-   */
-  const vcBlockIndex = useMemo(() => {
-    if (vcBlockId === null) return null;
-    const index = blocks.findIndex((block) => block.id === vcBlockId);
-    return index === -1 ? null : index;
-  }, [blocks, vcBlockId]);
-  /**
-   * Open or move the panel by index, as every trigger does.
-   *
-   * The id is captured at the moment of the call, so a later reorder carries
-   * the target with the block. A missing block clears the target rather than
-   * leaving a stale index behind to name someone else's block.
-   */
-  const setVcBlockIndex = useCallback((index: number | null) => {
-    setVcBlockId(index === null ? null : (blocksRef.current[index]?.id ?? null));
-  }, []);
-
   /** Same, for the section model the event handlers translate through. */
   const sectionsRef = useRef<VisualSection[]>([]);
   sectionsRef.current = sections;
@@ -583,10 +556,6 @@ export function VisualEditOverlay() {
 
   // Page settings modal state
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [pageTitle, setPageTitle] = useState('');
-  const [pageSlug, setPageSlug] = useState('');
-  const [pageFeaturedImage, setPageFeaturedImage] = useState('');
-  const [pageStatus, setPageStatus] = useState<'publish' | 'draft'>('draft');
   const [previewTab, setPreviewTab] = useState<'serp' | 'social'>('serp');
 
   // Supabase S3 Storage media library modal state
@@ -637,93 +606,42 @@ export function VisualEditOverlay() {
     useVisualEditChrome();
 
   /**
-   * The single path into the Visual Composer Inspector.
-   *
-   * The dock, the floating rails, the section pills, the context menu and the
-   * keyboard shortcut each used to carry their own copy of the same four
-   * setter calls, and the copies had already agreed with each other only by
-   * luck. One handler, so the next trigger cannot forget the index or the
-   * mode.
+   * The composer session. The preview callbacks are resolved through a ref
+   * because the page painter needs the section pairing, which is built below.
    */
-  const openVisualComposer = useCallback(
-    (mode: 'block' | 'section', blockIndex: number) => {
-      // Do not open a style editor against a document that is still loading or
-      // could not be read. The panel's Save would otherwise be the first place
-      // the operator learned the canvas is not the saved row. An inline text
-      // edit is deliberately allowed to stay open beside the composer — the
-      // toolbar's Composer button does exactly that — while the composer's own
-      // save paths refuse until that text is committed.
-      const refusal = describeUnsaveableDocument();
-      if (refusal) {
-        toast.error(refusal);
-        return;
-      }
-      const target = blocksRef.current[blockIndex];
-      if (!target) return;
-
-      const selected = Array.from(selectedBlockIndexes);
-      const selectedIds = selected
-        .map((index) => blocksRef.current[index]?.id)
-        .filter((id): id is string => Boolean(id));
-      /*
-       * Batch mode only when the block the inspector was opened for is itself
-       * part of the selection. Opening the composer for an unselected block is
-       * a request to style *that* block; applying to a different selection
-       * behind it would be an invisible write.
-       */
-      const useBatch = selected.length > 1 && selected.includes(blockIndex);
-
-      setActiveBlockIndex(blockIndex);
-      setVcBlockIndex(blockIndex);
-      setVcSelectedBlockIds(useBatch ? selectedIds : []);
-      if (!useBatch) setSelectedBlockIds(new Set([target.id]));
-      setVcMode(mode);
-      setDockCollapsed(false);
-      setIsVisualComposerOpen(true);
-      setSidebarActiveTab('composer');
+  const composerPreviewRef = useRef<VisualEditComposerPreview>({
+    apply: () => {},
+    commit: () => {},
+  });
+  const composer = useVisualEditComposer({
+    document: {
+      blocks,
+      blocksRef,
+      selectedIndexes: selectedBlockIndexes,
+      setActiveBlock: setActiveBlockIndex,
+      selectOnly: selectBlockOnly,
+      setBlocks,
+      commitBlocks: (next, key) => commitBlocksRef.current(next, key),
+      refusal: describeUnsaveableDocument,
+      refuseMutation: refuseDocumentMutation,
     },
-    [describeUnsaveableDocument, selectedBlockIndexes, setVcBlockIndex]
-  );
-
-  /** Close the inspector and drop the batch target snapshot with it. */
-  const closeVisualComposer = useCallback(() => {
-    setIsVisualComposerOpen(false);
-    setVcSelectedBlockIds([]);
-  }, []);
-
-  /**
-   * The one way the page asks the open composer to leave.
-   *
-   * It cannot close it directly: the draft and the "is it safe to discard?"
-   * answer live in the inspector. The token is read there, by the same guard
-   * Close and Escape use, so a page-side load cannot become a silent discard.
-   */
-  const requestComposerClose = useCallback(() => {
-    setComposerCloseRequest((request) => request + 1);
-  }, []);
-
-  /**
-   * Move the open inspector to the neighbouring block.
-   *
-   * The panel stays open and the page selection follows it, so the frame that
-   * is being edited is the frame the operator sees. A batch is left behind on
-   * purpose: navigating names one block, and a write to the previous selection
-   * behind the panel would be invisible.
-   */
-  const navigateComposerBlock = useCallback(
-    (direction: 'previous' | 'next') => {
-      const from = vcBlockIndexRef.current;
-      if (from === null) return;
-      const target = from + (direction === 'next' ? 1 : -1);
-      const list = blocksRef.current;
-      if (target < 0 || target >= list.length) return;
-
-      setVcBlockIndex(target);
-      setVcSelectedBlockIds([]);
-      selectBlockOnly(target);
+    chrome: {
+      setDockCollapsed,
+      setSidebarTab: setSidebarActiveTab,
     },
-    [selectBlockOnly, setVcBlockIndex]
-  );
+    preview: composerPreviewRef,
+    active: enabled && isAdmin,
+  });
+  const isVisualComposerOpen = composer.open;
+  const vcBlockIndex = composer.blockIndex;
+  const vcSelectedBlockIds = composer.selectedIds;
+  const vcSelectedBlockIndexes = composer.selectedIndexes;
+  const vcSelectedTargets = composer.selectedTargets;
+  const vcTakenAnchorIds = composer.takenAnchorIds;
+  const openVisualComposer = composer.openComposer;
+  const closeVisualComposer = composer.close;
+  const requestComposerClose = composer.requestClose;
+  const navigateComposerBlock = composer.navigate;
 
   // Direct In-Place Click-To-Edit Session State
   const [inlineSession, setInlineSession] = useState<InlineEditSession | null>(null);
@@ -895,20 +813,9 @@ export function VisualEditOverlay() {
     slashRangeRef.current = captureInlineRange();
     setIsSlashMenuOpen(true);
   }, [captureInlineRange, isSlashMenuOpen]);
-  const [isVisualComposerOpen, setIsVisualComposerOpen] = useState(false);
   const [hasCopiedStyles, setHasCopiedStyles] = useState<boolean>(() =>
     Boolean(getStylesClipboard())
   );
-  /**
-   * Where the open panel is, readable from a callback that must not be rebuilt
-   * on every navigation — the same reason `blocksRef` exists above.
-   */
-  const vcBlockIndexRef = useRef<number | null>(null);
-  vcBlockIndexRef.current = vcBlockIndex;
-  /** Whether the composer is open, for the content loader's decision. */
-  const isVisualComposerOpenRef = useRef(false);
-  isVisualComposerOpenRef.current = isVisualComposerOpen;
-
   /**
    * A full-document reload or replacement cannot preserve the composer's draft
    * or an uncommitted inline edit. Refuse before touching the document rather
@@ -923,7 +830,7 @@ export function VisualEditOverlay() {
       toast.info('Save or cancel the image edit before reloading the document.');
       return true;
     }
-    if (isVisualComposerOpenRef.current) {
+    if (composer.isOpen()) {
       toast.info('Close the composer before reloading or replacing the document.');
       return true;
     }
@@ -983,7 +890,7 @@ export function VisualEditOverlay() {
         toast.info('Save or cancel the image edit before switching regions.');
         return;
       }
-      if (isVisualComposerOpenRef.current) {
+      if (composer.isOpen()) {
         setPendingRegionSwitch({ regionId, stage: 'composer-close' });
         requestComposerClose();
         return;
@@ -997,14 +904,6 @@ export function VisualEditOverlay() {
     [activateRegion, activeRegionId, pageRegions, requestComposerClose]
   );
 
-  /**
-   * A page-side request for the open composer to close.
-   *
-   * A token rather than a callback: the inspector owns the dirty draft and
-   * therefore the answer. Incrementing this asks; the panel closes only after
-   * its own guard has decided that closing is what the operator wants.
-   */
-  const [composerCloseRequest, setComposerCloseRequest] = useState(0);
   /**
    * Which document the loaded blocks belong to.
    *
@@ -1049,64 +948,6 @@ export function VisualEditOverlay() {
   const getDocumentEpoch = useCallback(() => documentEpochRef.current, []);
   /** A document switch was postponed until the composer could be closed. */
   const [reloadAfterComposerClose, setReloadAfterComposerClose] = useState(false);
-  const [vcMode, setVcMode] = useState<'block' | 'section'>('block');
-  /**
-   * When more than one block is selected, the Visual Composer opens in batch
-   * mode: one set of design controls applied to every selected block.
-   * `vcBlockIndex` is the "primary" block whose styles are shown as the draft;
-   * `vcSelectedBlockIds` is every block that will receive the applied styles.
-   *
-   * Ids, not indexes, for the same reason the selection uses them: the panel can
-   * stay open while a section is deleted or moved behind it, and an index would
-   * then name a different block than the one the operator chose.
-   */
-  const [vcSelectedBlockIds, setVcSelectedBlockIds] = useState<string[]>([]);
-  const vcSelectedBlockIdsRef = useRef<string[]>([]);
-  vcSelectedBlockIdsRef.current = vcSelectedBlockIds;
-  const selectedBlockIdsRef = useRef<Set<string>>(new Set());
-  selectedBlockIdsRef.current = selectedBlockIds;
-  const vcSelectedBlockIndexes = useMemo(() => {
-    const indexes: number[] = [];
-    blocks.forEach((block, index) => {
-      if (vcSelectedBlockIds.includes(block.id)) indexes.push(index);
-    });
-    return indexes;
-  }, [blocks, vcSelectedBlockIds]);
-
-  /**
-   * What a batch will actually touch, named the way the page names it.
-   *
-   * The panel used to say "Apply to 3 blocks" and nothing else — a count of a
-   * write that cannot be undone from here. The same labels the page's chips and
-   * the structure navigator use make the scope checkable before the click.
-   */
-  const vcSelectedTargets = useMemo(
-    () =>
-      vcSelectedBlockIndexes.map((index) => {
-        const target = blocks[index];
-        return {
-          index,
-          // The id is how the composer remembers a design against the block it
-          // styled: a batch writes one class string to several blocks, and each
-          // has to be able to recognise it again when reopened.
-          id: target?.id,
-          label: target ? sectionLabelForBlock(target) : 'Removed block',
-          type: target?.type ?? 'unsupported',
-        };
-      }),
-    [vcSelectedBlockIndexes, blocks]
-  );
-
-  /**
-   * Anchor ids the rest of the page already owns.
-   *
-   * The composer warns while the id is being typed and the save guard refuses
-   * it; both read this, so the warning cannot disagree with what Save will do.
-   */
-  const vcTakenAnchorIds = useMemo(
-    () => collectAnchorIds(blocks, vcBlockIndex),
-    [blocks, vcBlockIndex]
-  );
   const [isBlockLibraryOpen, setIsBlockLibraryOpen] = useState(false);
   const [libraryTargetIndex, setLibraryTargetIndex] = useState<number | null>(null);
 
@@ -1315,6 +1156,7 @@ export function VisualEditOverlay() {
       // the block's type to produce the class list the write will store.
       blockAt: (index) => blocksRef.current[index] ?? null,
     });
+  composerPreviewRef.current = { apply: applyComposerDraft, commit: commitComposerDraft };
 
   // The overlay can disappear while the panel is still open — an admin signing
   // out, a route that opts out of visual editing. A preview must not outlive
@@ -1340,27 +1182,23 @@ export function VisualEditOverlay() {
   const loadContentData = useVisualEditDocumentLoad({
     identity: { pathname, activeRegionId, pageRegions, documentSlug, activeRegion, target },
     state: {
-      setBlocks,
-      setContentRow,
-      setPageTitle,
-      setPageSlug,
-      setPageFeaturedImage,
-      setPageStatus,
-      setSavedBody,
-      setDocumentLoadState,
-      setSelectedBlockIds,
-      setActiveBlockIndex,
-      setVcSelectedBlockIds,
-      setIsSettingsOpen,
-      setIsRevisionsOpen,
-      setRevisions,
-      setRevisionsContentId,
-      setRecoveredDraft,
-      setAutosaveFailure: setAutosaveFailureDeferred,
-      setHistory,
-      setPendingRegionSwitch,
-      setPendingRouteChange,
-      setReloadAfterComposerClose,
+      document: documentState,
+      selection: { setSelectedBlockIds, setActiveBlockIndex },
+      dialogs: {
+        setIsSettingsOpen,
+        setIsRevisionsOpen,
+        setRevisions,
+        setRevisionsContentId,
+      },
+      session: {
+        setAutosaveFailure: setAutosaveFailureDeferred,
+        resetComposerSelection: composer.resetSelection,
+        setPendingRegionSwitch,
+        setPendingRouteChange,
+        setReloadAfterComposerClose,
+      },
+      history: { setHistory },
+      recoveredDraft: { setRecoveredDraft },
     },
     refs: {
       allowDirtyRouteLoadRef,
@@ -1375,14 +1213,15 @@ export function VisualEditOverlay() {
       loadedPathnameRef,
       waitingForRegionRef,
       blocksRef,
-      vcBlockIndexRef,
       selectedBlockIdsRef,
-      vcSelectedBlockIdsRef,
       historyRef,
       rootRef,
-      isVisualComposerOpenRef,
       documentLoadStateRef,
       pendingRouteChangeRef,
+    },
+    composer: {
+      isOpen: composer.isOpen,
+      readState: composer.readState,
     },
     actions: { requestComposerClose, findEffectiveVisualEditRoot },
   });
@@ -1885,7 +1724,7 @@ export function VisualEditOverlay() {
       toast.info('Save or cancel the image edit before turning off visual editing.');
       return false;
     }
-    if (isVisualComposerOpenRef.current) {
+    if (composer.isOpen()) {
       toast.info('Close the composer before turning off visual editing.');
       return false;
     }
@@ -1963,7 +1802,7 @@ export function VisualEditOverlay() {
      * switch must not turn that into a false "Saved" state. Once the load
      * actually starts, it resets history and the recovered draft.
      */
-    if (!isVisualComposerOpenRef.current) {
+    if (!composer.isOpen()) {
       setSavedBody(body);
       setAutosaveFailure(null);
       setRecoveredDraft(null);
@@ -2253,7 +2092,7 @@ export function VisualEditOverlay() {
 
   // --- CRUD Operations connected to Supabase Backend ---
 
-  const persistBlocks = useVisualEditPersist({
+  const persistDocument = useVisualEditPersist({
     document: {
       row: contentRow,
       slug: documentSlug,
@@ -2273,18 +2112,29 @@ export function VisualEditOverlay() {
       save: saveContentWithEdgeApi,
       setSaving: setSavingBackend,
     },
-    effects: {
-      setContentRow,
-      setPageStatus,
-      setSavedBody,
-      setRecoveredDraft,
-      setAutosaveFailure: setAutosaveFailureDeferred,
-      clearDraft,
-      refresh: router.refresh,
-    },
-    draftScope,
   });
-  const handlePersistBlocks = persistBlocks;
+
+  const handlePersistBlocks = useCallback(
+    async (
+      newBlocks: Block[],
+      successMessage?: string,
+      toastOptions?: { action?: { label: string; onClick: () => void } },
+      statusOverride?: 'publish' | 'draft'
+    ) => {
+      const result = await persistDocument(newBlocks, successMessage, toastOptions, statusOverride);
+      if (!result.success || result.stale || !result.saved) return result;
+
+      setContentRow((previous) => adoptPersistedWrite(previous, result.saved!));
+      setPageStatus(result.saved.status);
+      setSavedBody(result.saved.body);
+      setRecoveredDraft(null);
+      setAutosaveFailureDeferred(null);
+      clearDraft(draftScope);
+      router.refresh();
+      return result;
+    },
+    [clearDraft, draftScope, persistDocument, router, setAutosaveFailureDeferred]
+  );
 
   /**
    * Adopt a copy-region write into the active document.
@@ -2312,9 +2162,9 @@ export function VisualEditOverlay() {
       }
       if (copyRegionId !== activeRegionId) return;
       const parsed = carrySessionBlockIds(parseHtml(regionBody), blocksRef.current, {
-        openIndex: vcBlockIndexRef.current,
+        openIndex: composer.readState().blockIndex,
         selectedIds: [...selectedBlockIdsRef.current],
-        batchIds: vcSelectedBlockIdsRef.current,
+        batchIds: composer.readState().selectedIds,
       });
       // Record the saved edit in history and re-pair the frames, then move the
       // baseline to exactly what the server accepted.
@@ -2471,7 +2321,7 @@ export function VisualEditOverlay() {
     refuseDocumentMutation,
     inlineSessionRef,
     imageSessionRef,
-    isVisualComposerOpenRef,
+    isComposerOpen: composer.isOpen,
     dirtyRef,
     blocksRef,
     handlePersistBlocks,
@@ -2519,94 +2369,6 @@ export function VisualEditOverlay() {
       openVisualComposer('block', newIndex);
     },
     [commitBlocks, openVisualComposer, refuseDocumentMutation]
-  );
-
-  const handleSaveVcBlock = useCallback(
-    (
-      updatedBlock: Block,
-      customClasses?: string,
-      anchorId?: string,
-      customStyle?: string
-    ): boolean => {
-      if (vcBlockIndex === null) return false;
-      if (refuseDocumentMutation()) return false;
-
-      // Refused, not repaired: see `findAnchorOwner`. The inspector keeps the
-      // panel open on `false`, so the id the operator typed is still theirs to
-      // change.
-      if (anchorId) {
-        const owner = findAnchorOwner(blocksRef.current, vcBlockIndex, anchorId);
-        if (owner !== null) {
-          toast.error(
-            `Anchor id “${anchorId}” is already used by block #${owner + 1}. Choose a different id.`
-          );
-          return false;
-        }
-      }
-
-      /*
-       * The block is rebuilt rather than mutated. The inspector hands over a
-       * state object of its own, and writing through it would edit the panel's
-       * draft from underneath it — the same object the undo stack snapshots.
-       */
-      const nextBlock =
-        customClasses || anchorId || customStyle
-          ? applyBlockShell(updatedBlock, { customClasses, anchorId, customStyle })
-          : updatedBlock;
-
-      const nextBlocks = [...blocksRef.current];
-      nextBlocks[vcBlockIndex] = nextBlock;
-      setBlocks(nextBlocks);
-      commitBlocks(nextBlocks, `vc-edit:${vcBlockIndex}`);
-      // The preview *is* the page's new design now; keep it rather than let the
-      // cleanup restore the old look until the autosave refresh lands.
-      commitComposerDraft([vcBlockIndex]);
-      toast.success(`Block #${vcBlockIndex + 1} customized`);
-      return true;
-    },
-    [commitBlocks, commitComposerDraft, refuseDocumentMutation, vcBlockIndex]
-  );
-
-  /**
-   * Batch-apply one set of design controls to every selected block.
-   * Each block keeps its own content/HTML; only the shell classes/attrs change.
-   */
-  const handleSaveVcBlocks = useCallback(
-    (
-      _updatedBlock: Block,
-      blockIndexes: number[],
-      customClasses?: string,
-      anchorId?: string,
-      customStyle?: string
-    ): boolean => {
-      if (refuseDocumentMutation()) return false;
-      const nextBlocks = [...blocksRef.current];
-      /*
-       * The anchor id is deliberately ignored in batch mode. An id identifies
-       * one element, and writing the same one onto N blocks produces duplicate
-       * ids — invalid HTML and an a11y defect axe fails. `anchorId` stays in
-       * the signature because the single-block path shares it.
-       */
-      if (anchorId) {
-        toast.info('Anchor IDs are not applied when styling multiple blocks.');
-      }
-
-      for (const idx of blockIndexes) {
-        const blk = nextBlocks[idx];
-        if (!blk) continue;
-        if (customClasses || anchorId || customStyle) {
-          // The anchor stays out of the batch shell; the guard above says why.
-          nextBlocks[idx] = applyBlockShell(blk, { customClasses, customStyle });
-        }
-      }
-
-      setBlocks(nextBlocks);
-      commitBlocks(nextBlocks, `vc-batch-edit:${blockIndexes.join(',')}`);
-      commitComposerDraft(blockIndexes);
-      toast.success(`Styled ${blockIndexes.length} blocks`);
-      return true;
-    },
-    [commitBlocks, commitComposerDraft, refuseDocumentMutation]
   );
 
   const handleInsertBlockFromLibrary = useCallback(
@@ -2695,7 +2457,7 @@ export function VisualEditOverlay() {
       toast.info('Save or cancel the image edit before changing media.');
       return;
     }
-    if (isVisualComposerOpenRef.current) {
+    if (composer.isOpen()) {
       toast.info('Close the composer before changing media.');
       return;
     }
@@ -2866,7 +2628,7 @@ export function VisualEditOverlay() {
 
         e.preventDefault();
         e.stopPropagation();
-        if (isVisualComposerOpenRef.current) {
+        if (composer.isOpen()) {
           toast.info('Close the composer to select a different block — it owns the open draft.');
           return;
         }
@@ -2908,7 +2670,7 @@ export function VisualEditOverlay() {
          * would therefore discard unapplied edits silently. Block switching
          * stays in the panel, where it goes through the discard guard.
          */
-        if (isVisualComposerOpenRef.current) {
+        if (composer.isOpen()) {
           toast.info('Close the composer to select a different block — it owns the open draft.');
           return;
         }
@@ -3288,9 +3050,7 @@ export function VisualEditOverlay() {
 
       const priorBlocks = [...blocksRef.current];
       const priorSelectedBlockIds = new Set(selectedBlockIds);
-      const priorVcSelectedBlockIds = [...vcSelectedBlockIds];
       const priorActiveIndex = activeBlockIndex;
-      const priorVcBlockIndex = vcBlockIndex;
 
       const deletedIds = new Set<string>();
       const sorted = [...blockIndexes].sort((a, b) => b - a); // highest first so indices stay valid
@@ -3308,7 +3068,7 @@ export function VisualEditOverlay() {
         for (const id of deletedIds) next.delete(id);
         return next;
       });
-      setVcSelectedBlockIds((prev) => prev.filter((id) => !deletedIds.has(id)));
+      const rollbackComposer = composer.reconcileAfterDelete(blockIndexes, nextBlocks);
 
       // Active block index fallback
       if (activeBlockIndex !== null && blockIndexes.includes(activeBlockIndex)) {
@@ -3317,17 +3077,6 @@ export function VisualEditOverlay() {
             ? Math.max(0, Math.min(activeBlockIndex, nextBlocks.length - 1))
             : null;
         setActiveBlockIndex(fallback);
-      }
-
-      // Visual Composer inspected block fallback
-      if (vcBlockIndex !== null && blockIndexes.includes(vcBlockIndex)) {
-        if (nextBlocks.length > 0) {
-          const fallback = Math.max(0, Math.min(vcBlockIndex, nextBlocks.length - 1));
-          setVcBlockIndex(fallback);
-        } else {
-          setVcBlockIndex(null);
-          setIsVisualComposerOpen(false);
-        }
       }
 
       commitBlocks(nextBlocks, blockIndexes.length > 1 ? 'batch-delete' : null);
@@ -3346,9 +3095,8 @@ export function VisualEditOverlay() {
         // Atomic rollback to source of truth
         commitBlocks(priorBlocks);
         setSelectedBlockIds(priorSelectedBlockIds);
-        setVcSelectedBlockIds(priorVcSelectedBlockIds);
         setActiveBlockIndex(priorActiveIndex);
-        setVcBlockIndex(priorVcBlockIndex);
+        rollbackComposer();
         toast.error('Deletion rolled back: changes could not be saved to backend.');
       }
     },
@@ -3358,10 +3106,8 @@ export function VisualEditOverlay() {
       handlePersistBlocks,
       handleUndo,
       activeBlockIndex,
-      vcBlockIndex,
-      setVcBlockIndex,
       selectedBlockIds,
-      vcSelectedBlockIds,
+      composer,
       refuseDocumentMutation,
     ]
   );
@@ -3651,7 +3397,7 @@ export function VisualEditOverlay() {
       toast.info('Save or cancel the image edit before viewing revisions.');
       return;
     }
-    if (isVisualComposerOpenRef.current) {
+    if (composer.isOpen()) {
       toast.info('Close the composer before viewing revisions.');
       return;
     }
@@ -3704,7 +3450,7 @@ export function VisualEditOverlay() {
       toast.info('Save or cancel the image edit before opening page settings.');
       return;
     }
-    if (isVisualComposerOpenRef.current) {
+    if (composer.isOpen()) {
       toast.info('Close the composer before opening page settings.');
       return;
     }
@@ -3912,7 +3658,7 @@ export function VisualEditOverlay() {
       toast.info('Save or cancel the image edit before saving page settings.');
       return;
     }
-    if (isVisualComposerOpenRef.current) {
+    if (composer.isOpen()) {
       toast.info('Close the composer before saving page settings.');
       return;
     }
@@ -4010,16 +3756,16 @@ export function VisualEditOverlay() {
       selectedBlockTargets: vcSelectedTargets,
       expectedSelectedCount: vcSelectedBlockIds.length,
       takenAnchorIds: vcTakenAnchorIds,
-      initialMode: vcMode,
-      closeRequest: composerCloseRequest,
+      initialMode: composer.mode,
+      closeRequest: composer.closeRequest,
       applyBlockedReason: describeUnsaveableDocument() ?? undefined,
       canNavigatePrevious: vcBlockIndex !== null && vcBlockIndex > 0,
       canNavigateNext: vcBlockIndex !== null && vcBlockIndex < blocks.length - 1,
     },
     actions: {
       onClose: closeVisualComposer,
-      onSaveBlock: handleSaveVcBlock,
-      onSaveBlocks: handleSaveVcBlocks,
+      onSaveBlock: composer.saveBlock,
+      onSaveBlocks: composer.saveBlocks,
       onLocateBlock: revealBlock,
       onNavigateBlock: navigateComposerBlock,
       onMoveBlock: (dir) => {
@@ -4215,7 +3961,7 @@ export function VisualEditOverlay() {
             const block = blocks[blockIndex];
             if (!clipboard || !block) return;
             const compiled = compileClassNames('block', clipboard);
-            const saved = handleSaveVcBlock(
+            const saved = composer.saveBlock(
               block,
               compiled,
               clipboard.anchorId || undefined,

@@ -12,7 +12,7 @@ export interface VisualEditPublicationOptions {
   refuseDocumentMutation: () => boolean;
   inlineSessionRef: { current: InlineEditSession | null };
   imageSessionRef: { current: ImageEditSession | null };
-  isVisualComposerOpenRef: { current: boolean };
+  isComposerOpen: () => boolean;
   dirtyRef: { current: boolean };
   blocksRef: { current: Block[] };
   handlePersistBlocks: (
@@ -42,7 +42,7 @@ export function useVisualEditPublication({
   refuseDocumentMutation,
   inlineSessionRef,
   imageSessionRef,
-  isVisualComposerOpenRef,
+  isComposerOpen,
   dirtyRef,
   blocksRef,
   handlePersistBlocks,
@@ -62,7 +62,7 @@ export function useVisualEditPublication({
       toast.info('Save or cancel the image edit before changing publication status.');
       return;
     }
-    if (isVisualComposerOpenRef.current) {
+    if (isComposerOpen()) {
       toast.info('Close the composer before changing publication status.');
       return;
     }

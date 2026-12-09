@@ -58,8 +58,10 @@ large concerns live beside it and keep the overlay as composition:
 |---|---|---|
 | Overlay shell | `src/components/visual-edit/VisualEditOverlay.tsx` | Wires the units below to the live page document. |
 | Session types | `src/components/visual-edit/visual-edit-types.ts` | `InlineEditSession`, `ImageEditSession`, `LinkModalRequest`; re-exported from the overlay so existing imports do not move. |
+| Document state | `src/components/visual-edit/useVisualEditDocumentState.ts` | Owns the loaded row, blocks, page fields, saved baseline, load state, history and recovered draft. |
 | Document load | `src/components/visual-edit/useVisualEditDocumentLoad.ts` | Guard order, row/slug reads, DOM fallback, generation/epoch stamps and the load timeout. |
-| Block persistence | `src/components/visual-edit/useVisualEditPersist.ts` | Page-level write gates, oversize pre-check, saved-baseline adoption and stale-result handling. |
+| Block persistence | `src/components/visual-edit/useVisualEditPersist.ts` | Write gates, oversize pre-check and the acknowledged write payload; the overlay adopts it. |
+| Composer | `src/components/visual-edit/useVisualEditComposer.ts` | Open/close, active block, batch targets, close requests, preview and composer save paths. |
 | Image editing | `src/components/visual-edit/useVisualEditImageEditing.ts` | Optimistic image write, rollback, failed-image history repair, alt text and direct upload. |
 | Composer contract | `src/components/visual-edit/buildVisualComposerProps.ts` | Maps the active block or batch selection to the inspector's controlled contract. |
 | Selection | `src/components/visual-edit/useVisualEditSelection.ts` | Active block and id-based multi-selection. |
@@ -76,10 +78,9 @@ directly. The write, rollback and history repair that mutate it live in
 `useVisualEditImageEditing`; the hook receives the session ref so retries keep
 the same identity.
 
-Composer state (open/close, active block, batch targets and the close-request
-token) and the sidebar/dialog JSX still live in the overlay. The inspector
-contract is mapped in `buildVisualComposerProps`; extracting the composer's own
-state and surface is the next split.
+The composer session now lives in `useVisualEditComposer`; the inspector
+contract is mapped in `buildVisualComposerProps`. The sidebar and dialog JSX
+still live in the overlay, so extracting that surface is the next split.
 
 `Editor.Document` owns the block model and is the only serializer. The content
 editor keeps `body`, the exact HTML column the server stores, because autosave,

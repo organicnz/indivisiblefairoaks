@@ -64,29 +64,53 @@ describe('useVisualEditDocumentLoad', () => {
         target: null,
       },
       state: {
-        setBlocks: vi.fn(),
-        setContentRow: vi.fn(),
-        setPageTitle: vi.fn(),
-        setPageSlug: vi.fn(),
-        setPageFeaturedImage: vi.fn(),
-        setPageStatus: vi.fn(),
-        setSavedBody: vi.fn(),
-        setDocumentLoadState: vi.fn((next: SetStateAction<DocumentLoadState>) => {
-          loadState = typeof next === 'function' ? next(loadState) : next;
-        }),
-        setSelectedBlockIds: vi.fn(),
-        setActiveBlockIndex: vi.fn(),
-        setVcSelectedBlockIds: vi.fn(),
-        setIsSettingsOpen: vi.fn(),
-        setIsRevisionsOpen: vi.fn(),
-        setRevisions: vi.fn(),
-        setRevisionsContentId: vi.fn(),
-        setRecoveredDraft: vi.fn(),
-        setAutosaveFailure: vi.fn(),
-        setHistory: vi.fn(),
-        setPendingRegionSwitch: vi.fn(),
-        setPendingRouteChange: vi.fn(),
-        setReloadAfterComposerClose: vi.fn(),
+        document: {
+          blocks: [],
+          setBlocks: vi.fn(),
+          blocksRef: { current: [] },
+          contentRow: null,
+          setContentRow: vi.fn(),
+          pageTitle: '',
+          setPageTitle: vi.fn(),
+          pageSlug: '',
+          setPageSlug: vi.fn(),
+          pageFeaturedImage: '',
+          setPageFeaturedImage: vi.fn(),
+          pageStatus: 'draft' as const,
+          setPageStatus: vi.fn(),
+          savedBody: '',
+          setSavedBody: vi.fn(),
+          documentLoadState: 'idle' as const,
+          setDocumentLoadState: vi.fn((next: SetStateAction<DocumentLoadState>) => {
+            loadState = typeof next === 'function' ? next(loadState) : next;
+          }),
+          documentLoadStateRef: {
+            get current() {
+              return loadState;
+            },
+          },
+          history: EMPTY_HISTORY,
+          setHistory: vi.fn(),
+          historyRef: { current: EMPTY_HISTORY },
+          recoveredDraft: null,
+          setRecoveredDraft: vi.fn(),
+        },
+        selection: { setSelectedBlockIds: vi.fn(), setActiveBlockIndex: vi.fn() },
+        dialogs: {
+          setIsSettingsOpen: vi.fn(),
+          setIsRevisionsOpen: vi.fn(),
+          setRevisions: vi.fn(),
+          setRevisionsContentId: vi.fn(),
+        },
+        session: {
+          setAutosaveFailure: vi.fn(),
+          resetComposerSelection: vi.fn(),
+          setPendingRegionSwitch: vi.fn(),
+          setPendingRouteChange: vi.fn(),
+          setReloadAfterComposerClose: vi.fn(),
+        },
+        history: { setHistory: vi.fn() },
+        recoveredDraft: { setRecoveredDraft: vi.fn() },
       },
       refs: {
         allowDirtyRouteLoadRef: { current: null },
@@ -101,18 +125,19 @@ describe('useVisualEditDocumentLoad', () => {
         loadedPathnameRef: { current: null },
         waitingForRegionRef: { current: false },
         blocksRef: { current: [] as Block[] },
-        vcBlockIndexRef: { current: null },
         selectedBlockIdsRef: { current: new Set<string>() },
-        vcSelectedBlockIdsRef: { current: [] },
         historyRef: { current: EMPTY_HISTORY },
         rootRef: { current: rootElement },
-        isVisualComposerOpenRef: { current: false },
         documentLoadStateRef: {
           get current() {
             return loadState;
           },
         },
         pendingRouteChangeRef: { current: false },
+      },
+      composer: {
+        isOpen: () => false,
+        readState: () => ({ blockIndex: null, selectedIds: [] }),
       },
       actions: {
         requestComposerClose: vi.fn(),
@@ -148,12 +173,12 @@ describe('useVisualEditDocumentLoad', () => {
       await load();
     });
 
-    expect(scope.state.setContentRow).toHaveBeenCalledWith(row);
-    expect(scope.state.setBlocks).toHaveBeenCalledWith(
+    expect(scope.state.document.setContentRow).toHaveBeenCalledWith(row);
+    expect(scope.state.document.setBlocks).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ type: 'paragraph' })])
     );
-    expect(scope.state.setSavedBody).toHaveBeenCalled();
-    expect(scope.state.setDocumentLoadState).toHaveBeenLastCalledWith('ready');
+    expect(scope.state.document.setSavedBody).toHaveBeenCalled();
+    expect(scope.state.document.setDocumentLoadState).toHaveBeenLastCalledWith('ready');
     expect(scope.refs.blocksRef.current).not.toHaveLength(0);
   });
 
@@ -165,7 +190,7 @@ describe('useVisualEditDocumentLoad', () => {
       await load();
     });
 
-    expect(scope.state.setDocumentLoadState).toHaveBeenLastCalledWith('degraded');
+    expect(scope.state.document.setDocumentLoadState).toHaveBeenLastCalledWith('degraded');
     expect(scope.refs.blocksRef.current).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ type: 'heading', html: 'Visible fallback' }),
@@ -183,14 +208,14 @@ describe('useVisualEditDocumentLoad', () => {
       await load();
     });
 
-    vi.mocked(scope.state.setDocumentLoadState).mockClear();
+    vi.mocked(scope.state.document.setDocumentLoadState).mockClear();
     scope.refs.dirtyRef.current = true;
     await act(async () => {
       await load();
     });
 
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(scope.state.setDocumentLoadState).not.toHaveBeenCalled();
+    expect(scope.state.document.setDocumentLoadState).not.toHaveBeenCalled();
   });
 
   it('does not let a stale response paint over the newer document', async () => {
@@ -222,9 +247,9 @@ describe('useVisualEditDocumentLoad', () => {
       await first;
     });
 
-    expect(scope.state.setContentRow).toHaveBeenLastCalledWith(
+    expect(scope.state.document.setContentRow).toHaveBeenLastCalledWith(
       expect.objectContaining({ id: 8, title: 'Contact' })
     );
-    expect(scope.state.setContentRow).not.toHaveBeenCalledWith(row);
+    expect(scope.state.document.setContentRow).not.toHaveBeenCalledWith(row);
   });
 });
