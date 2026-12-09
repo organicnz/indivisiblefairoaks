@@ -1,7 +1,8 @@
 import { Archive, FileText } from 'lucide-react';
+import { BlockDocumentEditor } from '@/components/admin/editorial/BlockDocumentEditor';
 import { NewsFieldHeader } from '@/components/admin/news/NewsFieldHeader';
-import { Editor } from '@/components/editor';
 import { countPersistedGraphemes } from '@/lib/editor/graphemes';
+import { editorialBodyToEditorHtml } from '@/lib/editorial-body';
 import { NEWSLETTER_LIMITS } from '@/lib/newsletters';
 
 type NewsletterReaderFieldsProps = {
@@ -20,6 +21,11 @@ type NewsletterReaderFieldsProps = {
  * These fields let an editor publish the full issue on its own page, or point
  * at a durable PDF / archive copy when one already exists. All three are
  * optional so older summary-only bulletins remain editable.
+ *
+ * The issue body is the same block document as a page or news post. The
+ * newsletter modal used to be the last plain-text editor, so a bulletin could
+ * not carry the headings, links, lists, images or calls to action the rest of
+ * the site could. `BlockDocumentEditor` is the shared surface now.
  */
 export function NewsletterReaderFields({
   body,
@@ -29,6 +35,9 @@ export function NewsletterReaderFields({
   onPdfUrlChange,
   onArchiveUrlChange,
 }: NewsletterReaderFieldsProps) {
+  const bodyCount = countPersistedGraphemes(body);
+  const bodyOverLimit = bodyCount > NEWSLETTER_LIMITS.body;
+
   return (
     <div className="border-t border-border pt-5">
       <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.18em] text-muted-foreground">
@@ -42,32 +51,33 @@ export function NewsletterReaderFields({
 
       <div className="mt-4">
         <NewsFieldHeader
-          label="Full issue text"
-          htmlFor="civic-news-body"
-          count={`${countPersistedGraphemes(body)}/${NEWSLETTER_LIMITS.body} chars`}
+          as="span"
+          label="Full issue"
+          count={`${bodyCount}/${NEWSLETTER_LIMITS.body} chars`}
         />
-        <Editor.Root
-          id="civic-news-body"
-          value={body}
-          onChange={onBodyChange}
-          maxGraphemes={NEWSLETTER_LIMITS.body}
-        >
-          <Editor.Toolbar features={['emoji']} className="mb-1" />
-          <Editor.Content
-            rows={10}
-            placeholder="Paste the full bulletin text here. Leave blank when a PDF or archive link already holds the complete issue."
-            describedBy="civic-news-body-help"
-            className="w-full resize-y rounded-sm border border-border bg-background px-3.5 py-2.5 text-sm font-medium leading-relaxed transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+        <div id="civic-news-body" className="mt-2">
+          <BlockDocumentEditor
+            ariaLabel="Full issue content blocks"
+            ariaDescribedBy="civic-news-body-help"
+            initialHtml={editorialBodyToEditorHtml(body)}
+            onChange={({ html }) => onBodyChange(html)}
+            composeHref={null}
           />
-        </Editor.Root>
+        </div>
         <p
           id="civic-news-body-help"
           className="mt-1 text-[10px] leading-relaxed text-muted-foreground"
         >
-          Plain text. Blank lines separate paragraphs. This text appears on the public bulletin page
-          and is included when you email the issue from the bulletin list. The email is sent only to
-          CRM contacts who completed double opt-in.
+          Same block editor as pages and news posts: headings, paragraphs, lists, quotes, images,
+          buttons and dividers. Legacy plain-text issues open as paragraphs, and the email copy is
+          reduced to plain text automatically.
         </p>
+        {bodyOverLimit ? (
+          <p role="alert" className="mt-1 text-[10px] font-medium text-destructive">
+            This issue is {bodyCount} characters. The limit is {NEWSLETTER_LIMITS.body}; shorten it
+            before saving.
+          </p>
+        ) : null}
       </div>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">

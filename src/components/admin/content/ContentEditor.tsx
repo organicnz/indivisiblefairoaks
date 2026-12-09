@@ -4,9 +4,10 @@ import { AlertCircle, RotateCcw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { BlockDocumentEditor } from '@/components/admin/editorial/BlockDocumentEditor';
+import { EditorialPanel, EditorialPanelHeading } from '@/components/admin/editorial/EditorialPanel';
 import {
   canonicalDocumentHtml,
-  Editor,
   type EditorDocumentChange,
   type EditorDocumentHandle,
 } from '@/components/editor';
@@ -33,7 +34,6 @@ import {
 } from '@/lib/editor-history';
 import { htmlToExcerpt } from '@/lib/sanitize';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
-import { BlockEditor } from './BlockEditor';
 import { ContentEditorHeader } from './ContentEditorHeader';
 import { ContentEditorSettingsPanel } from './ContentEditorSettingsPanel';
 import { ContentPreview } from './ContentPreview';
@@ -997,7 +997,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
         <div className="space-y-4">
-          <div className="rounded-2xl border border-border bg-surface-card p-5 shadow-xs">
+          <EditorialPanel>
             <label
               htmlFor="content-title"
               className="block text-xs font-bold uppercase tracking-wider text-muted-foreground"
@@ -1012,18 +1012,19 @@ export function ContentEditor({ initial, siteHost }: Props) {
               placeholder="Page title"
               className="mt-1.5 w-full border-0 p-0 font-display text-2xl font-semibold tracking-[-0.03em] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-0"
             />
-          </div>
+          </EditorialPanel>
 
-          <div className="rounded-2xl border border-border bg-surface-card p-5 shadow-xs">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Content
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {stats.words} {stats.words === 1 ? 'word' : 'words'}
-                {stats.minutes > 0 && ` · ${stats.minutes} min read`}
-              </p>
-            </div>
+          <EditorialPanel>
+            <EditorialPanelHeading
+              aside={
+                <>
+                  {stats.words} {stats.words === 1 ? 'word' : 'words'}
+                  {stats.minutes > 0 && ` · ${stats.minutes} min read`}
+                </>
+              }
+            >
+              Content
+            </EditorialPanelHeading>
             <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
@@ -1044,12 +1045,13 @@ export function ContentEditor({ initial, siteHost }: Props) {
                 to save now
               </span>
             </p>
-            <Editor.Document ref={documentRef} initialHtml={body} onChange={handleDocumentChange}>
-              {({ blocks, update }) => (
-                <BlockEditor blocks={blocks} onChange={update} composeHref={composeHref} />
-              )}
-            </Editor.Document>
-          </div>
+            <BlockDocumentEditor
+              documentRef={documentRef}
+              initialHtml={body}
+              onChange={handleDocumentChange}
+              composeHref={composeHref}
+            />
+          </EditorialPanel>
         </div>
 
         <ContentEditorSettingsPanel

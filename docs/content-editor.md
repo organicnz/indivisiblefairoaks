@@ -6,10 +6,18 @@
 A block editor for pages and posts, replacing the textarea. Zero new
 dependencies — everything is `src/lib/blocks` plus React.
 
-Plain-text and outbound-email surfaces (news summaries, bulletin bodies, ICE
-public summaries, civic copy and CRM email) use the smaller shared family in
+Plain-text and outbound-email surfaces (news summaries, ICE public summaries,
+civic copy and CRM email) use the smaller shared family in
 [`editor.md`](./editor.md). It is not the block model and does not serialize
 HTML; that separation is deliberate.
+
+The newsletter full issue is the exception: it uses this block model through
+`BlockDocumentEditor`, and `EditorialBody` is the one public reader for pages,
+posts, newsletters and the draft preview. A legacy plain-text newsletter is
+converted to paragraph blocks on open by `editorialBodyToEditorHtml` (blank
+lines separate blocks; single newlines become `<br>`) and still renders as
+paragraphs. The broadcast email reduces the block HTML to plain text through
+`editorial-body.ts`, keeping table-cell separators and link destinations.
 
 ## Shape
 
@@ -19,6 +27,10 @@ HTML; that separation is deliberate.
 | Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
 | Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return and inline command application for block text, list items and the in-page overlay. |
 | Editor shell | `src/components/admin/content/ContentEditor.tsx` | Persisted `body` snapshot, autosave, save state, revisions, settings. |
+| Shared block document | `src/components/admin/editorial/BlockDocumentEditor.tsx` | `Editor.Document` plus `BlockEditor`, with an optional ref and accessible name; used by pages, posts and newsletter issues. |
+| Shared reader | `src/components/editorial/EditorialBody.tsx` | One public/preview body renderer: sanitized block HTML or legacy plain-text paragraphs. |
+| Body boundary | `src/lib/editorial-body.ts` | Block detection, legacy plain-text-to-block conversion for edit, and plain-text reduction for the broadcast email. |
+| Shared panel | `src/components/admin/editorial/EditorialPanel.tsx` | The card and heading primitives used by the content and settings panels. |
 | Block UI | `.../BlockEditor.tsx` | One row per block: toolbar, slash menu, drag handle. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
 | Block inventory | `.../block-definitions.tsx` | The 11 insertable block types: labels, hints, search keywords. |

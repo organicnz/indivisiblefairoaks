@@ -4,7 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import { ContentBackLink } from '@/components/content/ContentBackLink';
 import { ContentPageHeader } from '@/components/content/ContentPageHeader';
-import { ContentSurface } from '@/components/content/ContentSurface';
+import { EditorialBody } from '@/components/editorial/EditorialBody';
 
 interface ContentPreviewProps {
   title: string;
@@ -106,7 +106,7 @@ export function ContentPreview({
               </div>
             )}
 
-            <ContentSurface html={body} visualEditRoot={false} />
+            <EditorialBody body={body} />
 
             {type === 'post' && <ContentBackLink dataPoints={{}} />}
           </div>

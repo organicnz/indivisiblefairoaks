@@ -336,6 +336,7 @@ describe('Civic Newsletters Edge API Route (/api/civic/newsletters)', () => {
         title: 'Fall Action Bulletin',
         date_label: 'October 2026',
         description: 'Organizing priorities',
+        body: '<p>Hello</p><script>alert(1)</script>',
         topics: ['Elections', 'Community'],
         sort_order: 10,
         published_at: '2026-10-01T00:00:00Z',
@@ -360,6 +361,8 @@ describe('Civic Newsletters Edge API Route (/api/civic/newsletters)', () => {
     expect(json.success).toBe(true);
     expect(json.newsletters).toHaveLength(1);
     expect(json.newsletters[0].slug).toBe('fall-bulletin-2026');
+    expect(json.newsletters[0].body).toContain('<p>Hello</p>');
+    expect(json.newsletters[0].body).not.toContain('<script>');
     expect(or).toHaveBeenCalledWith(
       expect.stringMatching(/^published_at\.is\.null,published_at\.lte\./)
     );

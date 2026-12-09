@@ -112,6 +112,23 @@ describe('CivicNewsletterEditorModal', () => {
     expect(onSaved).toHaveBeenCalledWith(newsletter, 'summer-bulletin');
   });
 
+  it('opens the full issue in the shared block editor', async () => {
+    await act(async () => {
+      root.render(
+        <CivicNewsletterEditorModal
+          isOpen={true}
+          onClose={vi.fn()}
+          newsletter={newsletter}
+          onSaved={vi.fn()}
+        />
+      );
+    });
+
+    const list = document.querySelector('ul[aria-label="Full issue content blocks"]');
+    expect(list).not.toBeNull();
+    expect(list?.textContent).toContain('The full summer issue text.');
+  });
+
   it('splits a pasted topic list and reports summary word count', async () => {
     await act(async () => {
       root.render(

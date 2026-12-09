@@ -84,7 +84,12 @@ export const newsletterInputSchema = z.object({
       (value) => isWithinGraphemeLimit(value, NEWSLETTER_LIMITS.description),
       `Summaries must be ${NEWSLETTER_LIMITS.description} characters or fewer`
     ),
-  /** Plain-text full issue. A bulletin can still be summary-only. */
+  /**
+   * Block HTML full issue, shared with pages and posts. Rows written before the
+   * newsletter editor adopted the block model are still plain text; every
+   * reader and the broadcast email accept both shapes. A bulletin can still be
+   * summary-only.
+   */
   body: z
     .string()
     .trim()

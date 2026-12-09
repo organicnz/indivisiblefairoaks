@@ -254,6 +254,18 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(page.locator('body')).not.toContainText('Sign in');
   });
 
+  test('newsletter editor opens its full issue in the shared block editor', async ({ page }) => {
+    await page.goto('/admin/news');
+    await page.getByRole('button', { name: /new bulletin/i }).click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    const issue = dialog.getByRole('list', { name: 'Full issue content blocks' });
+    await expect(issue).toBeVisible();
+    await expect(issue).toHaveAttribute('aria-describedby', 'civic-news-body-help');
+    await expect(dialog).toContainText('Same block editor as pages and news posts');
+  });
+
   test('a link can be added, edited, removed and inserted at a collapsed caret', async ({
     page,
   }) => {

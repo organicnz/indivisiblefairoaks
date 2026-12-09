@@ -2,6 +2,7 @@ import { Archive, ArrowLeft, FileText, Newspaper } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { EditorialBody } from '@/components/editorial/EditorialBody';
 import {
   MASTHEAD_INTRO,
   MASTHEAD_TITLE,
@@ -38,27 +39,6 @@ export async function generateMetadata({ params }: NewsletterDetailPageProps): P
     publishedTime: newsletter.published_at ?? undefined,
     authors: ['Indivisible Fair Oaks-Carmichael'],
   });
-}
-
-/**
- * The on-site issue reader. `body` is plain text, so paragraphs are split here
- * instead of handing authored HTML to a renderer that trusts it.
- */
-function IssueBody({ text }: { text: string }) {
-  const paragraphs = text
-    .split(/\n{2,}/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean);
-
-  return (
-    <div className="mt-5 space-y-5 text-base leading-8 text-foreground/90">
-      {paragraphs.map((paragraph, index) => (
-        <p key={`${paragraph.slice(0, 24)}-${index}`} className="whitespace-pre-line break-words">
-          {paragraph}
-        </p>
-      ))}
-    </div>
-  );
 }
 
 export default async function NewsletterDetailPage({ params }: NewsletterDetailPageProps) {
@@ -114,7 +94,7 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
               </h2>
 
               {body ? (
-                <IssueBody text={body} />
+                <EditorialBody body={body} />
               ) : (
                 <p className="mt-5 break-words text-base leading-8 text-muted-foreground">
                   {newsletter.description}

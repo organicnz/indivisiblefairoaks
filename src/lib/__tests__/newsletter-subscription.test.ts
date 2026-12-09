@@ -188,6 +188,25 @@ describe('buildBulletinBroadcast', () => {
     expect(subject).not.toContain('\n');
   });
 
+  it('reduces block-format issue text before it enters the email', () => {
+    const { body } = buildBulletinBroadcast({
+      title: 'Block issue',
+      dateLabel: 'December 2026',
+      description: 'One update.',
+      body: '<h2>This month</h2><p>Join <strong>the action</strong>.</p><ul><li>One</li></ul>',
+      pdfUrl: null,
+      archiveUrl: null,
+      slug: 'block-issue',
+      siteUrl: 'https://example.org',
+    });
+
+    expect(body).toContain('This month');
+    expect(body).toContain('Join the action.');
+    expect(body).toContain('One');
+    expect(body).not.toContain('<h2>');
+    expect(body).not.toContain('<strong>');
+  });
+
   it('supports a summary-only issue and omits empty links', () => {
     const { body } = buildBulletinBroadcast({
       title: 'Summary only',

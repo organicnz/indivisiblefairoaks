@@ -9,6 +9,7 @@ import {
 } from '@/lib/newsletters';
 import { buildNewsletterVisibilityFilter } from '@/lib/queries/civic';
 import { readJsonBodyWithLimit } from '@/lib/request-body';
+import { sanitizeWPContent } from '@/lib/sanitize';
 import { createPublicClient } from '@/lib/supabase-server';
 
 /**
@@ -55,7 +56,9 @@ export async function GET() {
 
     const newsletters = (data ?? []).map((row: Record<string, unknown>) => ({
       ...row,
-      body: typeof row.body === 'string' ? row.body : '',
+      // The reader sanitizes on render. The public API is a second consumer,
+      // so it gets the same sanitized HTML instead of raw authored markup.
+      body: typeof row.body === 'string' ? sanitizeWPContent(row.body) : '',
       pdf_url: typeof row.pdf_url === 'string' && row.pdf_url.trim() ? row.pdf_url : null,
       archive_url:
         typeof row.archive_url === 'string' && row.archive_url.trim() ? row.archive_url : null,

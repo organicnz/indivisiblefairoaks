@@ -77,6 +77,13 @@ describe('newsletter contract', () => {
     ).toBe(false);
   });
 
+  it('stores block HTML as the full issue without rewriting it', () => {
+    const body = '<h2>This month</h2><p>Join the action.</p>';
+    const parsed = newsletterInputSchema.parse({ ...base, body: `  ${body}  ` });
+
+    expect(parsed.body).toBe(body);
+  });
+
   it('requires a readable summary and a real publication instant', () => {
     const noSummary = newsletterInputSchema.safeParse({ ...base, description: '   ' });
     expect(noSummary.success).toBe(false);

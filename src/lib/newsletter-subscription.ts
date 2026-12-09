@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { broadcastSubject } from '@/lib/crm-broadcast';
 import { MAX_TAGS_PER_CONTACT, normalizeTags } from '@/lib/crm-import';
 import { isE2EMode } from '@/lib/e2e-mode';
+import { editorialBodyPlainText } from '@/lib/editorial-body';
 import {
   brandShell,
   escapeHtml,
@@ -166,10 +167,10 @@ export interface BulletinBroadcastInput {
 }
 
 /**
- * A bulletin is already written in plain text. The broadcast path adds the
- * brand shell, greeting and unsubscribe footer; this function only turns the
- * issue into the body the admin will approve, with a link back to the public
- * reader page and any durable copies.
+ * The broadcast path adds the brand shell, greeting and unsubscribe footer.
+ * The issue body is block HTML now, so it is reduced to plain text before it
+ * joins the email body; legacy plain-text rows pass through unchanged. This
+ * function still owns the admin-approved body and the public reader link.
  */
 export function buildBulletinBroadcast({
   title,
@@ -183,7 +184,7 @@ export function buildBulletinBroadcast({
 }: BulletinBroadcastInput): { subject: string; body: string } {
   const origin = (siteUrl ?? env.NEXT_PUBLIC_SITE_URL).replace(/\/+$/, '');
   const lines = [dateLabel.trim(), '', description.trim()];
-  const fullBody = body?.trim();
+  const fullBody = editorialBodyPlainText(body ?? '');
   if (fullBody) lines.push('', fullBody);
   if (pdfUrl?.trim()) lines.push('', `PDF: ${pdfUrl.trim()}`);
   if (archiveUrl?.trim()) lines.push('', `Archive: ${archiveUrl.trim()}`);

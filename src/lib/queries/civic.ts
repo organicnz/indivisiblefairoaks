@@ -59,7 +59,10 @@ export interface NewsletterRow {
   title: string;
   date_label: string;
   description: string;
-  /** Plain-text full issue. Optional because cached/API rows predate it. */
+  /**
+   * Full issue as block HTML (legacy rows may still be plain text). Optional
+   * because cached/API rows predate the full issue.
+   */
   body?: string;
   /** Durable PDF copy, when the chapter has one. */
   pdf_url?: string | null;

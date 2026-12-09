@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, type Response, test } from '@playwright/test';
 import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
@@ -70,8 +70,22 @@ function watchAccountRequests(page: Page, appOrigin: string): AccountFailure[] {
     return isAccountPath(url.pathname) || url.pathname.startsWith('/_next/static/');
   };
 
+  // A signed-out speculative prefetch of `/account` gets a 307 to `/login`.
+  // That is an expected auth redirect, not an account failure. Any other
+  // non-2xx response, including a 3xx to somewhere else, fails the test.
+  const isLoginRedirect = (response: Response): boolean => {
+    if (response.status() < 300 || response.status() >= 400) return false;
+    const location = response.headers().location;
+    if (!location) return false;
+    try {
+      return new URL(location, response.url()).pathname.startsWith('/login');
+    } catch {
+      return false;
+    }
+  };
+
   page.on('response', (response) => {
-    if (isWatched(response.url()) && !response.ok()) {
+    if (isWatched(response.url()) && !response.ok() && !isLoginRedirect(response)) {
       failures.push({
         url: response.url(),
         status: response.status(),
@@ -189,7 +203,7 @@ test.describe('account repeated loads', () => {
     await expectAdminPanel(page);
 
     for (let load = 2; load <= 4; load += 1) {
-      await page.goto('/account?tab=settings', { waitUntil: 'domcontentloaded' });
+      await page.goto('/account?tab=settings', { waitUntil: 'load' });
       await expectAdminPanel(page);
     }
 
@@ -213,7 +227,7 @@ test.describe('account repeated loads', () => {
     await expectMemberPanel(page);
 
     for (let load = 2; load <= 4; load += 1) {
-      await page.goto('/account?tab=settings', { waitUntil: 'domcontentloaded' });
+      await page.goto('/account?tab=settings', { waitUntil: 'load' });
       await expectMemberPanel(page);
     }
 

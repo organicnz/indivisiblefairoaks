@@ -1,11 +1,20 @@
 'use client';
 
 import { Eye } from 'lucide-react';
+import { EditorialPanel } from '@/components/admin/editorial/EditorialPanel';
 import { Editor } from '@/components/editor';
 import { CONTENT_TYPES, type ContentType } from '@/lib/content';
 import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { ContentExcerptField } from './ContentExcerptField';
 import { ContentImageInput } from './ContentImageInput';
+
+/** Editor-facing labels; "post" covers both the blog and the news feed. */
+const CONTENT_TYPE_LABELS: Record<ContentType, string> = {
+  page: 'Page',
+  post: 'Blog / news post',
+  action: 'Action item',
+  event: 'Event',
+};
 
 interface ContentEditorSettingsPanelProps {
   title: string;
@@ -54,7 +63,7 @@ export function ContentEditorSettingsPanel({
 
   return (
     <aside className="space-y-4">
-      <div className="space-y-3 rounded-2xl border border-border bg-surface-card p-5 shadow-xs">
+      <EditorialPanel className="space-y-3">
         <h2 className="font-display text-xs font-semibold tracking-[-0.01em] text-muted-foreground">
           Page settings
         </h2>
@@ -86,9 +95,9 @@ export function ContentEditorSettingsPanel({
             onChange={(e) => onTypeChange(e.target.value as ContentType)}
             className="mt-1 w-full rounded-lg border border-border bg-surface-card px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
           >
-            {CONTENT_TYPES.map((option) => (
-              <option key={option} value={option}>
-                {option[0].toUpperCase() + option.slice(1)}
+            {CONTENT_TYPES.map((value) => (
+              <option key={value} value={value}>
+                {CONTENT_TYPE_LABELS[value]}
               </option>
             ))}
           </select>
@@ -121,9 +130,9 @@ export function ContentEditorSettingsPanel({
           hint="The hero at the top of the page, and the share card on social media."
           aspect="wide"
         />
-      </div>
+      </EditorialPanel>
 
-      <div className="space-y-3 rounded-2xl border border-border bg-surface-card p-5 shadow-xs">
+      <EditorialPanel className="space-y-3">
         <h2 className="font-display text-xs font-semibold tracking-[-0.01em] text-muted-foreground">
           Card summary
         </h2>
@@ -134,7 +143,7 @@ export function ContentEditorSettingsPanel({
           generatedSummaryText={generatedSummaryText}
           onGeneratedSummaryUse={onGeneratedSummaryUse}
         />
-      </div>
+      </EditorialPanel>
 
       {/*
         SEO meta fields. Stored in content.metadata as meta_title /
@@ -143,7 +152,7 @@ export function ContentEditorSettingsPanel({
         counts are Google's SERP budgets — a title past ~60 is truncated in
         the results, a description past ~155 is cut mid-sentence.
       */}
-      <div className="space-y-3 rounded-2xl border border-border bg-surface-card p-5 shadow-xs">
+      <EditorialPanel className="space-y-3">
         <h2 className="font-display text-xs font-semibold tracking-[-0.01em] text-muted-foreground">
           SEO
         </h2>
@@ -194,7 +203,7 @@ export function ContentEditorSettingsPanel({
             {metaDescriptionCount}/155
           </span>
         </div>
-      </div>
+      </EditorialPanel>
 
       {/*
         A search-result preview, not a claim about Google's output — the
@@ -203,7 +212,7 @@ export function ContentEditorSettingsPanel({
         are about to ship. It shows the meta fields when set, because that
         is what Google will actually use.
       */}
-      <div className="space-y-2 rounded-2xl border border-border bg-surface-card p-5 shadow-xs">
+      <EditorialPanel className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-xs font-semibold tracking-[-0.01em] text-muted-foreground">
             Search preview
@@ -219,7 +228,7 @@ export function ContentEditorSettingsPanel({
         <p className="text-xs leading-relaxed text-muted-foreground">
           {metaDescription.trim() || derivedExcerpt || 'No summary yet.'}
         </p>
-      </div>
+      </EditorialPanel>
     </aside>
   );
 }

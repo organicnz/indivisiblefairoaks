@@ -51,6 +51,13 @@ interface Props {
    * document (a copy region opens its host page), not of the block.
    */
   composeHref?: string | null;
+  /**
+   * The document this list edits. A page, a post and a newsletter share the
+   * surface, but a screen reader must hear which document it is in.
+   */
+  ariaLabel?: string;
+  /** The help text that explains this document's block controls. */
+  ariaDescribedBy?: string;
 }
 
 /** Debounce is short enough to feel live and long enough not to thrash re-renders. */
@@ -82,7 +89,13 @@ function burstIntent(ids: Iterable<string>): string {
   return `type:${[...ids].sort().join(',')}`;
 }
 
-export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
+export function BlockEditor({
+  blocks,
+  onChange,
+  composeHref = null,
+  ariaLabel = 'Page content blocks',
+  ariaDescribedBy,
+}: Props) {
   const [slash, setSlash] = useState<{
     index: number;
     query: string;
@@ -653,7 +666,7 @@ export function BlockEditor({ blocks, onChange, composeHref = null }: Props) {
 
   return (
     <div ref={containerRef} className="space-y-1">
-      <ul aria-label="Page content blocks" className="m-0 list-none p-0">
+      <ul aria-label={ariaLabel} aria-describedby={ariaDescribedBy} className="m-0 list-none p-0">
         {blocks.map((block, index) => {
           const isRow = block.type === 'row';
           const def = definitionFor(

@@ -1,8 +1,9 @@
 # The editorial editor family
 
-> The shared plain-text and email editor behind news summaries, bulletin bodies,
-> ICE public summaries, civic copy and CRM email. The rich block editor remains
-> separate; see [`content-editor.md`](./content-editor.md) for that model.
+> The shared plain-text and email editor behind news summaries, ICE public
+> summaries, civic copy and CRM email. The same `Editor.Document` boundary now
+> backs the page, post and newsletter full-issue block editors; see
+> [`content-editor.md`](./content-editor.md) for that model.
 
 Issue [#210](https://github.com/indivisiblefairoaks/indivisiblefairoaks/issues/210)
 asked for one componentized editorial family instead of a textarea copied onto
@@ -108,7 +109,7 @@ outside its layer, and an inherited `none` would make the visible panel inert.
 | Surface | Field | Limit |
 |---|---|---|
 | `NewsSummaryField` (news, civic bulletins, excerpts) | summary | 400 graphemes (server schema unchanged); the header shows the root count; generated and tidy actions commit through the root |
-| `NewsletterReaderFields` | full issue body | 100,000 graphemes |
+| `NewsletterReaderFields` | full issue body | 100,000 graphemes; uses `BlockDocumentEditor`; a legacy plain-text row opens as paragraph blocks, and the measured count blocks save above the server ceiling |
 | `IceReportModeration` | public summary | 30–400 graphemes; counts and enforces the same stripped text the server validates |
 | `ContentEditorSettingsPanel` | SEO meta description | 200-grapheme ceiling with the existing 155 warning; the meta title stays native |
 | `ContentExcerptField` | card summary generated action | the generated text is committed through the root, so an over-limit candidate is refused |
@@ -118,8 +119,11 @@ outside its layer, and an inherited `none` would make the visible panel inert.
 | `CRMContactEmailTab` | subject + body | no limit; email variant |
 | `BroadcastMessageEditor` | subject + body | no limit; email variant, block parse preserved |
 
-`CivicNewsletterEditorModal` and `ContentExcerptField` inherit the migration
-through `NewsSummaryField`. The server contracts in
+`CivicNewsletterEditorModal` inherits the summary migration through
+`NewsSummaryField`, and its full issue uses the shared block document through
+`NewsletterReaderFields`. A stored plain-text issue is converted to paragraph
+blocks on open (blank lines separate blocks, single newlines become `<br>`) and
+still renders paragraph by paragraph on the public reader. The server contracts in
 `src/lib/ice-report-intake.ts` and `src/lib/newsletters.ts` now use grapheme
 counts for the public summary and full issue body, so a client and the server
 cannot disagree about the same family emoji. The CRM bulletin send path uses the
@@ -206,9 +210,19 @@ credential is involved.
   and a 401st visible character is refused.
 - `src/lib/editor/__tests__/emoji.test.ts` — catalogue integrity, search,
   bounded recents, corrupt storage.
+- `src/lib/__tests__/editorial-body.test.ts` — block detection, plain-text
+  reduction for email, entity decoding, and script/style removal.
+- `src/components/editorial/__tests__/EditorialBody.test.tsx` — block HTML
+  through the sanitized reader, legacy plain text as paragraphs, and the
+  visual-edit root marker.
+- `src/components/admin/editorial/__tests__/BlockDocumentEditor.test.tsx` — the
+  shared document wrapper, caller-owned accessible name, serialized edits and
+  external replacement.
+- `src/components/admin/news/__tests__/NewsletterReaderFields.test.tsx` — the
+  full issue opens in the shared block editor.
 - `src/lib/__tests__/newsletters.test.ts` and
   `src/lib/__tests__/ice-report-intake.test.ts` — grapheme limits on the server
-  contracts.
+  contracts, plus block HTML round-tripping.
 - `src/components/admin/content/__tests__/ContentEditor.seo.test.tsx` — the SEO
   description still renders, previews and saves through the shared root; the
   title remains the native metadata input.

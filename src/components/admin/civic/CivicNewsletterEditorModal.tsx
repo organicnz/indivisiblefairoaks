@@ -20,6 +20,7 @@ import {
 import { type CivicNewsletterRecord, saveCivicNewsletter } from '@/lib/actions/civic';
 import { sendCivicNewsletterTest } from '@/lib/actions/civic-newsletter-broadcast';
 import { instantToPacificInput, pacificWallToInstant } from '@/lib/calendar-time';
+import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { NEWSLETTER_CARD_EXCERPT_LENGTH, parseNewsletterTopicInput } from '@/lib/news-text';
 import {
   NEWSLETTER_LIMITS,
@@ -165,6 +166,7 @@ export function CivicNewsletterEditorModal({
     Boolean(draft.title.trim()) &&
     Boolean(draft.dateLabel.trim()) &&
     Boolean(draft.description.trim()) &&
+    countPersistedGraphemes(draft.body) <= NEWSLETTER_LIMITS.body &&
     previewTopics.length <= NEWSLETTER_LIMITS.topics;
 
   const requestClose = useCallback(() => {
@@ -398,8 +400,10 @@ export function CivicNewsletterEditorModal({
                 {newsletter ? 'Edit bulletin' : 'Add bulletin'}
               </DialogTitle>
               <DialogDescription className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-                Short, email-style updates for the public bulletin archive. News articles use the
-                full block editor instead.
+                The public bulletin archive and issue reader. The full issue uses the same block
+                editor as pages and news posts, so headings, links, lists, images and calls to
+                action work on the public page; the email copy is reduced to plain text
+                automatically.
               </DialogDescription>
             </div>
           </div>

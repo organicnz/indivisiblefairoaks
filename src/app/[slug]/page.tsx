@@ -5,7 +5,7 @@ import { ContentBackLink } from '@/components/content/ContentBackLink';
 import { ContentHero } from '@/components/content/ContentHero';
 import { ContentPageHeader } from '@/components/content/ContentPageHeader';
 import { ContentPageSkeleton } from '@/components/content/ContentPageSkeleton';
-import { ContentSurface } from '@/components/content/ContentSurface';
+import { EditorialBody } from '@/components/editorial/EditorialBody';
 import { ROBOTS, siteUrl } from '@/config/site';
 import { isCopyRegionSlug } from '@/lib/copy-regions';
 import { pageMetadata } from '@/lib/metadata';
@@ -173,10 +173,10 @@ async function ContentBody({ params }: { params: Promise<{ slug: string }> }) {
             introduce layout shift. */}
         {heroSrc && <ContentHero src={heroSrc} priority={content.type === 'post'} />}
 
-        {/* The body surface is shared with the composer workspace, so the page
-            and the editor cannot disagree about classes or the root marker.
-            ContentSurface sanitizes; the body is passed through as stored. */}
-        <ContentSurface html={content.body || ''} />
+        {/* One reader for every authored body. `EditorialBody` delegates block
+            HTML to `ContentSurface` (the composer's own surface) and keeps the
+            visual-edit root marker on the public page. */}
+        <EditorialBody body={content.body || ''} visualEditRoot />
         {content.type === 'post' && <ContentBackLink dataPoints={dataPoints} />}
       </div>
     </div>

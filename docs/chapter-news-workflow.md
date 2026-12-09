@@ -28,16 +28,16 @@ The editor autosaves and keeps revisions. The **View** action only appears for a
 ## Publish a bulletin
 
 1. Go to **Admin → News** or open `/admin/news`.
-2. Select **New Bulletin** beside **Add News** in the bulletin manager. Use **Add News** when the update needs a full article with the block editor.
+2. Select **New Bulletin** beside **Add News** in the bulletin manager. Use **Add News** when the update needs a full news post; a bulletin now uses the same block editor for its full issue.
 3. Add the title, date label, short description, topics, and display order.
-4. Add the **Full issue text** so readers can read the complete bulletin on the site. If the issue already lives in a PDF or campaign archive, paste that durable **PDF link** or **Archive link** instead.
+4. Add the **Full issue** with the block editor so readers can read the complete bulletin on the site. A legacy plain-text issue opens as paragraph blocks and keeps its paragraph breaks. If the issue already lives in a PDF or campaign archive, paste that durable **PDF link** or **Archive link** instead.
 5. Use **Send test** in the editor to see the exact email. It goes only to your signed-in admin address, is marked `[TEST — not sent to the list]`, and does not save the draft.
 6. Save it, then open `/newsletters` and confirm the card opens the bulletin's `/newsletters/{slug}` page. Use **Edit** on the bulletin to correct it later. Deletion uses the inline confirmation, not a browser alert.
 7. When the issue is published, use **Email** on its bulletin row. The dialog shows the confirmed-subscriber count; sending hands the campaign to the existing CRM/Resend sender and cannot be undone from that screen. Every message includes the public issue link, a one-click unsubscribe footer and a `List-Unsubscribe` header.
 
 Only contacts with explicit chapter email consent **and** a completed newsletter double opt-in are included. The public Action Alerts form now sends a 48-hour confirmation email first; a request that was never confirmed is not on the list. The same unsubscribe link clears both the chapter-wide opt-out and the newsletter confirmation, so a later request has to be confirmed again.
 
-Bulletins are chapter-owned issues. The summary is the archive-card excerpt; the full issue is the text or durable PDF/archive link on the bulletin page. They are not the same as an external chapter's newsletter.
+Bulletins are chapter-owned issues. The summary is the archive-card excerpt; the full issue is the block content or durable PDF/archive link on the bulletin page, and the email copy is reduced to plain text automatically. They are not the same as an external chapter's newsletter.
 
 ## Ongoing submissions
 

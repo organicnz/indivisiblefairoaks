@@ -75,6 +75,24 @@ describe('NewsletterDetailPage', () => {
     expect(archiveLinks.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('renders a block-format issue through the shared sanitized reader', async () => {
+    getBulletin.mockResolvedValue({
+      ...bulletin,
+      body: '<h2>This month</h2><p>Join <a href="/events">an event</a>.</p><script>alert(1)</script>',
+    });
+
+    const page = await NewsletterDetailPage({
+      params: Promise.resolve({ slug: bulletin.slug }),
+    });
+    await act(async () => {
+      root.render(page);
+    });
+
+    expect(container.querySelector('.cw h2')?.textContent).toBe('This month');
+    expect(container.querySelector('.cw a[href="/events"]')?.textContent).toBe('an event');
+    expect(container.querySelector('script')).toBeNull();
+  });
+
   it('publishes canonical article metadata for the detail route', async () => {
     const metadata = await generateMetadata({
       params: Promise.resolve({ slug: bulletin.slug }),

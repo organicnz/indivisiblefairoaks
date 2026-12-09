@@ -303,8 +303,15 @@ async function seedMember() {
   }
 
   // The member is deliberately non-admin, so the grant instructions do not
-  // apply. `is_admin` is never written by this helper.
-  await upsertProfile(user.id, MEMBER.email, MEMBER.fullName, false);
+  // apply. `is_admin` is never written by this helper; fail if the fixed email
+  // already carries an admin grant instead of silently accepting it.
+  const profileState = await upsertProfile(user.id, MEMBER.email, MEMBER.fullName, false);
+  if (profileState === 'ok') {
+    throw new Error(
+      `${MEMBER.email} is an admin; the member fixture must be non-admin. ` +
+        'Remove the profiles.is_admin grant for this account, then re-run.'
+    );
+  }
 
   const userClient = createClient(SUPABASE_URL, ANON_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -392,12 +399,15 @@ async function main() {
   console.log('  TOTP factor enrolled and verified');
   await userClient.auth.signOut();
 
-  const memberPassword = await seedMember();
-
+  // Persist the rotated admin credentials before the member step. If member
+  // creation fails, a local run still has the admin values the factor now uses.
   await writeEnvLocal({
     E2E_ADMIN_EMAIL: ADMIN.email,
     E2E_ADMIN_PASSWORD: password,
     E2E_ADMIN_TOTP_SECRET: secret,
+  });
+  const memberPassword = await seedMember();
+  await writeEnvLocal({
     E2E_MEMBER_EMAIL: MEMBER.email,
     E2E_MEMBER_PASSWORD: memberPassword,
   });
