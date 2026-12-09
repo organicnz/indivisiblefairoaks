@@ -12,6 +12,7 @@ import { authCallbackUrl } from '@/lib/auth-origin';
 import { describeLoginErrorCode } from '@/lib/login-error-copy';
 import { publicEnv } from '@/lib/public-env';
 import { getSafeNextPath } from '@/lib/safe-redirect';
+import { createClient } from '@/lib/supabase';
 import { hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
 
 const COOLDOWN_NOTICE = 'Please wait for the cooldown to finish before requesting another email.';
@@ -49,11 +50,15 @@ export function LoginForm() {
   const supabaseRef = useRef<Promise<SupabaseClient> | null>(null);
   const getSupabase = useCallback(() => {
     if (!supabaseRef.current) {
-      supabaseRef.current = import('@/lib/supabase')
-        .then(({ createClient }) => createClient())
+      // Static import: Turbopack's lazy dynamic-import proxy fails to activate
+      // this module in development (`was not activated`), so the form showed
+      // that error on submit and never sent the email. The auth SDK is needed
+      // by this page anyway; the client is still created once and reused.
+      supabaseRef.current = Promise.resolve()
+        .then(() => createClient())
         .catch((error: unknown) => {
-          // Do not cache a failed chunk load; a later attempt should be able
-          // to fetch and initialize the client again.
+          // Do not cache a failed initialization; a later attempt should be
+          // able to create the client again.
           supabaseRef.current = null;
           throw error;
         });
@@ -174,7 +179,7 @@ export function LoginForm() {
       }
     }
 
-    // Validate locally before loading the auth SDK.
+    // Validate locally before calling the auth SDK.
     if (authMethod === 'password' && isSignUp && password.length < 8) {
       setMessage({ type: 'error', text: '❌ Password must be at least 8 characters.' });
       return;

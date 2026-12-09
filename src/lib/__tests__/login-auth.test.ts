@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import LoginPage from '@/app/login/page';
+import { authCallbackUrl } from '@/lib/auth-origin';
 import { describeLoginErrorCode } from '@/lib/login-error-copy';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 
@@ -12,10 +13,9 @@ describe('Login Page & Auth Experience', () => {
 
   describe('Redirect URL & Safe Next computation', () => {
     function buildCallbackUrl(origin: string, next: string | null): string {
-      const safeNext = getSafeNextPath(next);
-      return safeNext
-        ? `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`
-        : `${origin}/auth/callback`;
+      // Call the real helper, not a copy of its string shape. A second
+      // implementation here would keep passing if the page stopped using it.
+      return authCallbackUrl(origin, undefined, getSafeNextPath(next));
     }
 
     it('preserves valid internal paths for admin portal and CRM', () => {

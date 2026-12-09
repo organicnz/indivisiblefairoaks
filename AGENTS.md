@@ -1001,9 +1001,11 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   `PATCH /v1/projects/<ref>/config/auth`, and `scripts/check-auth-redirects.mjs`
   now reconciles both settings nightly from `secret-audit.yml`, with an offline
   pre-commit half proving no absolute `/auth/callback` URL returns to source.
-  The login page builds its callback from `window.location.origin`, so the app
-  is correct on every host by construction and the hosted settings are the only
-  place the origin can go wrong.
+  The login page builds its callback through `authCallbackUrl`: it uses
+  `window.location.origin` on a real host and `NEXT_PUBLIC_SITE_URL` when the
+  page is at a wildcard bind address. The hosted settings are still a place the
+  origin can go wrong, but the app no longer copies a wildcard host into the
+  email.
 - **The redirect allow-list is comma-separated, and getting that wrong fails
   silently.** `GOTRUE_URI_ALLOW_LIST` is documented as "a comma separated list of
   URIs" and GoTrue's config field is a `[]string` populated by go-envconfig,
@@ -1659,7 +1661,7 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
      against Next.js (`next start`) and the mock server for memory.
 - **The local lefthook gates are therefore the real gates**, and they do run on
   every push: 41 pre-commit guards, then lint → unit → coverage → types → build →
-  peer-deps → 162 Playwright specs. Migrations and Edge Functions are **not**
+  peer-deps → 163 Playwright specs. Migrations and Edge Functions are **not**
   deployed by hand: `supabase.yml` is the only delivery path and a push touching
   `supabase/**` is its trigger, so the fix and the deploy are one action. It pushed
   migrations to the hosted project at 20:56 on 2026-10-04 while its sibling
