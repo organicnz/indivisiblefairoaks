@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { assertMfaVerified } from '@/lib/mfa-guard';
+import { assertMfaVerified, verifiedTotpFactors } from '@/lib/mfa-guard';
 import type { UserSettings } from '@/lib/store/settings';
 import { createServerClient } from '@/lib/supabase-server';
 import type { Json } from '@/types/supabase';
@@ -168,6 +168,40 @@ export async function unenrollMfaFactorAction(factorId: string): Promise<Unenrol
 
   const mfa = await assertMfaVerified(supabase);
   if (!mfa.ok) return { error: mfa.error, reason: mfa.reason };
+
+  /*
+   * Administrators must keep two-factor authentication on. The admin gate
+   * already sends an administrator with no factor to enrollment; this stops the
+   * removal itself, rather than letting the account lose the mandate until its
+   * next admin visit. A role read that fails is not a pass, because the account
+   * might be an administrator.
+   */
+  // The user-scoped client, not the service role: profiles RLS lets an account
+  // read its own row, and this action has no reason to see anyone else's.
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('is_admin')
+    .or(`id.eq.${user.id},user_id.eq.${user.id}`)
+    .single();
+  if (profileError && profileError.code !== 'PGRST116') {
+    return { error: 'Could not verify your account role. Nothing was removed — try again.' };
+  }
+
+  if (profile?.is_admin === true) {
+    const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
+    if (factorsError || !factors) {
+      return { error: 'Could not verify your enrolled authenticators. Try again.' };
+    }
+    // Same predicate as the admin gate, so the two cannot disagree about what
+    // counts as enrollment.
+    const verifiedTotp = verifiedTotpFactors(factors);
+    if (verifiedTotp.some((factor) => factor.id === factorId) && verifiedTotp.length === 1) {
+      return {
+        error:
+          'Administrator accounts must keep at least one authenticator. Add another authenticator before removing this one.',
+      };
+    }
+  }
 
   const { error } = await supabase.auth.mfa.unenroll({ factorId });
   if (error) return { error: error.message };

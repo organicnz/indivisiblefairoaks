@@ -129,7 +129,8 @@ export default async function AccountPage(props: {
         <AccountTabShell tabs={tabs} activeTab={activeTab}>
           <AccountPanel
             email={user.email}
-            autoEnroll={sp.mfa === 'enroll'}
+            autoEnroll={sp.mfa === 'enroll' || isAdmin}
+            isAdmin={isAdmin}
             returnTo={enrollmentReturnTo}
             dataPoints={dataPoints}
           />

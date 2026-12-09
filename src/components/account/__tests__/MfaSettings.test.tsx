@@ -87,12 +87,12 @@ afterEach(() => {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function renderPanel() {
+async function renderPanel(props: { required?: boolean; autoEnroll?: boolean } = {}) {
   // Two commits: the first mounts the provider and subscribes the query, the
   // second lets its resolved promise notify React. Sleeping inside the mount
   // act alone can return while the query is still pending.
   await act(async () => {
-    root.render(<MfaSettings />);
+    root.render(<MfaSettings {...props} />);
   });
   await act(async () => {
     await sleep(60);
@@ -913,5 +913,47 @@ describe('MfaSettings mutation safety', () => {
       resolveGenerate({ codes: ['AAAA-BBBB-CCCC-DDDD'] });
       await sleep(20);
     });
+  });
+});
+
+/**
+ * The role-aware policy: MFA is mandatory for administrators and optional for
+ * every other account. This panel is where the distinction is explained; the
+ * server action is where the administrator invariant is enforced.
+ */
+describe('MfaSettings policy', () => {
+  it('presents enrollment as optional for an ordinary account', async () => {
+    await renderPanel();
+
+    expect(document.body.textContent).toContain('Optional for your account');
+    expect(buttonByText('Enable 2FA')).toBeDefined();
+  });
+
+  it('marks MFA as required for an administrator', async () => {
+    await renderPanel({ required: true });
+
+    expect(document.body.textContent).toContain('Required for administrators');
+    expect(document.body.textContent).toContain('must keep two-factor authentication on');
+  });
+
+  it('starts enrollment automatically for an administrator with no factor', async () => {
+    enroll.mockResolvedValue({
+      data: { id: 'factor-new', totp: { uri: 'otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP' } },
+      error: null,
+    });
+
+    await renderPanel({ autoEnroll: true, required: true });
+
+    expect(enroll).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it("does not offer removal of an administrator's last authenticator", async () => {
+    factors = [PHONE];
+
+    await renderPanel({ required: true });
+
+    expect(buttonByText('Remove Phone')).toBeUndefined();
+    expect(document.body.textContent).toContain('Required');
   });
 });

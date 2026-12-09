@@ -24,6 +24,8 @@ const MfaSettings = dynamic(
 type MfaSettingsLazyProps = {
   autoEnroll?: boolean;
   returnTo?: string;
+  /** Administrators must keep MFA on; ordinary accounts opt in. */
+  required?: boolean;
 };
 
 export function MfaSettingsLazy(props: MfaSettingsLazyProps) {

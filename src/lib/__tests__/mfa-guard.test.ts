@@ -9,6 +9,7 @@ import {
   isStepUpChallenge,
   MFA_ENROLLMENT_ERROR,
   MFA_STEP_UP_ERROR,
+  verifiedTotpFactors,
 } from '@/lib/mfa-guard';
 
 interface FactorShape {
@@ -297,6 +298,32 @@ describe('assertMfaVerified', () => {
     const result = await assertMfaVerified(client);
     expect(result.ok).toBe(false);
     expect(isStepUpChallenge(result)).toBe(true);
+  });
+});
+
+describe('verifiedTotpFactors', () => {
+  it('deduplicates a factor the SDK reports in both buckets', () => {
+    expect(
+      verifiedTotpFactors({
+        totp: [{ id: 'factor-1', status: 'verified' }],
+        all: [{ id: 'factor-1', status: 'verified' }],
+      })
+    ).toHaveLength(1);
+  });
+
+  it('counts a verified factor with no factor_type, matching the gate', () => {
+    expect(verifiedTotpFactors({ all: [{ id: 'factor-1', status: 'verified' }] })).toHaveLength(1);
+  });
+
+  it('does not count a phone or an unverified factor', () => {
+    expect(
+      verifiedTotpFactors({
+        all: [
+          { id: 'phone-1', status: 'verified', factor_type: 'phone' },
+          { id: 'totp-1', status: 'unverified', factor_type: 'totp' },
+        ],
+      })
+    ).toHaveLength(0);
   });
 });
 
