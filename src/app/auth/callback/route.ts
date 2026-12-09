@@ -20,20 +20,22 @@ export async function GET(request: Request) {
   const origin = authRedirectOrigin(requestOrigin, env.NEXT_PUBLIC_SITE_URL);
   const code = searchParams.get('code');
   const explicitNext = getSafeNextPath(searchParams.get('next'));
+  // A provider error is visible to the server. A valid implicit link puts its
+  // tokens in the fragment, which is not; do not label that case as invalid.
+  let authFailed = Boolean(searchParams.get('error_code') || searchParams.get('error'));
 
   if (code) {
     const supabase = await createServerClient();
     // Supabase reports most failures as `{ error }`, but a transport or SDK
     // throw used to escape this handler as a 500. The reset link is a normal
     // failure path: send it to the same explainable sign-in error instead.
-    let exchangeFailed = false;
     try {
       const { error } = await supabase.auth.exchangeCodeForSession(code);
-      exchangeFailed = Boolean(error);
+      authFailed = Boolean(error);
     } catch {
-      exchangeFailed = true;
+      authFailed = true;
     }
-    if (!exchangeFailed) {
+    if (!authFailed) {
       if (explicitNext) {
         return NextResponse.redirect(`${origin}${explicitNext}`);
       }
@@ -69,9 +71,11 @@ export async function GET(request: Request) {
   }
 
   // Return the user to an error page with instructions. Keep a safe
-  // destination so a fresh link still lands on the page they wanted.
+  // destination so a fresh link still lands on the page they wanted. A
+  // fragment-only callback has no server-side error and no code, so it gets
+  // no error copy: the login page finishes that flow.
   const loginUrl = new URL('/login', origin);
-  loginUrl.searchParams.set('error', 'Invalid_Token');
+  if (authFailed) loginUrl.searchParams.set('error', 'Invalid_Token');
   if (explicitNext) loginUrl.searchParams.set('next', explicitNext);
   return NextResponse.redirect(loginUrl);
 }

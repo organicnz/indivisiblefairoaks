@@ -143,11 +143,13 @@ export function LoginForm() {
     const params = new URLSearchParams(window.location.hash.slice(1));
     const accessToken = params.get('access_token');
     const refreshToken = params.get('refresh_token');
-    if (!accessToken || !refreshToken) {
+    const fail = () =>
       setMessage({
         type: 'error',
         text: `❌ ${describeLoginErrorCode('Invalid_Token')}`,
       });
+    if (!accessToken || !refreshToken) {
+      fail();
       return;
     }
 
@@ -162,18 +164,10 @@ export function LoginForm() {
           window.location.replace(targetNext || '/account');
           return;
         }
-        setMessage({
-          type: 'error',
-          text: `❌ ${describeLoginErrorCode('Invalid_Token')}`,
-        });
+        fail();
       })
       .catch(() => {
-        if (!cancelled) {
-          setMessage({
-            type: 'error',
-            text: `❌ ${describeLoginErrorCode('Invalid_Token')}`,
-          });
-        }
+        if (!cancelled) fail();
       });
 
     return () => {
@@ -185,7 +179,9 @@ export function LoginForm() {
   // signed in do not load the auth SDK just to render the form; when a session
   // cookie exists, defer it until the page is interactive.
   useEffect(() => {
-    if (!hasSupabaseAuthCookie()) return;
+    // A fragment link is a new session. Do not let an old cookie redirect to
+    // the previous account before setSession installs the requested one.
+    if (hasAuthHash(window.location.hash) || !hasSupabaseAuthCookie()) return;
 
     let cancelled = false;
     let idleHandle: number | undefined;

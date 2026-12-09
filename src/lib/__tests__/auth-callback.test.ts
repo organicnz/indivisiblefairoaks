@@ -36,6 +36,10 @@ vi.mock('next/headers', () => ({
   })),
 }));
 
+vi.mock('@/lib/env', () => ({
+  env: { NEXT_PUBLIC_SITE_URL: 'https://test.indivisiblefairoaks.org' },
+}));
+
 // Import AFTER mocks
 import { GET } from '../../app/auth/callback/route';
 
@@ -190,14 +194,52 @@ describe('GET /auth/callback', () => {
     );
   });
 
-  it('redirects to /login?error=Invalid_Token when no code is provided', async () => {
+  it('sends a code-less fragment callback to /login without a false error', async () => {
     const req = makeRequest({});
     const res = await GET(req);
 
-    // No code → skip exchange entirely → error redirect
+    // A valid implicit link has no code the server can see. The fragment is
+    // consumed on /login, so it must not show "invalid link" copy first.
     expect(mockExchangeCodeForSession).not.toHaveBeenCalled();
+    expect(res.headers.get('location')).toBe('https://indivisiblefairoaks.org/login');
+  });
+
+  it('keeps the provider error path when no code is provided', async () => {
+    const req = makeRequest({ error_code: 'otp_expired' });
+    const res = await GET(req);
+
     expect(res.headers.get('location')).toBe(
       'https://indivisiblefairoaks.org/login?error=Invalid_Token'
+    );
+  });
+
+  it('uses the configured public origin for a successful wildcard callback', async () => {
+    mockExchangeCodeForSession.mockResolvedValue({ error: null });
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'user-123' } } });
+    mockFrom.mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        or: vi.fn().mockReturnValue({
+          maybeSingle: vi.fn().mockResolvedValue({ data: { is_admin: false } }),
+        }),
+      }),
+    });
+
+    const req = makeRequest({ code: 'valid-code' }, 'http://0.0.0.0:3000');
+    const res = await GET(req);
+
+    expect(res.headers.get('location')).toBe('https://test.indivisiblefairoaks.org/account');
+  });
+
+  it('uses the configured public origin for a failed wildcard callback', async () => {
+    mockExchangeCodeForSession.mockResolvedValue({
+      error: { message: 'invalid JWT' },
+    });
+
+    const req = makeRequest({ code: 'bad-code' }, 'http://0.0.0.0:3000');
+    const res = await GET(req);
+
+    expect(res.headers.get('location')).toBe(
+      'https://test.indivisiblefairoaks.org/login?error=Invalid_Token'
     );
   });
 
@@ -207,9 +249,6 @@ describe('GET /auth/callback', () => {
     const req = makeRequest({}, 'http://0.0.0.0:3000');
     const res = await GET(req);
 
-    const location = res.headers.get('location');
-    expect(location).not.toBeNull();
-    expect(new URL(location as string).hostname).not.toBe('0.0.0.0');
-    expect(new URL(location as string).pathname).toBe('/login');
+    expect(res.headers.get('location')).toBe('https://test.indivisiblefairoaks.org/login');
   });
 });
