@@ -1,0 +1,94 @@
+'use client';
+
+import { toast } from 'sonner';
+import { type Block, createContentBlock, createRowBlock, nextBlockId } from '@/lib/blocks';
+import type { BlockTemplate } from './BlockLibraryModal';
+import type { InlineEditSession } from './visual-edit-types';
+
+export interface VisualEditBlockAuthoringScope {
+  blocksRef: { current: Block[] };
+  inlineSessionRef: { current: InlineEditSession | null };
+  imageEditOpen: () => boolean;
+  refuseDocumentMutation: () => boolean;
+  describeUnsaveableDocument: () => string | null;
+  commitBlocks: (blocks: Block[], coalesceKey?: string | null) => void;
+  setBlocks: (blocks: Block[]) => void;
+  openVisualComposer: (mode: 'block', blockIndex: number) => void;
+}
+
+export function useVisualEditBlockAuthoring(scope: VisualEditBlockAuthoringScope) {
+  const openEditSection = (blockIndex: number) => scope.openVisualComposer('block', blockIndex);
+
+  const addSection = (type: Block['type'], insertAfterBlockIndex?: number) => {
+    if (scope.refuseDocumentMutation()) return;
+    const id = nextBlockId();
+    const block: Block =
+      type === 'row'
+        ? createRowBlock(id)
+        : createContentBlock(type === 'unsupported' ? 'paragraph' : type, id);
+    const next = [...scope.blocksRef.current];
+    let index: number;
+    if (
+      insertAfterBlockIndex !== undefined &&
+      insertAfterBlockIndex >= 0 &&
+      insertAfterBlockIndex < next.length
+    ) {
+      next.splice(insertAfterBlockIndex + 1, 0, block);
+      index = insertAfterBlockIndex + 1;
+    } else {
+      next.push(block);
+      index = next.length - 1;
+    }
+    scope.commitBlocks(next);
+    scope.openVisualComposer('block', index);
+  };
+
+  const insertFromLibrary = (template: BlockTemplate, targetIndex?: number) => {
+    if (scope.refuseDocumentMutation()) return;
+    const block = { id: nextBlockId(), ...template.createBlock() } as Block;
+    const next = [...scope.blocksRef.current];
+    let index = next.length;
+    if (typeof targetIndex === 'number' && targetIndex >= 0 && targetIndex <= next.length) {
+      next.splice(targetIndex, 0, block);
+      index = targetIndex;
+    } else {
+      next.push(block);
+    }
+    scope.setBlocks(next);
+    scope.commitBlocks(next, `insert-library:${template.id}`);
+    toast.success(`Inserted ${template.title} into layout`);
+    scope.openVisualComposer('block', index);
+  };
+
+  return { openEditSection, addSection, insertFromLibrary };
+}
+
+export interface VisualEditDocumentSaveScope {
+  blocksRef: { current: Block[] };
+  inlineSessionRef: { current: InlineEditSession | null };
+  imageEditOpen: () => boolean;
+  describeUnsaveableDocument: () => string | null;
+  commitInlineEdit: (session: InlineEditSession) => Promise<void> | void;
+  persistBlocks: (blocks: Block[], message: string) => Promise<{ success: boolean }>;
+}
+
+/** The save every entry point uses; an open inline edit owns the write. */
+export function useVisualEditDocumentSave(scope: VisualEditDocumentSaveScope) {
+  return async (successMessage: string) => {
+    const inline = scope.inlineSessionRef.current;
+    if (inline) {
+      await scope.commitInlineEdit(inline);
+      return;
+    }
+    const refusal = scope.describeUnsaveableDocument();
+    if (refusal) {
+      toast.error(refusal);
+      return;
+    }
+    if (scope.imageEditOpen()) {
+      toast.info('Save or cancel the image edit before saving the page.');
+      return;
+    }
+    await scope.persistBlocks(scope.blocksRef.current, successMessage);
+  };
+}

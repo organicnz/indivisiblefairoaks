@@ -56,12 +56,18 @@ large concerns live beside it and keep the overlay as composition:
 
 | Piece | File | Job |
 |---|---|---|
-| Overlay shell | `src/components/visual-edit/VisualEditOverlay.tsx` | Wires the units below to the live page document. |
+| Overlay shell | `src/components/visual-edit/VisualEditOverlay.tsx` | 36-line composition root: guards access and passes the surface its slices. |
+| Shell wiring | `src/components/visual-edit/useVisualEditOverlayShell.tsx` | Fixed-order layers, each at or below ~150 lines, that own document, composer, load, writer, navigation, dialog and section wiring. |
 | Session types | `src/components/visual-edit/visual-edit-types.ts` | `InlineEditSession`, `ImageEditSession`, `LinkModalRequest`; re-exported from the overlay so existing imports do not move. |
 | Document state | `src/components/visual-edit/useVisualEditDocumentState.ts` | Owns the loaded row, blocks, page fields, saved baseline, load state, history and recovered draft. |
 | Document load | `src/components/visual-edit/useVisualEditDocumentLoad.ts` | Guard order, row/slug reads, DOM fallback, generation/epoch stamps and the load timeout. |
 | Block persistence | `src/components/visual-edit/useVisualEditPersist.ts` | Write gates, oversize pre-check and the acknowledged write payload; the overlay adopts it. |
 | Composer | `src/components/visual-edit/useVisualEditComposer.ts` | Open/close, active block, batch targets, close requests, preview and composer save paths. |
+| Composer surface | `src/components/visual-edit/VisualEditComposerSurface.tsx` | Sidebar, inspector, media, revisions, CRM, palette, drawer and diff-modal composition. It takes eleven explicit slice props, and each child builder receives only the slices it uses. |
+| Inline/link sessions | `src/components/visual-edit/useVisualEditLinkController.ts` | Link dialog range capture, confirm/cancel, slash selection and link writes. |
+| Page dialogs | `src/components/visual-edit/useVisualEditPageDialogs.ts` | Revisions list/restore and page-settings open/save guards. |
+| Navigation | `src/components/visual-edit/useVisualEditNavigationActions.ts` | Region switch, route leave and the visual-edit exit guard. |
+| Writer | `src/components/visual-edit/useVisualEditPersistDocument.ts` | The acknowledged page write and baseline adoption. |
 | Image editing | `src/components/visual-edit/useVisualEditImageEditing.ts` | Optimistic image write, rollback, failed-image history repair, alt text and direct upload. |
 | Composer contract | `src/components/visual-edit/buildVisualComposerProps.ts` | Maps the active block or batch selection to the inspector's controlled contract. |
 | Selection | `src/components/visual-edit/useVisualEditSelection.ts` | Active block and id-based multi-selection. |
@@ -73,14 +79,16 @@ large concerns live beside it and keep the overlay as composition:
 | Context menu | `src/components/visual-edit/useVisualEditContextMenu.ts` | Position, focus, keyboard navigation and every dismissal route. |
 | Recovered draft | `src/components/visual-edit/RecoveredDraftBanner.tsx` | The offer to restore or discard a local copy. |
 
-The image session object stays in the overlay because panel rendering reads it
-directly. The write, rollback and history repair that mutate it live in
-`useVisualEditImageEditing`; the hook receives the session ref so retries keep
-the same identity.
+The image session object stays in the fixed-order shell wiring because panel
+rendering reads it directly. The write, rollback and history repair that mutate
+it live in `useVisualEditImageEditing`; the hook receives the session ref so
+retries keep the same identity.
 
-The composer session now lives in `useVisualEditComposer`; the inspector
-contract is mapped in `buildVisualComposerProps`. The sidebar and dialog JSX
-still live in the overlay, so extracting that surface is the next split.
+The composer session lives in `useVisualEditComposer`; the inspector contract
+is mapped in `buildVisualComposerProps`. The sidebar and dialog JSX live in
+`VisualEditComposerSurface`, and the overlay hands that surface the document,
+composer, selection, section, inline, link, dialog, chrome, context, drag and
+action slices. No single options object crosses that boundary.
 
 `Editor.Document` owns the block model and is the only serializer. The content
 editor keeps `body`, the exact HTML column the server stores, because autosave,

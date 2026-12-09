@@ -1,6 +1,13 @@
 'use client';
 
-import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react';
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+} from 'react';
 import { toast } from 'sonner';
 import { getContentBySlugForEdit, getContentForEdit } from '@/lib/actions/content';
 import { type Block, parseHtml, serializeBlocks } from '@/lib/blocks';
@@ -33,6 +40,7 @@ export interface VisualEditLoadState {
   selection: {
     setSelectedBlockIds: Dispatch<SetStateAction<Set<string>>>;
     setActiveBlockIndex: (index: number | null) => void;
+    readSelectedIds: () => Set<string>;
   };
   dialogs: {
     setIsSettingsOpen: Dispatch<SetStateAction<boolean>>;
@@ -49,29 +57,11 @@ export interface VisualEditLoadState {
     setPendingRouteChange: Dispatch<SetStateAction<{ restoreRoute: string } | null>>;
     setReloadAfterComposerClose: Dispatch<SetStateAction<boolean>>;
   };
-  history: { setHistory: Dispatch<SetStateAction<EditorHistory>> };
-  recoveredDraft: { setRecoveredDraft: Dispatch<SetStateAction<Block[] | null>> };
 }
 
-/** Refs shared with the rest of the overlay. The loader is their only load writer. */
-export interface VisualEditLoadRefs {
-  allowDirtyRouteLoadRef: MutableRefObject<string | null>;
-  allowSameDocumentReloadRef: MutableRefObject<boolean>;
-  dirtyRef: MutableRefObject<boolean>;
-  mountedRef: MutableRefObject<boolean>;
-  editingActiveRef: MutableRefObject<boolean>;
-  loadGenerationRef: MutableRefObject<number>;
-  documentEpochRef: MutableRefObject<number>;
-  loadedDocumentKeyRef: MutableRefObject<string | null>;
-  loadedRouteRef: MutableRefObject<string | null>;
-  loadedPathnameRef: MutableRefObject<string | null>;
-  waitingForRegionRef: MutableRefObject<boolean>;
-  blocksRef: MutableRefObject<Block[]>;
-  selectedBlockIdsRef: MutableRefObject<Set<string>>;
-  historyRef: MutableRefObject<EditorHistory>;
+/** The one ref the load reads but does not own: the section model's root. */
+export interface VisualEditLoadShared {
   rootRef: MutableRefObject<HTMLElement | null>;
-  documentLoadStateRef: MutableRefObject<DocumentLoadState>;
-  pendingRouteChangeRef: MutableRefObject<boolean>;
 }
 
 /** The composer session, through its stable readers. */
@@ -84,28 +74,50 @@ export interface VisualEditLoadComposer {
 export interface VisualEditLoadActions {
   requestComposerClose: () => void;
   findEffectiveVisualEditRoot: () => HTMLElement | null;
+  isDirty: () => boolean;
 }
 
 export interface VisualEditDocumentLoadScope {
   identity: VisualEditLoadIdentity;
   state: VisualEditLoadState;
-  refs: VisualEditLoadRefs;
+  shared: VisualEditLoadShared;
   composer: VisualEditLoadComposer;
   actions: VisualEditLoadActions;
+  /** True while visual editing is enabled for an admin. */
+  active: boolean;
+}
+
+/** The loader's own controls, for the callers that schedule or cancel loads. */
+export interface VisualEditDocumentLoadApi {
+  load: () => Promise<void>;
+  allowDirtyRouteLoad: (pathname: string) => void;
+  allowSameDocumentReload: () => void;
+  clearSameDocumentReload: () => void;
+  clearRouteLoadBypasses: () => void;
+  resetPendingRouteChange: () => void;
+  isWaitingForRegion: () => boolean;
+  loadedRouteRef: MutableRefObject<string | null>;
+  documentEpochRef: MutableRefObject<number>;
 }
 
 /**
  * Load the document the editor is addressing.
  *
- * The caller keeps ownership of state and refs; this hook owns the guard order,
- * fetch fallback, generation/epoch stamps and the load timeout. Those are one
- * contract: a guarded load must not cancel a fetch already in flight, and a
- * late response must not paint over the document that replaced it.
+ * The hook owns its load bookkeeping refs, the guard order, fetch fallback,
+ * generation/epoch stamps and the load timeout. Callers supply the document
+ * state it installs into and the one model ref it reads (`rootRef`). Those are
+ * one contract: a guarded load must not cancel a fetch already in flight, and
+ * a late response must not paint over the document that replaced it.
  */
-export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
-  const { identity, state, refs, composer, actions } = scope;
+export function useVisualEditDocumentLoad(
+  scope: VisualEditDocumentLoadScope
+): VisualEditDocumentLoadApi {
+  const { identity, state, shared, composer, actions, active } = scope;
   const { pathname, activeRegionId, pageRegions, documentSlug, activeRegion, target } = identity;
   const {
+    blocksRef,
+    historyRef,
+    documentLoadStateRef,
     setBlocks,
     setContentRow,
     setPageTitle,
@@ -115,8 +127,9 @@ export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
     setSavedBody,
     setDocumentLoadState,
     setHistory,
+    setRecoveredDraft,
   } = state.document;
-  const { setSelectedBlockIds, setActiveBlockIndex } = state.selection;
+  const { setSelectedBlockIds, setActiveBlockIndex, readSelectedIds } = state.selection;
   const { setIsSettingsOpen, setIsRevisionsOpen, setRevisions, setRevisionsContentId } =
     state.dialogs;
   const {
@@ -126,29 +139,52 @@ export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
     setPendingRouteChange,
     setReloadAfterComposerClose,
   } = state.session;
-  const { setRecoveredDraft } = state.recoveredDraft;
-  const {
-    allowDirtyRouteLoadRef,
-    allowSameDocumentReloadRef,
-    dirtyRef,
-    mountedRef,
-    editingActiveRef,
-    loadGenerationRef,
-    documentEpochRef,
-    loadedDocumentKeyRef,
-    loadedRouteRef,
-    loadedPathnameRef,
-    waitingForRegionRef,
-    blocksRef,
-    selectedBlockIdsRef,
-    historyRef,
-    rootRef,
-    documentLoadStateRef,
-    pendingRouteChangeRef,
-  } = refs;
-  const { requestComposerClose, findEffectiveVisualEditRoot } = actions;
+  const { rootRef } = shared;
+  const { requestComposerClose, findEffectiveVisualEditRoot, isDirty } = actions;
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
+  const readSelectedIdsRef = useRef(readSelectedIds);
+  readSelectedIdsRef.current = readSelectedIds;
 
-  return useCallback(async () => {
+  const allowDirtyRouteLoadRef = useRef<string | null>(null);
+  const allowSameDocumentReloadRef = useRef(false);
+  const mountedRef = useRef(true);
+  const editingActiveRef = useRef(active);
+  editingActiveRef.current = active;
+  const loadGenerationRef = useRef(0);
+  const documentEpochRef = useRef(0);
+  const loadedDocumentKeyRef = useRef<string | null>(null);
+  const loadedRouteRef = useRef<string | null>(null);
+  const loadedPathnameRef = useRef<string | null>(null);
+  const waitingForRegionRef = useRef(false);
+  const pendingRouteChangeRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const allowDirtyRouteLoad = useCallback((nextPathname: string) => {
+    allowDirtyRouteLoadRef.current = nextPathname;
+  }, []);
+  const allowSameDocumentReload = useCallback(() => {
+    allowSameDocumentReloadRef.current = true;
+  }, []);
+  const clearSameDocumentReload = useCallback(() => {
+    allowSameDocumentReloadRef.current = false;
+  }, []);
+  const clearRouteLoadBypasses = useCallback(() => {
+    allowDirtyRouteLoadRef.current = null;
+    allowSameDocumentReloadRef.current = false;
+  }, []);
+  const resetPendingRouteChange = useCallback(() => {
+    pendingRouteChangeRef.current = false;
+  }, []);
+  const isWaitingForRegion = useCallback(() => waitingForRegionRef.current, []);
+
+  const load = useCallback(async () => {
     /*
      * A confirmed discard grants exactly one load attempt. Consume it before any
      * guard can return: a stale-region return must not leave a standing bypass
@@ -244,7 +280,7 @@ export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
      */
     if (replacingDocument) setPendingRegionSwitch(null);
 
-    if (routeChanged && dirtyRef.current && !allowDirtyRouteLoad) {
+    if (routeChanged && isDirtyRef.current() && !allowDirtyRouteLoad) {
       if (!pendingRouteChangeRef.current) {
         pendingRouteChangeRef.current = true;
         setPendingRouteChange({
@@ -265,7 +301,7 @@ export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
     if (
       !replacingDocument &&
       previousDocumentKey !== null &&
-      dirtyRef.current &&
+      isDirtyRef.current() &&
       !allowSameDocumentReload
     ) {
       return;
@@ -336,7 +372,7 @@ export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
       sameDocument
         ? carrySessionBlockIds(next, blocksRef.current, {
             openIndex: composer.readState().blockIndex,
-            selectedIds: [...selectedBlockIdsRef.current],
+            selectedIds: [...readSelectedIdsRef.current()],
             batchIds: composer.readState().selectedIds,
           })
         : next;
@@ -506,4 +542,16 @@ export function useVisualEditDocumentLoad(scope: VisualEditDocumentLoadScope) {
     requestComposerClose,
     target,
   ]);
+
+  return {
+    load,
+    allowDirtyRouteLoad,
+    allowSameDocumentReload,
+    clearSameDocumentReload,
+    clearRouteLoadBypasses,
+    resetPendingRouteChange,
+    isWaitingForRegion,
+    loadedRouteRef,
+    documentEpochRef,
+  };
 }

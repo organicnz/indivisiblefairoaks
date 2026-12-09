@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type DocumentLoadState,
   useVisualEditDocumentLoad,
+  type VisualEditDocumentLoadApi,
   type VisualEditDocumentLoadScope,
 } from '@/components/visual-edit/useVisualEditDocumentLoad';
 import type { Block } from '@/lib/blocks';
@@ -39,8 +40,9 @@ describe('useVisualEditDocumentLoad', () => {
   let rootElement: HTMLDivElement;
   let root: Root;
   let scope: VisualEditDocumentLoadScope;
-  let load: () => Promise<void>;
+  let api: VisualEditDocumentLoadApi;
   let loadState: DocumentLoadState;
+  let dirty: boolean;
 
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
@@ -54,6 +56,7 @@ describe('useVisualEditDocumentLoad', () => {
     document.body.appendChild(rootElement);
     root = createRoot(container);
     loadState = 'idle';
+    dirty = false;
     scope = {
       identity: {
         pathname: '/about',
@@ -95,7 +98,11 @@ describe('useVisualEditDocumentLoad', () => {
           recoveredDraft: null,
           setRecoveredDraft: vi.fn(),
         },
-        selection: { setSelectedBlockIds: vi.fn(), setActiveBlockIndex: vi.fn() },
+        selection: {
+          setSelectedBlockIds: vi.fn(),
+          setActiveBlockIndex: vi.fn(),
+          readSelectedIds: () => new Set<string>(),
+        },
         dialogs: {
           setIsSettingsOpen: vi.fn(),
           setIsRevisionsOpen: vi.fn(),
@@ -109,31 +116,9 @@ describe('useVisualEditDocumentLoad', () => {
           setPendingRouteChange: vi.fn(),
           setReloadAfterComposerClose: vi.fn(),
         },
-        history: { setHistory: vi.fn() },
-        recoveredDraft: { setRecoveredDraft: vi.fn() },
       },
-      refs: {
-        allowDirtyRouteLoadRef: { current: null },
-        allowSameDocumentReloadRef: { current: false },
-        dirtyRef: { current: false },
-        mountedRef: { current: true },
-        editingActiveRef: { current: true },
-        loadGenerationRef: { current: 0 },
-        documentEpochRef: { current: 0 },
-        loadedDocumentKeyRef: { current: null },
-        loadedRouteRef: { current: null },
-        loadedPathnameRef: { current: null },
-        waitingForRegionRef: { current: false },
-        blocksRef: { current: [] as Block[] },
-        selectedBlockIdsRef: { current: new Set<string>() },
-        historyRef: { current: EMPTY_HISTORY },
+      shared: {
         rootRef: { current: rootElement },
-        documentLoadStateRef: {
-          get current() {
-            return loadState;
-          },
-        },
-        pendingRouteChangeRef: { current: false },
       },
       composer: {
         isOpen: () => false,
@@ -142,7 +127,9 @@ describe('useVisualEditDocumentLoad', () => {
       actions: {
         requestComposerClose: vi.fn(),
         findEffectiveVisualEditRoot: () => rootElement,
+        isDirty: () => dirty,
       },
+      active: true,
     };
   });
 
@@ -154,7 +141,7 @@ describe('useVisualEditDocumentLoad', () => {
   });
 
   function Probe({ value }: { value: VisualEditDocumentLoadScope }) {
-    load = useVisualEditDocumentLoad(value);
+    api = useVisualEditDocumentLoad(value);
     return null;
   }
 
@@ -170,7 +157,7 @@ describe('useVisualEditDocumentLoad', () => {
     } as Response);
     render();
     await act(async () => {
-      await load();
+      await api.load();
     });
 
     expect(scope.state.document.setContentRow).toHaveBeenCalledWith(row);
@@ -179,7 +166,7 @@ describe('useVisualEditDocumentLoad', () => {
     );
     expect(scope.state.document.setSavedBody).toHaveBeenCalled();
     expect(scope.state.document.setDocumentLoadState).toHaveBeenLastCalledWith('ready');
-    expect(scope.refs.blocksRef.current).not.toHaveLength(0);
+    expect(scope.state.document.blocksRef.current).not.toHaveLength(0);
   });
 
   it('falls back to the visible DOM and reports degraded when the read fails', async () => {
@@ -187,11 +174,11 @@ describe('useVisualEditDocumentLoad', () => {
     getContentBySlugForEdit.mockRejectedValue(new Error('offline'));
     render();
     await act(async () => {
-      await load();
+      await api.load();
     });
 
     expect(scope.state.document.setDocumentLoadState).toHaveBeenLastCalledWith('degraded');
-    expect(scope.refs.blocksRef.current).toEqual(
+    expect(scope.state.document.blocksRef.current).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ type: 'heading', html: 'Visible fallback' }),
       ])
@@ -205,13 +192,13 @@ describe('useVisualEditDocumentLoad', () => {
     } as Response);
     render();
     await act(async () => {
-      await load();
+      await api.load();
     });
 
     vi.mocked(scope.state.document.setDocumentLoadState).mockClear();
-    scope.refs.dirtyRef.current = true;
+    dirty = true;
     await act(async () => {
-      await load();
+      await api.load();
     });
 
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -233,11 +220,11 @@ describe('useVisualEditDocumentLoad', () => {
       } as Response);
 
     render();
-    const first = load();
+    const first = api.load();
     scope.identity = { ...scope.identity, pathname: '/contact', documentSlug: 'contact' };
     render();
     await act(async () => {
-      await load();
+      await api.load();
     });
     await act(async () => {
       resolveFirst?.({
@@ -251,5 +238,33 @@ describe('useVisualEditDocumentLoad', () => {
       expect.objectContaining({ id: 8, title: 'Contact' })
     );
     expect(scope.state.document.setContentRow).not.toHaveBeenCalledWith(row);
+  });
+  it('keeps its reload bypass internal and consumes it once', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      json: async () => ({ content: row }),
+    } as Response);
+    render();
+    await act(async () => {
+      await api.load();
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    dirty = true;
+    await act(async () => {
+      await api.load();
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    api.allowSameDocumentReload();
+    await act(async () => {
+      await api.load();
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await api.load();
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
