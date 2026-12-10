@@ -1338,6 +1338,15 @@ export type Database = {
     }
     Functions: {
       apply_ice_discovery_triage: { Args: { p_rows: Json }; Returns: number }
+      consume_email_mfa_challenge: {
+        Args: { p_code_hash: string; p_id: string }
+        Returns: {
+          challenge_email: string
+          challenge_purpose: string
+          challenge_user_id: string
+          was_consumed: boolean
+        }[]
+      }
       crm_broadcast_followups: {
         Args: { p_broadcast_id: string; p_limit?: number; p_offset?: number }
         Returns: {
