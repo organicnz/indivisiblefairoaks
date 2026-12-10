@@ -24,7 +24,25 @@ export async function submitLoginForm(
   await page.locator('#login-email').fill(email);
   await page.locator('#login-password').fill(password);
   await page.getByRole('button', { name: /^authenticate$/i }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
+
+  // The form navigates with `window.location.assign` as soon as the SDK
+  // resolves, while the session cookie is written separately. The server can
+  // therefore bounce back to /login before the cookie is visible, which showed
+  // up as a 30s waitForURL timeout that passed only on retry.
+  //
+  // Do not race a second navigation against the form's own: an extra
+  // `page.goto(next)` while the form is navigating aborts one document request,
+  // and the account-load spec correctly treats an aborted account document as a
+  // failure. Recover only after the wait has timed out, when nothing else is in
+  // flight, and only if the session cookie exists.
+  try {
+    await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
+  } catch {
+    await waitForAuthCookie(page, 15_000);
+    if (!new URL(page.url()).pathname.startsWith('/login')) return;
+    await page.goto(next, { waitUntil: 'domcontentloaded' });
+    await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
+  }
 }
 
 /**
