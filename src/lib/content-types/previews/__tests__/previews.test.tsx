@@ -94,12 +94,13 @@ describe('shared editor preview', () => {
       'border-t border-border bg-surface-muted/30 p-5 sm:p-6 lg:border-l lg:border-t-0'
     );
     expect(card?.textContent).toContain('Public card preview');
-    expect(card?.textContent).toContain('Chapter bulletin');
+    expect(card?.textContent).toContain('Chapter Bulletin');
     expect(card?.textContent).toContain('Summer Bulletin');
     expect(card?.textContent).toContain('Election Defense');
     expect(card?.textContent).toContain('Choir');
-    expect(card?.textContent).toContain('Read full issue');
-    expect(card?.textContent).toContain('PDF / archive link');
+    expect(card?.textContent).toContain('Read Full Issue');
+    expect(card?.textContent).toContain('PDF');
+    expect(card?.textContent).toContain('Archive');
     expect(card?.textContent).toContain('Publishes now');
   });
 
@@ -134,8 +135,8 @@ describe('shared editor preview', () => {
 
     const card = document.querySelector('[aria-label="Public archive preview"]');
     expect(card?.textContent).toContain('Scheduled');
-    expect(card?.textContent).toContain('Read full issue');
-    expect(card?.textContent).toContain('Full text on site');
+    expect(card?.textContent).toContain('Read Full Issue');
+    expect(card?.textContent).toContain('On-site issue');
   });
 
   it('omits the post-only date and back link from every standard content preview', () => {

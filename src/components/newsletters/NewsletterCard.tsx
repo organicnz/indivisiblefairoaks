@@ -1,9 +1,11 @@
 'use client';
 
-import { Archive, ArrowRight, FileText, PenLine, Trash2 } from 'lucide-react';
+import { PenLine, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
+import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFooter';
 import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
+import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
 import { DataPoint } from '@/components/ui/DataPoint';
 import { HighlightedText } from '@/components/ui/HighlightedText';
 import { NewsSearchExcerpt } from '@/components/ui/NewsSearchExcerpt';
@@ -27,10 +29,6 @@ export function NewsletterCard({
   onDelete,
   searchQuery,
 }: NewsletterCardProps) {
-  const pdfUrl = newsletter.pdf_url?.trim() || null;
-  const archiveUrl = newsletter.archive_url?.trim() || null;
-  const hasFullIssue = Boolean(newsletter.body?.trim() || pdfUrl || archiveUrl);
-
   return (
     <article className="civic-panel civic-card-lift flex flex-col justify-between p-5 hover:border-primary/40">
       <div className="space-y-3">
@@ -42,7 +40,7 @@ export function NewsletterCard({
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-semibold uppercase text-muted-foreground dark:text-ink-muted-on-dark">
               <DataPoint name="news.bulletin_tag" as="span" initialData={dataPoints}>
-                Chapter Bulletin
+                {NEWSLETTER_CARD_COPY.tag}
               </DataPoint>
             </span>
 
@@ -99,52 +97,13 @@ export function NewsletterCard({
         <NewsletterTopicPills topics={newsletter.topics} query={searchQuery} />
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 dark:border-white/10">
-        <Link
-          href={`/newsletters/${newsletter.slug}`}
-          className="flex min-h-6 items-center gap-1 rounded-xs text-xs font-bold text-primary-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-primary-on-dark"
-        >
-          {hasFullIssue ? (
-            <DataPoint name="news.read_bulletin" as="span" initialData={dataPoints}>
-              Read Full Issue
-            </DataPoint>
-          ) : (
-            <span>Read Summary</span>
-          )}
-          <ArrowRight size={14} aria-hidden="true" />
-        </Link>
-
-        {pdfUrl || archiveUrl ? (
-          <div className="flex flex-wrap items-center justify-end gap-3 text-[11px] font-bold text-muted-foreground dark:text-ink-muted-on-dark">
-            {pdfUrl ? (
-              <a
-                href={pdfUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-6 items-center gap-1 hover:text-primary-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:hover:text-primary-on-dark"
-              >
-                <FileText size={12} aria-hidden="true" />
-                PDF
-              </a>
-            ) : null}
-            {archiveUrl ? (
-              <a
-                href={archiveUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-6 items-center gap-1 hover:text-primary-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:hover:text-primary-on-dark"
-              >
-                <Archive size={12} aria-hidden="true" />
-                Archive
-              </a>
-            ) : null}
-          </div>
-        ) : (
-          <span className="text-[11px] text-muted-foreground dark:text-ink-muted-on-dark">
-            On-site issue
-          </span>
-        )}
-      </div>
+      <NewsletterCardFooter
+        body={newsletter.body}
+        pdfUrl={newsletter.pdf_url}
+        archiveUrl={newsletter.archive_url}
+        href={`/newsletters/${newsletter.slug}`}
+        dataPoints={dataPoints}
+      />
     </article>
   );
 }

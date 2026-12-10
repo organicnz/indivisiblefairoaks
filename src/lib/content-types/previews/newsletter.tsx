@@ -1,5 +1,8 @@
-import { Archive, CalendarClock, Check, Eye, FileText } from 'lucide-react';
+import { CalendarClock, Check, Eye } from 'lucide-react';
+import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFooter';
 import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
+import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
+import { DataPoint } from '@/components/ui/DataPoint';
 import type { PreviewRendererProps } from './types';
 
 /**
@@ -13,13 +16,6 @@ export function NewsletterPreview({ input }: PreviewRendererProps) {
   if (input.previewKey !== 'newsletter') return null;
 
   const { dateLabel, title, description, body, pdfUrl, archiveUrl, topics, scheduled } = input;
-  const hasExternalCopy = Boolean(pdfUrl.trim() || archiveUrl.trim());
-  const hasFullIssue = Boolean(hasExternalCopy || body.trim());
-  const destinationLabel = hasExternalCopy
-    ? 'PDF / archive link'
-    : body.trim()
-      ? 'Full text on site'
-      : 'On-site issue';
 
   return (
     <aside
@@ -36,7 +32,9 @@ export function NewsletterPreview({ input }: PreviewRendererProps) {
             {dateLabel || 'Issue date'}
           </span>
           <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Chapter bulletin
+            <DataPoint name="news.bulletin_tag" as="span">
+              {NEWSLETTER_CARD_COPY.tag}
+            </DataPoint>
           </span>
         </div>
         <h3 className="mt-3 font-display text-2xl font-semibold leading-snug tracking-[-0.02em]">
@@ -46,14 +44,7 @@ export function NewsletterPreview({ input }: PreviewRendererProps) {
           {description || 'A short summary of this bulletin will appear here.'}
         </p>
         <NewsletterTopicPills topics={topics} variant="preview" />
-        <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-3 text-[10px] font-bold text-muted-foreground">
-          <span>{hasFullIssue ? 'Read full issue' : 'Read summary'}</span>
-          <span className="inline-flex items-center gap-1.5">
-            {archiveUrl.trim() ? <Archive size={11} aria-hidden="true" /> : null}
-            {pdfUrl.trim() ? <FileText size={11} aria-hidden="true" /> : null}
-            {destinationLabel}
-          </span>
-        </div>
+        <NewsletterCardFooter body={body} pdfUrl={pdfUrl} archiveUrl={archiveUrl} />
       </div>
 
       <div className="mt-4 space-y-2 text-[11px] leading-relaxed text-muted-foreground">

@@ -61,15 +61,15 @@ export function EditorPreview({ input, onClose }: EditorPreviewProps) {
         >
           <Dialog.Title className="sr-only">Preview of {dialogTitle}</Dialog.Title>
 
-          <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border bg-surface-card/95 px-4 py-3 backdrop-blur">
-            <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+          <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-surface-card/95 px-3 py-2.5 backdrop-blur sm:gap-3 sm:px-4 sm:py-3">
+            <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground sm:gap-2 sm:text-xs sm:tracking-wider">
               <span
-                className="inline-block h-2 w-2 rounded-full bg-accent-gold"
+                className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-accent-gold sm:h-2 sm:w-2"
                 aria-hidden="true"
               />
               Draft preview — not published
             </span>
-            <Dialog.Close className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-muted-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-primary">
+            <Dialog.Close className="shrink-0 whitespace-nowrap rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-bold text-muted-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-primary sm:px-3 sm:text-xs">
               Close preview
             </Dialog.Close>
           </div>

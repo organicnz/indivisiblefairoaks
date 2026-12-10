@@ -301,7 +301,6 @@
     "about.foodbank.body @ src/components/about/AboutFoodDriveSection.tsx (jsx)": "superseded by 20261123120000 — the fallback carries the shipped Carmichael Food Pantry and Opening Doors copy",
     "about.join.headline @ src/components/about/AboutJoinSection.tsx (jsx)": "superseded by 20261123120000 — the heading is now Ready to get involved?",
     "about.who.p2 @ src/components/about/AboutWhoSection.tsx (jsx)": "superseded by 20261123120000 — the fallback drops the removed postcards sentence",
-    "links.hero.intro @ src/components/links/LinksMasthead.tsx (jsx)": "superseded: updated to highlight Link Tree and quick-access tools (issue #164)",
-    "news.read_bulletin @ src/components/newsletters/NewsletterCard.tsx (jsx)": "superseded by 20261119190000 — the live data point is updated to Read Full Issue and the fallback matches that shipped button"
+    "links.hero.intro @ src/components/links/LinksMasthead.tsx (jsx)": "superseded: updated to highlight Link Tree and quick-access tools (issue #164)"
   }
 }
