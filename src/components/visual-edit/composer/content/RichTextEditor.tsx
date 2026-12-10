@@ -14,10 +14,7 @@ import {
 } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { Editor, useLinkEntryDialog } from '@/components/editor';
-import {
-  type InlineFormatCommand,
-  InlineFormatToolbar,
-} from '@/components/visual-edit/InlineFormatToolbar';
+import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import { stripTags } from '@/lib/blocks';
 import {
   applyInlineFormat,
@@ -196,7 +193,7 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
 
   return (
     <>
-      <InlineFormatToolbar
+      <Editor.InlineToolbar
         variant="pill"
         commands={commands}
         activeCommands={activeCommands}

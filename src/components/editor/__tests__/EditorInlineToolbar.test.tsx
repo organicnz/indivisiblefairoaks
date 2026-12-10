@@ -2,10 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  applyInlineFormatCommand,
-  InlineFormatToolbar,
-} from '@/components/visual-edit/InlineFormatToolbar';
+import { EditorInlineToolbar } from '@/components/editor/EditorInlineToolbar';
+import { applyInlineFormatCommand } from '@/components/editor/inline-commands';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -13,7 +11,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('InlineFormatToolbar keyboard access', () => {
+describe('EditorInlineToolbar keyboard access', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -32,7 +30,7 @@ describe('InlineFormatToolbar keyboard access', () => {
   const renderToolbar = async (onCommand = vi.fn()) => {
     await act(async () => {
       root.render(
-        <InlineFormatToolbar
+        <EditorInlineToolbar
           variant="pill"
           commands={['bold', 'italic', 'underline']}
           onCommand={onCommand}
@@ -86,6 +84,28 @@ describe('InlineFormatToolbar keyboard access', () => {
     expect(onCommand).toHaveBeenCalledTimes(2);
     expect(onCommand).toHaveBeenNthCalledWith(1, 'bold');
     expect(onCommand).toHaveBeenNthCalledWith(2, 'bold');
+  });
+
+  it('runs block commands on pointer down and keeps the caller title', async () => {
+    const onCommand = vi.fn();
+    await act(async () => {
+      root.render(
+        <EditorInlineToolbar
+          variant="block"
+          commands={['bold']}
+          onCommand={onCommand}
+          titleFor={() => 'Bold (Ctrl+B)'}
+        />
+      );
+    });
+    const button = container.querySelector<HTMLButtonElement>('button');
+    expect(button?.title).toBe('Bold (Ctrl+B)');
+    expect(button?.getAttribute('aria-label')).toBe('Bold');
+
+    await act(async () => {
+      button?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+    expect(onCommand).toHaveBeenCalledWith('bold');
   });
 });
 

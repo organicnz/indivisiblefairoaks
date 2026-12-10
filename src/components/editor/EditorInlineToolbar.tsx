@@ -13,34 +13,18 @@ import {
   Underline,
   Unlink,
 } from 'lucide-react';
-import { Fragment, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import {
-  applyInlineFormatCommand,
-  type InlineFormatCommand,
-  wrapSelectionWithTag,
-} from '@/components/editor/inline-commands';
-import { RovingToolbar } from '@/components/visual-edit/RovingToolbar';
+  type ComponentType,
+  Fragment,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from 'react';
+import type { InlineFormatCommand } from './inline-commands';
+import { RovingToolbar } from './RovingToolbar';
 
-export type { InlineFormatCommand };
-export { applyInlineFormatCommand, wrapSelectionWithTag };
-
-/**
- * The inline formatting vocabulary, in one place.
- *
- * There are two editing surfaces that offer inline formatting — the floating
- * pill over a `contentEditable` section, and the toolbar above the section
- * modal's paragraph textarea — and they had been written twice, as eleven
- * hand-copied buttons each, with different titles for the same command. That is
- * how "Insert link (⌘K)" and "Insert Link (⌘K)" end up as two strings, and it is
- * how a command gets added to one surface and silently goes missing from the
- * other.
- *
- * The component owns the button set. `Editor.InlineRegion` owns applying a
- * command to a contentEditable selection; the textarea panel still applies the
- * same vocabulary to its `selectionStart`, which is a real difference in the
- * medium rather than duplication. `applyInlineFormatCommand` remains the shared
- * DOM-selection implementation for callers outside a region.
- */
+type ToolbarIcon = ComponentType<{ size?: number; className?: string }>;
+type ToolbarVariant = 'pill' | 'panel' | 'block';
 
 interface CommandSpec {
   label: string;
@@ -51,7 +35,7 @@ interface CommandSpec {
   /** Tooltip while the selection already carries this format. */
   activeTitle?: string;
   /** Icon for the button; commands that render a word or glyph omit it. */
-  icon?: typeof Bold;
+  icon?: ToolbarIcon;
   /** Literal text for commands whose control is a word (H2, H3, ¶). */
   glyph?: string;
   /** Which visual run the command belongs to; a separator is drawn between runs. */
@@ -113,6 +97,19 @@ const VARIANT_STYLES = {
       'px-1.5 py-1 rounded bg-accent-gold/15 text-accent-gold font-bold text-[11px] transition-colors',
     separator: 'mx-1 h-5 w-px bg-border',
   },
+  /** Light chrome, inside the admin block editor. */
+  block: {
+    icon: 14,
+    button:
+      'rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-surface-card hover:text-primary dark:hover:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary',
+    glyphButton:
+      'rounded-md px-2 py-1.5 font-bold text-muted-foreground transition-colors hover:bg-surface-card hover:text-primary dark:hover:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary',
+    activeButton:
+      'rounded-md p-1.5 bg-surface-card text-primary dark:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary',
+    activeGlyphButton:
+      'rounded-md px-2 py-1.5 bg-surface-card font-bold text-primary dark:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary',
+    separator: 'mx-0.5 h-4 w-px bg-border',
+  },
 } as const;
 
 /** Commands that expose a state rather than being one-shot actions. */
@@ -129,8 +126,8 @@ const TOGGLE_COMMANDS = new Set<InlineFormatCommand>([
   'editLink',
 ]);
 
-interface InlineFormatToolbarProps {
-  variant: 'pill' | 'panel';
+export interface EditorInlineToolbarProps {
+  variant: ToolbarVariant;
   commands: readonly InlineFormatCommand[];
   /** Commands the current selection already carries, rendered as pressed. */
   activeCommands?: readonly InlineFormatCommand[];
@@ -138,42 +135,75 @@ interface InlineFormatToolbarProps {
   /** Rendered after the last command (counters, hints, status). */
   trailing?: ReactNode;
   className?: string;
+  /** Toolbar accessible name. */
+  label?: string;
+  /** Per-command override, for the block surface's Ctrl-key labels. */
+  titleFor?: (command: InlineFormatCommand, defaultTitle: string) => string;
+  /** Per-command override, for the block surface's typographic marks. */
+  icons?: Partial<Record<InlineFormatCommand, ToolbarIcon>>;
 }
-export function InlineFormatToolbar({
+
+/**
+ * The one rich formatting toolbar for the block editor, the composer and the
+ * in-page overlay.
+ *
+ * The three surfaces used to keep their own button sets: the admin block
+ * toolbar had three hand-written controls with custom SVGs, and the visual
+ * toolbar had the full command vocabulary. They had already drifted — the
+ * admin toolbar silently had no keyboard activation, and a command could be
+ * added to one surface and not the other. This component owns the command
+ * metadata, grouping, active state, roving focus and the three visual
+ * variants; each surface supplies only the commands that its editor can
+ * serialize and its own link control.
+ *
+ * The admin block toolbar passes `variant="block"` and overrides the titles
+ * with its existing Ctrl-key wording. The composer and overlay pass
+ * `variant="pill"` and keep their selection-aware link command.
+ */
+export function EditorInlineToolbar({
   variant,
   commands,
   activeCommands,
   onCommand,
   trailing,
   className,
-}: InlineFormatToolbarProps) {
+  label = 'Text formatting',
+  titleFor,
+  icons,
+}: EditorInlineToolbarProps) {
   const styles = VARIANT_STYLES[variant];
   return (
-    <RovingToolbar
-      label="Text formatting"
-      className={className ?? 'flex flex-wrap items-center gap-1'}
-    >
+    <RovingToolbar label={label} className={className ?? 'flex flex-wrap items-center gap-1'}>
       {commands.map((command, index) => {
         const spec = COMMANDS[command];
         const previous = index > 0 ? COMMANDS[commands[index - 1]] : null;
-        const Icon = spec.icon;
+        const Icon = icons?.[command] ?? spec.icon;
         const isActive = activeCommands?.includes(command) ?? false;
-        const label = isActive ? (spec.activeLabel ?? spec.label) : spec.label;
-        const title = isActive ? (spec.activeTitle ?? spec.title) : spec.title;
-        /* The pill lives over a contentEditable region, so the mouse-down has
-           to be cancelled or the selection collapses before the command runs.
-           The modal's toolbar targets a textarea by id and does not have that
-           problem, so it keeps the ordinary click. */
+        const actionLabel = isActive ? (spec.activeLabel ?? spec.label) : spec.label;
+        const defaultTitle = isActive ? (spec.activeTitle ?? spec.title) : spec.title;
+        const title = titleFor ? titleFor(command, defaultTitle) : defaultTitle;
+        /*
+         * The pill and block variants live over a contentEditable (or a
+         * block's contentEditable region), so mouse-down must be cancelled or
+         * the selection collapses before the command runs. The panel variant
+         * targets a textarea by id and keeps the ordinary click.
+         */
         const handleCommand = () => onCommand(command);
         const activation =
-          variant === 'pill'
-            ? {
-                onMouseDown: (e: ReactMouseEvent) => {
-                  e.preventDefault();
+          variant === 'panel'
+            ? { onClick: handleCommand }
+            : {
+                onMouseDown: (event: ReactMouseEvent) => {
+                  event.preventDefault();
                   handleCommand();
                 },
-              }
-            : { onClick: handleCommand };
+                onKeyDown: (event: ReactKeyboardEvent) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    handleCommand();
+                  }
+                },
+              };
 
         return (
           <Fragment key={command}>
@@ -183,14 +213,6 @@ export function InlineFormatToolbar({
             <button
               type="button"
               {...activation}
-              onKeyDown={(e) => {
-                /* The pill cancels mousedown to keep the selection, so a
-                   keyboard press has no click to fall back on. */
-                if (variant === 'pill' && (e.key === 'Enter' || e.key === ' ')) {
-                  e.preventDefault();
-                  handleCommand();
-                }
-              }}
               className={
                 isActive
                   ? Icon
@@ -201,7 +223,7 @@ export function InlineFormatToolbar({
                     : styles.glyphButton
               }
               title={title}
-              aria-label={label}
+              aria-label={actionLabel}
               aria-pressed={TOGGLE_COMMANDS.has(command) ? isActive : undefined}
             >
               {Icon ? <Icon size={styles.icon} /> : spec.glyph}

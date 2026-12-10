@@ -14,9 +14,9 @@ type EditorToolbarProps = {
 /**
  * The one editorial toolbar for the plain/email family.
  *
- * Rich surfaces will render the same component with more features once their
- * engine is chosen (issue #210). For now plain prose gets exactly what applies:
- * the shared emoji picker and a grapheme count.
+ * Plain prose gets exactly what applies: the shared emoji picker and a
+ * grapheme count. Rich surfaces use `Editor.InlineToolbar`, which owns the
+ * formatting vocabulary and its block/composer/overlay presentations.
  */
 export function EditorToolbar({ features = ['emoji', 'count'], className }: EditorToolbarProps) {
   const context = useEditorContext();

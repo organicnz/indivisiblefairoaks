@@ -2,10 +2,12 @@ import { EditorDocument } from './EditorDocument';
 import { EditorEmojiPicker } from './EditorEmojiPicker';
 import { EditorField } from './EditorField';
 import { EditorInlineRegion, useInlineRegion } from './EditorInlineRegion';
+import { EditorInlineToolbar } from './EditorInlineToolbar';
 import { LinkEntryDialog as EditorLinkDialog, useLinkEntryDialog } from './EditorLinkDialog';
 import { EditorConsumer, EditorContent, EditorRoot } from './EditorRoot';
 import { EditorCount } from './EditorStatus';
 import { EditorToolbar } from './EditorToolbar';
+import { RovingToolbar } from './RovingToolbar';
 
 export type {
   EditorDocumentApi,
@@ -17,6 +19,7 @@ export type {
   EditorInlineRegionApi,
   EditorInlineRegionHandle,
 } from './EditorInlineRegion';
+export type { EditorInlineToolbarProps } from './EditorInlineToolbar';
 export type {
   LinkEntryConfirmResult,
   LinkEntryController,
@@ -31,9 +34,11 @@ export {
   EditorEmojiPicker,
   EditorField,
   EditorInlineRegion,
+  EditorInlineToolbar,
   EditorLinkDialog,
   EditorRoot,
   EditorToolbar,
+  RovingToolbar,
   useInlineRegion,
   useLinkEntryDialog,
 };
@@ -43,13 +48,15 @@ export {
  *
  * `Editor.Document` owns the block document's state, order and HTML boundary;
  * `Editor.InlineRegion` owns inline selection, focus and command application;
- * `Editor.LinkDialog` owns the rich link entry lifecycle shared by the
- * composer and the in-page overlay; `Editor.Root` owns the plain/email fields.
- * The shared rich formatting toolbar remains tracked in issue #210.
+ * `Editor.InlineToolbar` owns the rich formatting button set and its
+ * pill/panel/block presentations; `Editor.LinkDialog` owns the rich link entry
+ * lifecycle shared by the composer and the in-page overlay; `Editor.Root` owns
+ * the plain/email fields.
  */
 export const Editor = {
   Document: EditorDocument,
   InlineRegion: EditorInlineRegion,
+  InlineToolbar: EditorInlineToolbar,
   LinkDialog: EditorLinkDialog,
   Root: EditorRoot,
   Content: EditorContent,

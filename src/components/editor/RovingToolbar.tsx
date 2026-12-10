@@ -32,6 +32,11 @@ interface RovingToolbarProps {
  * because toolbars such as the floating block pill add and remove controls
  * based on the selected block type. Re-syncing after every render keeps that
  * dynamic set correct without asking every call site to maintain an index.
+ *
+ * This lives in the shared editor family because the block toolbar, the
+ * composer's rich-text strip and the in-page overlay all use the same
+ * one-tab-stop contract. The section overlay uses it for its transform
+ * controls too.
  */
 export function RovingToolbar({ label, className, children }: RovingToolbarProps) {
   const containerRef = useRef<HTMLDivElement>(null);

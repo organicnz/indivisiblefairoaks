@@ -19,10 +19,10 @@ import {
 } from 'lucide-react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
+import { RovingToolbar } from '@/components/editor/RovingToolbar';
 import type { Block, CalloutTone, HeadingLevel, LeafBlockType } from '@/lib/blocks';
 import { canMoveSection, type VisualSection } from '@/lib/visual-sections';
 import type { VisualSectionOverlayItem } from '@/types/unified';
-import { RovingToolbar } from './RovingToolbar';
 
 const CONVERT_BLOCK_OPTIONS: ReadonlyArray<{
   type: LeafBlockType;
@@ -166,10 +166,7 @@ export function SectionOverlayLayer({
                 if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
                 event.preventDefault();
                 event.stopPropagation();
-                onMoveVisible(
-                  item.blockIndex,
-                  event.key === 'ArrowUp' ? 'up' : 'down'
-                );
+                onMoveVisible(item.blockIndex, event.key === 'ArrowUp' ? 'up' : 'down');
               }}
               disabled={isVisualComposerOpen}
               aria-label={`Reorder ${item.label}. Drag, or press Arrow Up or Arrow Down.`}

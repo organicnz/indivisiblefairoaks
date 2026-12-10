@@ -4,7 +4,7 @@
  * Textarea-based inline format utilities.
  *
  * These operate on `<textarea>` elements by id, wrapping the current selection
- * in HTML tags. This is distinct from `InlineFormatToolbar`'s
+ * in HTML tags. This is distinct from the shared toolbar's
  * `applyInlineFormatCommand`, which targets a live DOM selection
  * (`window.getSelection()`) on a `contentEditable` region. A textarea surface
  * that accepts inline HTML can use these without adopting the block editor.
@@ -14,8 +14,8 @@
  * module scope.
  */
 
+import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import { validateLinkTarget } from '@/lib/trusted-links';
-import type { InlineFormatCommand } from './InlineFormatToolbar';
 
 /** Wrap selected text in a textarea with prefix/suffix tags. */
 export function wrapSelection(textareaId: string, prefix: string, suffix: string): void {

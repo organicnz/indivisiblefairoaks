@@ -1,3 +1,4 @@
+import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import {
   anchorAtRange,
   elementFor,
@@ -6,7 +7,6 @@ import {
   selectionRangeInEditor,
   unwrapElement,
 } from '@/lib/rich-text-dom';
-import type { InlineFormatCommand } from '../../InlineFormatToolbar';
 
 export {
   currentLinkHref,

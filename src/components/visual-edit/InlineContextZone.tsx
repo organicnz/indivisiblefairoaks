@@ -2,9 +2,9 @@
 
 import { Check, Copy, Database, LayoutTemplate, PenLine, SlidersHorizontal, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { Editor } from '@/components/editor';
 import { INLINE_FORMAT_COMMANDS } from '@/components/editor/inline-commands';
 import { CivicGhostwriter } from './CivicGhostwriter';
-import { InlineFormatToolbar } from './InlineFormatToolbar';
 import type { InlineEditSession } from './VisualEditOverlay';
 import type { VisualEditorSidebarProps } from './VisualEditorSidebar';
 
@@ -143,7 +143,7 @@ export function InlineContextZone(
 
       <div className="my-1 h-px w-full bg-white/15" />
 
-      <InlineFormatToolbar
+      <Editor.InlineToolbar
         variant="pill"
         commands={formatCommands}
         onCommand={(command) => {

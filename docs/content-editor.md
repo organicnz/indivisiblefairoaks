@@ -42,6 +42,7 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Body boundary | `src/lib/editorial-body.ts` | Block detection, legacy plain-text-to-block conversion for edit, and plain-text reduction for the broadcast email. |
 | Shared panel | `src/components/admin/editorial/EditorialPanel.tsx` | The card and heading primitives used by the content and settings panels. |
 | Block UI | `.../BlockEditor.tsx` | One row per block: toolbar, slash menu, drag handle. |
+| Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer and overlay; the block wrapper keeps the Ctrl-key titles and compact link popover. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
 | Block inventory | `.../block-definitions.tsx` | The 11 insertable block types: labels, hints, search keywords. |
 | Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/admin/content/useBlockLinkEditor.ts`, `src/components/editor/EditorLinkDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's link editor prefills, updates and removes the anchor under the selection. Its hook owns the popover state, while the block's `Editor.InlineRegion` owns the captured range and focus return. |
@@ -114,9 +115,13 @@ the shared command vocabulary. The in-page visual overlay uses the same
 owns the link controller and both its inline and modal presentations. List
 items attach the same region contract and render the same inline toolbar as a
 paragraph; the toolbar applies to the selected `<li>`, and the link editor
-writes the changed item back through the list model. The overlay's block-level
-slash transforms (quote/divider/callout) still use its block wrapper; the region
-owns the selection they restore, not their block semantics.
+writes the changed item back through the list model. That toolbar and the
+overlay's formatting pill are both `Editor.InlineToolbar`, so their command
+labels, grouping, active states and roving focus cannot drift; the block
+surface adds its compact link popover, and the overlay adds its selection-aware
+link dialog. The overlay's block-level slash transforms (quote/divider/callout)
+still use its block wrapper; the region owns the selection they restore, not
+their block semantics.
 
 ## Invariants
 

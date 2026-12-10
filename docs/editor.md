@@ -15,14 +15,15 @@ the server schemas measure the same thing as the UI.
 
 | Piece | File | Job |
 |---|---|---|
-| Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Document`, `InlineRegion`, `LinkDialog`, `Content`, `Toolbar`, `Field`, `Consumer`, `EmojiPicker` |
+| Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Document`, `InlineRegion`, `InlineToolbar`, `LinkDialog`, `Content`, `Toolbar`, `Field`, `Consumer`, `EmojiPicker` |
 | Document | `src/components/editor/EditorDocument.tsx` | Block-list ownership, order, parse/serialize and `replaceHtml` for external replacement |
 | Inline region | `src/components/editor/EditorInlineRegion.tsx` | Active contentEditable, remembered range, focus and inline command application; no `value`/`onChange` |
 | Link dialog | `src/components/editor/EditorLinkDialog.tsx` | The rich link controller and its inline/modal presentations; validates through `trusted-links.ts`, and takes quick routes from the caller rather than owning site navigation |
 | Root/context | `src/components/editor/EditorRoot.tsx` | Grapheme limit, refusal, caret/selection preservation, insertion, replacement |
 | Single line | `src/components/editor/EditorField.tsx` | The same contract for an `<input>` (email subjects) |
 | Status | `src/components/editor/EditorStatus.tsx` | The one count markup (Toolbar, Field, summary header) and limit notice (EditorContent, Field) |
-| Toolbar | `src/components/editor/EditorToolbar.tsx` | One authority for which actions a mode exposes |
+| Toolbar | `src/components/editor/EditorToolbar.tsx` | One authority for which actions the plain/email mode exposes |
+| Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | The one command vocabulary, button set, grouping, active state and roving focus for rich text; `pill`, `panel` and `block` variants |
 | Picker | `src/components/editor/EditorEmojiPicker.tsx` | Search, categories, recents, keyboard/focus behavior, fixed-position portal |
 | Catalogue | `src/lib/editor/emoji.ts` | Curated local dataset, search, device-local recents |
 | Measurement | `src/lib/editor/graphemes.ts` | UAX #29 counting shared by client and server |
@@ -66,11 +67,19 @@ root has committed the value, so it does not coalesce with preceding typing.
 
 ### One toolbar authority
 
-`Editor.Toolbar` takes `features`. A mode only renders the actions it declares:
-for example the ICE public summary declares `emoji` and `count`, while a news
-summary declares `emoji`. An email subject does not invent a second button for
-the same picker. The toolbar never renders a formatting control the surface
-cannot serialize.
+`Editor.InlineToolbar` owns the rich formatting vocabulary in one place. The
+admin block toolbar, the composer's rich-text strip and the in-page overlay's
+formatting pill all render it; the block surface supplies its Ctrl-key titles,
+typographic marks and compact link popover, while the visual surfaces supply
+their selection-aware link command. A command added to the shared vocabulary
+appears everywhere that can perform it, and the three surfaces cannot drift on
+labels, grouping, active state or keyboard behaviour.
+
+`Editor.Toolbar` takes `features` and remains the plain/email toolbar. A mode
+only renders the actions it declares: for example the ICE public summary
+declares `emoji` and `count`, while a news summary declares `emoji`. An email
+subject does not invent a second button for the same picker. Neither toolbar
+renders a formatting control the surface cannot serialize.
 
 ### Email stays plain text
 
@@ -145,13 +154,10 @@ constituent input from the editorial family.
   overlay cannot validate or restore focus differently. The block link popover
   remains its own compact field, backed by the same trusted-link rule and DOM
   layer. List items now render the same inline toolbar as textual blocks; its
-  link action uses the block's region and writes back the changed item. A
-  single rich formatting toolbar shell, and making `Editor.Toolbar` its owner,
-  remain in #210.
-- **A shared `Editor.Toolbar`.** `Editor.Toolbar` still serves the plain/email
-  fields; the block and inline surfaces keep `InlineToolbar` and the overlay
-  pill. `Editor.LinkDialog` is now in the editor family, but the single rich
-  toolbar shell that owns it remains in #210.
+  link action uses the block's region and writes back the changed item. The
+  block toolbar and the overlay pill both render `Editor.InlineToolbar`; their
+  remaining difference is the link control, which is the compact block
+  popover versus the overlay's shared link dialog.
 - **Shortcodes, skin tones, custom emoji and uploads.** These need a product
   choice (Erin / #193), not another local table.
 - **Browser-level admin verification.** The seeded Playwright suites
@@ -175,6 +181,15 @@ credential is involved.
 - `src/components/editor/__tests__/EditorDocument.test.tsx` — initial block
   composition, ordering and serialization with undo intent, external `replaceHtml`
   without a spurious edit, and the transient-document boundary.
+- `src/components/editor/__tests__/EditorInlineToolbar.test.tsx` — the shared
+  rich shell's one-tab-stop roving focus, pill keyboard activation, the block
+  variant's pointer activation and caller-supplied title, and the link
+  command's deliberate no-op without a dialog.
+- `src/components/editor/__tests__/RovingToolbar.test.tsx` — one tab stop,
+  Arrow/Home/End movement and disabled-control skipping.
+- `src/components/admin/content/__tests__/InlineToolbar.test.tsx` — the admin
+  block wrapper renders the shared shell, keeps its Ctrl-key titles, runs a
+  format command by pointer and keyboard, and reaches its compact link popover.
 - `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command
   application to the remembered range after the toolbar takes focus, refusal of
   a foreign selection (including after the region has remembered a range),
