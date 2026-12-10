@@ -19,7 +19,6 @@ import { sectionLabelForBlock } from '@/lib/visual-sections';
 import type { VisualComposerDevice, VisualComposerMode, VisualComposerTab } from '@/types/unified';
 import { ComposerInspectorPanels } from './ComposerInspectorPanels';
 import {
-  CIVIC_CLASS_PRESETS,
   compileClassNames,
   DEFAULT_VC_STYLES,
   DevicePreviewFrame,
@@ -28,11 +27,8 @@ import {
   InspectorFooter,
   InspectorHeader,
   InspectorTabBar,
-  SECTION_PRESETS,
   type StylePreset,
   setStylesClipboard,
-  VC_COLUMN_PRESETS,
-  VC_STYLE_PRESETS,
 } from './composer';
 import {
   cloneStyles,
@@ -74,18 +70,12 @@ export type {
   VisualComposerTypography,
   VisualComposerTypographyTab,
 } from '@/types/unified';
-export type { VisualComposerStyleChange } from './useComposerDraftSession';
-export type { StylePreset };
 export {
-  CIVIC_CLASS_PRESETS,
   compileClassNames,
   DEFAULT_VC_STYLES,
   getStylesClipboard,
   readComposerStylesFromBlock,
-  SECTION_PRESETS,
   setStylesClipboard,
-  VC_COLUMN_PRESETS,
-  VC_STYLE_PRESETS,
 };
 
 /**
@@ -811,26 +801,32 @@ export function VisualComposerInspector({
       {/* Tab Content Panels */}
       <div className="flex-1 overflow-y-auto overscroll-contain touch-manipulation p-5 space-y-5 text-xs">
         <ComposerInspectorPanels
-          activeTab={activeTab}
-          inspectorMode={inspectorMode}
-          tabIdBase={tabIdBase}
-          styles={styles}
-          setStyles={updateStyles}
-          onApplyPreset={handleApplyPreset}
-          currentBlock={currentBlock}
-          setCurrentBlock={updateCurrentBlock}
-          compiledClassNames={compiledClassNames}
-          isSidesLinked={isSidesLinked}
-          setIsSidesLinked={setIsSidesLinked}
-          cycleMarginValue={cycleMarginValue}
-          cyclePaddingValue={cyclePaddingValue}
-          jsonConfigDraft={jsonConfigDraft}
-          setJsonConfigDraft={setJsonConfigDraft}
-          onExportJson={handleExportJson}
-          onImportJson={handleImportJson}
-          isBatchMode={isBatchMode}
-          anchorIdValue={anchorIdValue}
-          anchorConflict={anchorConflict}
+          tabs={{ activeTab, tabIdBase }}
+          content={{ currentBlock, setCurrentBlock: updateCurrentBlock }}
+          design={{
+            inspectorMode,
+            styles,
+            setStyles: updateStyles,
+            compiledClassNames,
+            onApplyPreset: handleApplyPreset,
+            isSidesLinked,
+            setIsSidesLinked,
+            cycleMarginValue,
+            cyclePaddingValue,
+            isBatchMode,
+            anchorIdValue,
+            anchorConflict,
+          }}
+          code={{
+            currentBlock,
+            setCurrentBlock: updateCurrentBlock,
+            styles,
+            setStyles: updateStyles,
+            jsonConfigDraft,
+            setJsonConfigDraft,
+            onExportJson: handleExportJson,
+            onImportJson: handleImportJson,
+          }}
         />
       </div>
 

@@ -17,30 +17,65 @@ import {
   TypographyStudio,
 } from './composer';
 
-export interface ComposerInspectorPanelsProps {
+/** The tab strip's identity: which tab is showing, and the id prefix it shares. */
+export interface ComposerInspectorTabsSlice {
   activeTab: VisualComposerTab;
-  inspectorMode: VisualComposerMode;
   /** The prefix the tab strip and its panels share, so `aria-controls` resolves. */
   tabIdBase: string;
-  styles: VisualComposerStyles;
-  setStyles: Dispatch<SetStateAction<VisualComposerStyles>>;
-  onApplyPreset: (preset: StylePreset) => void;
+}
+
+/** The Content tab: the block's own draft copy. */
+export interface ComposerInspectorContentSlice {
   currentBlock: Block;
   setCurrentBlock: (block: Block) => void;
+}
+
+/** The design controls: section mode, the block tabs, and the batch rules. */
+export interface ComposerInspectorDesignSlice {
+  inspectorMode: VisualComposerMode;
+  styles: VisualComposerStyles;
+  setStyles: Dispatch<SetStateAction<VisualComposerStyles>>;
   compiledClassNames: string;
+  onApplyPreset: (preset: StylePreset) => void;
   isSidesLinked: boolean;
   setIsSidesLinked: Dispatch<SetStateAction<boolean>>;
   cycleMarginValue: (current: string, axis?: 'vertical' | 'horizontal') => string;
   cyclePaddingValue: (current: string, axis?: 'vertical' | 'horizontal') => string;
-  jsonConfigDraft: string;
-  setJsonConfigDraft: (value: string) => void;
-  onExportJson: () => void;
-  onImportJson: (rawJson?: unknown) => void;
   isBatchMode: boolean;
   /** The anchor id being typed. */
   anchorIdValue: string;
   /** The anchor id is one another block already owns. */
   anchorConflict: boolean;
+}
+
+/** The Code tab: raw HTML, inline CSS and the JSON design round-trip. */
+export interface ComposerInspectorCodeSlice {
+  currentBlock: Block;
+  setCurrentBlock: (block: Block) => void;
+  styles: VisualComposerStyles;
+  setStyles: Dispatch<SetStateAction<VisualComposerStyles>>;
+  jsonConfigDraft: string;
+  setJsonConfigDraft: (value: string) => void;
+  onExportJson: () => void;
+  onImportJson: (rawJson?: unknown) => void;
+}
+
+/**
+ * The panels take slices, not a flat prop list.
+ *
+ * Every studio control used to widen one record-like prop list, so a new
+ * control touched the shell, the panels and nothing else in particular. The
+ * slice names are the tabs' concerns: the strip's identity, the copy, the
+ * design controls and the code escape hatch. A control widens the concern it
+ * belongs to. The four design tabs share one design slice on purpose — they
+ * edit one style object — so a new design control widens one contract instead
+ * of being copied into four near-identical ones.
+ */
+export interface ComposerInspectorPanelsProps {
+  tabs: ComposerInspectorTabsSlice;
+  content: ComposerInspectorContentSlice;
+  design: ComposerInspectorDesignSlice;
+  code: ComposerInspectorCodeSlice;
 }
 
 /**
@@ -84,76 +119,69 @@ function ComposerTabPanel({
  * that own their controls.
  */
 export function ComposerInspectorPanels({
-  activeTab,
-  inspectorMode,
-  tabIdBase,
-  styles,
-  setStyles,
-  onApplyPreset,
-  currentBlock,
-  setCurrentBlock,
-  compiledClassNames,
-  isSidesLinked,
-  setIsSidesLinked,
-  cycleMarginValue,
-  cyclePaddingValue,
-  jsonConfigDraft,
-  setJsonConfigDraft,
-  onExportJson,
-  onImportJson,
-  isBatchMode,
-  anchorIdValue,
-  anchorConflict,
+  tabs,
+  content,
+  design,
+  code,
 }: ComposerInspectorPanelsProps) {
+  const { activeTab, tabIdBase } = tabs;
+
   return (
     <>
       {/* ── Section / Row Mode Settings ───────────────────────────────── */}
-      {inspectorMode === 'section' && (
+      {design.inspectorMode === 'section' && (
         <SectionStudio
-          styles={styles}
-          setStyles={setStyles}
-          compiledClassNames={compiledClassNames}
+          styles={design.styles}
+          setStyles={design.setStyles}
+          compiledClassNames={design.compiledClassNames}
         />
       )}
 
       {/* ── Block Mode Tabs ─────────────────────────────────────────── */}
-      {inspectorMode === 'block' && (
+      {design.inspectorMode === 'block' && (
         <>
           <ComposerTabPanel idBase={tabIdBase} tab="content" activeTab={activeTab}>
-            <BlockContentStudio currentBlock={currentBlock} setCurrentBlock={setCurrentBlock} />
+            <BlockContentStudio
+              currentBlock={content.currentBlock}
+              setCurrentBlock={content.setCurrentBlock}
+            />
           </ComposerTabPanel>
 
           <ComposerTabPanel idBase={tabIdBase} tab="presets" activeTab={activeTab}>
-            <PresetStudio onApplyPreset={onApplyPreset} styles={styles} setStyles={setStyles} />
+            <PresetStudio
+              onApplyPreset={design.onApplyPreset}
+              styles={design.styles}
+              setStyles={design.setStyles}
+            />
           </ComposerTabPanel>
 
           <ComposerTabPanel idBase={tabIdBase} tab="design" activeTab={activeTab}>
             <BoxModelStudio
-              styles={styles}
-              setStyles={setStyles}
-              currentBlock={currentBlock}
-              isSidesLinked={isSidesLinked}
-              setIsSidesLinked={setIsSidesLinked}
-              cycleMarginValue={cycleMarginValue}
-              cyclePaddingValue={cyclePaddingValue}
+              styles={design.styles}
+              setStyles={design.setStyles}
+              currentBlock={content.currentBlock}
+              isSidesLinked={design.isSidesLinked}
+              setIsSidesLinked={design.setIsSidesLinked}
+              cycleMarginValue={design.cycleMarginValue}
+              cyclePaddingValue={design.cyclePaddingValue}
             />
           </ComposerTabPanel>
 
           <ComposerTabPanel idBase={tabIdBase} tab="typography" activeTab={activeTab}>
-            <TypographyStudio styles={styles} setStyles={setStyles} />
+            <TypographyStudio styles={design.styles} setStyles={design.setStyles} />
           </ComposerTabPanel>
 
           <ComposerTabPanel idBase={tabIdBase} tab="code" activeTab={activeTab}>
             <CodeStudio
-              currentBlock={currentBlock}
-              setCurrentBlock={setCurrentBlock}
-              styles={styles}
-              setStyles={setStyles}
+              currentBlock={code.currentBlock}
+              setCurrentBlock={code.setCurrentBlock}
+              styles={code.styles}
+              setStyles={code.setStyles}
               customStyleInputId="block-custom-style-input"
-              jsonConfigDraft={jsonConfigDraft}
-              setJsonConfigDraft={setJsonConfigDraft}
-              onExportJson={onExportJson}
-              onImportJson={onImportJson}
+              jsonConfigDraft={code.jsonConfigDraft}
+              setJsonConfigDraft={code.setJsonConfigDraft}
+              onExportJson={code.onExportJson}
+              onImportJson={code.onImportJson}
             />
           </ComposerTabPanel>
 
@@ -163,15 +191,15 @@ export function ComposerInspectorPanels({
               the write; this is the warning that makes the refusal a surprise
               avoided rather than a click that did nothing.
             */}
-            {anchorConflict ? (
+            {design.anchorConflict ? (
               <p
                 role="alert"
                 className="flex items-start gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-[11px] leading-relaxed text-rose-200"
               >
                 <AlertTriangle size={12} className="mt-0.5 shrink-0" />
                 <span>
-                  <strong>#{anchorIdValue}</strong> is already used by another block on this page.
-                  Duplicate ids break in-page links — pick a different anchor id.
+                  <strong>#{design.anchorIdValue}</strong> is already used by another block on this
+                  page. Duplicate ids break in-page links — pick a different anchor id.
                 </span>
               </p>
             ) : null}
@@ -181,17 +209,17 @@ export function ComposerInspectorPanels({
               Offering the field anyway would invite a change that is silently
               dropped on apply; the field is absent and the reason is stated.
             */}
-            {isBatchMode ? (
+            {design.isBatchMode ? (
               <p className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[10px] leading-relaxed text-slate-300">
                 Anchor ids identify one block, so they stay per block and are not part of a batch.
               </p>
             ) : null}
 
             <AdvancedMotionStudio
-              styles={styles}
-              setStyles={setStyles}
-              anchorIdInputId={isBatchMode ? undefined : 'block-anchor-id-input'}
-              compiledClassNames={compiledClassNames}
+              styles={design.styles}
+              setStyles={design.setStyles}
+              anchorIdInputId={design.isBatchMode ? undefined : 'block-anchor-id-input'}
+              compiledClassNames={design.compiledClassNames}
             />
           </ComposerTabPanel>
         </>
