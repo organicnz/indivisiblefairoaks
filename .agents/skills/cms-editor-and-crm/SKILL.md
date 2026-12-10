@@ -299,13 +299,17 @@ crashed, no console error, the page rendered fine. The only symptom was an
 author unable to distinguish a typo from an unpublished draft. Keep the exit
 action (Publish) available in the state you are warning about.
 
-### 14. A preview renders through the public page's own sanitizer
+### 14. A content-row preview renders through the public page's own sanitizer
 
-`EditorPreview` and its `ContentReaderPreview` renderer must use the same
-`sanitizeWPContent` + `cw`/prose classes as `src/app/[slug]/page.tsx`. A preview
-that styled itself differently would be a lie the author ships on. Keep content
-previews a modal, never a route — an unsaved document must not have a shareable
-URL.
+`EditorPreview` is the one shell, fed by the live draft. It resolves a renderer
+from `src/lib/content-types/previews/`: `page.tsx`, `post.tsx`, `action.tsx`
+and `event.tsx` each own their type's output and delegate to
+`ContentReaderPreview`, which must use the same `sanitizeWPContent` + `cw`/prose
+classes as `src/app/[slug]/page.tsx`; `newsletter.tsx` owns the archive card. A
+preview that styled itself differently would be a lie the author ships on. Keep
+page, post, action and event previews a modal, never a route — an unsaved
+document must not have a shareable URL. The bulletin card renders inline
+because that is the public artifact it previews.
 
 Build it on `@radix-ui/react-dialog`, not a hand-rolled `role="dialog"`. The
 hand-rolled one declared `aria-modal="true"`, moved focus to the close button,

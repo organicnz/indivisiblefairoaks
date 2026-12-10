@@ -2298,9 +2298,12 @@ own docs, because their failure modes are invisible to review and to unit tests.
   shows what a restore would change with an inline confirm, never a native
   dialog. Every destructive action on both surfaces goes through the shared
   `ConfirmAction` component — `window.confirm()` asks a blind question and
-  cannot be automated, so the paths behind it went untested. A preview renders
-  through the same sanitizer and classes as the public page, as a modal. A row
-  action names the state it reaches: **View** only when a page is live, never a
+  cannot be automated, so the paths behind it went untested. Previews enter
+  through `EditorPreview`, fed by the live draft; it resolves a per-type
+  renderer under `src/lib/content-types/previews/`. Page, post, action and event
+  previews open the dialog and render through the same sanitizer and classes as
+  the public page; a bulletin renders its archive card inline. A row action
+  names the state it reaches: **View** only when a page is live, never a
   public-URL link for a draft, which resolves to a 200 "Page Not Found" that is
   indistinguishable from a typo. SEO
   meta fields (`meta_title` / `meta_description` in `content.metadata`) win

@@ -179,8 +179,10 @@ Previews have one entry point: `EditorPreview` in
 resolves the per-type renderer from `src/lib/content-types/previews/`, and uses
 the chrome that renderer declares. A page, post, action or event opens the
 full-page dialog; a bulletin renders its archive card inline. The visual output
-stays type-specific, but the input, resolution and dialog shell are shared. No
-preview renders unsaved work at a shareable URL.
+stays type-specific. The live input and key-to-renderer resolution are shared;
+page, post, action and event also share the dialog shell, while the bulletin
+uses its inline archive-card chrome. No preview renders unsaved work at a
+shareable URL.
 
 ## Invariants
 
@@ -709,17 +711,18 @@ shows the meta fields when set, because that is what Google will actually use.
 `EditorPreview` (`src/components/admin/editorial/EditorPreview.tsx`) is the one
 preview entry point. It takes a live `PreviewInput` from the editor, resolves
 `src/lib/content-types/previews/` by `previewKey`, and renders the per-type
-module. `ContentReaderPreview` renders page, post, action and event drafts
-through the same `sanitizeWPContent` and the same `cw` + prose classes as
-`src/app/[slug]/page.tsx`; `NewsletterPreview` renders the unchanged public
-archive card. A preview that styled itself differently would be a lie the
-author ships on.
+module. `previews/page.tsx`, `post.tsx`, `action.tsx` and `event.tsx` each own
+their type's renderer and delegate to `ContentReaderPreview`, which renders
+those drafts through the same `sanitizeWPContent` and the same `cw` + prose
+classes as `src/app/[slug]/page.tsx`; `previews/newsletter.tsx` owns the
+unchanged public archive card. A preview that styled itself differently would
+be a lie the author ships on.
 
-A content preview is a modal, not a route: the document may be unsaved, and a
-URL that renders unsaved work is a URL that can be shared by accident. The
-bulletin card is inline because that is the public artifact it previews.
+A content-row preview is a modal, not a route: the document may be unsaved,
+and a URL that renders unsaved work is a URL that can be shared by accident.
+The bulletin card is inline because that is the public artifact it previews.
 
-Content previews are built on `@radix-ui/react-dialog` rather than a hand-rolled
+Content-row previews are built on `@radix-ui/react-dialog` rather than a hand-rolled
 `role="dialog"`. That version declared `aria-modal="true"` and moved focus to the
 close button but **trapped nothing**, so Tab walked out of the preview and into
 the editor behind it, and a keyboard user landed in the body of a document they
