@@ -443,6 +443,13 @@ jobs:
       - name: Documentation claims
         run: bun scripts/check-doc-claims.mjs
 
+      # Numeric claims and deleted names fail separately, because they are
+      # different mistakes: a number can go stale while every name is current,
+      # and a name can be deleted while every number is right. Same static,
+      # token-free walk of the Markdown tree.
+      - name: Documentation drift
+        run: bun scripts/check-doc-drift.mjs
+
       - name: CI environment contract
         run: bun scripts/check-ci-env.mjs
 

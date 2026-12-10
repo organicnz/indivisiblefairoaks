@@ -34,7 +34,7 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Shortcuts | `src/components/admin/content/useContentEditorShortcuts.ts` | Window-level Cmd/Ctrl+S, Z, Shift+Z and Y, with fresh callbacks in refs. |
 | Alert banners | `src/components/admin/content/ContentEditorAlerts.tsx` | Error, recovered draft and save-failure banners, including the no-retry stale-version rule. |
 | Document panel | `src/components/admin/content/ContentEditorDocumentPanel.tsx` | Title, reading stats, keyboard hints and the shared block document. |
-| Preview shell | `src/components/admin/editorial/EditorPreview.tsx` | One live-draft entry point: resolves the per-type renderer and opens the dialog chrome or renders the inline bulletin card. |
+| Preview shell | `src/components/admin/editorial/EditorPreview.tsx` | One live-draft entry point: resolves the per-type renderer and opens the dialog chrome or renders the inline bulletin card. `scripts/check-doc-drift.mjs` fails when the authored Markdown names a deleted preview component or a removed reader boolean; the list lives in the script, so this document does not repeat it. |
 | Preview renderers | `src/lib/content-types/previews/` | One module per content type plus the bulletin, with an exhaustive key-to-renderer registry. |
 | Save lifecycle | `src/components/admin/editorial/useDocumentSession.ts` | Owns document identity (the one serializer), dirty/saved state, manual and autosave state, failures, beforeunload, and the one debounce constant. Used by the content editor and the bulletin modal. |
 | Undo/redo | `src/components/admin/editorial/useEditorHistory.ts` | Snapshot history, coalescing intent and external restore as one step. Pure stack logic stays in `src/lib/editor-history.ts`. |

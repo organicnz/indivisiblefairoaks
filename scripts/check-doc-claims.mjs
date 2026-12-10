@@ -51,15 +51,17 @@ import path from 'node:path';
  * people will work around rather than read — a gate that is sometimes red is
  * not a gate. If you reword one of these claims, update the pattern list.
  *
+ * This gate checks numeric claims only. A second kind of stale prose — a
+ * deleted identifier — is `scripts/check-doc-drift.mjs`, because a number can
+ * go stale while every name is current, and vice versa.
+ *
  * Usage: bun scripts/check-doc-claims.mjs
  * Exit code 0 = every recognised claim matches, 1 = a claim is stale.
  */
 import { run } from './bun-exec.mjs';
+import { docFiles } from './doc-files.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-
-/** Documents that describe the repository to itself. */
-const DOC_GLOBS = ['AGENTS.md', 'README.md', 'SKILLS.md', 'docs', '.agents/skills'];
 
 // ── Sources of truth ────────────────────────────────────────────────────────
 
@@ -225,29 +227,7 @@ const CLAIMS = [
 
 // ── Check ───────────────────────────────────────────────────────────────────
 
-async function docFiles() {
-  const files = [];
-
-  for (const target of DOC_GLOBS) {
-    const abs = path.join(ROOT, target);
-
-    // A glob target that names a single document rather than a directory.
-    if (await Bun.file(abs).exists()) {
-      if (target.endsWith('.md')) files.push(target);
-      continue;
-    }
-
-    // `Bun.Glob` walks the tree natively — no `readdirSync`, no `statSync`
-    // per entry, and no recursion to get wrong.
-    const glob = new Bun.Glob('**/*.md');
-    for await (const rel of glob.scan({ cwd: abs })) {
-      files.push(path.join(target, rel));
-    }
-  }
-
-  return files;
-}
-
+// One Markdown walk for both documentation gates; see scripts/doc-files.mjs.
 const files = await docFiles();
 const failures = [];
 const warnings = [];

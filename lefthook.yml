@@ -327,6 +327,21 @@ pre-commit:
       priority: 27
       run: bun scripts/check-doc-claims.mjs
 
+    # ── 30b. Documentation names a deleted editor surface ─────────────────────
+    # Numeric claims are one kind of stale prose; a deleted identifier is the
+    # other. The preview unification removed a component, renamed the bulletin
+    # card, and collapsed four reader booleans into one field. A document that
+    # still names any of them points at code that does not exist, and nothing
+    # else in the build reads prose.
+    #
+    # The stale-name list lives only in scripts/check-doc-drift.mjs. No glob:
+    # the drift can merge in from a branch that never touched the current
+    # commit, so reading every document every time is the point. It is a pure
+    # file walk over a few hundred Markdown files.
+    doc-drift:
+      priority: 41
+      run: bun scripts/check-doc-drift.mjs
+
     # ── 27b. Required checks named in the branch-protection plan ──────────────
     # `docs/ci-separation-plan.md` §6 names the exact checks to require before
     # branch protection goes on, and GitHub matches a required check by its job
