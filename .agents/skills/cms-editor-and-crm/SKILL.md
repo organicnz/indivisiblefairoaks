@@ -304,9 +304,11 @@ action (Publish) available in the state you are warning about.
 `EditorPreview` is the one shell, fed by the live draft. It resolves a renderer
 from `src/lib/content-types/previews/`: `page.tsx`, `post.tsx`, `action.tsx`
 and `event.tsx` each own their type's output and delegate to
-`ContentReaderPreview`, which must use the same `sanitizeWPContent` + `cw`/prose
-classes as `src/app/[slug]/page.tsx`; `newsletter.tsx` owns the archive card. A
-preview that styled itself differently would be a lie the author ships on. Keep
+`ContentReaderPreview`, which must use the same `sanitizeWPContent` + `cw`/
+`site-copy` reader surface as `src/app/[slug]/page.tsx`; `newsletter.tsx` owns the archive card and
+its Issue view, which delegates to `NewsletterIssueBody`, the same article panel
+the public detail page uses. A preview that styled itself differently would be a
+lie the author ships on. Keep
 page, post, action and event previews a modal, never a route — an unsaved
 document must not have a shareable URL. The bulletin card renders inline
 because that is the public artifact it previews.

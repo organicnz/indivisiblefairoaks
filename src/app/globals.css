@@ -549,6 +549,126 @@ footer a:focus-visible {
     max-inline-size: 68ch;
   }
 
+  /*
+     The block reader's typography. `ContentSurface` carries `prose` utility
+     classes, but this project does not ship the Tailwind typography plugin, so
+     those classes generate nothing. Tailwind preflight then removes list
+     markers and block margins, and a block-authored bulletin reads as one flat
+     column of text. These rules are scoped to `.site-copy`, which only the CMS
+     body emits, so hand-written civic sections keep their own typography.
+
+     Inline styles from migrated Google Sites bodies still win, which is what
+     keeps the old pages looking like the snapshots taken before the editor.
+  */
+  .site-copy :where(p) {
+    margin-block: 0 1rem;
+    color: var(--muted-foreground);
+    line-height: 1.8;
+  }
+
+  .site-copy :where(h1, h2, h3, h4, h5, h6) {
+    margin-block: 2rem 0.75rem;
+    color: var(--foreground);
+    font-family: var(--font-display);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.03em;
+  }
+
+  .site-copy :where(h1) {
+    font-size: clamp(2rem, 3.5vw, 2.75rem);
+  }
+
+  .site-copy :where(h2) {
+    font-size: clamp(1.5rem, 2.5vw, 2rem);
+  }
+
+  .site-copy :where(h3) {
+    font-size: 1.375rem;
+  }
+
+  .site-copy :where(h4, h5, h6) {
+    font-size: 1.125rem;
+  }
+
+  /* Block widgets own their inner rhythm. Without this reset the paragraph
+     rule above would mute a quote that inherits its colour from `.cw-quote`
+     and add a bottom margin inside a callout. */
+  .site-copy :where(blockquote.cw-quote, .cw-callout) :where(p) {
+    margin-block: 0;
+    color: inherit;
+    line-height: inherit;
+  }
+
+  .site-copy :where(blockquote:not(.cw-quote)) {
+    margin-block: 1.5rem;
+    padding-inline-start: 1.25rem;
+    border-inline-start: 3px solid var(--border);
+    color: var(--secondary);
+    font-size: 1.125rem;
+    line-height: 1.6;
+  }
+
+  .site-copy :where(pre) {
+    margin-block: 1.5rem;
+    overflow-x: auto;
+  }
+
+  .site-copy :where(p, ul, ol, blockquote, figure, .cw-table, .cw-row) + :where(p, ul, ol, blockquote, figure, .cw-table, .cw-row) {
+    margin-block-start: 1rem;
+  }
+
+  .site-copy :where(ul, ol) {
+    margin-block: 1rem;
+    padding-inline-start: 1.5rem;
+    color: var(--muted-foreground);
+  }
+
+  .site-copy :where(ul) {
+    list-style: disc;
+  }
+
+  .site-copy :where(ol) {
+    list-style: decimal;
+  }
+
+  .site-copy :where(li) {
+    margin-block: 0.375rem;
+    padding-inline-start: 0.25rem;
+  }
+
+  .site-copy :where(a) {
+    color: var(--primary-ink);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+
+  .site-copy :where(a):hover {
+    /* Keep the accessible link colour; a hover-only dark blue fails contrast
+       on the dark surface. The thicker rule is the hover affordance. */
+    text-decoration-thickness: 2px;
+  }
+
+  .site-copy :where(hr) {
+    margin-block: 2.5rem;
+    border-color: var(--border);
+  }
+
+  /* The issue preview column is narrower than the public reading measure at
+     every viewport. Capping the body headings there keeps the bulletin title
+     and the section label above them as the visual hierarchy, instead of a
+     2rem body heading competing with both in a 280px panel. */
+  .newsletter-issue-body[data-variant='preview'] :where(h2) {
+    margin-block-start: 1.5rem;
+    font-size: 1.25rem;
+  }
+
+  .newsletter-issue-body[data-variant='preview'] :where(h3) {
+    margin-block-start: 1.25rem;
+    font-size: 1.125rem;
+  }
+
   .drawer-safe-padding {
     padding-block-start: calc(1.5rem + var(--safe-area-top));
     padding-block-end: calc(1.5rem + var(--safe-area-bottom));
@@ -912,14 +1032,13 @@ footer a:focus-visible {
    load-bearing rather than cosmetic — renaming one orphans every block already
    stored in the database.
 
-   SCOPE — this is the important part. Every rule here is keyed on a `cw-*`
-   class, and nothing here restyles a bare `p`, `h2`, `ul` or `a`. The public
-   page keeps its existing `prose-*` typography, which is what the migrated
-   Google Sites bodies are already rendered with and what the visual regression
-   snapshots were taken against. So adding an editor can only ever *add* styling
-   to markup the editor itself produces; it cannot shift a live page. Styling
-   bare elements here would override `prose` (these selectors have higher
-   specificity than prose's `:where()`) and silently restyle every page.
+   SCOPE — the block-widget rules here are keyed on a `cw-*` class. The one
+   exception is the `.site-copy` reader base near the shell rules: it styles the
+   bare elements the serializer emits, because the block model's paragraphs and
+   lists carry no class and this project does not ship the Tailwind typography
+   plugin. `.site-copy` is emitted only by `ContentSurface`, so a coded public
+   section is never in scope. Inline styles on migrated Google Sites bodies win
+   over both layers, which keeps those pages looking like their snapshots.
 
    The colours resolve to the same tokens as the rest of the site. `--accent`
    and `--accent-gold` are text-unsafe on white and appear only as borders and

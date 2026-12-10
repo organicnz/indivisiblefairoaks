@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isWithinGraphemeLimit } from '@/lib/editor/graphemes';
+import { editorialBodyPlainText } from '@/lib/editorial-body';
 import { foldSpecialLetters } from './news-text/normalize';
 import { normalizeNewsletterTopics } from './news-text/topics';
 
@@ -121,6 +122,30 @@ export const newsletterInputSchema = z.object({
 
 export type NewsletterInput = z.input<typeof newsletterInputSchema>;
 export type NewsletterPayload = z.output<typeof newsletterInputSchema>;
+
+/**
+ * Whether a bulletin has a reader destination beyond its summary card.
+ *
+ * The public page's masthead label, the card's "Read full issue" CTA and the
+ * issue preview must answer this the same way. A body of only whitespace is not
+ * a full issue; a PDF or archive link is, even when the body is empty.
+ */
+const MEDIA_BODY = /<(?:img|iframe|video|audio|embed|table|figure)\b/i;
+
+export function hasNewsletterFullIssue(input: {
+  body?: string | null;
+  pdfUrl?: string | null;
+  archiveUrl?: string | null;
+}): boolean {
+  const body = input.body?.trim() ?? '';
+  // The block serializer writes `<p></p>` for an empty document. Treating
+  // markup as text would label a blank panel "The full issue" and hide both
+  // the summary fallback and the "archived as a summary" note.
+  const hasReadableBody =
+    Boolean(body) && (Boolean(editorialBodyPlainText(body)) || MEDIA_BODY.test(body));
+
+  return hasReadableBody || Boolean(input.pdfUrl?.trim() || input.archiveUrl?.trim());
+}
 
 export type NewsletterPublicationState = 'published' | 'scheduled';
 

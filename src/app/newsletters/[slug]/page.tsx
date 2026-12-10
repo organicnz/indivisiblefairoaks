@@ -2,18 +2,14 @@ import { Archive, ArrowLeft, FileText, Newspaper } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { EditorialBody } from '@/components/editorial/EditorialBody';
-import {
-  MASTHEAD_INTRO,
-  MASTHEAD_TITLE,
-  PageMasthead,
-  SECTION_TITLE,
-} from '@/components/layout/PageMasthead';
+import { MASTHEAD_INTRO, MASTHEAD_TITLE, PageMasthead } from '@/components/layout/PageMasthead';
+import { NewsletterIssueBody } from '@/components/newsletters/NewsletterIssueBody';
 import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
 import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
 import { ROBOTS } from '@/config/site';
 import { metaDescription, pageMetadata } from '@/lib/metadata';
 import { buildNewsletterCardExcerpt } from '@/lib/news-text';
+import { hasNewsletterFullIssue } from '@/lib/newsletters';
 import { getDataPointsForKeys, getNewsletterBySlug } from '@/lib/queries/civic';
 
 type NewsletterDetailPageProps = {
@@ -55,7 +51,7 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
   const body = newsletter.body?.trim() || '';
   const pdfUrl = newsletter.pdf_url?.trim() || null;
   const archiveUrl = newsletter.archive_url?.trim() || null;
-  const hasFullIssue = Boolean(body || pdfUrl || archiveUrl);
+  const hasFullIssue = hasNewsletterFullIssue({ body, pdfUrl, archiveUrl });
   const eyebrow = newsCopy['news.bulletin_tag'] || NEWSLETTER_CARD_COPY.tag;
   // The masthead is the shared card excerpt. The issue body below deliberately
   // keeps the full summary: with no full issue, it is the reader's only complete
@@ -93,27 +89,12 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
 
         <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <article className="min-w-0">
-            <div className="civic-panel p-6 sm:p-8">
-              <p className="civic-section-index">{body ? 'The full issue' : 'Issue summary'}</p>
-              <h2 className={`mt-2 ${SECTION_TITLE}`}>
-                {body ? 'From the chapter' : 'What this issue covers'}
-              </h2>
-
-              {body ? (
-                <EditorialBody body={body} />
-              ) : (
-                <p className="mt-5 break-words text-base leading-8 text-muted-foreground">
-                  {newsletter.description}
-                </p>
-              )}
-
-              {!hasFullIssue ? (
-                <p className="mt-6 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground">
-                  This bulletin is archived as a summary. No full issue text or file is attached to
-                  this record yet.
-                </p>
-              ) : null}
-            </div>
+            <NewsletterIssueBody
+              description={newsletter.description}
+              body={body}
+              pdfUrl={pdfUrl}
+              archiveUrl={archiveUrl}
+            />
 
             <div className="mt-8 border-t border-border pt-6">
               <Link

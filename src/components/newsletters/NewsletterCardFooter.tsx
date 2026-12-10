@@ -3,6 +3,7 @@
 import { Archive, ArrowRight, FileText } from 'lucide-react';
 import Link from 'next/link';
 import { DataPoint } from '@/components/ui/DataPoint';
+import { hasNewsletterFullIssue } from '@/lib/newsletters';
 import { NEWSLETTER_CARD_COPY } from './newsletter-card-copy';
 
 type NewsletterCardFooterProps = {
@@ -33,7 +34,7 @@ export function NewsletterCardFooter({
 }: NewsletterCardFooterProps) {
   const pdf = pdfUrl?.trim() || null;
   const archive = archiveUrl?.trim() || null;
-  const hasFullIssue = Boolean(body?.trim() || pdf || archive);
+  const hasFullIssue = hasNewsletterFullIssue({ body, pdfUrl: pdf, archiveUrl: archive });
 
   const cta = (
     <>

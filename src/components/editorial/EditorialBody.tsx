@@ -6,7 +6,7 @@ import { isBlockHtml } from '@/lib/editorial-body';
  *
  * The public page, the newsletter issue page and the draft preview all use this
  * component. A block body goes through `ContentSurface`, the same sanitizer and
- * prose surface as `/slug`; a legacy plain-text newsletter body keeps its
+ * `site-copy` reader surface as `/slug`; a legacy plain-text newsletter body keeps its
  * paragraph rendering. Adding a content type must not add a fourth renderer.
  */
 export function EditorialBody({

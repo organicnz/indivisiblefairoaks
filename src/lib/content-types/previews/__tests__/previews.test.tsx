@@ -106,6 +106,62 @@ describe('shared editor preview', () => {
     expect(card?.textContent).toContain('Publishes now');
   });
 
+  it('switches from the archive card to the full issue body in the bulletin preview', () => {
+    render({
+      ...newsletterInput,
+      body: '<h2>This month</h2><p>Join <a href="/events">an event</a>.</p><script>alert(1)</script>',
+    });
+
+    const cardButton = document.querySelector<HTMLButtonElement>(
+      '[data-testid="newsletter-preview-card"]'
+    );
+    const issueButton = document.querySelector<HTMLButtonElement>(
+      '[data-testid="newsletter-preview-issue"]'
+    );
+    expect(cardButton?.getAttribute('aria-pressed')).toBe('true');
+    expect(issueButton?.getAttribute('aria-pressed')).toBe('false');
+
+    act(() => issueButton?.click());
+
+    const issue = document.querySelector('[data-testid="newsletter-issue-preview"]');
+    expect(issue?.classList.contains('civic-page')).toBe(true);
+    expect(issue?.querySelector('.newsletter-issue-body.civic-panel')).not.toBeNull();
+    expect(issueButton?.getAttribute('aria-pressed')).toBe('true');
+    expect(cardButton?.getAttribute('aria-pressed')).toBe('false');
+    expect(document.querySelector('[aria-label="Public issue preview"]')).not.toBeNull();
+    expect(issue?.textContent).toContain('Summer Bulletin');
+    expect(issue?.textContent).toContain('The full issue');
+    expect(issue?.textContent).toContain('From the chapter');
+    expect(issue?.textContent).toContain('This month');
+    expect(issue?.textContent).toContain('Join an event.');
+    expect(issue?.querySelector('script')).toBeNull();
+    expect(issue?.textContent).not.toContain('Read Full Issue');
+
+    act(() => cardButton?.click());
+    expect(document.querySelector('[aria-label="Public archive preview"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="newsletter-issue-preview"]')).toBeNull();
+  });
+
+  it('shows the summary branch of the issue preview when no full issue exists', () => {
+    render({
+      ...newsletterInput,
+      description: 'Only the summary is available for this bulletin.',
+      body: '<p></p>',
+      pdfUrl: '',
+      archiveUrl: '',
+    });
+
+    act(() =>
+      document.querySelector<HTMLButtonElement>('[data-testid="newsletter-preview-issue"]')?.click()
+    );
+
+    const issue = document.querySelector('[data-testid="newsletter-issue-preview"]');
+    expect(issue?.textContent).toContain('Issue summary');
+    expect(issue?.textContent).toContain('What this issue covers');
+    expect(issue?.textContent).toContain('Only the summary is available for this bulletin.');
+    expect(issue?.textContent).toContain('archived as a summary');
+  });
+
   it('crops the inline preview and the public card at the same word', () => {
     const longDescription =
       'Neighborhood canvassing teams met at the community center before the weekend action. ' +

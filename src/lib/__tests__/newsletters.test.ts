@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
+  hasNewsletterFullIssue,
   NEWSLETTER_LIMITS,
   newsletterInputSchema,
   newsletterPublicationLabel,
@@ -129,6 +130,16 @@ describe('newsletter contract', () => {
       topics: Array.from({ length: NEWSLETTER_LIMITS.topics + 1 }, (_, index) => `Topic ${index}`),
     });
     expect(parsed.success).toBe(false);
+  });
+
+  it('agrees with the cards on what counts as a full issue', () => {
+    expect(hasNewsletterFullIssue({ body: '<p>Issue</p>' })).toBe(true);
+    expect(hasNewsletterFullIssue({ body: '<p></p>' })).toBe(false);
+    expect(hasNewsletterFullIssue({ body: '<p><img src="/issue.png" alt=""></p>' })).toBe(true);
+    expect(hasNewsletterFullIssue({ body: '   ' })).toBe(false);
+    expect(hasNewsletterFullIssue({ pdfUrl: 'https://example.org/issue.pdf' })).toBe(true);
+    expect(hasNewsletterFullIssue({ archiveUrl: 'https://example.org/archive' })).toBe(true);
+    expect(hasNewsletterFullIssue({})).toBe(false);
   });
 
   it('treats a future instant as scheduled and a past or null instant as published', () => {

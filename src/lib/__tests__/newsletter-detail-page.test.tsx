@@ -58,6 +58,7 @@ describe('NewsletterDetailPage', () => {
     });
 
     expect(container.textContent).toContain('Summer Action Bulletin');
+    expect(container.querySelector('[data-testid="newsletter-issue-body"]')).not.toBeNull();
     expect(container.textContent).toContain('First paragraph of the full issue.');
     expect(container.textContent).toContain('Second paragraph with the action list.');
     expect(container.textContent).toContain('Download PDF');
@@ -89,7 +90,7 @@ describe('NewsletterDetailPage', () => {
     getBulletin.mockResolvedValue({
       ...bulletin,
       description: longDescription,
-      body: '',
+      body: '<p></p>',
       pdf_url: null,
       archive_url: null,
     });
@@ -109,6 +110,8 @@ describe('NewsletterDetailPage', () => {
     expect(intro?.textContent).not.toContain('rideshare pickup corner');
     // The issue body is the reader's full record, not a second card crop.
     expect(container.textContent).toContain(longDescription);
+    expect(container.textContent).toContain('Issue summary');
+    expect(container.textContent).toContain('What this issue covers');
   });
 
   it('renders a block-format issue through the shared sanitized reader', async () => {

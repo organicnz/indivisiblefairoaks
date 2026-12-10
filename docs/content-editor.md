@@ -46,6 +46,7 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Visual block modules | `src/components/visual-edit/composer/content/leaf-modules.tsx` | The composer's registered inspector per leaf type; `LeafContentStudio` now only selects the module. |
 | Mini-preview | `src/components/visual-edit/composer/content/BlockPreview.tsx` | The block-shape renderer used by `DevicePreviewFrame`; the device chrome no longer owns every preview branch. |
 | Shared reader | `src/components/editorial/EditorialBody.tsx` | One public/preview body renderer: sanitized block HTML or legacy plain-text paragraphs. |
+| Bulletin issue body | `src/components/newsletters/NewsletterIssueBody.tsx` | The article panel shared by the public bulletin page and the editor's Issue preview: the full-issue label, summary fallback and summary-only note live here. |
 | Body boundary | `src/lib/editorial-body.ts` | Block detection, legacy plain-text-to-block conversion for edit, and plain-text reduction for the broadcast email. |
 | Shared panel | `src/components/admin/editorial/EditorialPanel.tsx` | The card and heading primitives used by the content and settings panels. |
 | Auto slug | `src/components/admin/editorial/useAutoSlug.ts` | The shared title-to-slug rule. Derive until the author edits the field; a stored row starts touched, so a title edit never renames a live URL. The content editor and the bulletin modal both run it. |
@@ -203,7 +204,8 @@ Previews have one entry point: `EditorPreview` in
 `src/components/admin/editorial/EditorPreview.tsx`. It receives the live draft,
 resolves the per-type renderer from `src/lib/content-types/previews/`, and uses
 the chrome that renderer declares. A page, post, action or event opens the
-full-page dialog; a bulletin renders its archive card inline. The visual output
+full-page dialog; a bulletin renders its archive card inline by default, with
+an Issue view of the same body the public detail page reads. The visual output
 stays type-specific. The live input and key-to-renderer resolution are shared;
 page, post, action and event also share the dialog shell, while the bulletin
 uses its inline archive-card chrome. No preview renders unsaved work at a
@@ -740,14 +742,18 @@ preview entry point. It takes a live `PreviewInput` from the editor, resolves
 `src/lib/content-types/previews/` by `previewKey`, and renders the per-type
 module. `previews/page.tsx`, `post.tsx`, `action.tsx` and `event.tsx` each own
 their type's renderer and delegate to `ContentReaderPreview`, which renders
-those drafts through the same `sanitizeWPContent` and the same `cw` + prose
-classes as `src/app/[slug]/page.tsx`; `previews/newsletter.tsx` owns the
-unchanged public archive card. A preview that styled itself differently would
-be a lie the author ships on.
+those drafts through the same `sanitizeWPContent` and the same `cw` +
+`site-copy` reader surface as `src/app/[slug]/page.tsx`; `previews/newsletter.tsx` owns both the
+public archive card and the Issue view, which delegates to
+`NewsletterIssueBody`, the same article panel the detail page uses. A preview
+that styled itself differently would be a lie the author ships on.
 
 A content-row preview is a modal, not a route: the document may be unsaved,
 and a URL that renders unsaved work is a URL that can be shared by accident.
-The bulletin card is inline because that is the public artifact it previews.
+The bulletin preview is inline because it previews the public archive card in
+the editor. It also offers an Issue view, which renders `NewsletterIssueBody`,
+the same article panel the public detail page uses, so an author can read the
+full issue before publishing.
 
 Content-row previews are built on `@radix-ui/react-dialog` rather than a hand-rolled
 `role="dialog"`. That version declared `aria-modal="true"` and moved focus to the
@@ -770,7 +776,7 @@ The date it prints is `createdAt`, the same field the public page prints as
 anything never explicitly published, so the preview showed **no date at all** for
 those pages.
 
-- `src/lib/content-types/previews/__tests__/previews.test.tsx` — blog and news both resolve the post renderer, the bulletin resolves the inline archive card, and every standard type omits the post-only date and back link
+- `src/lib/content-types/previews/__tests__/previews.test.tsx` — blog and news both resolve the post renderer, the bulletin resolves the inline archive card and the Issue view through `NewsletterIssueBody`, and every standard type omits the post-only date and back link
 - `__tests__/ContentEditor.preview.test.tsx` — modal opens with sanitized body, close button works, prints the created-at date, holds focus inside the dialog, is announced as a dialog
 - `src/lib/__tests__/trusted-links-parity.test.ts` — the sanitizer's allowlist and the editor's cannot diverge, for any host
 - `src/lib/__tests__/own-media.test.ts` — which hosts may serve an authored image, which may not, and what happens when the env is unconfigured
