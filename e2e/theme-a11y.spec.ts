@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { contrastRatio } from './helpers/contrast';
 import { gotoRoute } from './helpers/navigation';
 
 /**
@@ -18,28 +19,6 @@ import { gotoRoute } from './helpers/navigation';
  * The exclusions match `a11y.spec.ts` — embedded YouTube players carry axe
  * findings neither palette controls.
  */
-
-/** Parse the `rgb()`/`rgba()` string a browser returns for a painted colour. */
-function parseRgb(value: string): [number, number, number] {
-  const [r = 0, g = 0, b = 0] = (value.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
-  return [r, g, b];
-}
-
-function relativeLuminance([r, g, b]: [number, number, number]): number {
-  const linear = (channel: number) => {
-    const value = channel / 255;
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-}
-
-function contrastRatio(foreground: string, background: string): number {
-  const first = relativeLuminance(parseRgb(foreground));
-  const second = relativeLuminance(parseRgb(background));
-  const lighter = Math.max(first, second);
-  const darker = Math.min(first, second);
-  return (lighter + 0.05) / (darker + 0.05);
-}
 
 const PAGES: { path: string; name?: string }[] = [
   { path: '/' },
@@ -178,24 +157,66 @@ test('bulletin reader keeps its plate, quote rhythm and dark link contrast', asy
 
   await page.setViewportSize({ width: 1440, height: 950 });
 
-  await panel.evaluate((element) => {
+  // A fixed probe outside the React tree. Appending to the server-rendered
+  // panel raced hydration: the client could replace the panel's children
+  // between the injection and the measurement, and a detached paragraph
+  // reports empty computed styles. The probe keeps the same
+  // `.civic-page` > `.civic-panel` > `.site-copy` chain, so it measures the
+  // real public CSS without competing with the client tree.
+  await page.evaluate(() => {
+    const shell = document.createElement('div');
+    shell.id = 'light-reader-probe';
+    shell.className = 'civic-page civic-panel';
+    shell.style.cssText =
+      'position:fixed;left:-10000px;top:0;z-index:-1;width:40rem;padding:1rem;' +
+      'background:var(--surface-card);border:1px solid var(--border);';
     const reader = document.createElement('div');
     reader.className = 'cw site-copy';
     reader.innerHTML =
       '<h2>What we did</h2>' +
       '<blockquote class="cw-quote"><p>Democracy is a practice, not a spectator sport.</p></blockquote>' +
+      '<blockquote id="light-bare-quote">A legacy quote without the block class.</blockquote>' +
+      '<div class="cw-callout cw-callout--info"><p id="light-callout">Doors open at 6:30 pm.</p></div>' +
+      '<div class="cw-callout cw-callout--action"><p id="light-callout-action">Bring a friend.</p></div>' +
+      '<div class="cw-callout cw-callout--warning"><p id="light-callout-warning">Weather may change.</p></div>' +
+      '<table class="cw-table"><tbody><tr><td><p>First row</p></td></tr>' +
+      '<tr><td><p id="light-table-cell">Second row</p></td></tr></tbody></table>' +
       '<p>Read <a id="reader-contrast-link" href="/events">the next action</a>.</p>';
-    element.append(reader);
+    shell.append(reader);
+    document.body.append(shell);
   });
 
-  const body = await panel.evaluate((element) => {
+  const sectionFamily = await panel.evaluate(
+    (element) => getComputedStyle(element.querySelector('h2') ?? element).fontFamily
+  );
+  const body = await page.locator('#light-reader-probe').evaluate((element) => {
+    const readInk = (target: Element) => {
+      const style = getComputedStyle(target);
+      let node = target as HTMLElement | null;
+      let background = 'rgba(0, 0, 0, 0)';
+      while (node) {
+        const value = getComputedStyle(node).backgroundColor;
+        if (value !== 'rgba(0, 0, 0, 0)' && value !== 'transparent') {
+          background = value;
+          break;
+        }
+        node = node.parentElement;
+      }
+      return { color: style.color, background };
+    };
     const quote = element.querySelector('blockquote.cw-quote');
     const quoteParagraph = quote?.querySelector('p');
+    const bareQuote = element.querySelector('#light-bare-quote');
+    const callout = element.querySelector('#light-callout');
+    const calloutAction = element.querySelector('#light-callout-action');
+    const calloutWarning = element.querySelector('#light-callout-warning');
+    const tableCell = element.querySelector('#light-table-cell');
     const bodyHeading = element.querySelector('.site-copy h2');
-    const sectionHeading = element.querySelector('h2');
-    if (!quote || !quoteParagraph || !bodyHeading || !sectionHeading) {
+    if (!quote || !quoteParagraph || !bareQuote || !callout || !tableCell) {
       throw new Error('injected reader body did not render');
     }
+    if (!calloutAction || !calloutWarning) throw new Error('callout probe did not render');
+    if (!bodyHeading) throw new Error('reader heading is missing');
     const quoteStyle = getComputedStyle(quote);
     const paragraphStyle = getComputedStyle(quoteParagraph);
     return {
@@ -204,8 +225,13 @@ test('bulletin reader keeps its plate, quote rhythm and dark link contrast', asy
       quoteLineHeight: quoteStyle.lineHeight,
       paragraphLineHeight: paragraphStyle.lineHeight,
       paragraphMarginBottom: paragraphStyle.marginBottom,
+      quoteInk: readInk(quoteParagraph),
+      bareQuoteInk: readInk(bareQuote),
+      calloutInk: readInk(callout),
+      calloutActionInk: readInk(calloutAction),
+      calloutWarningInk: readInk(calloutWarning),
+      tableInk: readInk(tableCell),
       bodyFamily: getComputedStyle(bodyHeading).fontFamily,
-      sectionFamily: getComputedStyle(sectionHeading).fontFamily,
     };
   });
 
@@ -214,8 +240,27 @@ test('bulletin reader keeps its plate, quote rhythm and dark link contrast', asy
   expect(body.paragraphColor).toBe(body.quoteColor);
   expect(body.paragraphLineHeight).toBe(body.quoteLineHeight);
   expect(body.paragraphMarginBottom).toBe('0px');
-  expect(body.bodyFamily).toBe(body.sectionFamily);
+  expect(body.bodyFamily).toBe(sectionFamily);
   expect(body.bodyFamily.toLowerCase()).toContain('fraunces');
+
+  // The same adaptive ink must clear AA on paper for every reader path, not
+  // only the block quote.
+  for (const measured of [
+    body.quoteInk,
+    body.bareQuoteInk,
+    body.calloutInk,
+    body.calloutActionInk,
+    body.calloutWarningInk,
+    body.tableInk,
+  ]) {
+    expect(contrastRatio(measured.color, measured.background)).toBeGreaterThanOrEqual(4.5);
+  }
+  // One ink token, not two near-identical ones: the legacy blockquote and every
+  // callout tone must resolve to the same adaptive colour as the quote.
+  expect(body.bareQuoteInk.color).toBe(body.quoteInk.color);
+  expect(body.calloutInk.color).toBe(body.quoteInk.color);
+  expect(body.calloutActionInk.color).toBe(body.quoteInk.color);
+  expect(body.calloutWarningInk.color).toBe(body.quoteInk.color);
 
   // A second page boots directly into the dark palette. Setting `data-theme`
   // after load is not enough: the theme store owns that attribute and writes it
@@ -241,6 +286,11 @@ test('bulletin reader keeps its plate, quote rhythm and dark link contrast', asy
     reader.innerHTML =
       '<blockquote class="cw-quote"><p id="dark-quote">Democracy is a practice.</p></blockquote>' +
       '<blockquote id="dark-bare-quote">A legacy quote without the block class.</blockquote>' +
+      '<div class="cw-callout cw-callout--info"><p id="dark-callout">Doors open at 6:30 pm.</p></div>' +
+      '<div class="cw-callout cw-callout--action"><p id="dark-callout-action">Bring a friend.</p></div>' +
+      '<div class="cw-callout cw-callout--warning"><p id="dark-callout-warning">Weather may change.</p></div>' +
+      '<table class="cw-table"><tbody><tr><td><p>First row</p></td></tr>' +
+      '<tr><td><p id="dark-table-cell">Second row</p></td></tr></tbody></table>' +
       '<p>Read <a id="reader-contrast-link" href="/events">the next action</a>.</p>';
     shell.append(reader);
     document.body.append(shell);
@@ -267,14 +317,41 @@ test('bulletin reader keeps its plate, quote rhythm and dark link contrast', asy
     };
     const quote = document.getElementById('dark-quote');
     const bareQuote = document.getElementById('dark-bare-quote');
+    const callout = document.getElementById('dark-callout');
+    const calloutAction = document.getElementById('dark-callout-action');
+    const calloutWarning = document.getElementById('dark-callout-warning');
+    const tableCell = document.getElementById('dark-table-cell');
     const link = document.getElementById('reader-contrast-link');
-    if (!quote || !bareQuote || !link) throw new Error('dark reader probe did not render');
-    return { quote: read(quote), bareQuote: read(bareQuote), link: read(link) };
+    if (!quote || !bareQuote || !callout || !tableCell || !link) {
+      throw new Error('dark reader probe did not render');
+    }
+    if (!calloutAction || !calloutWarning) throw new Error('dark callout probe did not render');
+    return {
+      quote: read(quote),
+      bareQuote: read(bareQuote),
+      callout: read(callout),
+      calloutAction: read(calloutAction),
+      calloutWarning: read(calloutWarning),
+      table: read(tableCell),
+      link: read(link),
+    };
   });
 
   expect(darkColors.link.decoration).toBe('2px');
-  for (const measured of [darkColors.quote, darkColors.bareQuote, darkColors.link]) {
+  for (const measured of [
+    darkColors.quote,
+    darkColors.bareQuote,
+    darkColors.callout,
+    darkColors.calloutAction,
+    darkColors.calloutWarning,
+    darkColors.table,
+    darkColors.link,
+  ]) {
     expect(contrastRatio(measured.color, measured.background)).toBeGreaterThanOrEqual(4.5);
   }
+  expect(darkColors.bareQuote.color).toBe(darkColors.quote.color);
+  expect(darkColors.callout.color).toBe(darkColors.quote.color);
+  expect(darkColors.calloutAction.color).toBe(darkColors.quote.color);
+  expect(darkColors.calloutWarning.color).toBe(darkColors.quote.color);
   await darkPage.close();
 });

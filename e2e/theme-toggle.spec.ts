@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+import { parseRgb, relativeLuminance } from './helpers/contrast';
 
 /**
  * Theme toggle behaviour — system, light, dark, and the persistence between.
@@ -25,15 +26,9 @@ import { expect, test, type Page } from '@playwright/test';
 
 /** WCAG relative luminance of the colour the page actually paints. */
 function pageLuminance(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const raw = getComputedStyle(document.body).backgroundColor;
-    const [r = 0, g = 0, b = 0] = (raw.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
-    const linear = (channel: number) => {
-      const value = channel / 255;
-      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-    };
-    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-  });
+  return page
+    .evaluate(() => getComputedStyle(document.body).backgroundColor)
+    .then((raw) => relativeLuminance(parseRgb(raw)));
 }
 
 test.describe('theme toggle', () => {

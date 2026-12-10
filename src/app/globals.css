@@ -1043,10 +1043,11 @@ footer a:focus-visible {
   }
 
   .cw-callout p {
-    /* Tone is a surface, never a text colour: --accent-gold is 2.15:1 on white,
-       and prose's default body colour is not guaranteed to clear 4.5:1 on the
-       tinted backgrounds. --secondary measures 12.6:1 on all three. */
-    color: var(--secondary);
+    /* Tone is a surface, never a text colour. The adaptive foreground is the
+       reader's only ink token: near-black on paper, light ink on the dark
+       palette. The callout surfaces below adapt with it, so every tone clears
+       4.5:1 without a per-tone text override. */
+    color: var(--foreground);
     font-weight: 500;
   }
 
@@ -1056,12 +1057,14 @@ footer a:focus-visible {
   }
 
   .cw-callout--action {
-    background: color-mix(in srgb, var(--accent) 10%, white);
+    /* Mix into the card surface, not white: white stays light in dark mode
+       while the adaptive ink flips to light, which erases the paragraph. */
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-card));
     border-color: var(--accent);
   }
 
   .cw-callout--warning {
-    background: color-mix(in srgb, var(--accent-red) 8%, white);
+    background: color-mix(in srgb, var(--accent-red) 8%, var(--surface-card));
     border-color: var(--accent-red);
   }
 
@@ -1144,7 +1147,9 @@ footer a:focus-visible {
   }
 
   .cw-table tbody tr:nth-child(even) {
-    background: color-mix(in srgb, var(--surface-muted) 55%, white);
+    /* The stripe must follow the palette. A white base is a light stripe under
+       the dark palette's muted cell text, which measures below AA. */
+    background: color-mix(in srgb, var(--surface-muted) 55%, var(--surface-card));
   }
 
   /*

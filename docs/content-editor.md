@@ -758,6 +758,12 @@ its 11px/700 label, cream plate and body typography come from the public
 stylesheet rather than a preview-only variant. Its only compact rule is the
 panel padding, for the narrow editor column.
 
+The reader's ink is one adaptive token, `--foreground`: the block quote, the
+legacy bare blockquote and every callout paragraph draw from it. Callout and
+table surfaces mix their tint into `--surface-card` rather than white, so the
+dark palette gets dark surfaces under the light ink. The E2E gate measures each
+path's contrast, not just the token's presence.
+
 Content-row previews are built on `@radix-ui/react-dialog` rather than a hand-rolled
 `role="dialog"`. That version declared `aria-modal="true"` and moved focus to the
 close button but **trapped nothing**, so Tab walked out of the preview and into
