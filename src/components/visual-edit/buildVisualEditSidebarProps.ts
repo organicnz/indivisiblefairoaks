@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react';
+import { countEditorialWords } from '@/lib/editorial-metrics';
 import type { VisualEditorSidebar } from './VisualEditorSidebar';
 import type { VisualEditComposerScope } from './visual-edit-composer-scope';
 
@@ -75,7 +76,7 @@ export function buildVisualEditSidebarProps(scope: SidebarScope): SidebarProps {
     onInlineTextUpdated: (text) =>
       inline.setCounts({
         chars: text.length,
-        words: text.trim() ? text.trim().split(/\s+/).length : 0,
+        words: countEditorialWords(text),
       }),
     imageSession: inline.imageSession,
     isUploadingImage: inline.isUploadingImage,

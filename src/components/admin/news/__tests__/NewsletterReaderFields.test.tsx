@@ -45,6 +45,7 @@ describe('NewsletterReaderFields', () => {
     expect(list?.textContent).toContain('This month');
     expect(list?.textContent).toContain('Join the action.');
     expect(container.textContent).toContain('Full issue');
+    expect(container.textContent).toContain('5 words · 1 min read');
     expect(container.querySelector('label[for="civic-news-body"]')).toBeNull();
   });
 

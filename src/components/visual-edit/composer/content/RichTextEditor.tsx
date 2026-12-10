@@ -16,6 +16,7 @@ import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { Editor, useLinkEntryDialog } from '@/components/editor';
 import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import { stripTags } from '@/lib/blocks';
+import { countEditorialWords } from '@/lib/editorial-metrics';
 import {
   applyInlineFormat,
   currentLinkHref,
@@ -52,11 +53,7 @@ function isInlineTextCommand(command: InlineFormatCommand): command is InlineTex
 
 function textStats(html: string): { words: number; chars: number } {
   const text = stripTags(html);
-  const trimmed = text.trim();
-  return {
-    words: trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0,
-    chars: text.length,
-  };
+  return { words: countEditorialWords(text), chars: text.length };
 }
 
 function shortcutFor(event: ReactKeyboardEvent<HTMLElement>): InlineTextCommand | null {

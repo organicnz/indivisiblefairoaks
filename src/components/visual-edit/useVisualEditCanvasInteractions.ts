@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { toast } from 'sonner';
 import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import type { Block } from '@/lib/blocks';
+import { countEditorialWords } from '@/lib/editorial-metrics';
 import { INLINE_EDITABLE_BLOCK_TYPES } from './visual-edit-overlay-helpers';
 import type { ImageEditSession, InlineEditSession } from './visual-edit-types';
 
@@ -176,7 +177,7 @@ function beginInlineEdit(
   const text = editable.textContent || '';
   scope.setInlineCounts({
     chars: text.length,
-    words: text.trim() ? text.trim().split(/\s+/).length : 0,
+    words: countEditorialWords(text),
   });
   const anchor =
     editable.tagName === 'A' ? (editable as HTMLAnchorElement) : editable.querySelector('a');
@@ -519,7 +520,7 @@ function useVisualEditInlineSessionHandlers(scope: CanvasInteractionScope): void
       const text = inlineSession.element.textContent || '';
       setInlineCounts({
         chars: text.length,
-        words: text.trim() ? text.trim().split(/\s+/).length : 0,
+        words: countEditorialWords(text),
       });
     };
 

@@ -2,7 +2,11 @@ import { Archive, FileText } from 'lucide-react';
 import { BlockDocumentEditor } from '@/components/admin/editorial/BlockDocumentEditor';
 import { NewsFieldHeader } from '@/components/admin/news/NewsFieldHeader';
 import { countPersistedGraphemes } from '@/lib/editor/graphemes';
-import { editorialBodyToEditorHtml } from '@/lib/editorial-body';
+import { editorialBodyToEditorHtml, isBlockHtml } from '@/lib/editorial-body';
+import {
+  editorialReadingStatsFromHtml,
+  editorialReadingStatsFromText,
+} from '@/lib/editorial-metrics';
 import { NEWSLETTER_LIMITS } from '@/lib/newsletters';
 
 type NewsletterReaderFieldsProps = {
@@ -37,6 +41,11 @@ export function NewsletterReaderFields({
 }: NewsletterReaderFieldsProps) {
   const bodyCount = countPersistedGraphemes(body);
   const bodyOverLimit = bodyCount > NEWSLETTER_LIMITS.body;
+  // Legacy issues are plain text; stripping angle brackets as markup would
+  // drop an address such as <a@example.org> from the count.
+  const bodyStats = isBlockHtml(body)
+    ? editorialReadingStatsFromHtml(body)
+    : editorialReadingStatsFromText(body);
 
   return (
     <div className="border-t border-border pt-5">
@@ -68,6 +77,12 @@ export function NewsletterReaderFields({
           id="civic-news-body-help"
           className="mt-1 text-[10px] leading-relaxed text-muted-foreground"
         >
+          {bodyStats.words > 0 ? (
+            <span className="font-semibold text-foreground">
+              {bodyStats.words} {bodyStats.words === 1 ? 'word' : 'words'} · {bodyStats.minutes} min
+              read.{' '}
+            </span>
+          ) : null}
           Same block editor as pages and news posts: headings, paragraphs, lists, quotes, images,
           buttons and dividers. Legacy plain-text issues open as paragraphs, and the email copy is
           reduced to plain text automatically.

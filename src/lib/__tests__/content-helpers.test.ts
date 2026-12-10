@@ -9,7 +9,6 @@ import {
   describeOversizedBody,
   describeSlugConflict,
   MAX_BODY_BYTES,
-  readingStats,
   slugifyTitle,
   unreachableContentSlugs,
 } from '@/lib/content';
@@ -149,36 +148,6 @@ describe('contentComposeHref', () => {
 
   it('does not route an unregistered region to its own unreachable path', () => {
     expect(contentComposeHref({ id: 99, slug: 'copy-orphan' })).toBe('/compose/99');
-  });
-});
-
-describe('readingStats', () => {
-  it('counts words in the rendered text, not the markup', () => {
-    // "Join us Saturday at noon" is five words; <strong> must not become a token.
-    expect(readingStats('<p>Join us <strong>Saturday</strong> at noon</p>')).toEqual({
-      words: 5,
-      minutes: 1,
-    });
-  });
-
-  it('returns zero for empty or markup-only input', () => {
-    expect(readingStats('')).toEqual({ words: 0, minutes: 0 });
-    expect(readingStats('<div></div>')).toEqual({ words: 0, minutes: 0 });
-  });
-
-  it('rounds to at least one minute for any real content', () => {
-    // "0 min read" reads as broken rather than as brevity.
-    expect(readingStats('<p>One</p>').minutes).toBe(1);
-  });
-
-  it('scales with length at 220 words per minute', () => {
-    const long = `<p>${'word '.repeat(660).trim()}</p>`;
-    expect(readingStats(long).words).toBe(660);
-    expect(readingStats(long).minutes).toBe(3);
-  });
-
-  it('treats a non-breaking space as a word separator', () => {
-    expect(readingStats('<p>one&nbsp;two&nbsp;three</p>').words).toBe(3);
   });
 });
 

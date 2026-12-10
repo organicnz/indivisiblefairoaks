@@ -177,14 +177,3 @@ export function contentPublicHref(content: ContentLinkRow): string | null {
 export function contentComposeHref(content: { id: number; slug: string }): string {
   return copyRegionComposeHref(content.slug) ?? `/compose/${content.id}`;
 }
-
-/** Word count and reading time for the editor's status readout. */
-export function readingStats(html: string): { words: number; minutes: number } {
-  const text = html
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const words = text ? text.split(' ').length : 0;
-  return { words, minutes: words === 0 ? 0 : Math.max(1, Math.round(words / 220)) };
-}

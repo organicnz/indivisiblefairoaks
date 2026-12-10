@@ -3034,6 +3034,22 @@ describe('FR-2: live word/char count on text editors', () => {
     expect(document.body.textContent).toContain('0 chars');
   });
 
+  it('does not count punctuation as a word', async () => {
+    await act(async () => {
+      root.render(
+        <VisualComposerInspector
+          open={true}
+          onClose={vi.fn()}
+          block={{ id: 'p5', type: 'paragraph', html: '—' }}
+          blockIndex={0}
+          onSaveBlock={vi.fn()}
+        />
+      );
+    });
+
+    expect(document.body.textContent).toContain('0 words');
+  });
+
   it('paragraph editor counter updates when text changes', async () => {
     await act(async () => {
       root.render(

@@ -3,8 +3,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { VisualComposerCanvas } from '../VisualComposerCanvas';
 import type { ComposerBlock } from '../types';
+import { VisualComposerCanvas } from '../VisualComposerCanvas';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -35,7 +35,10 @@ describe('VisualComposerCanvas', () => {
     vi.clearAllMocks();
   });
 
-  const renderComponent = async (blocks: ComposerBlock[], onChange: (b: ComposerBlock[]) => void) => {
+  const renderComponent = async (
+    blocks: ComposerBlock[],
+    onChange: (b: ComposerBlock[]) => void
+  ) => {
     const root = createRoot(container);
     await act(async () => {
       root.render(<VisualComposerCanvas blocks={blocks} onChange={onChange} />);
@@ -64,9 +67,12 @@ describe('VisualComposerCanvas', () => {
 
     const { unmount } = await renderComponent(currentBlocks, onChange);
 
+    // Header "Main Title" + text "Story text" = four words, one minute.
+    expect(container.textContent).toContain('4w · ~1m read');
+
     // Look for Add Section Block buttons
-    const addHeadlineBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
-      b.textContent?.includes('Headline')
+    const addHeadlineBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('Headline')
     );
     expect(addHeadlineBtn).toBeDefined();
 
@@ -193,7 +199,10 @@ describe('VisualComposerCanvas', () => {
     expect(onChange).toHaveBeenCalled();
     expect(currentBlocks.length).toBe(1);
     expect(currentBlocks[0].id).toBe('b_1');
-    expect(toast).toHaveBeenCalledWith('text block removed', expect.objectContaining({ action: expect.any(Object) }));
+    expect(toast).toHaveBeenCalledWith(
+      'text block removed',
+      expect.objectContaining({ action: expect.any(Object) })
+    );
 
     await unmount();
   });
@@ -227,9 +236,7 @@ describe('VisualComposerCanvas', () => {
   });
 
   it('opens merge tag dropdown, inserts token, and closes on Escape', async () => {
-    const initialBlocks: ComposerBlock[] = [
-      { id: 'b_1', type: 'text', content: 'Hello' },
-    ];
+    const initialBlocks: ComposerBlock[] = [{ id: 'b_1', type: 'text', content: 'Hello' }];
     let currentBlocks = [...initialBlocks];
     const onChange = vi.fn((next) => {
       currentBlocks = next;
@@ -279,15 +286,17 @@ describe('VisualComposerCanvas', () => {
   });
 
   it('supports Undo and Redo via toolbar and keyboard shortcuts', async () => {
-    const initialBlocks: ComposerBlock[] = [
-      { id: 'b_1', type: 'text', content: 'Initial text' },
-    ];
+    const initialBlocks: ComposerBlock[] = [{ id: 'b_1', type: 'text', content: 'Initial text' }];
     const onChange = vi.fn();
 
     const { unmount } = await renderComponent(initialBlocks, onChange);
 
-    const undoBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Undo block edit"]');
-    const redoBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Redo block edit"]');
+    const undoBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Undo block edit"]'
+    );
+    const redoBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Redo block edit"]'
+    );
 
     expect(undoBtn?.disabled).toBe(true);
     expect(redoBtn?.disabled).toBe(true);
@@ -311,7 +320,9 @@ describe('VisualComposerCanvas', () => {
 
     // Press Cmd+Shift+Z for redo
     await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, shiftKey: true }));
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'z', metaKey: true, shiftKey: true })
+      );
     });
 
     expect(undoBtn?.disabled).toBe(false);

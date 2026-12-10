@@ -10,8 +10,9 @@ import {
 } from '@/components/admin/editorial/useDraftRecovery';
 import { useEditorHistory } from '@/components/admin/editorial/useEditorHistory';
 import type { EditorDocumentChange } from '@/components/editor';
-import { contentComposeHref, readingStats } from '@/lib/content';
+import { contentComposeHref } from '@/lib/content';
 import { contentTypeModule } from '@/lib/content-types';
+import { editorialReadingStatsFromHtml } from '@/lib/editorial-metrics';
 import { htmlToExcerpt } from '@/lib/sanitize';
 import { ContentEditorAlerts, saveFailureLabel } from './ContentEditorAlerts';
 import { ContentEditorDocumentPanel } from './ContentEditorDocumentPanel';
@@ -111,7 +112,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
     writeDelayMs: EDITOR_DRAFT_WRITE_DELAY_MS,
   });
 
-  const stats = useMemo(() => readingStats(fields.body), [fields.body]);
+  const stats = useMemo(() => editorialReadingStatsFromHtml(fields.body), [fields.body]);
   const derivedExcerpt = useMemo(() => htmlToExcerpt(fields.body, 155), [fields.body]);
   const composeHref = initial.id ? contentComposeHref({ id: initial.id, slug: fields.slug }) : null;
 

@@ -24,8 +24,8 @@ import { getStorageUrl } from '@/lib/supabase';
 import type { Database } from '@/types/supabase';
 
 // This is a 'use server' module, so it may only export async functions.
-// CONTENT_TYPES, slugifyTitle, describeSlugConflict and readingStats are sync
-// helpers; they live in @/lib/content and must be imported from there.
+// CONTENT_TYPES, slugifyTitle and describeSlugConflict are sync helpers; they
+// live in @/lib/content and must be imported from there.
 
 export type ContentRow = Database['public']['Tables']['content']['Row'];
 export type ContentRevision = Database['public']['Tables']['content_revisions']['Row'];

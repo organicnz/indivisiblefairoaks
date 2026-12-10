@@ -245,10 +245,18 @@ export function isCalloutTone(value: string): value is CalloutTone {
  * Flatten inline HTML to text. Used for emptiness checks and for the
  * word-count/reading-time readouts, so it must mirror what a reader sees.
  */
+/** Numeric entities (`&#8217;`, `&#x2014;`) as the reader sees them. */
+function decodeNumericEntity(value: string, radix: 10 | 16): string {
+  const code = Number.parseInt(value, radix);
+  return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+}
+
 export function stripTags(html: string): string {
   return html
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/<[^>]*>/g, '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => decodeNumericEntity(hex, 16))
+    .replace(/&#(\d+);/g, (_, decimal: string) => decodeNumericEntity(decimal, 10))
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')

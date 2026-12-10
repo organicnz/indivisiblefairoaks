@@ -25,6 +25,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { uploadCRMMedia } from '@/lib/actions/crm';
+import { editorialReadingStatsFromText } from '@/lib/editorial-metrics';
 import { ComposerBlockForm } from './ComposerBlockForm';
 import { ComposerBlockPalette } from './ComposerBlockPalette';
 import { ComposerBlockPreview } from './ComposerBlockPreview';
@@ -39,6 +40,24 @@ interface Props {
 
 function genId(): string {
   return `b_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+/** The prose a reader sees, in this block model's own fields. */
+function blockText(block: ComposerBlock): string {
+  switch (block.type) {
+    case 'header':
+      return [block.heading, block.eyebrow].filter(Boolean).join(' ');
+    case 'text':
+      return block.content;
+    case 'quote':
+      return block.quote;
+    case 'callout':
+      return [block.title, block.text].filter(Boolean).join(' ');
+    case 'list':
+      return block.items.join(' ');
+    default:
+      return '';
+  }
 }
 
 export function VisualComposerCanvas({ blocks, onChange }: Props) {
@@ -88,24 +107,8 @@ export function VisualComposerCanvas({ blocks, onChange }: Props) {
 
   // Realtime word count and reading time across composer blocks
   const readingStats = useMemo(() => {
-    let words = 0;
-    for (const b of blocks) {
-      if (b.type === 'header') {
-        words += (b.heading || '').trim().split(/\s+/).filter(Boolean).length;
-        if (b.eyebrow) words += b.eyebrow.trim().split(/\s+/).filter(Boolean).length;
-      } else if (b.type === 'text') {
-        words += (b.content || '').trim().split(/\s+/).filter(Boolean).length;
-      } else if (b.type === 'quote') {
-        words += (b.quote || '').trim().split(/\s+/).filter(Boolean).length;
-      } else if (b.type === 'callout') {
-        words += (b.text || '').trim().split(/\s+/).filter(Boolean).length;
-        if (b.title) words += b.title.trim().split(/\s+/).filter(Boolean).length;
-      } else if (b.type === 'list') {
-        words += (b.items || []).join(' ').trim().split(/\s+/).filter(Boolean).length;
-      }
-    }
-    const readingMinutes = Math.max(1, Math.ceil(words / 200));
-    return { words, readingMinutes };
+    const { words, minutes } = editorialReadingStatsFromText(blocks.map(blockText).join(' '));
+    return { words, readingMinutes: minutes };
   }, [blocks]);
 
   // Supabase Media Library Modal state

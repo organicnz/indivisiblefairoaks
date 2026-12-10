@@ -7,9 +7,8 @@
  */
 
 import { countGraphemes, countPersistedGraphemes } from '@/lib/editor/graphemes';
+import { countEditorialWords, editorialReadingMinutes } from '@/lib/editorial-metrics';
 import { INVISIBLE_CHARACTERS, UNICODE_SPACES } from './normalize';
-
-const WORDS_PER_MINUTE = 200;
 
 /**
  * Sentence segmentation is delegated to `Intl.Segmenter` when the runtime
@@ -21,12 +20,6 @@ const sentenceSegmenter =
   typeof Intl !== 'undefined' && 'Segmenter' in Intl
     ? new Intl.Segmenter('en', { granularity: 'sentence' })
     : null;
-
-function countWords(value: string): number {
-  const trimmed = value.trim();
-  if (!trimmed) return 0;
-  return trimmed.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
-}
 
 /** Long enough to be hard to scan in a bulletin summary. */
 export const NEWSLETTER_LONG_SENTENCE_WORDS = 28;
@@ -72,10 +65,6 @@ function countParagraphs(value: string): number {
   return trimmed.split(/\n[ \t]*\n/).filter((paragraph) => paragraph.trim().length > 0).length;
 }
 
-function readingMinutes(words: number): number {
-  return words === 0 ? 0 : Math.max(1, Math.ceil(words / WORDS_PER_MINUTE));
-}
-
 export type NewsTextAnalysis = {
   characters: number;
   charactersNoSpaces: number;
@@ -89,7 +78,7 @@ export type NewsTextAnalysis = {
 
 /** One live analysis pass for the editor stats and any future preview surface. */
 export function analyzeNewsText(value: string): NewsTextAnalysis {
-  const words = countWords(value);
+  const words = countEditorialWords(value);
   const sentences = splitSentences(value);
   return {
     // Measure the text a write path will persist. The excerpt and summary
@@ -101,11 +90,11 @@ export function analyzeNewsText(value: string): NewsTextAnalysis {
     words,
     sentences: sentences.length,
     paragraphs: countParagraphs(value),
-    readingMinutes: readingMinutes(words),
+    readingMinutes: editorialReadingMinutes(words),
     averageWordsPerSentence:
       sentences.length === 0 ? 0 : Math.round((words / sentences.length) * 10) / 10,
     longSentences: sentences.filter(
-      (sentence) => countWords(sentence) > NEWSLETTER_LONG_SENTENCE_WORDS
+      (sentence) => countEditorialWords(sentence) > NEWSLETTER_LONG_SENTENCE_WORDS
     ).length,
   };
 }
