@@ -1,9 +1,7 @@
 'use client';
 
 import {
-  AlertCircle,
   ArrowLeft,
-  Check,
   Copy,
   Eye,
   History,
@@ -16,6 +14,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
+import { DocumentSaveStatus } from '@/components/admin/editorial/DocumentSaveStatus';
 import { contentComposeHref } from '@/lib/content';
 import { type ContentType, contentTypeModule } from '@/lib/content-types';
 
@@ -110,43 +109,19 @@ export function ContentEditorHeader({
           </button>
         </div>
 
-        <span
-          role="status"
-          aria-live="polite"
-          className={`inline-flex items-center gap-1.5 text-xs ${
-            saveFailureLabel
-              ? 'font-semibold text-accent-red'
-              : dirty || saveState === 'saving'
-                ? 'font-semibold text-accent-gold'
-                : 'text-muted-foreground'
-          }`}
-        >
-          {saveFailureLabel ? (
-            <>
-              <AlertCircle size={13} aria-hidden="true" />
-              {/* The banner is shared by the button and the autosave effect. The old
-                  label named only the smaller of the two, so a failed Cmd+S read as
-                  "Autosave failed" — the failure the author had just hit was mislabelled
-                  as one the editor hit on its own. */}
-              {saveFailureLabel}
-            </>
-          ) : saveState === 'saving' ? (
-            <>
-              <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-              Saving…
-            </>
-          ) : dirty ? (
-            <>
-              <AlertCircle size={13} aria-hidden="true" />
-              Unsaved changes
-            </>
-          ) : (
-            <>
-              <Check size={13} aria-hidden="true" />
-              {initialId ? 'All changes saved' : 'Not saved yet'}
-            </>
-          )}
-        </span>
+        {/*
+          The banner label is shared by the button and the autosave effect. The
+          old label named only the smaller of the two, so a failed Cmd+S read as
+          "Autosave failed" — the failure the author had just hit was mislabelled
+          as one the editor hit on its own.
+        */}
+        <DocumentSaveStatus
+          dirty={dirty}
+          saving={saveState === 'saving'}
+          failureLabel={saveFailureLabel}
+          cleanLabel={initialId ? 'All changes saved' : 'Not saved yet'}
+          className="text-xs"
+        />
         {initialId && (
           <>
             <button

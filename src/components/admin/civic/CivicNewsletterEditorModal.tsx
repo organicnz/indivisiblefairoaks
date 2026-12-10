@@ -1,25 +1,18 @@
 'use client';
 
-import { AlertCircle, CalendarClock, Check, Loader2, Send } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { AlertCircle, CalendarClock, Loader2, Send } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { DiscardChangesPrompt } from '@/components/admin/editorial/DiscardChangesPrompt';
+import { DocumentSaveStatus } from '@/components/admin/editorial/DocumentSaveStatus';
 import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
-import { useDocumentSession } from '@/components/admin/editorial/useDocumentSession';
 import { NewsletterBasicsFields } from '@/components/admin/news/NewsletterBasicsFields';
 import { NewsletterPublicationField } from '@/components/admin/news/NewsletterPublicationField';
 import { NewsletterReaderFields } from '@/components/admin/news/NewsletterReaderFields';
 import { NewsletterSortingField } from '@/components/admin/news/NewsletterSortingField';
 import { NewsletterTopicsField } from '@/components/admin/news/NewsletterTopicsField';
 import { NewsSummaryField } from '@/components/admin/news/NewsSummaryField';
-import {
-  mergedNewsletterTopics,
-  type NewsletterDraft,
-  newNewsletterDraft,
-  newsletterDraftFrom,
-  parseNewsletterDraft,
-  savedNewsletterDraft,
-  validateNewsletterDraft,
-} from '@/components/admin/news/newsletter-editor-model';
+import { useNewsletterEditor } from '@/components/admin/news/useNewsletterEditor';
+import { useNewsletterSave } from '@/components/admin/news/useNewsletterSave';
 import {
   Dialog,
   DialogContent,
@@ -27,15 +20,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/Dialog';
-import { type CivicNewsletterRecord, saveCivicNewsletter } from '@/lib/actions/civic';
-import { sendCivicNewsletterTest } from '@/lib/actions/civic-newsletter-broadcast';
-import { instantToPacificInput, pacificWallToInstant } from '@/lib/calendar-time';
+import type { CivicNewsletterRecord } from '@/lib/actions/civic';
 import { NEWSLETTER_CARD_EXCERPT_LENGTH } from '@/lib/news-text';
-import {
-  NEWSLETTER_LIMITS,
-  newsletterPublicationState,
-  slugifyNewsletter,
-} from '@/lib/newsletters';
+import { NEWSLETTER_LIMITS } from '@/lib/newsletters';
 
 interface CivicNewsletterEditorModalProps {
   isOpen: boolean;
@@ -45,62 +32,52 @@ interface CivicNewsletterEditorModalProps {
   onSaved: (saved: CivicNewsletterRecord, previousSlug: string | null) => void;
 }
 
+/**
+ * The bulletin editor: one dialog over the draft and save hooks.
+ *
+ * `useNewsletterEditor` owns the document, its shared save session and the
+ * derivation the preview reads; `useNewsletterSave` owns the two writes. What
+ * is left here is chrome — the header, the field column, the live archive card
+ * and the footer — plus the close guard, which is the one decision a dialog
+ * makes that its contents do not.
+ */
 export function CivicNewsletterEditorModal({
   isOpen,
   onClose,
   newsletter,
   onSaved,
 }: CivicNewsletterEditorModalProps) {
-  const [draft, setDraft] = useState<NewsletterDraft>(() =>
-    newsletter ? newsletterDraftFrom(newsletter) : newNewsletterDraft()
-  );
-  // The shared session owns document identity; this modal only supplies the
-  // draft object. Re-opening with a different bulletin moves the baseline
-  // through `resetBaseline` below.
-  const session = useDocumentSession({ document: draft, warnBeforeUnload: isOpen });
-  const { dirty, saving, error, setError, resetBaseline, runSave } = session;
-  const [topicInput, setTopicInput] = useState('');
-  const [slugTouched, setSlugTouched] = useState(Boolean(newsletter));
-  const [sendingTest, setSendingTest] = useState(false);
-  const [confirmingClose, setConfirmingClose] = useState(false);
+  const editor = useNewsletterEditor({ isOpen, newsletter });
+  const { draft, session, previewTopics, scheduled, validationError, canSendTest } = editor;
+  const { dirty, saving, error } = session;
 
-  const formRef = useRef<HTMLFormElement>(null);
+  const [confirmingClose, setConfirmingClose] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
-  const justSavedRef = useRef(false);
 
-  // Reset only when the dialog opens. Re-running while it is open would wipe a
-  // half-written bulletin whenever the parent re-rendered with the same row.
+  const save = useNewsletterSave({
+    isOpen,
+    newsletter,
+    editor,
+    onSaved,
+    onClose,
+    titleRef,
+  });
+  const { sendingTest } = save;
+
+  // A new opening starts with no discard question. The draft and baseline reset
+  // belongs to the editor hook; this is the dialog's own state only.
+  // The row is the trigger, not a value the effect reads: opening a different
+  // bulletin must clear a prompt the previous one left up.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: newsletter is the trigger; the effect deliberately reads no value.
   useEffect(() => {
     if (!isOpen) return;
-    const next = newsletter ? newsletterDraftFrom(newsletter) : newNewsletterDraft();
-    setDraft(next);
-    resetBaseline(next);
-    setTopicInput('');
-    setSlugTouched(Boolean(newsletter));
-    setSendingTest(false);
     setConfirmingClose(false);
-    justSavedRef.current = false;
-  }, [isOpen, newsletter, resetBaseline]);
+  }, [isOpen, newsletter]);
 
   useEffect(() => {
     if (confirmingClose) keepEditingRef.current?.focus();
   }, [confirmingClose]);
-
-  const previewTopics = useMemo(
-    () => mergedNewsletterTopics(draft, topicInput),
-    [draft, topicInput]
-  );
-
-  const publishedAtInstant = draft.publishedAt ? pacificWallToInstant(draft.publishedAt) : null;
-  const validationError = useMemo(
-    () => validateNewsletterDraft(draft, previewTopics, publishedAtInstant),
-    [draft, previewTopics, publishedAtInstant]
-  );
-
-  const scheduled = publishedAtInstant
-    ? newsletterPublicationState(publishedAtInstant) === 'scheduled'
-    : false;
 
   // The button and the submit handler read the same server contract. There is
   // no second list of required fields here to drift from the action.
@@ -108,158 +85,13 @@ export function CivicNewsletterEditorModal({
 
   const requestClose = useCallback(() => {
     if (saving || sendingTest) return;
-    if (justSavedRef.current || !dirty) {
+    if (save.justSaved.current || !dirty) {
       setConfirmingClose(false);
       onClose();
       return;
     }
     setConfirmingClose(true);
-  }, [dirty, onClose, saving, sendingTest]);
-
-  const updateDraft = (patch: Partial<NewsletterDraft>) => {
-    setDraft((previous) => ({ ...previous, ...patch }));
-    setError(null);
-  };
-
-  const handleTitleChange = (value: string) => {
-    setDraft((previous) => ({
-      ...previous,
-      title: value,
-      slug: slugTouched ? previous.slug : slugifyNewsletter(value),
-    }));
-    setError(null);
-  };
-
-  const addTopic = () => {
-    if (!topicInput.trim()) return;
-
-    // Parse the whole value before merging: pasting a comma-separated list used
-    // to create one chip containing every topic. Normalization also makes the
-    // duplicate check case-insensitive, so "Choir" and "choir" cannot both land.
-    const merged = mergedNewsletterTopics(draft, topicInput);
-    if (merged.length > NEWSLETTER_LIMITS.topics) {
-      toast.error(`Use ${NEWSLETTER_LIMITS.topics} topics or fewer`);
-      return;
-    }
-
-    setDraft((previous) => ({ ...previous, topics: merged }));
-    setTopicInput('');
-    setError(null);
-  };
-
-  const removeTopic = (topic: string) => {
-    setDraft((previous) => ({
-      ...previous,
-      topics: previous.topics.filter((item) => item !== topic),
-    }));
-  };
-
-  const applyCurrentTime = () => {
-    updateDraft({ publishedAt: instantToPacificInput(new Date().toISOString()) });
-  };
-
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (saving || sendingTest) return;
-
-    const topics = mergedNewsletterTopics(draft, topicInput);
-    const publishedAt = draft.publishedAt ? pacificWallToInstant(draft.publishedAt) : null;
-
-    const result = await runSave({
-      via: 'manual',
-      document: draft,
-      // The shared session asks the shared newsletter contract before it sets
-      // the spinner or calls the action. The same rule drives `canSave` above.
-      validate: () => validateNewsletterDraft(draft, topics, publishedAt),
-      describeError: () =>
-        'The bulletin was not saved. Your text is still on screen; copy it before reloading.',
-      save: async () => {
-        const payload = parseNewsletterDraft(draft, topics, publishedAt, newsletter?.slug);
-        const saved = await saveCivicNewsletter(payload);
-
-        if (!saved.success) return { ok: false, error: saved.error };
-        if (!saved.data) {
-          return {
-            ok: false,
-            error: 'The bulletin was saved, but its record could not be read. Refresh to confirm.',
-          };
-        }
-        return {
-          ok: true,
-          value: saved.data,
-          // The write trims the body and URLs. Marking the untrimmed draft as
-          // saved would leave the dialog dirty after a successful write.
-          savedDocument: savedNewsletterDraft(draft, payload),
-        };
-      },
-    });
-
-    if (!result.ok) {
-      if (result.kind === 'validation') {
-        if (!draft.title.trim()) titleRef.current?.focus();
-        return;
-      }
-      // The read-back failure is already shown in the banner. It is not a save
-      // failure, so it must not get the save-error toast.
-      if (
-        result.error !==
-        'The bulletin was saved, but its record could not be read. Refresh to confirm.'
-      ) {
-        toast.error(result.error || 'Failed to save bulletin');
-      }
-      return;
-    }
-
-    justSavedRef.current = true;
-    toast.success(newsletter ? 'Bulletin updated' : 'Bulletin added');
-    onSaved(result.value, newsletter?.slug ?? null);
-    onClose();
-  };
-
-  const handleSendTest = async () => {
-    if (saving || sendingTest) return;
-
-    const title = draft.title.trim();
-    const dateLabel = draft.dateLabel.trim();
-    const description = draft.description.trim();
-    if (!title || !dateLabel || !description) {
-      setError('Add a title, issue label, and summary before sending a test.');
-      return;
-    }
-
-    setSendingTest(true);
-    setError(null);
-    try {
-      const result = await sendCivicNewsletterTest({
-        title,
-        dateLabel,
-        description,
-        body: draft.body.trim(),
-        pdfUrl: draft.pdfUrl.trim() || null,
-        archiveUrl: draft.archiveUrl.trim() || null,
-        slug: draft.slug.trim() || undefined,
-      });
-      if (!result.success) {
-        setError(result.error ?? 'The test email could not be sent.');
-        toast.error(result.error ?? 'The test email could not be sent.');
-        return;
-      }
-      toast.success(
-        `Test sent to ${result.testRecipient ?? 'your admin address'}. The draft was not saved.`
-      );
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'The test email could not be sent.';
-      setError(message);
-      toast.error(message);
-    } finally {
-      setSendingTest(false);
-    }
-  };
-
-  const canSendTest =
-    Boolean(draft.title.trim()) &&
-    Boolean(draft.dateLabel.trim()) &&
-    Boolean(draft.description.trim());
+  }, [dirty, onClose, saving, sendingTest, save.justSaved]);
 
   return (
     <Dialog
@@ -315,50 +147,23 @@ export function CivicNewsletterEditorModal({
         </DialogHeader>
 
         {confirmingClose ? (
-          <div
-            role="alertdialog"
-            aria-labelledby="newsletter-discard-heading"
-            aria-describedby="newsletter-discard-description"
-            className="flex shrink-0 flex-col gap-3 border-b border-amber-300 bg-amber-50 px-5 py-3 text-amber-950 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100"
-          >
-            <div>
-              <p id="newsletter-discard-heading" className="text-sm font-bold">
-                Discard unsaved changes?
-              </p>
-              <p id="newsletter-discard-description" className="text-xs">
-                This bulletin has edits that have not been saved.
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                ref={keepEditingRef}
-                type="button"
-                onClick={() => setConfirmingClose(false)}
-                className="min-h-9 rounded-sm border border-amber-400 bg-surface-card px-3 py-1.5 text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:border-amber-500/50 dark:bg-transparent dark:text-amber-100 dark:hover:bg-amber-900/40"
-              >
-                Keep editing
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmingClose(false);
-                  onClose();
-                }}
-                className="min-h-9 rounded-sm bg-amber-900 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
-              >
-                Discard
-              </button>
-            </div>
-          </div>
+          <DiscardChangesPrompt
+            description="This bulletin has edits that have not been saved."
+            onCancel={() => setConfirmingClose(false)}
+            onDiscard={() => {
+              setConfirmingClose(false);
+              onClose();
+            }}
+            cancelRef={keepEditingRef}
+          />
         ) : null}
 
         <form
-          ref={formRef}
-          onSubmit={handleSubmit}
+          onSubmit={save.handleSubmit}
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
               event.preventDefault();
-              formRef.current?.requestSubmit();
+              event.currentTarget.requestSubmit();
             }
           }}
           className="flex min-h-0 flex-1 flex-col"
@@ -380,19 +185,16 @@ export function CivicNewsletterEditorModal({
                 slug={draft.slug}
                 dateLabel={draft.dateLabel}
                 titleInputRef={titleRef}
-                onTitleChange={handleTitleChange}
-                onSlugChange={(value) => {
-                  setSlugTouched(true);
-                  updateDraft({ slug: value });
-                }}
-                onDateLabelChange={(value) => updateDraft({ dateLabel: value })}
+                onTitleChange={editor.handleTitleChange}
+                onSlugChange={editor.handleSlugChange}
+                onDateLabelChange={(value) => editor.updateDraft({ dateLabel: value })}
               />
 
               <NewsSummaryField
                 id="civic-news-description"
                 label="Summary / overview"
                 value={draft.description}
-                onChange={(value) => updateDraft({ description: value })}
+                onChange={(value) => editor.updateDraft({ description: value })}
                 maxGraphemes={NEWSLETTER_LIMITS.description}
                 cardLength={NEWSLETTER_CARD_EXCERPT_LENGTH}
                 rows={5}
@@ -410,30 +212,30 @@ export function CivicNewsletterEditorModal({
                 body={draft.body}
                 pdfUrl={draft.pdfUrl}
                 archiveUrl={draft.archiveUrl}
-                onBodyChange={(value) => updateDraft({ body: value })}
-                onPdfUrlChange={(value) => updateDraft({ pdfUrl: value })}
-                onArchiveUrlChange={(value) => updateDraft({ archiveUrl: value })}
+                onBodyChange={(value) => editor.updateDraft({ body: value })}
+                onPdfUrlChange={(value) => editor.updateDraft({ pdfUrl: value })}
+                onArchiveUrlChange={(value) => editor.updateDraft({ archiveUrl: value })}
               />
 
               <NewsletterTopicsField
                 topics={draft.topics}
-                topicInput={topicInput}
+                topicInput={editor.topicInput}
                 previewTopicCount={previewTopics.length}
-                onTopicInputChange={setTopicInput}
-                onAddTopic={addTopic}
-                onRemoveTopic={removeTopic}
+                onTopicInputChange={editor.setTopicInput}
+                onAddTopic={editor.addTopic}
+                onRemoveTopic={editor.removeTopic}
               />
 
               <NewsletterPublicationField
                 publishedAt={draft.publishedAt}
                 scheduled={scheduled}
-                onPublishedAtChange={(value) => updateDraft({ publishedAt: value })}
-                onUseCurrentTime={applyCurrentTime}
+                onPublishedAtChange={(value) => editor.updateDraft({ publishedAt: value })}
+                onUseCurrentTime={editor.applyCurrentTime}
               />
 
               <NewsletterSortingField
                 sortOrder={draft.sortOrder}
-                onChange={(value) => updateDraft({ sortOrder: value })}
+                onChange={(value) => editor.updateDraft({ sortOrder: value })}
               />
             </div>
 
@@ -453,31 +255,13 @@ export function CivicNewsletterEditorModal({
           </div>
 
           <div className="flex shrink-0 flex-col gap-3 border-t border-border bg-surface-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <div
-              className="flex items-center gap-2 text-[11px] text-muted-foreground"
-              aria-live="polite"
-            >
-              {sendingTest ? (
-                <>
-                  <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-                  Sending test…
-                </>
-              ) : saving ? (
-                <>
-                  <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-                  Saving bulletin…
-                </>
-              ) : dirty ? (
-                <>
-                  <AlertCircle size={13} className="text-amber-600" aria-hidden="true" />
-                  Unsaved changes
-                </>
-              ) : (
-                <>
-                  <Check size={13} className="text-emerald-600" aria-hidden="true" />
-                  {newsletter ? 'All changes saved' : 'Ready to add'}
-                </>
-              )}
+            <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+              <DocumentSaveStatus
+                dirty={dirty}
+                saving={saving || sendingTest}
+                savingLabel={sendingTest ? 'Sending test…' : 'Saving bulletin…'}
+                cleanLabel={newsletter ? 'All changes saved' : 'Ready to add'}
+              />
               <span className="hidden font-mono text-[10px] sm:inline">⌘/Ctrl + Enter</span>
             </div>
 
@@ -492,7 +276,7 @@ export function CivicNewsletterEditorModal({
               </button>
               <button
                 type="button"
-                onClick={() => void handleSendTest()}
+                onClick={() => void save.handleSendTest()}
                 disabled={saving || sendingTest || !canSendTest}
                 title="Send this draft only to your signed-in admin address"
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-border px-4 py-2 text-xs font-bold text-foreground transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"

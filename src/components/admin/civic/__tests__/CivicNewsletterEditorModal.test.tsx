@@ -147,6 +147,51 @@ describe('CivicNewsletterEditorModal', () => {
     expect(warns()).toBe(false);
   });
 
+  it('asks before discarding a dirty bulletin, and keeps the safe answer available', async () => {
+    const onClose = vi.fn();
+    await act(async () => {
+      root.render(
+        <CivicNewsletterEditorModal
+          isOpen={true}
+          onClose={onClose}
+          newsletter={null}
+          onSaved={vi.fn()}
+        />
+      );
+    });
+
+    expect(document.body.textContent).toContain('Ready to add');
+
+    const title = document.querySelector<HTMLInputElement>('#civic-news-title');
+    if (!title) throw new Error('title field did not render');
+    await act(async () => {
+      setInputValue(title, 'Summer Bulletin revised');
+    });
+    expect(document.body.textContent).toContain('Unsaved changes');
+
+    const cancel = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Cancel'
+    );
+    if (!cancel) throw new Error('Cancel button did not render');
+    await act(async () => {
+      cancel.click();
+    });
+
+    expect(document.body.textContent).toContain('Discard unsaved changes?');
+    expect(onClose).not.toHaveBeenCalled();
+
+    const keepEditing = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Keep editing'
+    );
+    if (!keepEditing) throw new Error('Keep editing button did not render');
+    await act(async () => {
+      keepEditing.click();
+    });
+
+    expect(document.body.textContent).not.toContain('Discard unsaved changes?');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('opens the full issue in the shared block editor', async () => {
     await act(async () => {
       root.render(

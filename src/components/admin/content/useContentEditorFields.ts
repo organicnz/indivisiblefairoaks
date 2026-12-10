@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
+import { useAutoSlug } from '@/components/admin/editorial/useAutoSlug';
 import {
   canonicalDocumentHtml,
   type EditorDocumentChange,
@@ -26,8 +27,12 @@ export function useContentEditorFields(initial: ContentEditorInitial) {
   });
   // A slug is only auto-derived while the author has not taken it over. An
   // existing page starts "touched" so saving never renames a live URL by
-  // accident, however the title is edited afterwards.
-  const [slugTouched, setSlugTouched] = useState(Boolean(initial.id));
+  // accident, however the title is edited afterwards. The bulletin modal runs
+  // the same rule through the same hook.
+  const { markTouched, deriveSlug } = useAutoSlug({
+    initialTouched: Boolean(initial.id),
+    slugify: slugifyTitle,
+  });
   const documentRef = useRef<EditorDocumentHandle>(null);
   /**
    * A block-model change counter, separate from `body`.
@@ -78,16 +83,19 @@ export function useContentEditorFields(initial: ContentEditorInitial) {
       setFields((previous) => ({
         ...previous,
         title: value,
-        slug: slugTouched ? previous.slug : slugifyTitle(value),
+        slug: deriveSlug(value, previous.slug),
       }));
     },
-    [slugTouched]
+    [deriveSlug]
   );
 
-  const handleSlugChange = useCallback((value: string) => {
-    setSlugTouched(true);
-    setFields((previous) => ({ ...previous, slug: value }));
-  }, []);
+  const handleSlugChange = useCallback(
+    (value: string) => {
+      markTouched();
+      setFields((previous) => ({ ...previous, slug: value }));
+    },
+    [markTouched]
+  );
 
   const handleTypeChange = useCallback((type: ContentType) => {
     setFields((previous) => ({ ...previous, type }));

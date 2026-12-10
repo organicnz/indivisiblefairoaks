@@ -47,7 +47,16 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Shared reader | `src/components/editorial/EditorialBody.tsx` | One public/preview body renderer: sanitized block HTML or legacy plain-text paragraphs. |
 | Body boundary | `src/lib/editorial-body.ts` | Block detection, legacy plain-text-to-block conversion for edit, and plain-text reduction for the broadcast email. |
 | Shared panel | `src/components/admin/editorial/EditorialPanel.tsx` | The card and heading primitives used by the content and settings panels. |
-| Block UI | `.../BlockEditor.tsx` | One row per block: toolbar, slash menu, drag handle. |
+| Auto slug | `src/components/admin/editorial/useAutoSlug.ts` | The shared title-to-slug rule. Derive until the author edits the field; a stored row starts touched, so a title edit never renames a live URL. The content editor and the bulletin modal both run it. |
+| Save status | `src/components/admin/editorial/DocumentSaveStatus.tsx` | The one failure/saving/unsaved/saved readout, used by the content header and the bulletin footer. Only the wording is a prop. |
+| Discard prompt | `src/components/admin/editorial/DiscardChangesPrompt.tsx` | The inline discard question, with the safe answer focused first. |
+| Bulletin editor | `src/components/admin/civic/CivicNewsletterEditorModal.tsx` | Dialog chrome. `useNewsletterEditor` owns the draft, its shared session and the derivation the preview reads; `useNewsletterSave` owns the save and the test send. |
+| Block UI | `.../BlockEditor.tsx` | The list chrome and keyboard grammar: one row per block, the Enter/Backspace rules, and the add button. The five modules below own the draft bridge, DOM sync, mutations, menu and row controls; the shell keeps the list markup, drag state and the one generic patch helper. |
+| Block draft bridge | `src/components/admin/content/useBlockDraftBridge.ts` | The DOM-to-model debounce: the live document, one flush per typing burst, and the one undo intent a structural operation carries. |
+| Block DOM sync | `.../useBlockDomSync.ts` | Element registration, model-to-DOM writes and caret restoration after a structural change. |
+| Block operations | `.../useBlockMutations.ts` | Insert, move, duplicate, remove and convert, all built from the live document. |
+| Slash menu | `.../useBlockSlashMenu.ts` | Where `/` opens, what it lists, and convert-versus-insert when a row is picked. |
+| Block row controls | `.../BlockToolbar.tsx` | The insert, drag, move, duplicate and delete controls, with their touch and keyboard reveal rule. |
 | Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer and overlay; the block wrapper keeps the Ctrl-key titles and compact link popover. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
 | Block inventory | `.../block-definitions.tsx` | The 11 insertable block types: labels, hints, search keywords. |
@@ -81,7 +90,7 @@ large concerns live beside it and keep the overlay as composition:
 | Block persistence | `src/components/visual-edit/useVisualEditPersist.ts` | Write gates, oversize pre-check and the acknowledged write payload; the overlay adopts it. |
 | Composer | `src/components/visual-edit/useVisualEditComposer.ts` | Open/close, active block, batch targets, close requests, preview and composer save paths. |
 | Composer surface | `src/components/visual-edit/VisualEditComposerSurface.tsx` | Sidebar, inspector, media, revisions, CRM, palette, drawer and diff-modal composition. It takes eleven explicit slice props, and each child builder receives only the slices it uses. |
-| Composer inspector | `src/components/visual-edit/VisualComposerInspector.tsx` | The inspector shell: header, live-preview and batch banners, tab strip, mini preview, footer, and the apply path. The draft and history live in `useComposerDraftSession`, the page report in `useComposerDraftPreview`, the tab panels in `ComposerInspectorPanels`, and leaving and the keyboard contract in `useComposerInspectorGuards` and `useComposerInspectorShortcuts`. |
+| Composer inspector | `src/components/visual-edit/VisualComposerInspector.tsx` | The inspector shell: header, live-preview and batch banners, tab strip, mini preview, footer, and the apply path. The draft and history live in `useComposerDraftSession`, the page report in `useComposerDraftPreview`, the tab panels in `ComposerInspectorPanels`, and leaving and the keyboard contract in `useComposerInspectorGuards` and `useComposerInspectorShortcuts`. The panels take `tabs`, `content`, `design` and `code` slices instead of one flat list. The four design tabs share the design slice on purpose — they edit one style object — so a new design control widens one contract rather than being copied into four. |
 | Inline/link sessions | `src/components/visual-edit/useVisualEditLinkController.ts` | Link dialog range capture, confirm/cancel, slash selection and link writes. |
 | Page dialogs | `src/components/visual-edit/useVisualEditPageDialogs.ts` | Revisions list/restore and page-settings open/save guards. |
 | Navigation | `src/components/visual-edit/useVisualEditNavigationActions.ts` | Region switch, route leave and the visual-edit exit guard. |
@@ -176,6 +185,11 @@ its payload and its readiness rule through `validate`. The content editor and
 the bulletin modal both run validation through `runSave`, before the spinner or
 the server; a refusal is `kind: 'validation'` and never becomes a failed-write
 toast.
+
+The readout of that state is one component, `DocumentSaveStatus`. A surface may
+say different words for a clean document — "Not saved yet" in the page header,
+"Ready to add" in the bulletin footer — but the failure/saving/unsaved order and
+the announcement are shared, so "saved" cannot mean two things.
 
 The bulletin modal no longer keeps a second copy of its required fields and
 limits. `src/components/admin/news/newsletter-editor-model.ts` builds the
@@ -530,8 +544,10 @@ focuses the previous item, turning a one-item list back into a paragraph. Those
 are the same list actions the toolbar now exposes, so the keyboard path and the
 pointer path cannot disagree about which item they change.
 
-`BlockEditor.debounce.test.tsx` is the regression suite. **It needs two blocks
-inside one window to fail** — with one block, one timer and one flush, the stale
+`useBlockDraftBridge` is that rule as a module. The bridge owns `committed`,
+`pendingHtml` and the one timer, and every surface that renders `BlockEditor` —
+pages, posts and newsletter issues — gets it unchanged. `BlockEditor.debounce.test.tsx`
+is the regression suite. **It needs two blocks inside one window to fail** — with one block, one timer and one flush, the stale
 closure is correct by accident, which is why this shipped.
 
 ### Undo/redo is snapshot-based, and grouped by intent
@@ -1004,6 +1020,9 @@ handle used to be a decorative `<span>`.
 - `src/components/editor/__tests__/EditorDocument.test.tsx` — initial composition, order + serialization with undo intent, external replacement and the transient-document boundary
 - `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command application after toolbar focus, foreign-selection refusal, range capture/restore, active-editable targeting, the in-page adapter and its link-command boundary
 - `__tests__/BlockEditor.test.tsx` — one editable per block, list items share the inline-region contract, the type menu, conversion keeps the words, `unsupported` stays read-only and serializable
+- `__tests__/useBlockDraftBridge.test.tsx` — a burst across two blocks is one change with one sorted intent, a structural operation folds the pending words without a second change, `liveBlocks()` sees what the model has not, and unmount never commits a flush
+- `src/components/admin/editorial/__tests__/useAutoSlug.test.tsx` — derives until the author touches the field, a stored row starts touched, and a new document derives again
+- `src/components/admin/editorial/__tests__/DocumentSaveStatus.test.tsx` — failure wins over saving and unsaved, saving wins over unsaved, and each surface supplies only its clean wording
 - `__tests__/BlockEditor.list.test.tsx` — stored list items render, the toolbar targets the selected item, link insert/update/remove changes only that item, Enter splits and focuses the new item, empty-item Backspace and exit remove the bullet, a foreign caret is refused, and cancel restores its selection
 - `__tests__/BlockEditor.debounce.test.tsx` — **needs two blocks inside one window to fail**; keeps both edits, Enter's new paragraph survives, conversion carries just-typed words, one intent per burst, and the key is order-independent
 - `__tests__/ContentImageInput.probe.test.tsx` — a typed URL is measured and re-emitted atomically; no probe for our own uploads, a half-typed URL, or a repeat; a failed probe changes nothing
