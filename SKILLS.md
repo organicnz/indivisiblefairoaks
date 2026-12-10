@@ -13,6 +13,10 @@ Vendored skills are installed via `bunx --bun skills add` from
 `anthropics/skills`, `getsentry/skills` and `github/awesome-copilot`. Their
 hashes are pinned in `skills-lock.json`; do not re-install or modify those files.
 
+These five additions cover the workflow gaps around this project: shape the work (`brainstorming`), plan it (`writing-plans`), design it (`frontend-design`), document it (`documentation-writer`) and review it (`security-review`).
+
+License notices: [`.agents/skills/THIRD_PARTY_NOTICES.md`](./.agents/skills/THIRD_PARTY_NOTICES.md).
+
 Three skills are **project-specific**, not vendored, and not in the lockfile:
 `cms-editor-and-crm`, `self-hosted-runner-ci`, and `ice-crawl-and-evidence`.
 They are written for this codebase and should be edited when an invariant
@@ -22,6 +26,8 @@ changes.
 bunx --bun skills update                # update all to latest
 bunx --bun skills experimental_install  # restore from skills-lock.json
 ```
+
+Do not run `experimental_install` to overwrite local work: nine older vendored skills currently differ from their lock entries, and the CLI reports them as modified. Review those changes before restoring anything.
 
 `bunx --bun`, not `npx`: this project has no Node runtime, and `npx` is npm's
 runner. `--bun` forces the package's bin onto Bun's runtime instead of letting
@@ -41,8 +47,9 @@ The per-skill `AGENTS.md` (where it exists) is the full compiled reference — r
 
 Project-specific context:
 - This repository already records its constraints in `AGENTS.md`, `docs/` and the issue. Read those before asking questions; do not reopen a decision they settle.
-- Use it for ambiguous editor, CMS, newsletter or workflow changes. A small, clear fix does not need a design conversation.
+- **Project override:** the upstream `MUST` applies only when the change has open design choices. A small, clear fix does not need it; load it for ambiguous editor, CMS, newsletter or workflow changes.
 - Keep a small design in the issue or PR. Write a durable design under `docs/` only when the change needs a spec that outlives the task.
+- The upstream visual companion starts `node server.cjs` and is not supported in this Bun-only repository. Use text sketches or the preview tools; do not run `start-server.sh`.
 - After the design is approved, use `writing-plans` for the implementation plan.
 
 Entry: `.agents/skills/brainstorming/SKILL.md`
@@ -54,7 +61,8 @@ Entry: `.agents/skills/brainstorming/SKILL.md`
 
 Project-specific context:
 - The skill's default plan location is `docs/superpowers/plans/YYYY-MM-DD-<feature>.md`. Use it for durable plans; keep a short plan in the issue or PR when no durable record is needed.
-- Replace the skill's Python examples with this repository's commands: `bun vitest run <file>`, `bun run test`, `bun run typecheck`, `bun run lint:check`, and `bun node_modules/@playwright/test/cli.js test` for e2e.
+- Replace the skill's Python examples with this repository's commands: `bun --bun vitest run <file>`, `bun run test`, `bun run typecheck`, `bun run lint:check`, and `bun node_modules/@playwright/test/cli.js test` for e2e.
+- **Execution override:** the upstream handoff names `superpowers:subagent-driven-development` and `superpowers:executing-plans`, which are not installed. After plan approval, use the native repo loop: implement each task, run its check, review, and commit. Do not block on the missing skills; the plan header's `REQUIRED SUB-SKILL` line is overridden here.
 - Keep one reviewable change per task. Each task ends with a test, a check, and a commit.
 - Read `AGENTS.md` for the required build, test and deployment gates before writing the plan.
 

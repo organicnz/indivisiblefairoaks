@@ -64,30 +64,35 @@
     "brainstorming": {
       "source": "obra/superpowers",
       "sourceType": "github",
+      "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
       "skillPath": "skills/brainstorming/SKILL.md",
       "computedHash": "b344a85378eb5e5da192bceb0f9c0c15a4820a3ee8b5ad867e3a70ef3c691e3d"
     },
     "documentation-writer": {
       "source": "github/awesome-copilot",
       "sourceType": "github",
+      "commit": "fd7ed59cc7f06e827716d93460fd830fab64a4ac",
       "skillPath": "skills/documentation-writer/SKILL.md",
       "computedHash": "ee53d65b163cd7eb953a930c95841cfe398cc2c0bd24c06508bbaa07c432be35"
     },
     "frontend-design": {
       "source": "anthropics/skills",
       "sourceType": "github",
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
       "skillPath": "skills/frontend-design/SKILL.md",
       "computedHash": "89496d5dd00f4810205f351759594fc2742bf8eea85a2f2b2d1de59f4bd91576"
     },
     "security-review": {
       "source": "getsentry/skills",
       "sourceType": "github",
+      "commit": "a582c51ee29d0f35e6ac321340796f77d43da733",
       "skillPath": "skills/security-review/SKILL.md",
       "computedHash": "194b70d3a2a4e0b23a436866c95496457962d1a818c382c56e4912bcd0cc3424"
     },
     "writing-plans": {
       "source": "obra/superpowers",
       "sourceType": "github",
+      "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
       "skillPath": "skills/writing-plans/SKILL.md",
       "computedHash": "c2647b5bf067be353a893e5a39a632cbbeb7ad81e61fa5ae227ece5490029073"
     }
