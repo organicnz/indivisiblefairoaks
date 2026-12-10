@@ -67,10 +67,15 @@ export function EditorPreview({ input, onClose }: EditorPreviewProps) {
                 className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-accent-gold sm:h-2 sm:w-2"
                 aria-hidden="true"
               />
-              Draft preview — not published
+              <span className="min-[390px]:hidden">Draft — not published</span>
+              <span className="hidden min-[390px]:inline">Draft preview — not published</span>
             </span>
-            <Dialog.Close className="shrink-0 whitespace-nowrap rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-bold text-muted-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-primary sm:px-3 sm:text-xs">
-              Close preview
+            <Dialog.Close
+              aria-label="Close preview"
+              className="shrink-0 whitespace-nowrap rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-bold text-muted-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-primary sm:px-3 sm:text-xs"
+            >
+              <span className="min-[390px]:hidden">Close</span>
+              <span className="hidden min-[390px]:inline">Close preview</span>
             </Dialog.Close>
           </div>
 

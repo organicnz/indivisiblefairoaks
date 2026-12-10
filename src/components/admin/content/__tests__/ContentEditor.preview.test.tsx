@@ -135,7 +135,7 @@ describe('ContentEditor preview', () => {
     expect(dialog()).not.toBeNull();
     act(() => {
       const close = Array.from(document.body.querySelectorAll('button')).find(
-        (b) => b.textContent === 'Close preview'
+        (b) => b.getAttribute('aria-label') === 'Close preview'
       );
       close?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     });
