@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   analyzeNewsText,
+  buildNewsletterCardExcerpt,
   buildNewsSearchSnippet,
   collectNewsletterTopics,
   containsNewsPhrase,
@@ -507,6 +508,29 @@ describe('news and newsletter text processing', () => {
     ).suggestions;
     expect(unfinished.map((suggestion) => suggestion.id)).toContain('ending-punctuation');
     expect(NEWSLETTER_CARD_EXCERPT_LENGTH).toBe(220);
+  });
+
+  it('crops every bulletin card summary with the same word-boundary rule', () => {
+    const long = [
+      'Neighborhood canvassing teams met at the community center before the weekend action.',
+      'They reviewed the phone-bank script, confirmed the food-drive drop-off times, and',
+      'shared the choir rehearsal schedule with every volunteer who asked for a role.',
+    ].join(' ');
+
+    const excerpt = buildNewsletterCardExcerpt(long);
+
+    expect(excerpt.length).toBeLessThanOrEqual(NEWSLETTER_CARD_EXCERPT_LENGTH + 1);
+    expect(excerpt.endsWith('…')).toBe(true);
+    expect(buildNewsletterCardExcerpt(`  ${long}  `)).toBe(excerpt);
+    expect(buildNewsletterCardExcerpt('Short summary.')).toBe('Short summary.');
+
+    // A description match crops around the word; a title-only match leaves the
+    // description's front crop alone rather than manufacturing a false hit.
+    const searchExcerpt = buildNewsletterCardExcerpt(long, { query: 'choir' });
+    expect(searchExcerpt).toContain('choir');
+    expect(searchExcerpt).toContain('…');
+    expect(searchExcerpt.length).toBeLessThan(long.length);
+    expect(buildNewsletterCardExcerpt(long, { query: 'zzzznotfound' })).toBe(excerpt);
   });
 
   it('inspects text once and exposes the prepared review and tidy action', () => {

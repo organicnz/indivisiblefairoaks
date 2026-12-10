@@ -3,7 +3,9 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
+import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
 import type { PreviewInput } from '@/lib/content-types/previews/types';
+import { buildNewsletterCardExcerpt } from '@/lib/news-text';
 
 vi.mock('@/hooks/useDataPoints', () => ({
   useDataPoints: () => ({
@@ -102,6 +104,47 @@ describe('shared editor preview', () => {
     expect(card?.textContent).toContain('PDF');
     expect(card?.textContent).toContain('Archive');
     expect(card?.textContent).toContain('Publishes now');
+  });
+
+  it('crops the inline preview and the public card at the same word', () => {
+    const longDescription =
+      'Neighborhood canvassing teams met at the community center before the weekend action. ' +
+      'They reviewed the phone-bank script, confirmed the food-drive drop-off times, and shared ' +
+      'the choir rehearsal schedule with every volunteer who asked for a role. The final note ' +
+      'lists the next meeting, the accessibility contact, and the rideshare pickup corner.';
+
+    act(() => {
+      root.render(
+        <>
+          <EditorPreview input={{ ...newsletterInput, description: longDescription }} />
+          <NewsletterCard
+            newsletter={{
+              slug: 'summer-bulletin',
+              title: 'Summer Bulletin',
+              date_label: 'July 2026',
+              description: longDescription,
+              body: '',
+              topics: ['Election Defense', 'Choir'],
+              sort_order: 10,
+              published_at: null,
+            }}
+            dataPoints={{}}
+            isAdmin={false}
+            onEdit={vi.fn()}
+            onDelete={vi.fn()}
+          />
+        </>
+      );
+    });
+
+    const descriptions = [
+      ...document.querySelectorAll<HTMLElement>('[data-testid="newsletter-card-description"]'),
+    ];
+    const expected = buildNewsletterCardExcerpt(longDescription);
+
+    expect(descriptions).toHaveLength(2);
+    expect(descriptions.map((element) => element.textContent)).toEqual([expected, expected]);
+    expect(expected.length).toBeLessThan(longDescription.length);
   });
 
   it('takes the untitled dialog label from the content type module', () => {

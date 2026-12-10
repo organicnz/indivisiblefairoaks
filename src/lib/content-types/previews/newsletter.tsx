@@ -1,16 +1,15 @@
 import { CalendarClock, Check, Eye } from 'lucide-react';
+import { NewsletterCardBody } from '@/components/newsletters/NewsletterCardBody';
 import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFooter';
-import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
 import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
-import { DataPoint } from '@/components/ui/DataPoint';
 import type { PreviewRendererProps } from './types';
 
 /**
  * The bulletin archive card.
  *
  * This is the card readers see at `/newsletters`, not the full issue reader.
- * The markup and classes match the previous archive-card preview exactly; only
- * the entry point moved into the shared preview registry.
+ * It renders the same body and footer components as the public archive card;
+ * only the title destination and the admin controls are omitted.
  */
 export function NewsletterPreview({ input }: PreviewRendererProps) {
   if (input.previewKey !== 'newsletter') return null;
@@ -27,23 +26,13 @@ export function NewsletterPreview({ input }: PreviewRendererProps) {
         Public card preview
       </div>
       <div className="mt-3 border border-border bg-surface-card p-5 shadow-xs">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-primary-ink dark:text-accent-gold">
-            {dateLabel || 'Issue date'}
-          </span>
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            <DataPoint name="news.bulletin_tag" as="span">
-              {NEWSLETTER_CARD_COPY.tag}
-            </DataPoint>
-          </span>
-        </div>
-        <h3 className="mt-3 font-display text-2xl font-semibold leading-snug tracking-[-0.02em]">
-          {title || 'Bulletin title'}
-        </h3>
-        <p className="mt-2 line-clamp-6 text-xs leading-relaxed text-muted-foreground">
-          {description || 'A short summary of this bulletin will appear here.'}
-        </p>
-        <NewsletterTopicPills topics={topics} variant="preview" />
+        <NewsletterCardBody
+          dateLabel={dateLabel || NEWSLETTER_CARD_COPY.dateFallback}
+          title={title || NEWSLETTER_CARD_COPY.titleFallback}
+          description={description}
+          descriptionFallback={NEWSLETTER_CARD_COPY.descriptionFallback}
+          topics={topics}
+        />
         <NewsletterCardFooter body={body} pdfUrl={pdfUrl} archiveUrl={archiveUrl} />
       </div>
 

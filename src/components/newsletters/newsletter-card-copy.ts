@@ -13,4 +13,8 @@ export const NEWSLETTER_CARD_COPY = {
   onsiteIssue: 'On-site issue',
   pdf: 'PDF',
   archive: 'Archive',
+  /** Editor-only placeholders for an empty draft; the public card hides them. */
+  dateFallback: 'Issue date',
+  titleFallback: 'Bulletin title',
+  descriptionFallback: 'A short summary of this bulletin will appear here.',
 } as const;

@@ -10,9 +10,11 @@ import {
   SECTION_TITLE,
 } from '@/components/layout/PageMasthead';
 import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
+import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
 import { ROBOTS } from '@/config/site';
 import { metaDescription, pageMetadata } from '@/lib/metadata';
-import { getNewsletterBySlug } from '@/lib/queries/civic';
+import { buildNewsletterCardExcerpt } from '@/lib/news-text';
+import { getDataPointsForKeys, getNewsletterBySlug } from '@/lib/queries/civic';
 
 type NewsletterDetailPageProps = {
   params: Promise<{ slug: string }>;
@@ -43,7 +45,10 @@ export async function generateMetadata({ params }: NewsletterDetailPageProps): P
 
 export default async function NewsletterDetailPage({ params }: NewsletterDetailPageProps) {
   const slug = (await params).slug;
-  const newsletter = await getNewsletterBySlug(slug);
+  const [newsletter, newsCopy] = await Promise.all([
+    getNewsletterBySlug(slug),
+    getDataPointsForKeys(['news.bulletin_tag']),
+  ]);
 
   if (!newsletter) notFound();
 
@@ -51,18 +56,19 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
   const pdfUrl = newsletter.pdf_url?.trim() || null;
   const archiveUrl = newsletter.archive_url?.trim() || null;
   const hasFullIssue = Boolean(body || pdfUrl || archiveUrl);
+  const eyebrow = newsCopy['news.bulletin_tag'] || NEWSLETTER_CARD_COPY.tag;
+  // The masthead is the shared card excerpt. The issue body below deliberately
+  // keeps the full summary: with no full issue, it is the reader's only complete
+  // record. The eyebrow and masthead are the surfaces that must match the cards.
+  const cardDescription = buildNewsletterCardExcerpt(newsletter.description);
 
   return (
     <div className="civic-page w-full min-h-screen bg-background pb-20 text-foreground pt-(--header-clearance)">
       <PageMasthead
-        eyebrow="Chapter bulletin"
+        eyebrow={eyebrow}
         icon={Newspaper}
         title={<h1 className={MASTHEAD_TITLE}>{newsletter.title}</h1>}
-        intro={
-          newsletter.description ? (
-            <p className={MASTHEAD_INTRO}>{newsletter.description}</p>
-          ) : undefined
-        }
+        intro={cardDescription ? <p className={MASTHEAD_INTRO}>{cardDescription}</p> : undefined}
         meta={
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
