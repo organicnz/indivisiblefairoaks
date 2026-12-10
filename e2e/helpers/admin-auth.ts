@@ -44,11 +44,11 @@ export function readAdminTotpSecret(): string | null {
 /**
  * Sign in as the seeded admin and return only once the session works.
  *
- * The form submission is not retried — a failed navigation means the form, the
- * copy or the credentials are wrong, and repeating it would only hide that. The
- * two postconditions are retried once, because a lost race with a loaded GoTrue
- * is not a product failure: the second attempt starts from a fresh `/login`
- * and must still satisfy both.
+ * A failed navigation is not retried here — it means the form, the copy or the
+ * credentials are wrong, and repeating it would only hide that. The shared
+ * `submitLoginForm` recovers its own lost-cookie navigation once; this wrapper
+ * retries only the two postconditions, once, from a fresh `/login`, because a
+ * lost race with a loaded GoTrue is not a product failure.
  */
 export async function signInWithPassword(page: Page, next = '/admin'): Promise<void> {
   if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {

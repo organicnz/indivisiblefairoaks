@@ -238,6 +238,31 @@ export function useMfaGate() {
     }
   }
 
+  /**
+   * A challenge or verify call can arrive after GoTrue has deleted the session
+   * (for example, the session was signed out in another tab). The SDK reports
+   * `Auth session missing!` and the form would otherwise keep failing with no
+   * way forward. Clear the local cookie and send the user through sign-in,
+   * which returns them to the same destination.
+   */
+  function isSessionLoss(message: string): boolean {
+    const text = message.toLowerCase();
+    return (
+      text.includes('auth session missing') ||
+      text.includes('session_not_found') ||
+      text.includes('session from session_id claim')
+    );
+  }
+
+  async function restartSignIn(): Promise<void> {
+    try {
+      await supabase?.auth.signOut({ scope: 'local' });
+    } catch {
+      // The local session is already unusable; the redirect is the recovery.
+    }
+    router.replace(`/login?next=${encodeURIComponent(destination)}`);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase) return;
@@ -292,6 +317,10 @@ export function useMfaGate() {
       });
 
       if (challengeError) {
+        if (isSessionLoss(challengeError.message)) {
+          await restartSignIn();
+          return;
+        }
         setError(challengeError.message);
         return;
       }
@@ -303,6 +332,10 @@ export function useMfaGate() {
       });
 
       if (verifyError) {
+        if (isSessionLoss(verifyError.message)) {
+          await restartSignIn();
+          return;
+        }
         setError(verifyError.message);
         // A mistyped code stays in the box otherwise, so the next attempt
         // re-sends a consumed code with no explanation. Clear it and let the

@@ -37,7 +37,10 @@ export async function submitLoginForm(
   // flight, and only if the session cookie exists.
   try {
     await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
-  } catch {
+  } catch (error) {
+    // A closed page, a crash or a malformed URL is not the lost-cookie race;
+    // rethrow it instead of starting a second navigation that hides it.
+    if ((error as Error).name !== 'TimeoutError') throw error;
     await waitForAuthCookie(page, 15_000);
     if (!new URL(page.url()).pathname.startsWith('/login')) return;
     await page.goto(next, { waitUntil: 'domcontentloaded' });

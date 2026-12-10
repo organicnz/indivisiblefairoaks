@@ -10,6 +10,7 @@ const getAAL = vi.hoisted(() => vi.fn());
 const listFactors = vi.hoisted(() => vi.fn());
 const challenge = vi.hoisted(() => vi.fn());
 const verify = vi.hoisted(() => vi.fn());
+const signOut = vi.hoisted(() => vi.fn());
 const redeemRecoveryCode = vi.hoisted(() => vi.fn());
 const searchParams = vi.hoisted(() => new URLSearchParams());
 
@@ -20,6 +21,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/supabase', () => ({
   createClient: () => ({
     auth: {
+      signOut,
       mfa: {
         getAuthenticatorAssuranceLevel: getAAL,
         listFactors,
@@ -60,6 +62,7 @@ beforeEach(() => {
   listFactors.mockReset();
   challenge.mockReset();
   verify.mockReset();
+  signOut.mockReset();
   redeemRecoveryCode.mockReset();
   searchParams.delete('next');
 });
@@ -167,6 +170,40 @@ describe('MfaChallengePage gate', () => {
     await render();
 
     expect(document.body.textContent).toContain('Security Check');
+  });
+
+  it('returns to sign-in when the challenge loses the session', async () => {
+    getAAL.mockResolvedValue(stepUpNeeded);
+    listFactors.mockResolvedValue({ data: { all: [TOTP] }, error: null });
+    challenge.mockResolvedValue({
+      data: null,
+      error: { message: 'Auth session missing!', status: 403 },
+    });
+    signOut.mockResolvedValue({ error: null });
+
+    await render();
+    await submitCode('123456');
+
+    expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(replace).toHaveBeenCalledWith('/login?next=%2Faccount');
+    expect(document.body.textContent).not.toContain('Auth session missing');
+  });
+
+  it('returns to sign-in when verification loses the session', async () => {
+    getAAL.mockResolvedValue(stepUpNeeded);
+    listFactors.mockResolvedValue({ data: { all: [TOTP] }, error: null });
+    challenge.mockResolvedValue({ data: { id: 'c1' }, error: null });
+    verify.mockResolvedValue({
+      data: null,
+      error: { message: 'Session from session_id claim in JWT does not exist', status: 403 },
+    });
+    signOut.mockResolvedValue({ error: null });
+
+    await render();
+    await submitCode('123456');
+
+    expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(replace).toHaveBeenCalledWith('/login?next=%2Faccount');
   });
 
   it('lets the user choose among several authenticators and challenges the chosen one', async () => {

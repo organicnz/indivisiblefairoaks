@@ -193,7 +193,7 @@ export default defineConfig({
   // build of it.
   globalSetup: './e2e/global-setup.ts',
   projects: [
-    // Writes e2e/.auth/admin.json for the one spec that consumes it. It is
+    // Writes e2e/.auth/admin.json for the specs that consume it. It is
     // included only for the shard that selects that spec: the other shards
     // have no use for the session and used to repeat the sign-in/TOTP flow,
     // which is where the only observed setup flake lived. A setup project

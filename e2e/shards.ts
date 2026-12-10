@@ -44,14 +44,15 @@ export const MAX_SHARD_IMBALANCE = 1.25;
  * test, the repeated-send assertion, the sign-in tab keyboard test (0.264 s)
  * and the login error-copy surface test (1.2 s) is included here (14.0 + 5.2 =
  * 19.2).
- * The setup test is separate: `auth.setup.ts` measured 10.3 s and is paid only
- * by the shard that selects `admin-authenticated.spec.ts`.
+ * The setup test is separate: `auth.setup.ts` measured 10.3 s and is paid by
+ * the shards that select `admin-authenticated.spec.ts` or
+ * `visual-editor-shell.spec.ts`.
  * Per-file worker startup adds 3–4 s per shard and is deliberately not part of
  * the weights. The three authenticated specs (`admin-authenticated`,
  * `mfa-challenge`, `visual-editor-shell`) run against the one seeded
- * MFA-enrolled admin fixture; only `admin-authenticated.spec.ts` reads the
- * storage state written by the setup project, while the other two sign in
- * directly. The admin create/edit/delete test inside `admin-authenticated`
+ * MFA-enrolled admin fixture; `admin-authenticated` and `visual-editor-shell`
+ * read the storage state written by the setup project, while `mfa-challenge`
+ * signs in directly so it can observe the step-up redirect. The admin create/edit/delete test inside `admin-authenticated`
  * stays skipped unless `E2E_ALLOW_DB_WRITES=1` and contributes no time on the
  * default run.
  */
@@ -100,11 +101,13 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
 /**
  * Specs that consume the storage state written by `e2e/auth.setup.ts`.
  *
- * `mfa-challenge.spec.ts` and `visual-editor-shell.spec.ts` also use the seeded
- * admin, but they sign in through the form themselves; only the authenticated
- * admin suite opens a context with `storageState`.
+ * `mfa-challenge.spec.ts` also uses the seeded admin, but it signs in through
+ * the form so it can observe the step-up redirect; it does not read the state.
  */
-export const ADMIN_SESSION_SPECS = ['admin-authenticated.spec.ts'] as const;
+export const ADMIN_SESSION_SPECS = [
+  'admin-authenticated.spec.ts',
+  'visual-editor-shell.spec.ts',
+] as const;
 
 /**
  * Does this spec path name a spec the declaration lists?
@@ -220,8 +223,9 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
     'account-load.spec.ts',
     'theme-toggle.spec.ts',
   ],
-  // 84.9 s — the remaining public-surface, header and API specs, plus the
-  // opt-in MFA lifecycle (which skips by default and then costs only startup).
+  // 84.9 s plus 10.3 s of setup — the remaining public-surface, header and API
+  // specs, plus the opt-in MFA lifecycle (which skips by default and then costs
+  // only startup).
   4: [
     'editability.spec.ts',
     'visual-editor-shell.spec.ts',

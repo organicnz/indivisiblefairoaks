@@ -1,14 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import {
-  ADMIN_EMAIL,
-  ADMIN_PASSWORD,
-  completeMfaChallenge,
-  readAdminTotpSecret,
-  signInWithPassword,
-} from './helpers/admin-auth';
-
-const TOTP_SECRET = readAdminTotpSecret();
+import { ADMIN_STORAGE_STATE } from './helpers/admin-auth';
+import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
 
 /**
  * Browser coverage for the visual editor shell's keyboard model.
@@ -22,27 +15,20 @@ const TOTP_SECRET = readAdminTotpSecret();
  * does not replace the server-side authorization tests.
  */
 test.describe('visual editor shell', () => {
-  test.beforeEach(() => {
+  // The shell is an admin surface: its context API requires AAL2 even though
+  // `/` itself is public. The seeded AAL2 session is written by the setup
+  // project, so this spec does not repeat the password and TOTP handshake.
+  test.use({ storageState: ADMIN_STORAGE_STATE });
+
+  test.beforeEach(async () => {
     test.skip(
-      !ADMIN_EMAIL || !ADMIN_PASSWORD || !TOTP_SECRET || !Bun.env.SUPABASE_SECRET_KEY,
-      'set E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD, E2E_ADMIN_TOTP_SECRET and SUPABASE_SECRET_KEY to run'
+      (await Bun.file(GRANT_MARKER).exists()) || (await Bun.file(MFA_ENROLLMENT_MARKER).exists()),
+      'seeded e2e-admin is incomplete — see the setup project output'
     );
   });
 
   test('editor-view tabs are keyboard operable and wired to their panels', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    // The shell is an admin surface: its context API requires AAL2 even though
-    // `/` itself is public. Signing in alone leaves an AAL1 session, which the
-    // API correctly answers with 403 and the fallback server action turns into
-    // an MFA redirect. Step up first so the editor is exercised, not the gate.
-    await signInWithPassword(page, '/');
-    await page.goto('/auth/mfa?next=%2F');
-    await page.waitForURL((url) => url.pathname === '/' || url.pathname === '/auth/mfa', {
-      timeout: 20_000,
-    });
-    if (new URL(page.url()).pathname === '/auth/mfa') {
-      await completeMfaChallenge(page, TOTP_SECRET as string);
-    }
 
     await page.route('**/api/admin/edit-context**', (route) =>
       route.fulfill({
