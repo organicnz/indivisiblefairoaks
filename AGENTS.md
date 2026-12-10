@@ -1660,8 +1660,8 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
      `workers: 1` in CI) to prevent multiple concurrent Chromium instances from fighting
      against Next.js (`next start`) and the mock server for memory.
 - **The local lefthook gates are therefore the real gates**, and they do run on
-  every push: 41 pre-commit guards, then lint → unit → coverage → types → build →
-  peer-deps → 167 Playwright specs. Migrations and Edge Functions are **not**
+  every push: 41 pre-commit guards, then lint → unit → types → build →
+  peer-deps → 170 Playwright specs, one worker. Migrations and Edge Functions are **not**
   deployed by hand: `supabase.yml` is the only delivery path and a push touching
   `supabase/**` is its trigger, so the fix and the deploy are one action. It pushed
   migrations to the hosted project at 20:56 on 2026-10-04 while its sibling
@@ -1883,7 +1883,7 @@ deployed green and broke silently.
   its `BASELINE=12` is what `check-doc-claims.mjs` parses, and the eight guards that were
   already one-line `bun scripts/check-*.mjs` calls. **Adding a guard means adding a file
   under `scripts/hooks/`, not writing bash in YAML.**
-- **pre-push**: lint → unit → typecheck → production build → peer-deps → **Playwright e2e delivery gate** (full suite, `workers=2`) when the push range touches `src/`, `e2e/`, `public/`, `supabase/`, app configs, or the lockfile. Docs-only pushes skip e2e with an explicit note.
+- **pre-push**: lint → unit → typecheck → production build → peer-deps → **Playwright e2e delivery gate** (full suite, `workers=1`) when the push range touches `src/`, `e2e/`, `public/`, `supabase/`, app configs, or the lockfile. Docs-only pushes skip e2e with an explicit note.
 
 ### The e2e gate is self-contained — and it proves it tests this build
 

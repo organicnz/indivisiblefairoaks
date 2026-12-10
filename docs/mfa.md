@@ -326,6 +326,7 @@ project through a seeded admin rather than a local one.
 | Suite | What it can and cannot see |
 |---|---|
 | `src/lib/__tests__/mfa-guard.test.ts` | The decision, with a mocked client. Every `reason`, every fail-closed path, TOTP in either bucket — and the phone-only cases asserting *no* step-up, which is what keeps the dead-end loop from returning. |
+| `src/lib/__tests__/supabase-auth-cookie.test.ts` | The shape of a usable session: a single cookie, complete chunks, a missing chunk, chunks that do not start at zero, invalid JSON and a session without both tokens. The e2e helper uses the same parser. |
 | `src/lib/__tests__/admin-auth.test.ts` | The redirect-vs-throw decision: `step_up_required` redirects with `?next=/admin`, a fault throws, a signed-out visitor goes to sign-in. Two of its assertions fail against a bare `/auth/mfa` redirect. |
 | `src/lib/__tests__/mfa.test.ts` | The `otpauth://totp/` prefix validator. |
 | `src/lib/__tests__/mfa-recovery.test.ts` | Code entropy, normalization, formatting and hashing. |
@@ -336,6 +337,7 @@ project through a seeded admin rather than a local one.
 | `src/components/account/__tests__/MfaSettings.test.tsx` | The panel's mutation owners: one `enroll()` for a double click, one challenge for a double verify, every removal control disabled while one is in flight, focus handed to the removal outcome, one recovery-set replacement for a double confirm, no second generation while the automatic first set is in flight, a verification that succeeds after Cancel is removed again, a late verify cannot touch or unlock a newer attempt, a failed cleanup says so in an alert before its refetch settles and its immediate retry clears the stale setup even when the close removal already won, an abandoned cleanup's late error cannot surface over a newer attempt, a malformed fresh list stops the retry rather than reusing cached data, an enrollment cancelled before its response is removed, an unverified phone factor left untouched, a stale factor row refetched away after a refused removal, and the role-aware policy: optional copy for an ordinary account, required copy for an administrator, and no removal control for an administrator's last authenticator. |
 | `e2e/mfa-challenge.spec.ts` | The thing no unit test can: that GoTrue actually upgrades the session to AAL2 and the destination gate then lets the page through. |
 | `e2e/mfa-lifecycle.spec.ts` | The full lifecycle on a **disposable** user: enroll, remove the only factor, enroll again — through the real settings panel, dialogs, recovery sheets and server action. Opt-in (`E2E_ALLOW_DB_WRITES=1`) because it creates and deletes an auth user; it skips rather than leaving an account behind. |
+| `e2e/auth-session-cookie.spec.ts` | The two helpers that hid a lost session: a chunk-truncated cookie jar is rejected (this fails against a name-only check), a complete chunk set is accepted, and a forced stalled navigation is recovered (this fails if the branch in `submitLoginForm` is removed). |
 
 `mfa.ts`, `mfa-guard.ts` and `admin-auth.ts` are in `vitest.config.mts`'s
 `include` list and carry the global 90% threshold. Each was previously in
@@ -346,11 +348,15 @@ that runs.
 
 `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD` and `E2E_ADMIN_TOTP_SECRET`. Admin pages
 require a verified TOTP factor, so a non-MFA admin cannot reach them. The same
-MFA-enrolled admin drives the authenticated admin suite and this step-up suite;
-the setup project obtains its session only in the shard that selects the admin
-suite. The separate `E2E_MEMBER_EMAIL` / `E2E_MEMBER_PASSWORD` fixture has no
-factor and covers the account panel's optional policy. All five are optional;
-the specs `test.skip` when they are absent rather than weakening an assertion.
+MFA-enrolled admin drives the authenticated admin suite and this step-up suite.
+The setup project obtains its session once, in the shard that consumes the
+storage state; the `admin-session` project runs those storage specs before any
+spec that verifies a challenge, and the suite uses one worker. A successful
+verify revokes every other session of the user, so that ordering is a
+correctness requirement, not a speed choice (see the section below). The
+separate `E2E_MEMBER_EMAIL` / `E2E_MEMBER_PASSWORD` fixture has no factor and
+covers the account panel's optional policy. All five are optional; the specs
+`test.skip` when they are absent rather than weakening an assertion.
 
 `E2E_ADMIN_TOTP_SECRET` is a base32 seed and is the most sensitive of the three:
 it is a *current* credential for an admin account at every 30-second step, with
@@ -367,6 +373,59 @@ the helper has to be verified somewhere.
 A skipped auth suite is not a passing suite. Treat it as an uncovered path.
 
 ---
+
+## Concurrent MFA verification revokes every other session
+
+On 2026-12-10 the `Auth session missing!` 403 was reproduced and traced to
+GoTrue's MFA behavior, not to a truncated cookie or to the challenge page.
+
+**A successful `mfa.verify()` revokes every other session of that user.** It is
+not limited to another challenge; it includes a session that never challenged
+and a session that challenged but did not verify. The user can be left signed
+in on exactly the device that completed the step-up.
+
+### Reproduction evidence
+
+- **Stress, four workers:** `bun node_modules/@playwright/test/cli.js test e2e/mfa-challenge.spec.ts --project=chromium --repeat-each=10 --workers=4` → 2 failed, 5 flaky. The failure logs `[Account] could not read MFA factors: AuthSessionMissingError`.
+- **Serial, one worker:** the same valid-code test with `--repeat-each=10 --workers=1` → 11 passed.
+- **REST, two sessions:** password sign-ins A and B each receive a challenge. Verify A returns 200; verify B returns 403 `{"code":403,"error_code":"session_not_found","msg":"Session from session_id claim in JWT does not exist"}`.
+- **REST, account-wide revocation:** after verify A, `/user` returns 403 for session B (challenged), session C (never challenged) and session D (challenged, not verified). Only A survives.
+- **The losing request was authenticated:** in `test-results/mfa-challenge-…-repeat1/trace.zip` the challenge returns 200 and the verify 403, and both carry the same 839-byte `Authorization` token. The session was valid when sent and was revoked by the concurrent verify.
+
+### Why it looked like the cookie
+
+The 403 appears as a missing session on the next read, so the first hypothesis
+was a partial cookie. It was not: the stored session was one 3,107-byte cookie,
+below the `@supabase/ssr` 3,180-byte chunk threshold. The observed trigger was
+concurrency. The old `waitForAuthCookie` checked only the cookie name, so it
+could not tell a revoked session from a committed one; it let the server probe
+pass and the later POST fail, and the retry hid the race.
+
+### Fix in this repository
+
+- `playwright.config.ts` uses `workers: 1` on every host, and the
+  `admin-session` project runs the two storage-state specs before the
+  `chromium` project can verify a challenge. The storage state is written once
+  and consumed before any verify.
+- `scripts/hooks/e2e-gate.mjs` also passes `--workers=1`. It used to force
+  `--workers=2`, which overrode the config and would have restored the race on
+  every pre-push run.
+- `e2e/shards.ts` keeps both storage consumers in one shard. A second shard
+  would start a second setup and a second verify; the config-load guard refuses
+  that partition.
+- The MFA gate's session-loss recovery stays as a fallback for a real user whose
+  other session completes a step-up. It is no longer the path the suite takes.
+
+The test suite is not the product: a user with two active devices can still
+have one signed out by the other's verify. The fallback sends that tab back to
+`/login` with its destination instead of showing a dead form.
+
+### Tests that lock it
+
+- `e2e/auth-session-cookie.spec.ts` → `rejects a chunked cookie when a chunk is missing` fails against a name-only `waitForAuthCookie`; `accepts the same cookie once both chunks are present` fails if the validation rejects a complete session.
+- `e2e/auth-session-cookie.spec.ts` → `recovers one stalled sign-in navigation` holds the form's document navigation so the URL stays `/login` until the helper's timeout, and fails if the recovery branch is removed.
+- `src/lib/__tests__/supabase-auth-cookie.test.ts` pins the parser: missing or non-contiguous chunks, invalid JSON, and a session without both tokens are rejected.
+- `assertAdminSessionSpecs()` fails at config load if the storage consumers are spread over two shards.
 
 ## Things not to "fix"
 

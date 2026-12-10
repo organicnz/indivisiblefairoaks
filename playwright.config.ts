@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig, devices, type ReporterDescription } from '@playwright/test';
 import * as ports from './e2e/helpers/ports';
 import {
+  ADMIN_SESSION_SPECS,
   assertAdminSessionSpecs,
   assertCostModel,
   assertPartitionCovers,
@@ -111,6 +112,7 @@ if (rawShard && !/^[1-9]\d*$/.test(rawShard)) {
 }
 const shardSpecs = rawShard ? specFilesForShard(Number(rawShard)) : null;
 const needsAdminSetup = needsAdminSession(shardSpecs);
+const storageSpecGlobs = ADMIN_SESSION_SPECS.map((file) => `**/${file}`);
 
 // A new spec file that is missing from the partition would run in no shard and
 // the gate would still be green. Refuse to start instead.
@@ -166,9 +168,15 @@ export default defineConfig({
   // race conditions. A third attempt (retries: 2) wasted up to 120s per flaky
   // test with no diagnostic value on the 887 MiB host.
   retries: Bun.env.CI ? 1 : 1,
-  // Ephemeral runner hosts have 2 vCPUs; 1 worker prevents severe CPU
-  // contention, SwiftShader WebGL stalls, and teardown timeouts.
-  workers: Bun.env.CI ? 1 : undefined,
+  // One worker on every host, not only CI.
+  //
+  // A successful MFA verify revokes *every other session* of that user. Two
+  // workers that share the seeded admin therefore race two verifies, and the
+  // later one gets 403 `session_not_found` — `Auth session missing!` on the
+  // page. The reproduction is in docs/mfa.md. The admin-session project below
+  // also runs the storage-state specs before every verifier; the single worker
+  // keeps the remaining admin specs from verifying at the same time.
+  workers: 1,
   // `github` is an annotation channel: it writes nothing for a test that
   // passes. A job cancelled mid-suite therefore left an empty step log **and**
   // no HTML report, so the run could not be diagnosed at all. `list` writes a
@@ -193,33 +201,50 @@ export default defineConfig({
   // build of it.
   globalSetup: './e2e/global-setup.ts',
   projects: [
-    // Writes e2e/.auth/admin.json for the specs that consume it. It is
-    // included only for the shard that selects that spec: the other shards
-    // have no use for the session and used to repeat the sign-in/TOTP flow,
-    // which is where the only observed setup flake lived. A setup project
-    // rather than a beforeAll hook: a hook that writes the file its own
-    // describe consumes via test.use cannot bootstrap itself (see
-    // e2e/auth.setup.ts).
+    // Writes e2e/.auth/admin.json for the storage-state specs. Included only
+    // when the selected shard consumes that state: the other shards have no
+    // use for the session and used to repeat the sign-in/TOTP flow, which is
+    // where the only observed setup flake lived. A setup project rather than a
+    // beforeAll hook: a hook that writes the file its own describe consumes via
+    // test.use cannot bootstrap itself (see e2e/auth.setup.ts).
     ...(needsAdminSetup ? [{ name: 'setup', testMatch: /.*\.setup\.ts/ }] : []),
+    // The specs that read the setup session run here, before any spec that can
+    // verify an MFA challenge. A verify revokes every other session of the
+    // user, so running a storage consumer after a verifier would turn the
+    // seeded session into the 403 this split exists to prevent. The chromium
+    // project below excludes these files and depends on this project.
+    ...(needsAdminSetup
+      ? [
+          {
+            name: 'admin-session',
+            testMatch: storageSpecGlobs,
+            use: { ...devices['Desktop Chrome'] },
+            dependencies: ['setup'],
+          },
+        ]
+      : []),
     {
       name: 'chromium',
       testMatch: shardSpecs ?? /\.spec\.ts$/,
+      testIgnore: needsAdminSetup ? storageSpecGlobs : [],
       use: { ...devices['Desktop Chrome'] },
-      dependencies: needsAdminSetup ? ['setup'] : [],
+      dependencies: needsAdminSetup ? ['admin-session'] : [],
     },
     ...(includeOptionalMobileBrowsers
       ? [
           {
             name: 'webkit-mobile',
             testMatch: shardSpecs ?? /\.spec\.ts$/,
+            testIgnore: needsAdminSetup ? storageSpecGlobs : [],
             use: { ...devices['iPhone 13'] },
-            dependencies: needsAdminSetup ? ['setup'] : [],
+            dependencies: needsAdminSetup ? ['admin-session'] : [],
           },
           {
             name: 'chromium-android',
             testMatch: shardSpecs ?? /\.spec\.ts$/,
+            testIgnore: needsAdminSetup ? storageSpecGlobs : [],
             use: { ...devices['Pixel 7'] },
-            dependencies: needsAdminSetup ? ['setup'] : [],
+            dependencies: needsAdminSetup ? ['admin-session'] : [],
           },
         ]
       : []),

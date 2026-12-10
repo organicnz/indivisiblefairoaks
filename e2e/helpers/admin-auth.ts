@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { submitLoginForm, waitForAuthCookie, waitForServerAcceptance } from './sign-in';
+import { signInWithCredentials } from './sign-in';
 import { generateTotp, msRemainingInStep } from './totp';
 
 /**
@@ -44,11 +44,9 @@ export function readAdminTotpSecret(): string | null {
 /**
  * Sign in as the seeded admin and return only once the session works.
  *
- * A failed navigation is not retried here — it means the form, the copy or the
- * credentials are wrong, and repeating it would only hide that. The shared
- * `submitLoginForm` recovers its own lost-cookie navigation once; this wrapper
- * retries only the two postconditions, once, from a fresh `/login`, because a
- * lost race with a loaded GoTrue is not a product failure.
+ * This wrapper binds the fixture; `signInWithCredentials` owns the one retry
+ * policy, the one timeout and the recovery branch. Keeping the policy out of
+ * here is what stops the two comments from disagreeing again.
  */
 export async function signInWithPassword(page: Page, next = '/admin'): Promise<void> {
   if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
@@ -57,32 +55,7 @@ export async function signInWithPassword(page: Page, next = '/admin'): Promise<v
     );
   }
 
-  await submitLoginForm(page, ADMIN_EMAIL as string, ADMIN_PASSWORD as string, next);
-
-  for (let attempt = 1; ; attempt += 1) {
-    // The retry gets smaller budgets on purpose. A genuine double failure has
-    // to report its own error inside the 60 s test timeout, and the measured
-    // sign-in is 2.5–3.4 s, so only a failing poll ever reaches these numbers:
-    // 15 + 15 s, then 6 + 8 s, plus two form submissions.
-    const cookieBudget = attempt === 1 ? 15_000 : 6_000;
-    const acceptanceBudget = attempt === 1 ? 15_000 : 8_000;
-    try {
-      await waitForAuthCookie(page, cookieBudget);
-      await waitForServerAcceptance(page, acceptanceBudget);
-      return;
-    } catch (error) {
-      if (attempt >= 2) throw error;
-      console.warn(
-        `[e2e] sign-in did not settle (${(error as Error).message}); retrying once from /login`
-      );
-      // Drop whatever the first attempt left behind. `/login` redirects an
-      // authenticated visitor, so retrying with the old cookie would land on
-      // the destination with no form to fill — a worse failure than the one
-      // being retried.
-      await page.context().clearCookies();
-      await submitLoginForm(page, ADMIN_EMAIL as string, ADMIN_PASSWORD as string, next);
-    }
-  }
+  await signInWithCredentials(page, ADMIN_EMAIL as string, ADMIN_PASSWORD as string, next);
 }
 
 /**

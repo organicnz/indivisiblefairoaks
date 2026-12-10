@@ -101,9 +101,12 @@ if (browserInstall.exitCode !== 0) {
   process.exit(1);
 }
 
-console.log('🎭  Playwright e2e delivery gate (workers=2)...');
-// workers=2: higher parallelism caused intermittent header-clearance
-// flakes under load; CI keeps CI=true → retries + 2 workers in config.
+console.log('🎭  Playwright e2e delivery gate (workers=1)...');
+// workers=1: a successful MFA verify revokes every other session of that user,
+// so two workers sharing the seeded admin would race verifies. The config also
+// sets `workers: 1`; pass it explicitly so a change to the config default cannot
+// silently restore the race in the gate. Higher parallelism also caused
+// intermittent header-clearance flakes under load.
 //
 // The CLI is invoked as `bun <file>`, never as `./node_modules/.bin/playwright`.
 // The `.bin` shim is a `#!/usr/bin/env node` script, and this project has no
@@ -112,7 +115,7 @@ console.log('🎭  Playwright e2e delivery gate (workers=2)...');
 // wrong for a different reason: `playwright` is only a transitive dependency,
 // so `bunx` would resolve it from the registry and run a version the lockfile
 // does not pin.
-const result = run(['bun', 'node_modules/@playwright/test/cli.js', 'test', '--workers=2'], {
+const result = run(['bun', 'node_modules/@playwright/test/cli.js', 'test', '--workers=1'], {
   stdout: 'inherit',
   stderr: 'inherit',
 });

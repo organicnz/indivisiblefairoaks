@@ -1,37 +1,77 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { hasAuthHash, isSupabaseAuthCookieName } from '@/lib/supabase-auth-cookie';
+import { parseSupabaseAuthSession } from '@/lib/supabase-auth-cookie';
 
-describe('isSupabaseAuthCookieName', () => {
-  it('accepts a Supabase session cookie', () => {
-    expect(isSupabaseAuthCookieName('sb-test-project-auth-token')).toBe(true);
-  });
+/**
+ * The cookie reader is the difference between "a cookie with the right name
+ * exists" and "the browser can actually use the session". These cases pin the
+ * difference: a missing chunk is the same failure as no cookie at all.
+ */
 
-  it('accepts chunked Supabase session cookies', () => {
-    expect(isSupabaseAuthCookieName('sb-test-project-auth-token.0')).toBe(true);
-    expect(isSupabaseAuthCookieName('sb-test-project-auth-token.12')).toBe(true);
-  });
+const SESSION = {
+  access_token: 'test-access-token',
+  refresh_token: 'test-refresh-token',
+  expires_at: 9_999_999_999,
+};
 
-  it('ignores unrelated auth cookies', () => {
-    expect(isSupabaseAuthCookieName('sb-test-project-code-verifier')).toBe(false);
-    expect(isSupabaseAuthCookieName('unrelated')).toBe(false);
-  });
-});
+function encode(session: unknown): string {
+  const json = JSON.stringify(session);
+  const base64 = btoa(json).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `base64-${base64}`;
+}
 
-describe('hasAuthHash', () => {
-  it('recognises an implicit magic-link result', () => {
+function chunked(session: unknown): { name: string; value: string }[] {
+  const encoded = encode(session);
+  const middle = Math.floor(encoded.length / 2);
+  return [
+    { name: 'sb-test-auth-token.0', value: encoded.slice(0, middle) },
+    { name: 'sb-test-auth-token.1', value: encoded.slice(middle) },
+  ];
+}
+
+describe('parseSupabaseAuthSession', () => {
+  it('accepts a complete single cookie', () => {
     expect(
-      hasAuthHash('#access_token=header.payload.signature&refresh_token=refresh&type=magiclink')
-    ).toBe(true);
+      parseSupabaseAuthSession([{ name: 'sb-test-auth-token', value: encode(SESSION) }])
+    ).toEqual(SESSION);
   });
 
-  it('recognises a Supabase error result', () => {
-    expect(hasAuthHash('#error=access_denied&error_code=otp_expired')).toBe(true);
+  it('accepts a complete chunked cookie', () => {
+    expect(parseSupabaseAuthSession(chunked(SESSION))).toEqual(SESSION);
   });
 
-  it('ignores an ordinary page anchor', () => {
-    expect(hasAuthHash('')).toBe(false);
-    expect(hasAuthHash('#main-content')).toBe(false);
-    expect(hasAuthHash('#access_token_note')).toBe(false);
+  it('rejects a chunk set with a missing chunk', () => {
+    const [first] = chunked(SESSION);
+    expect(parseSupabaseAuthSession([first])).toBeNull();
+  });
+
+  it('rejects a chunk set that does not start at zero', () => {
+    const [, second] = chunked(SESSION);
+    expect(parseSupabaseAuthSession([second])).toBeNull();
+  });
+
+  it('rejects a value that is not JSON', () => {
+    expect(
+      parseSupabaseAuthSession([
+        { name: 'sb-test-auth-token', value: `base64-${btoa('not json')}` },
+      ])
+    ).toBeNull();
+  });
+
+  it('rejects a session without both tokens', () => {
+    expect(
+      parseSupabaseAuthSession([
+        { name: 'sb-test-auth-token', value: encode({ access_token: 'only-access' }) },
+      ])
+    ).toBeNull();
+  });
+
+  it('ignores unrelated cookies', () => {
+    expect(
+      parseSupabaseAuthSession([
+        { name: 'theme', value: 'dark' },
+        { name: 'sb-test-auth-token', value: encode(SESSION) },
+      ])
+    ).toEqual(SESSION);
   });
 });

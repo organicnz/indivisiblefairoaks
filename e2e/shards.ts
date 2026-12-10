@@ -7,17 +7,18 @@
  * ran the 155-test delivery suite: 26 spec files, 154 spec tests (153 passed,
  * 1 intentionally skipped) plus the one `auth.setup.ts` test. That run measured
  * 264.4 s of spec test time and 10.3 s of setup. The one-decimal weights below
- * total 321.8 s: the CI seconds plus 5.2 s locally for the new account-entry
+ * total 331.8 s: the CI seconds plus 5.2 s locally for the new account-entry
  * tests, the repeated-send assertion, the sign-in tab keyboard test and the
  * login error-copy surface test, a 20.0 s allowance for the opt-in MFA
  * lifecycle spec (23.4 s locally including the setup project), and a 28.0 s
  * allowance for the account repeated-load spec, which now runs both roles by
- * default. The current suite is 165 tests (164 spec tests: 163 passed and 2
- * skipped — the CRM write test and the lifecycle test — plus setup); the next
- * CI artifact should replace the local allowance with its own measurement.
+ * default, and 10.0 s for the cookie-shape and bounce-recovery spec. The current
+ * suite is 170 tests (169 spec tests: 167 passed and 2 skipped — the CRM write
+ * test and the lifecycle test — plus setup); the next CI artifact should
+ * replace the local allowance with its own measurement.
  *
- * The unit suite on the same tree passed 454 files / 6,214 tests in 118.63 s
- * with `bun --bun vitest run`.
+ * The unit suite on this tree passed 487 files in 119.95 s with
+ * `bun --bun vitest run`.
  *
  * Local seconds are not used for the pinned-host weights, except for the new
  * account-entry coverage: the pinned `ram-4g` host has different costs (for
@@ -96,6 +97,10 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   // times. Both halves run by default; the 28.0 s is the measured local time
   // including the setup project, rounded up for a slower CI runner.
   'account-load.spec.ts': 28.0,
+  // Two cookie-shape tests and one forced bounce recovery. The recovery test
+  // signs in at AAL1 and stays on the public site; it never runs an MFA verify,
+  // so it does not participate in the session-revocation rule.
+  'auth-session-cookie.spec.ts': 10.0,
 };
 
 /**
@@ -170,6 +175,14 @@ export function assertAdminSessionSpecs(specSources: ReadonlyMap<string, string>
   const unassigned = ADMIN_SESSION_SPECS.filter(
     (spec) => !Object.values(SHARD_SPECS).flat().includes(spec)
   );
+  // A successful MFA verify revokes every other session of the user. Two shards
+  // that both run the setup project would therefore race two verifies, and the
+  // later one would revoke the storage state the first just wrote. Keep every
+  // storage consumer in exactly one shard so one setup and one verification
+  // order exist.
+  const adminShards = Object.entries(SHARD_SPECS).filter(([, files]) =>
+    files.some((file) => ADMIN_SESSION_SPECS.some((spec) => namesSpec(file, spec)))
+  );
 
   const problems: string[] = [];
   if (undeclared.length > 0) {
@@ -185,6 +198,11 @@ export function assertAdminSessionSpecs(specSources: ReadonlyMap<string, string>
   if (unassigned.length > 0) {
     problems.push(
       `ADMIN_SESSION_SPECS lists specs missing from SHARD_SPECS: ${unassigned.join(', ')}`
+    );
+  }
+  if (adminShards.length !== 1) {
+    problems.push(
+      `the storage specs must share exactly one shard, but are spread over ${adminShards.map(([shard]) => shard).join(', ') || 'none'}: a second setup runs a concurrent MFA verify and revokes the first session`
     );
   }
   if (problems.length > 0) {
@@ -214,21 +232,23 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
   ],
   // 66.8 s — the two-route axe sweep paired with the structure sweep.
   2: ['a11y.spec.ts', 'structure.spec.ts'],
-  // 98.8 s plus 10.3 s of setup — the authenticated/admin surface together.
+  // 103.2 s plus 10.3 s of setup — the authenticated/admin surface together.
+  // Both storage consumers live here: the config's `admin-session` project runs
+  // them before this shard's MFA verifies, so the seeded session is still valid.
   3: [
     'admin-authenticated.spec.ts',
-    'theme-a11y.spec.ts',
+    'visual-editor-shell.spec.ts',
     'account-entry.spec.ts',
     'mfa-challenge.spec.ts',
     'account-load.spec.ts',
     'theme-toggle.spec.ts',
+    'auth-session-cookie.spec.ts',
   ],
-  // 84.9 s plus 10.3 s of setup — the remaining public-surface, header and API
-  // specs, plus the opt-in MFA lifecycle (which skips by default and then costs
-  // only startup).
+  // 90.5 s — the remaining public-surface, header and API specs, plus the
+  // opt-in MFA lifecycle (which skips by default and then costs only startup).
   4: [
     'editability.spec.ts',
-    'visual-editor-shell.spec.ts',
+    'theme-a11y.spec.ts',
     'header-fit.spec.ts',
     'contact.spec.ts',
     'core-journeys.spec.ts',
