@@ -18,6 +18,8 @@
       "!**/src/types/supabase.ts",
       "!**/src/lib/editor/__tests__/fixtures/*.json",
       "!**/supabase/functions",
+      "!**/.agents/skills",
+      "!**/.claude/skills",
       "!**/scratch",
       "!**/coverage",
       "!**/tmp",

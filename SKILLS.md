@@ -9,8 +9,9 @@
 ## How skills are loaded
 
 Vendored skills are installed via `bunx --bun skills add` from
-`vercel-labs/agent-skills` and `vercel-labs/vgpu`. Their hashes are pinned in
-`skills-lock.json`; do not re-install or modify those files.
+`vercel-labs/agent-skills`, `vercel-labs/vgpu`, `obra/superpowers`,
+`anthropics/skills`, `getsentry/skills` and `github/awesome-copilot`. Their
+hashes are pinned in `skills-lock.json`; do not re-install or modify those files.
 
 Three skills are **project-specific**, not vendored, and not in the lockfile:
 `cms-editor-and-crm`, `self-hosted-runner-ci`, and `ice-crawl-and-evidence`.
@@ -34,6 +35,71 @@ The per-skill `AGENTS.md` (where it exists) is the full compiled reference — r
 ---
 
 ## Skill Index
+
+### `brainstorming`
+**Load when:** a new feature or a behavior change has open design choices, before any code is written.
+
+Project-specific context:
+- This repository already records its constraints in `AGENTS.md`, `docs/` and the issue. Read those before asking questions; do not reopen a decision they settle.
+- Use it for ambiguous editor, CMS, newsletter or workflow changes. A small, clear fix does not need a design conversation.
+- Keep a small design in the issue or PR. Write a durable design under `docs/` only when the change needs a spec that outlives the task.
+- After the design is approved, use `writing-plans` for the implementation plan.
+
+Entry: `.agents/skills/brainstorming/SKILL.md`
+
+---
+
+### `writing-plans`
+**Load when:** an approved spec or a set of requirements covers a multi-step change.
+
+Project-specific context:
+- The skill's default plan location is `docs/superpowers/plans/YYYY-MM-DD-<feature>.md`. Use it for durable plans; keep a short plan in the issue or PR when no durable record is needed.
+- Replace the skill's Python examples with this repository's commands: `bun vitest run <file>`, `bun run test`, `bun run typecheck`, `bun run lint:check`, and `bun node_modules/@playwright/test/cli.js test` for e2e.
+- Keep one reviewable change per task. Each task ends with a test, a check, and a commit.
+- Read `AGENTS.md` for the required build, test and deployment gates before writing the plan.
+
+Entry: `.agents/skills/writing-plans/SKILL.md`
+
+---
+
+### `frontend-design`
+**Load when:** building new UI or reshaping an existing visual surface.
+
+Project-specific context:
+- The design system is `src/app/globals.css` plus Tailwind. Reuse its color, type and spacing tokens; do not introduce a new typeface or palette without approval.
+- The visual editor, overlay, blog, news and newsletter surfaces already have strong interaction patterns. Extend them; do not replace them with a generic landing-page style.
+- Pair it with `web-design-guidelines` for accessibility review. Public routes are covered by `e2e/a11y.spec.ts`; the seeded admin suite covers `/admin/crm` and the visual-edit overlay.
+- Keep motion, focus states and reduced-motion behavior consistent with the existing surfaces.
+
+Entry: `.agents/skills/frontend-design/SKILL.md`
+
+---
+
+### `documentation-writer`
+**Load when:** creating or restructuring a tutorial, how-to, reference page or explanation.
+
+Project-specific context:
+- Put project documentation in `docs/`, and link it from `README.md` or `SKILLS.md` where readers will look.
+- Follow the existing document's voice and structure. Match the repo's plain-English, active-voice style; do not copy vendored skill text into project docs.
+- Use Diátaxis to choose the document type. A one-line correction does not need the full clarify-and-outline workflow.
+- Do not edit files under `.agents/skills/` that are pinned in `skills-lock.json`; record project-specific guidance in this file instead.
+
+Entry: `.agents/skills/documentation-writer/SKILL.md`
+
+---
+
+### `security-review`
+**Load when:** asked for a security audit, or changing authentication, authorization, RLS, file uploads, sanitization, Edge Functions, secrets or email delivery.
+
+Project-specific context:
+- Report only high-confidence findings after tracing the input and the framework guard. Do not pad the report with pattern matches.
+- Pair it with `cms-editor-and-crm` for editor and broadcast paths, and `ice-crawl-and-evidence` for the storage bucket and exact-path deletion.
+- Review only. Never write test content to the shared production Supabase project, and never run a destructive production command.
+- Auth and MFA changes also follow `docs/mfa.md` and the existing auth tests.
+
+Entry: `.agents/skills/security-review/SKILL.md`
+
+---
 
 ### `vercel-react-best-practices`
 **Load when:** writing, reviewing, or refactoring any React component or Next.js page.
@@ -315,6 +381,11 @@ Full runbook: [`docs/ice-source-crawl.md`](./docs/ice-source-crawl.md)
 
 | Task | Load |
 |---|---|
+| New feature or open design choices | `brainstorming` |
+| Approved spec for a multi-step change | `writing-plans` |
+| New UI or visual redesign | `frontend-design`, `web-design-guidelines` |
+| New or restructured documentation | `documentation-writer`, `writing-guidelines` |
+| Security audit, auth, RLS, uploads or sanitizer | `security-review` |
 | Write/refactor a React component | `vercel-react-best-practices`, `vercel-composition-patterns` |
 | **Content editor, CRM, or anything that can send email** | **`cms-editor-and-crm`** |
 | **ICE crawler, DOJ cursor, or `ice-evidence`** | **`ice-crawl-and-evidence`** |

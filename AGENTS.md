@@ -2226,6 +2226,11 @@ Quick trigger table:
 
 | Skill | Load when |
 |---|---|
+| `brainstorming` | New feature or behavior change with open design choices, before code |
+| `writing-plans` | Approved spec or requirements for a multi-step change |
+| `frontend-design` | New UI or visual redesign |
+| `documentation-writer` | New or restructured tutorial, how-to, reference or explanation |
+| `security-review` | Security audit, or a change to auth, RLS, uploads, sanitizer or secrets |
 | `cms-editor-and-crm` | **Any change to the content editor, the CRM, `sanitize.ts`, or anything that can send email** |
 | `ice-crawl-and-evidence` | **ICE crawler, DOJ cursor, `ice_crawl_*` schema, or `ice-evidence` bucket** |
 | `self-hosted-runner-ci` | **CI workflows, runner health/setup, e2e build tuning, Playwright concurrency** |
