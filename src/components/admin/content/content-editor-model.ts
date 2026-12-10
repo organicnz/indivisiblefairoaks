@@ -1,5 +1,6 @@
 import type { ContentRow } from '@/lib/actions/content';
 import type { ContentType } from '@/lib/content';
+import { contentTypeModule } from '@/lib/content-types';
 import type { EditorFields } from './editor-fields';
 
 export interface ContentEditorInitial {
@@ -42,6 +43,25 @@ export function fieldsFromInitial(initial: ContentEditorInitial): EditorFields {
     metaTitle: initial.metadata?.meta_title ?? '',
     metaDescription: initial.metadata?.meta_description ?? '',
   };
+}
+
+/**
+ * Why this document is not ready to write, or null when it is.
+ *
+ * The shared save session runs this before it sets the spinner or calls the
+ * server. The noun comes from the type module, so a post is not told to give a
+ * "page" a title, and a new type does not need another copy of this rule.
+ */
+export function describeContentSaveValidation(
+  fields: Pick<EditorFields, 'title' | 'type'>,
+  isTransient: boolean
+): string | null {
+  if (!fields.title.trim()) {
+    return `Give the ${contentTypeModule(fields.type).singular} a title before saving.`;
+  }
+  // Writing the placeholder block would create a live, empty document.
+  if (isTransient) return 'Add some content before saving.';
+  return null;
 }
 
 /**

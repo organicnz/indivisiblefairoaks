@@ -14,17 +14,11 @@ import {
   contentPublicHref,
   describeSlugConflict,
 } from '@/lib/content';
+import { contentTypeModule } from '@/lib/content-types';
 
 const STATUS_BADGE: Record<string, string> = {
   publish: 'bg-emerald-100 text-emerald-800 border-emerald-300',
   draft: 'bg-surface-muted text-foreground border-border',
-};
-
-const TYPE_BADGE: Record<string, string> = {
-  page: 'bg-surface-muted text-foreground border-border',
-  post: 'bg-blue-50 text-blue-800 border-blue-200',
-  action: 'bg-amber-50 text-amber-800 border-amber-200',
-  event: 'bg-purple-50 text-purple-800 border-purple-200',
 };
 
 interface Props {
@@ -99,7 +93,7 @@ export function ContentList({
       toast.success(next === 'publish' ? `Published “${row.title}”` : `Moved to drafts`);
       router.refresh();
     } catch {
-      toast.error('Page could not be updated');
+      toast.error('Content could not be updated');
     } finally {
       // In a `finally`, not after the await: a rejected action used to skip the
       // reset and leave that row's buttons disabled for the rest of the session.
@@ -117,10 +111,10 @@ export function ContentList({
         toast.error(result.error);
         return;
       }
-      toast.success('Page deleted');
+      toast.success('Content deleted');
       router.refresh();
     } catch {
-      toast.error('Page could not be deleted');
+      toast.error('Content could not be deleted');
     } finally {
       setBusyId(null);
     }
@@ -341,13 +335,7 @@ export function ContentList({
                         </p>
                       </td>
                       <td className="px-4 py-3">
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${
-                            TYPE_BADGE[row.type ?? 'page'] ?? TYPE_BADGE.page
-                          }`}
-                        >
-                          {row.type ?? 'page'}
-                        </span>
+                        <ContentTypeBadge type={row.type} />
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -481,6 +469,17 @@ export function ContentList({
         )}
       </nav>
     </div>
+  );
+}
+
+function ContentTypeBadge({ type }: { type: string | null }) {
+  const typeModule = contentTypeModule(type);
+  return (
+    <span
+      className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${typeModule.badgeClassName}`}
+    >
+      {typeModule.badgeLabel}
+    </span>
   );
 }
 

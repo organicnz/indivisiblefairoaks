@@ -134,6 +134,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
     <div className="mx-auto max-w-5xl space-y-6">
       <ContentEditorHeader
         title={fields.title}
+        contentType={fields.type}
         initialId={initial.id}
         slug={fields.slug}
         status={fields.status}
@@ -187,6 +188,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
       <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
         <ContentEditorDocumentPanel
           title={fields.title}
+          contentType={fields.type}
           body={fields.body}
           stats={stats}
           composeHref={composeHref}

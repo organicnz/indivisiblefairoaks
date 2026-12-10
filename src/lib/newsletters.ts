@@ -95,7 +95,7 @@ export const newsletterInputSchema = z.object({
     .trim()
     .refine(
       (value) => isWithinGraphemeLimit(value, NEWSLETTER_LIMITS.body),
-      `Issue text must be ${NEWSLETTER_LIMITS.body} characters or fewer`
+      `Issue text must be ${NEWSLETTER_LIMITS.body.toLocaleString('en-US')} characters or fewer`
     )
     .default(''),
   /** Durable external copies, optional because older rows have neither. */

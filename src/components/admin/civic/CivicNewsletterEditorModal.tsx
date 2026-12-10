@@ -12,6 +12,15 @@ import { NewsletterSortingField } from '@/components/admin/news/NewsletterSortin
 import { NewsletterTopicsField } from '@/components/admin/news/NewsletterTopicsField';
 import { NewsSummaryField } from '@/components/admin/news/NewsSummaryField';
 import {
+  mergedNewsletterTopics,
+  type NewsletterDraft,
+  newNewsletterDraft,
+  newsletterDraftFrom,
+  parseNewsletterDraft,
+  savedNewsletterDraft,
+  validateNewsletterDraft,
+} from '@/components/admin/news/newsletter-editor-model';
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -21,12 +30,10 @@ import {
 import { type CivicNewsletterRecord, saveCivicNewsletter } from '@/lib/actions/civic';
 import { sendCivicNewsletterTest } from '@/lib/actions/civic-newsletter-broadcast';
 import { instantToPacificInput, pacificWallToInstant } from '@/lib/calendar-time';
-import { countPersistedGraphemes } from '@/lib/editor/graphemes';
-import { NEWSLETTER_CARD_EXCERPT_LENGTH, parseNewsletterTopicInput } from '@/lib/news-text';
+import { NEWSLETTER_CARD_EXCERPT_LENGTH } from '@/lib/news-text';
 import {
   NEWSLETTER_LIMITS,
   newsletterPublicationState,
-  normalizeNewsletterTopics,
   slugifyNewsletter,
 } from '@/lib/newsletters';
 
@@ -38,57 +45,6 @@ interface CivicNewsletterEditorModalProps {
   onSaved: (saved: CivicNewsletterRecord, previousSlug: string | null) => void;
 }
 
-interface NewsletterDraft {
-  title: string;
-  slug: string;
-  dateLabel: string;
-  description: string;
-  body: string;
-  pdfUrl: string;
-  archiveUrl: string;
-  topics: string[];
-  sortOrder: number;
-  publishedAt: string;
-}
-
-function emptyDraft(): NewsletterDraft {
-  return {
-    title: '',
-    slug: '',
-    dateLabel: '',
-    description: '',
-    body: '',
-    pdfUrl: '',
-    archiveUrl: '',
-    topics: [],
-    sortOrder: 10,
-    publishedAt: '',
-  };
-}
-
-function draftFrom(newsletter: CivicNewsletterRecord): NewsletterDraft {
-  return {
-    title: newsletter.title || '',
-    slug: newsletter.slug || '',
-    dateLabel: newsletter.date_label || '',
-    description: newsletter.description || '',
-    body: newsletter.body || '',
-    pdfUrl: newsletter.pdf_url || '',
-    archiveUrl: newsletter.archive_url || '',
-    topics: Array.isArray(newsletter.topics) ? newsletter.topics : [],
-    sortOrder: newsletter.sort_order ?? 10,
-    publishedAt: instantToPacificInput(newsletter.published_at),
-  };
-}
-
-function currentIssueLabel(): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'America/Los_Angeles',
-  }).format(new Date());
-}
-
 export function CivicNewsletterEditorModal({
   isOpen,
   onClose,
@@ -96,7 +52,7 @@ export function CivicNewsletterEditorModal({
   onSaved,
 }: CivicNewsletterEditorModalProps) {
   const [draft, setDraft] = useState<NewsletterDraft>(() =>
-    newsletter ? draftFrom(newsletter) : emptyDraft()
+    newsletter ? newsletterDraftFrom(newsletter) : newNewsletterDraft()
   );
   // The shared session owns document identity; this modal only supplies the
   // draft object. Re-opening with a different bulletin moves the baseline
@@ -117,11 +73,7 @@ export function CivicNewsletterEditorModal({
   // half-written bulletin whenever the parent re-rendered with the same row.
   useEffect(() => {
     if (!isOpen) return;
-    const next = newsletter ? draftFrom(newsletter) : emptyDraft();
-    if (!newsletter) {
-      next.dateLabel = currentIssueLabel();
-      next.publishedAt = instantToPacificInput(new Date().toISOString());
-    }
+    const next = newsletter ? newsletterDraftFrom(newsletter) : newNewsletterDraft();
     setDraft(next);
     resetBaseline(next);
     setTopicInput('');
@@ -136,21 +88,23 @@ export function CivicNewsletterEditorModal({
   }, [confirmingClose]);
 
   const previewTopics = useMemo(
-    () => normalizeNewsletterTopics([...draft.topics, ...parseNewsletterTopicInput(topicInput)]),
-    [draft.topics, topicInput]
+    () => mergedNewsletterTopics(draft, topicInput),
+    [draft, topicInput]
   );
 
-  const scheduled = draft.publishedAt
-    ? newsletterPublicationState(pacificWallToInstant(draft.publishedAt)) === 'scheduled'
+  const publishedAtInstant = draft.publishedAt ? pacificWallToInstant(draft.publishedAt) : null;
+  const validationError = useMemo(
+    () => validateNewsletterDraft(draft, previewTopics, publishedAtInstant),
+    [draft, previewTopics, publishedAtInstant]
+  );
+
+  const scheduled = publishedAtInstant
+    ? newsletterPublicationState(publishedAtInstant) === 'scheduled'
     : false;
 
-  const canSave =
-    dirty &&
-    Boolean(draft.title.trim()) &&
-    Boolean(draft.dateLabel.trim()) &&
-    Boolean(draft.description.trim()) &&
-    countPersistedGraphemes(draft.body) <= NEWSLETTER_LIMITS.body &&
-    previewTopics.length <= NEWSLETTER_LIMITS.topics;
+  // The button and the submit handler read the same server contract. There is
+  // no second list of required fields here to drift from the action.
+  const canSave = dirty && validationError === null;
 
   const requestClose = useCallback(() => {
     if (saving || sendingTest) return;
@@ -177,13 +131,12 @@ export function CivicNewsletterEditorModal({
   };
 
   const addTopic = () => {
-    const parsed = parseNewsletterTopicInput(topicInput);
-    if (parsed.length === 0) return;
+    if (!topicInput.trim()) return;
 
     // Parse the whole value before merging: pasting a comma-separated list used
     // to create one chip containing every topic. Normalization also makes the
     // duplicate check case-insensitive, so "Choir" and "choir" cannot both land.
-    const merged = normalizeNewsletterTopics([...draft.topics, ...parsed]);
+    const merged = mergedNewsletterTopics(draft, topicInput);
     if (merged.length > NEWSLETTER_LIMITS.topics) {
       toast.error(`Use ${NEWSLETTER_LIMITS.topics} topics or fewer`);
       return;
@@ -209,75 +162,20 @@ export function CivicNewsletterEditorModal({
     event.preventDefault();
     if (saving || sendingTest) return;
 
-    const title = draft.title.trim();
-    const dateLabel = draft.dateLabel.trim();
-    const description = draft.description.trim();
-    const topics = normalizeNewsletterTopics([
-      ...draft.topics,
-      ...parseNewsletterTopicInput(topicInput),
-    ]);
+    const topics = mergedNewsletterTopics(draft, topicInput);
+    const publishedAt = draft.publishedAt ? pacificWallToInstant(draft.publishedAt) : null;
 
-    if (!title) {
-      setError('Give the bulletin a title before saving.');
-      titleRef.current?.focus();
-      return;
-    }
-    if (!dateLabel) {
-      setError('Add the issue or date label shown on the public card.');
-      return;
-    }
-    if (!description) {
-      setError('Add a short summary so the archive card is useful.');
-      return;
-    }
-    if (topics.length > NEWSLETTER_LIMITS.topics) {
-      setError(`Use ${NEWSLETTER_LIMITS.topics} topics or fewer.`);
-      return;
-    }
-    if (countPersistedGraphemes(draft.body) > NEWSLETTER_LIMITS.body) {
-      setError(
-        `Issue text must be ${NEWSLETTER_LIMITS.body.toLocaleString('en-US')} characters or fewer.`
-      );
-      return;
-    }
-
-    const publishedAt = draft.publishedAt
-      ? pacificWallToInstant(draft.publishedAt)
-      : new Date().toISOString();
-    if (!publishedAt) {
-      setError('Choose a valid publication date and time.');
-      return;
-    }
-
-    const savedDraft: NewsletterDraft = {
-      ...draft,
-      title,
-      dateLabel,
-      description,
-      body: draft.body.trim(),
-      pdfUrl: draft.pdfUrl.trim(),
-      archiveUrl: draft.archiveUrl.trim(),
-      topics,
-    };
     const result = await runSave({
       via: 'manual',
       document: draft,
+      // The shared session asks the shared newsletter contract before it sets
+      // the spinner or calls the action. The same rule drives `canSave` above.
+      validate: () => validateNewsletterDraft(draft, topics, publishedAt),
       describeError: () =>
         'The bulletin was not saved. Your text is still on screen; copy it before reloading.',
       save: async () => {
-        const saved = await saveCivicNewsletter({
-          slug: draft.slug.trim() || undefined,
-          original_slug: newsletter?.slug,
-          title,
-          date_label: dateLabel,
-          description,
-          body: savedDraft.body,
-          pdf_url: savedDraft.pdfUrl || null,
-          archive_url: savedDraft.archiveUrl || null,
-          topics,
-          sort_order: draft.sortOrder,
-          published_at: publishedAt,
-        });
+        const payload = parseNewsletterDraft(draft, topics, publishedAt, newsletter?.slug);
+        const saved = await saveCivicNewsletter(payload);
 
         if (!saved.success) return { ok: false, error: saved.error };
         if (!saved.data) {
@@ -291,12 +189,16 @@ export function CivicNewsletterEditorModal({
           value: saved.data,
           // The write trims the body and URLs. Marking the untrimmed draft as
           // saved would leave the dialog dirty after a successful write.
-          savedDocument: savedDraft,
+          savedDocument: savedNewsletterDraft(draft, payload),
         };
       },
     });
 
     if (!result.ok) {
+      if (result.kind === 'validation') {
+        if (!draft.title.trim()) titleRef.current?.focus();
+        return;
+      }
       // The read-back failure is already shown in the banner. It is not a save
       // failure, so it must not get the save-error toast.
       if (

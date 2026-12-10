@@ -12,7 +12,13 @@ import {
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function SessionProbe({ warnBeforeUnload = true }: { warnBeforeUnload?: boolean }) {
+function SessionProbe({
+  warnBeforeUnload = true,
+  onValidatedSave,
+}: {
+  warnBeforeUnload?: boolean;
+  onValidatedSave?: () => void;
+}) {
   const [document, setDocument] = useState('A');
   const session = useDocumentSession({ document, warnBeforeUnload });
   const [deferred, setDeferred] = useState<{
@@ -74,6 +80,23 @@ function SessionProbe({ warnBeforeUnload = true }: { warnBeforeUnload?: boolean 
         }
       >
         auto-refuse
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          void session.runSave({
+            via: 'manual',
+            document,
+            validate: () => 'not ready',
+            describeError: () => 'offline',
+            save: async () => {
+              onValidatedSave?.();
+              return { ok: true, value: null, savedDocument: document };
+            },
+          })
+        }
+      >
+        validate-refuse
       </button>
       <button
         type="button"
@@ -197,6 +220,20 @@ describe('useDocumentSession', () => {
     });
     expect(text('error')).toBe('');
     expect(text('failure')).toBe('autosave');
+  });
+
+  it('refuses a document that fails validation without attempting the write', async () => {
+    const onValidatedSave = vi.fn();
+    act(() => root.render(<SessionProbe onValidatedSave={onValidatedSave} />));
+    click('edit');
+    await act(async () => {
+      click('validate-refuse');
+    });
+
+    expect(text('error')).toBe('not ready');
+    expect(text('failure')).toBe('');
+    expect(text('saving')).toBe('false');
+    expect(onValidatedSave).not.toHaveBeenCalled();
   });
 
   it('does not keep a failure for a snapshot that no longer exists', async () => {

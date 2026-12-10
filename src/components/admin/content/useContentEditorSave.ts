@@ -10,7 +10,7 @@ import {
 } from '@/components/admin/editorial/useDocumentSession';
 import type { EditorDocumentHandle } from '@/components/editor';
 import { saveContent, setContentStatus } from '@/lib/actions/content';
-import type { ContentEditorInitial } from './content-editor-model';
+import { type ContentEditorInitial, describeContentSaveValidation } from './content-editor-model';
 import type { ContentEditorRouter } from './content-editor-router';
 import type { EditorFields } from './editor-fields';
 
@@ -59,7 +59,7 @@ export function useContentEditorSave({
   setStatus,
   router,
 }: Params) {
-  const { dirty, saving, activeSaveFailure, markSaved, runSave, setError } = session;
+  const { dirty, saving, activeSaveFailure, markSaved, runSave } = session;
   // A document that is still just the placeholder block has no content. Read
   // it once per render so the save guard and the autosave gate agree, and so
   // the callback depends on a boolean rather than a ref property.
@@ -159,28 +159,19 @@ export function useContentEditorSave({
   const handleSave = useCallback(
     async (nextStatus?: 'publish' | 'draft') => {
       if (saving) return;
-      if (!fields.title.trim()) {
-        setError('Give the page a title before saving.');
-        return;
-      }
-      // Writing a placeholder document would create a live, empty page, so
-      // say so instead.
-      if (isTransient) {
-        setError('Add some content before saving.');
-        return;
-      }
 
-      // The shared session owns the spinner, the error banner and the promise
-      // rejection. It marks the snapshot only after the server confirms the
-      // write, so a failed save keeps the document dirty.
+      // The shared session owns validation, the spinner, the error banner and
+      // the promise rejection. A validation refusal never reaches the server,
+      // so it gets the inline banner and not the failed-write toast.
       const result = await runSave({
         via: 'manual',
         document: fields,
+        validate: () => describeContentSaveValidation(fields, isTransient),
         save: () => persist(nextStatus ?? fields.status),
         describeError: describeUnreachableSave,
       });
       if (!result.ok) {
-        toast.error(result.error);
+        if (result.kind !== 'validation') toast.error(result.error);
         return;
       }
 
@@ -191,7 +182,7 @@ export function useContentEditorSave({
       }
       router.refresh();
     },
-    [fields, initial.id, isTransient, persist, router, runSave, saving, setError, setStatus]
+    [fields, initial.id, isTransient, persist, router, runSave, saving, setStatus]
   );
 
   /**

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { ContentBackLink } from '@/components/content/ContentBackLink';
 import { ContentPageHeader } from '@/components/content/ContentPageHeader';
 import { EditorialBody } from '@/components/editorial/EditorialBody';
+import { contentTypeModule } from '@/lib/content-types';
 
 interface ContentPreviewProps {
   title: string;
@@ -59,6 +60,8 @@ export function ContentPreview({
   // stale, and removes the effect entirely.
   const [failedFor, setFailedFor] = useState<string | null>(null);
   const showHero = Boolean(featuredImage) && failedFor !== featuredImage;
+  const typeModule = contentTypeModule(type);
+  const untitledLabel = `Untitled ${typeModule.singular}`;
 
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
@@ -71,7 +74,7 @@ export function ContentPreview({
           // same time as this.
           className="admin-surface fixed inset-0 z-[130] overflow-y-auto bg-surface-card focus:outline-none"
         >
-          <Dialog.Title className="sr-only">Preview of {title || 'Untitled page'}</Dialog.Title>
+          <Dialog.Title className="sr-only">Preview of {title || untitledLabel}</Dialog.Title>
 
           <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border bg-surface-card/95 px-4 py-3 backdrop-blur">
             <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -88,7 +91,7 @@ export function ContentPreview({
 
           <div className="site-shell site-shell--prose py-12">
             <ContentPageHeader
-              title={title || 'Untitled page'}
+              title={title || untitledLabel}
               type={type}
               createdAt={createdAt}
               dataPoints={{}}
@@ -108,7 +111,7 @@ export function ContentPreview({
 
             <EditorialBody body={body} />
 
-            {type === 'post' && <ContentBackLink dataPoints={{}} />}
+            {typeModule.showBackLink && <ContentBackLink dataPoints={{}} />}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

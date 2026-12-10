@@ -3,9 +3,11 @@
 import { BlockDocumentEditor } from '@/components/admin/editorial/BlockDocumentEditor';
 import { EditorialPanel, EditorialPanelHeading } from '@/components/admin/editorial/EditorialPanel';
 import type { EditorDocumentChange, EditorDocumentHandle } from '@/components/editor';
+import { type ContentType, contentTypeModule } from '@/lib/content-types';
 
 interface ContentEditorDocumentPanelProps {
   title: string;
+  contentType: ContentType;
   body: string;
   stats: { words: number; minutes: number };
   composeHref: string | null;
@@ -21,6 +23,7 @@ interface ContentEditorDocumentPanelProps {
  */
 export function ContentEditorDocumentPanel({
   title,
+  contentType,
   body,
   stats,
   composeHref,
@@ -28,6 +31,8 @@ export function ContentEditorDocumentPanel({
   onTitleChange,
   onDocumentChange,
 }: ContentEditorDocumentPanelProps) {
+  const typeModule = contentTypeModule(contentType);
+  const titlePlaceholder = `${typeModule.singular.charAt(0).toUpperCase()}${typeModule.singular.slice(1)} title`;
   return (
     <div className="space-y-4">
       <EditorialPanel>
@@ -42,7 +47,7 @@ export function ContentEditorDocumentPanel({
           type="text"
           value={title}
           onChange={(e) => onTitleChange(e.target.value)}
-          placeholder="Page title"
+          placeholder={titlePlaceholder}
           className="mt-1.5 w-full border-0 p-0 font-display text-2xl font-semibold tracking-[-0.03em] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-0"
         />
       </EditorialPanel>

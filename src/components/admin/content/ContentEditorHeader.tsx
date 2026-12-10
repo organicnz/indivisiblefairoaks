@@ -17,9 +17,11 @@ import {
 import Link from 'next/link';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { contentComposeHref } from '@/lib/content';
+import { type ContentType, contentTypeModule } from '@/lib/content-types';
 
 interface ContentEditorHeaderProps {
   title: string;
+  contentType: ContentType;
   initialId?: number;
   slug: string;
   status: 'publish' | 'draft';
@@ -42,6 +44,7 @@ interface ContentEditorHeaderProps {
 
 export function ContentEditorHeader({
   title,
+  contentType,
   initialId,
   slug,
   status,
@@ -61,6 +64,7 @@ export function ContentEditorHeader({
   onSave,
   saving,
 }: ContentEditorHeaderProps) {
+  const typeModule = contentTypeModule(contentType);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <Link
@@ -68,7 +72,7 @@ export function ContentEditorHeader({
         className="inline-flex items-center gap-1.5 text-sm font-medium text-primary dark:text-primary-on-dark transition-colors hover:text-primary-dark focus-visible:ring-2 focus-visible:ring-primary"
       >
         <ArrowLeft size={16} aria-hidden="true" />
-        All pages
+        All content
       </Link>
       <div className="flex flex-wrap items-center gap-2">
         {/*
@@ -204,7 +208,7 @@ export function ContentEditorHeader({
               onConfirm={onDelete}
             >
               <Trash2 size={15} aria-hidden="true" />
-              <span className="sr-only">Delete page</span>
+              <span className="sr-only">Delete {typeModule.singular}</span>
             </ConfirmAction>
           </>
         )}

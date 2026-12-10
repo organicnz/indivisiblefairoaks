@@ -1,13 +1,15 @@
 import { isLegacySlug, LEGACY_SLUGS, legacyRedirectDestination } from '@/config/legacy-redirects';
 import { ROUTES } from '@/config/routes';
+import { CONTENT_TYPE_VALUES } from '@/lib/content-types';
 import {
   copyRegionComposeHref,
   copyRegionLocationForSlug,
   isCopyRegionSlug,
 } from '@/lib/copy-regions';
 
-export const CONTENT_TYPES = ['page', 'post', 'action', 'event'] as const;
-export type ContentType = (typeof CONTENT_TYPES)[number];
+/** The values remain available here so existing imports do not move. */
+export const CONTENT_TYPES = CONTENT_TYPE_VALUES;
+export type { ContentType } from '@/lib/content-types';
 
 /**
  * The largest `content.body` the editor will save.

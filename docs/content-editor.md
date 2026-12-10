@@ -63,7 +63,16 @@ large concerns live beside it and keep the overlay as composition:
 | Piece | File | Job |
 |---|---|---|
 | Overlay shell | `src/components/visual-edit/VisualEditOverlay.tsx` | 36-line composition root: guards access and passes the surface its slices. |
-| Shell wiring | `src/components/visual-edit/useVisualEditOverlayShell.tsx` | Fixed-order layers, each at or below ~150 lines, that own document, composer, load, writer, navigation, dialog and section wiring. |
+| Shell composition | `src/components/visual-edit/useVisualEditOverlayShell.tsx` | 30-line composition root: calls the nine concern modules in dependency order and returns the panel scope. |
+| Shell context | `useVisualEditShellContext.ts` | Route, admin/edit mode, theme and the shell's initial identity. |
+| Shell document | `useVisualEditShellDocument.ts` | Loaded row, blocks, page fields, selection and section state. |
+| Shell dialogs | `useVisualEditShellDialogs.ts` | Settings, media, revisions, CRM, shortcuts, diagnostics, palette, drawer and diff-dialog state. |
+| Shell composer | `useVisualEditShellComposer.ts` | Composer lifecycle, batch targets, preview and the document-mutation guard. |
+| Shell load | `useVisualEditShellLoad.ts` | Document load lifecycle, section pairing/overlays, navigation and history/data-point wiring. |
+| Shell authoring | `useVisualEditShellAuthoring.ts` | Page persist, image editing, copy-region and block writes, inline commit and autosave. |
+| Shell sections | `useVisualEditShellSections.ts` | Section transforms, move/delete/reorder, page settings and save actions. |
+| Shell actions | `useVisualEditShellActions.ts` | Action availability, command palette inputs and the core/workspace composer scope builders. |
+| Shell panels | `useVisualEditShellPanels.ts` | Sidebar, inspector, chrome, dialog and composer panel props. |
 | Session types | `src/components/visual-edit/visual-edit-types.ts` | `InlineEditSession`, `ImageEditSession`, `LinkModalRequest`; re-exported from the overlay so existing imports do not move. |
 | Document state | `src/components/visual-edit/useVisualEditDocumentState.ts` | Owns the loaded row, blocks, page fields, saved baseline, load state, history and recovered draft. |
 | Document load | `src/components/visual-edit/useVisualEditDocumentLoad.ts` | Guard order, row/slug reads, DOM fallback, generation/epoch stamps and the load timeout. |
@@ -127,6 +136,40 @@ surface adds its compact link popover, and the overlay adds its selection-aware
 link dialog. The overlay's block-level slash transforms (quote/divider/callout)
 still use its block wrapper; the region owns the selection they restore, not
 their block semantics.
+
+### Content-type modules
+
+`src/lib/content-types/` is the one place a content type's behaviour lives.
+`CONTENT_TYPE_MODULES` is an exhaustive registry: `page.ts`, `post.ts`,
+`action.ts` and `event.ts` each supply the admin label, badge label and badge
+classes, validation noun, and the public-reader flags for article metadata, the
+date row, the news back link and hero priority. The settings select, the admin
+list, the public page, the metadata builder and the editor preview ask
+`contentTypeModule()` rather than compare against `'post'`. The blog and the
+news feed deliberately share the `post` module: they read the same rows.
+
+A new type is one module plus one registry entry. The editor shell, block
+registry and reader need no new branch, and a missing module is a type error.
+
+### One save session and one validation boundary
+
+`useDocumentSession` owns the state machine for every document surface: dirty,
+saving, save failure, beforeunload, and the save outcome. A surface supplies
+its payload and its readiness rule through `validate`. The content editor and
+the bulletin modal both run validation through `runSave`, before the spinner or
+the server; a refusal is `kind: 'validation'` and never becomes a failed-write
+toast.
+
+The bulletin modal no longer keeps a second copy of its required fields and
+limits. `src/components/admin/news/newsletter-editor-model.ts` builds the
+document and validates it with the same `newsletterInputSchema` the action and
+JSON route use. The content editor's rule is
+`describeContentSaveValidation()` in `content-editor-model.ts`, whose noun comes
+from the type module.
+
+Previews stay different on purpose: a page or post opens the full `ContentPreview`
+reader, while a bulletin shows the public archive card it will become. Both are
+fed by the live draft; neither renders unsaved work at a shareable URL.
 
 ## Invariants
 

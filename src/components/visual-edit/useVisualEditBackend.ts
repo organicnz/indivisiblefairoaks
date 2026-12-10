@@ -125,7 +125,7 @@ export function useInitializeVisualPage(scope: InitializePageScope) {
           ? extractBlocksFromDOM(root)
           : [{ id: nextBlockId(), type: 'paragraph' as const, html: 'Add section copy here...' }];
     const body = serializeBlocks(blocks);
-    const oversized = describeOversizedBody(body);
+    const oversized = describeOversizedBody(body, 'page');
     if (oversized) {
       toast.error(oversized);
       return;

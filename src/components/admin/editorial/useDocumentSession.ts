@@ -52,6 +52,12 @@ export interface DocumentSaveSuccess<TDocument, TResult> {
 export interface DocumentSaveFailure {
   ok: false;
   error: string;
+  /**
+   * A validation refusal never reached the server. Callers use this to show the
+   * inline banner without also raising the save-failure toast, which is for a
+   * write that was attempted.
+   */
+  kind?: 'validation' | 'save';
 }
 
 export type DocumentSaveOutcome<TDocument, TResult> =
@@ -83,6 +89,11 @@ export interface DocumentSession<TDocument> {
     via: SaveVia;
     /** The document that initiated this write, used to tag a failure. */
     document: TDocument;
+    /**
+     * The document's own readiness rule, checked before any write state changes.
+     * A refusal sets the manual error banner and returns without calling `save`.
+     */
+    validate?: () => string | null;
     save: () => Promise<DocumentSaveOutcome<TDocument, TResult>>;
     describeError: (error: unknown) => string;
   }) => Promise<DocumentSaveOutcome<TDocument, TResult>>;
@@ -131,14 +142,29 @@ export function useDocumentSession<TDocument>({
     async <TResult>({
       via,
       document: writeDocument,
+      validate,
       save,
       describeError,
     }: {
       via: SaveVia;
       document: TDocument;
+      validate?: () => string | null;
       save: () => Promise<DocumentSaveOutcome<TDocument, TResult>>;
       describeError: (error: unknown) => string;
     }): Promise<DocumentSaveOutcome<TDocument, TResult>> => {
+      /*
+       * Validation runs before the spinner and before the write. It is a
+       * refusal, not a failed save: the server was never asked, so there is no
+       * failure snapshot to pin to the document and no request to retry.
+       */
+      const validationError = validate?.() ?? null;
+      if (validationError) {
+        if (via === 'manual') setError(validationError);
+        setSaveFailure(null);
+        setSaveState('idle');
+        return { ok: false, error: validationError, kind: 'validation' };
+      }
+
       const writeSnapshot = documentSnapshot(writeDocument);
       // Manual saves own the button spinner. An autosave owns the small
       // "Saving…" indicator, but must not disable the Save button: the author
@@ -157,13 +183,13 @@ export function useDocumentSession<TDocument>({
         if (via === 'manual') setError(result.error);
         setSaveState('idle');
         setSaveFailure({ snapshot: writeSnapshot, message: result.error, via });
-        return result;
+        return { ...result, kind: 'save' };
       } catch (err) {
         const message = describeError(err);
         if (via === 'manual') setError(message);
         setSaveState('idle');
         setSaveFailure({ snapshot: writeSnapshot, message, via });
-        return { ok: false, error: message };
+        return { ok: false, error: message, kind: 'save' };
       } finally {
         if (via === 'manual') setSaving(false);
       }

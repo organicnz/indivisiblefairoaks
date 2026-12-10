@@ -139,6 +139,20 @@ describe('ContentEditor preview', () => {
     expect(time?.textContent).not.toContain('September');
   });
 
+  it('does not print a date or the news back link for a non-post preview', () => {
+    act(() => {
+      root.render(
+        <ContentEditor initial={{ ...initial, type: 'page' }} siteHost="indivisiblefairoaks.org" />
+      );
+    });
+    openPreview();
+
+    const el = dialog();
+    expect(el).not.toBeNull();
+    expect(el?.querySelector('time')).toBeNull();
+    expect(el?.textContent).not.toContain('Back to Home');
+  });
+
   it('holds focus inside the dialog instead of letting it escape to the editor', () => {
     // The hand-rolled version declared aria-modal and focused the close button
     // but trapped nothing, so Tab walked out of the preview and into the

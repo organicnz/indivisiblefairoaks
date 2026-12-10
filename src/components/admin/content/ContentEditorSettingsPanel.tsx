@@ -4,17 +4,10 @@ import { Eye } from 'lucide-react';
 import { EditorialPanel } from '@/components/admin/editorial/EditorialPanel';
 import { Editor } from '@/components/editor';
 import { CONTENT_TYPES, type ContentType } from '@/lib/content';
+import { CONTENT_TYPE_MODULES, contentTypeModule } from '@/lib/content-types';
 import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { ContentExcerptField } from './ContentExcerptField';
 import { ContentImageInput } from './ContentImageInput';
-
-/** Editor-facing labels; "post" covers both the blog and the news feed. */
-const CONTENT_TYPE_LABELS: Record<ContentType, string> = {
-  page: 'Page',
-  post: 'Blog / news post',
-  action: 'Action item',
-  event: 'Event',
-};
 
 interface ContentEditorSettingsPanelProps {
   title: string;
@@ -60,12 +53,14 @@ export function ContentEditorSettingsPanel({
   onGeneratedSummaryUse,
 }: ContentEditorSettingsPanelProps) {
   const metaDescriptionCount = countPersistedGraphemes(metaDescription);
+  const typeModule = contentTypeModule(type);
+  const untitledLabel = `Untitled ${typeModule.singular}`;
 
   return (
     <aside className="space-y-4">
       <EditorialPanel className="space-y-3">
         <h2 className="font-display text-xs font-semibold tracking-[-0.01em] text-muted-foreground">
-          Page settings
+          Content settings
         </h2>
 
         <label className="block text-xs font-medium text-muted-foreground">
@@ -97,7 +92,7 @@ export function ContentEditorSettingsPanel({
           >
             {CONTENT_TYPES.map((value) => (
               <option key={value} value={value}>
-                {CONTENT_TYPE_LABELS[value]}
+                {CONTENT_TYPE_MODULES[value].adminLabel}
               </option>
             ))}
           </select>
@@ -163,7 +158,7 @@ export function ContentEditorSettingsPanel({
             type="text"
             value={metaTitle}
             onChange={(e) => onMetaTitleChange(e.target.value)}
-            placeholder={title || 'Untitled page'}
+            placeholder={title || untitledLabel}
             maxLength={80}
             className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
           />
@@ -220,7 +215,7 @@ export function ContentEditorSettingsPanel({
           <Eye size={14} className="text-muted-foreground" aria-hidden="true" />
         </div>
         <p className="truncate text-sm font-medium text-[#1a0dab]">
-          {metaTitle.trim() || title || 'Untitled page'}
+          {metaTitle.trim() || title || untitledLabel}
         </p>
         <p className="truncate text-xs text-[#0d6528]">
           {siteHost}/{slug || '…'}

@@ -14,6 +14,7 @@ import {
   MAX_BODY_BYTES,
   unreachableContentSlugs,
 } from '@/lib/content';
+import { contentTypeModule } from '@/lib/content-types';
 import { isCopyRegionSlug } from '@/lib/copy-regions';
 import { isWithinGraphemeLimit } from '@/lib/editor/graphemes';
 import { env } from '@/lib/env';
@@ -303,7 +304,8 @@ export async function saveContent(
    * the same actionable text as the client, not just the editor's toast.
    */
   const oversizedBody = describeOversizedBody(
-    typeof rawInput.body === 'string' ? rawInput.body : ''
+    typeof rawInput.body === 'string' ? rawInput.body : '',
+    contentTypeModule(rawInput.type).singular
   );
   if (oversizedBody) return fail(oversizedBody);
   const parsed = contentSchema.safeParse(rawInput);

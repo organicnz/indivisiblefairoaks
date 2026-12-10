@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import type { ActionResult, ContentInput } from '@/lib/actions/content';
 import { type Block, serializeBlocks } from '@/lib/blocks';
 import { describeOversizedBody } from '@/lib/content';
+import { contentTypeModule } from '@/lib/content-types';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
 import type { VisualContentRow } from '@/types/unified';
 
@@ -90,6 +91,12 @@ export function useVisualEditPersist(
   } = documentSource;
   const activeRegion = regionLabel ? { label: regionLabel } : null;
   const target = targetLabel ? { label: targetLabel } : null;
+  // A region's write is named as a region; a row's write uses its own type
+  // module, so a post save never reports "Page saved".
+  const documentNoun = activeRegionId
+    ? 'copy region'
+    : contentTypeModule(contentRow?.type).singular;
+  const defaultSavedMessage = `${documentNoun.charAt(0).toUpperCase()}${documentNoun.slice(1)} saved`;
   const { refusal: describeUnsaveableDocument, inlineEditOpen } = guards;
   const { save: saveContentWithEdgeApi, setSaving: setSavingBackend } = lifecycle;
   const documentEpochRef = {
@@ -100,7 +107,7 @@ export function useVisualEditPersist(
   return useCallback(
     async (
       newBlocks: Block[],
-      successMessage = 'Page saved',
+      successMessage = defaultSavedMessage,
       toastOptions?: { action?: { label: string; onClick: () => void } },
       statusOverride?: 'publish' | 'draft'
     ): Promise<VisualEditPersistResult> => {
@@ -141,7 +148,7 @@ export function useVisualEditPersist(
         // Client-side pre-check: catch an oversized body before it reaches the
         // server, so the operator gets an actionable message instead of an opaque
         // Zod rejection. The server-side MAX_BODY_BYTES check remains the boundary.
-        const oversized = describeOversizedBody(newBody);
+        const oversized = describeOversizedBody(newBody, documentNoun);
         if (oversized) {
           toast.error(oversized);
           return { success: false, error: oversized };
@@ -254,7 +261,9 @@ export function useVisualEditPersist(
       activeRegion,
       activeRegionId,
       contentRow,
+      defaultSavedMessage,
       describeUnsaveableDocument,
+      documentNoun,
       documentSlug,
       pageFeaturedImage,
       pageTitle,

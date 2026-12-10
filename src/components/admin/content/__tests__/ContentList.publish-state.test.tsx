@@ -112,6 +112,16 @@ describe('ContentList publish-state actions', () => {
     expect(publish).toBeDefined();
   });
 
+  it('names the row type from its content-type module', () => {
+    render([row({ type: 'post' }), row({ id: 8, title: 'About', slug: 'about', type: 'page' })]);
+
+    const badge = (label: string) =>
+      [...container.querySelectorAll('span')].find((span) => span.textContent?.trim() === label);
+
+    expect(badge('Post')?.className).toContain('bg-blue-50');
+    expect(badge('Page')?.className).toContain('bg-surface-muted');
+  });
+
   it('marks a slug served by a coded route as unreachable and names the reason', () => {
     render([row({ slug: 'faqs' })]);
     const badge = [...container.querySelectorAll('span')].find((span) =>
@@ -176,12 +186,7 @@ describe('ContentList publish-state actions', () => {
   it('keeps typed search text when paging', () => {
     act(() => {
       root.render(
-        <ContentList
-          initialRows={[row()]}
-          initialTotal={30}
-          initialPage={1}
-          pageSize={25}
-        />
+        <ContentList initialRows={[row()]} initialTotal={30} initialPage={1} pageSize={25} />
       );
     });
 
@@ -194,9 +199,7 @@ describe('ContentList publish-state actions', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
-    const next = [...container.querySelectorAll('a')].find(
-      (a) => a.textContent?.trim() === 'Next'
-    );
+    const next = [...container.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'Next');
     expect(next?.getAttribute('href')).toBe('/admin/content?q=meeting&page=2');
   });
 
@@ -218,9 +221,7 @@ describe('ContentList publish-state actions', () => {
 
   it('offers a way back from an empty out-of-range page', () => {
     act(() => {
-      root.render(
-        <ContentList initialRows={[]} initialTotal={1} initialPage={2} pageSize={25} />
-      );
+      root.render(<ContentList initialRows={[]} initialTotal={1} initialPage={2} pageSize={25} />);
     });
 
     expect(container.textContent).toContain('That page is out of range.');
@@ -270,9 +271,7 @@ describe('ContentList publish-state actions', () => {
     const status = container.querySelector<HTMLSelectElement>(
       'select[aria-label="Filter by status"]'
     );
-    const type = container.querySelector<HTMLSelectElement>(
-      'select[aria-label="Filter by type"]'
-    );
+    const type = container.querySelector<HTMLSelectElement>('select[aria-label="Filter by type"]');
     expect(status?.value).toBe('all');
     expect(type?.value).toBe('all');
     expect(container.textContent).not.toContain('Clear filters');

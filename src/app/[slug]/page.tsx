@@ -7,6 +7,7 @@ import { ContentPageHeader } from '@/components/content/ContentPageHeader';
 import { ContentPageSkeleton } from '@/components/content/ContentPageSkeleton';
 import { EditorialBody } from '@/components/editorial/EditorialBody';
 import { ROBOTS, siteUrl } from '@/config/site';
+import { contentTypeModule } from '@/lib/content-types';
 import { isCopyRegionSlug } from '@/lib/copy-regions';
 import { pageMetadata } from '@/lib/metadata';
 import { isOwnImageUrl } from '@/lib/own-media';
@@ -39,6 +40,7 @@ export async function generateMetadata({
   const metaDescription = metadata.meta_description?.trim();
   const hero = content.featured_image?.trim() || '';
   const heroSrc = hero && isOwnImageUrl(hero) ? hero : '';
+  const typeModule = contentTypeModule(content.type);
 
   return pageMetadata({
     // Meta fields win when set — that is what Google uses. The derived title /
@@ -46,7 +48,7 @@ export async function generateMetadata({
     title: metaTitle || content.title,
     description: metaDescription || htmlToExcerpt(content.body || ''),
     path: `/${slug}`,
-    type: content.type === 'post' ? 'article' : 'website',
+    type: typeModule.article ? 'article' : 'website',
     publishedTime: content.created_at ?? undefined,
     modifiedTime: content.updated_at ?? content.created_at ?? undefined,
     authors: ['Indivisible Fair Oaks-Carmichael'],
@@ -115,6 +117,7 @@ async function ContentBody({ params }: { params: Promise<{ slug: string }> }) {
   // value from an unvetted host is not one we want to fetch.
   const hero = content.featured_image?.trim() || '';
   const heroSrc = hero && isOwnImageUrl(hero) ? hero : '';
+  const typeModule = contentTypeModule(content.type);
 
   // Breadcrumbs for every CMS page, not just product pages. Referencing the
   // organization node by @id links this page into the entity graph declared in the
@@ -131,24 +134,23 @@ async function ContentBody({ params }: { params: Promise<{ slug: string }> }) {
   // Google requires `image` and a `publisher.logo` of at least 112x112 for Article
   // rich results. Both were missing, so no migrated post qualified for a rich
   // result at all.
-  const articleJsonLd =
-    content.type === 'post'
-      ? {
-          '@context': 'https://schema.org',
-          '@type': 'Article',
-          '@id': `${canonical}#article`,
-          mainEntityOfPage: { '@type': 'WebPage', '@id': canonical },
-          url: canonical,
-          headline: content.title,
-          description: htmlToExcerpt(content.body || ''),
-          image: [heroSrc || siteUrl('/icon-512.png')],
-          inLanguage: 'en-US',
-          datePublished: content.created_at ?? undefined,
-          dateModified: content.updated_at ?? content.created_at ?? undefined,
-          author: { '@id': `${siteUrl('/')}#organization` },
-          publisher: { '@id': `${siteUrl('/')}#organization` },
-        }
-      : null;
+  const articleJsonLd = typeModule.article
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        '@id': `${canonical}#article`,
+        mainEntityOfPage: { '@type': 'WebPage', '@id': canonical },
+        url: canonical,
+        headline: content.title,
+        description: htmlToExcerpt(content.body || ''),
+        image: [heroSrc || siteUrl('/icon-512.png')],
+        inLanguage: 'en-US',
+        datePublished: content.created_at ?? undefined,
+        dateModified: content.updated_at ?? content.created_at ?? undefined,
+        author: { '@id': `${siteUrl('/')}#organization` },
+        publisher: { '@id': `${siteUrl('/')}#organization` },
+      }
+    : null;
 
   const jsonLd = [breadcrumbJsonLd, articleJsonLd].filter(Boolean);
 
@@ -171,13 +173,13 @@ async function ContentBody({ params }: { params: Promise<{ slug: string }> }) {
 
         {/* The hero is a fixed aspect frame so an arbitrary CMS upload cannot
             introduce layout shift. */}
-        {heroSrc && <ContentHero src={heroSrc} priority={content.type === 'post'} />}
+        {heroSrc && <ContentHero src={heroSrc} priority={typeModule.priorityHero} />}
 
         {/* One reader for every authored body. `EditorialBody` delegates block
             HTML to `ContentSurface` (the composer's own surface) and keeps the
             visual-edit root marker on the public page. */}
         <EditorialBody body={content.body || ''} visualEditRoot />
-        {content.type === 'post' && <ContentBackLink dataPoints={dataPoints} />}
+        {typeModule.showBackLink && <ContentBackLink dataPoints={dataPoints} />}
       </div>
     </div>
   );
