@@ -34,6 +34,8 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Shortcuts | `src/components/admin/content/useContentEditorShortcuts.ts` | Window-level Cmd/Ctrl+S, Z, Shift+Z and Y, with fresh callbacks in refs. |
 | Alert banners | `src/components/admin/content/ContentEditorAlerts.tsx` | Error, recovered draft and save-failure banners, including the no-retry stale-version rule. |
 | Document panel | `src/components/admin/content/ContentEditorDocumentPanel.tsx` | Title, reading stats, keyboard hints and the shared block document. |
+| Preview shell | `src/components/admin/editorial/EditorPreview.tsx` | One live-draft entry point: resolves the per-type renderer and opens the dialog chrome or renders the inline bulletin card. |
+| Preview renderers | `src/lib/content-types/previews/` | One module per content type plus the bulletin, with an exhaustive key-to-renderer registry. |
 | Save lifecycle | `src/components/admin/editorial/useDocumentSession.ts` | Owns document identity (the one serializer), dirty/saved state, manual and autosave state, failures, beforeunload, and the one debounce constant. Used by the content editor and the bulletin modal. |
 | Undo/redo | `src/components/admin/editorial/useEditorHistory.ts` | Snapshot history, coalescing intent and external restore as one step. Pure stack logic stays in `src/lib/editor-history.ts`. |
 | Draft recovery | `src/components/admin/editorial/useDraftRecovery.ts` | Local copy read/write/offer. A pending offer keeps the stored copy until the author accepts or discards it. |
@@ -142,14 +144,19 @@ their block semantics.
 `src/lib/content-types/` is the one place a content type's behaviour lives.
 `CONTENT_TYPE_MODULES` is an exhaustive registry: `page.ts`, `post.ts`,
 `action.ts` and `event.ts` each supply the admin label, badge label and badge
-classes, validation noun, and the public-reader flags for article metadata, the
-date row, the news back link and hero priority. The settings select, the admin
-list, the public page, the metadata builder and the editor preview ask
-`contentTypeModule()` rather than compare against `'post'`. The blog and the
+classes, validation noun, and one `reader` field. `reader: 'article'` means the
+row emits Article metadata, prints the created-at date, renders the news back
+link and marks the hero as the priority image; `reader: 'standard'` means none
+of those. That one field replaces four booleans that always moved together.
+
+The settings select, the admin list, the public page and the metadata builder
+ask `contentTypeModule()` rather than compare against `'post'`. The blog and the
 news feed deliberately share the `post` module: they read the same rows.
 
-A new type is one module plus one registry entry. The editor shell, block
-registry and reader need no new branch, and a missing module is a type error.
+`src/lib/content-types/previews/` holds the matching preview renderers. The
+registry is keyed by every content type plus `newsletter`, so a preview never
+falls back to a hardcoded card. A new type is one module, one renderer and one
+registry entry; a missing entry is a type error.
 
 ### One save session and one validation boundary
 
@@ -167,9 +174,13 @@ JSON route use. The content editor's rule is
 `describeContentSaveValidation()` in `content-editor-model.ts`, whose noun comes
 from the type module.
 
-Previews stay different on purpose: a page or post opens the full `ContentPreview`
-reader, while a bulletin shows the public archive card it will become. Both are
-fed by the live draft; neither renders unsaved work at a shareable URL.
+Previews have one entry point: `EditorPreview` in
+`src/components/admin/editorial/EditorPreview.tsx`. It receives the live draft,
+resolves the per-type renderer from `src/lib/content-types/previews/`, and uses
+the chrome that renderer declares. A page, post, action or event opens the
+full-page dialog; a bulletin renders its archive card inline. The visual output
+stays type-specific, but the input, resolution and dialog shell are shared. No
+preview renders unsaved work at a shareable URL.
 
 ## Invariants
 
@@ -695,15 +706,20 @@ shows the meta fields when set, because that is what Google will actually use.
 
 ### A preview is honest, or it is not a preview
 
-`ContentPreview` (`src/components/admin/content/ContentPreview.tsx`) renders the
-current document through the same `sanitizeWPContent` and the same `cw` + prose
-classes as `src/app/[slug]/page.tsx`. A preview that styled itself differently
-would be a lie the author ships on.
+`EditorPreview` (`src/components/admin/editorial/EditorPreview.tsx`) is the one
+preview entry point. It takes a live `PreviewInput` from the editor, resolves
+`src/lib/content-types/previews/` by `previewKey`, and renders the per-type
+module. `ContentReaderPreview` renders page, post, action and event drafts
+through the same `sanitizeWPContent` and the same `cw` + prose classes as
+`src/app/[slug]/page.tsx`; `NewsletterPreview` renders the unchanged public
+archive card. A preview that styled itself differently would be a lie the
+author ships on.
 
-It is a modal, not a route: the document may be unsaved, and a URL that renders
-unsaved work is a URL that can be shared by accident.
+A content preview is a modal, not a route: the document may be unsaved, and a
+URL that renders unsaved work is a URL that can be shared by accident. The
+bulletin card is inline because that is the public artifact it previews.
 
-It is built on `@radix-ui/react-dialog` rather than a hand-rolled
+Content previews are built on `@radix-ui/react-dialog` rather than a hand-rolled
 `role="dialog"`. That version declared `aria-modal="true"` and moved focus to the
 close button but **trapped nothing**, so Tab walked out of the preview and into
 the editor behind it, and a keyboard user landed in the body of a document they
@@ -724,6 +740,7 @@ The date it prints is `createdAt`, the same field the public page prints as
 anything never explicitly published, so the preview showed **no date at all** for
 those pages.
 
+- `src/lib/content-types/previews/__tests__/previews.test.tsx` — blog and news both resolve the post renderer, the bulletin resolves the inline archive card, and every standard type omits the post-only date and back link
 - `__tests__/ContentEditor.preview.test.tsx` — modal opens with sanitized body, close button works, prints the created-at date, holds focus inside the dialog, is announced as a dialog
 - `src/lib/__tests__/trusted-links-parity.test.ts` — the sanitizer's allowlist and the editor's cannot diverge, for any host
 - `src/lib/__tests__/own-media.test.ts` — which hosts may serve an authored image, which may not, and what happens when the env is unconfigured

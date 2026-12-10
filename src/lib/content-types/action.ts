@@ -7,8 +7,5 @@ export const actionContentType = {
   badgeLabel: 'Action',
   badgeClassName: 'bg-amber-50 text-amber-800 border-amber-200',
   singular: 'action item',
-  article: false,
-  showPublishedDate: false,
-  showBackLink: false,
-  priorityHero: false,
+  reader: 'standard',
 } as const satisfies ContentTypeModule;

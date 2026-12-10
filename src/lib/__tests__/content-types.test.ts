@@ -23,19 +23,12 @@ describe('content type modules', () => {
     expect(post.adminLabel).toBe('Blog / news post');
     expect(post.badgeLabel).toBe('Post');
     expect(post.singular).toBe('post');
-    expect(post.article).toBe(true);
-    expect(post.showPublishedDate).toBe(true);
-    expect(post.showBackLink).toBe(true);
-    expect(post.priorityHero).toBe(true);
+    expect(post.reader).toBe('article');
   });
 
-  it('keeps non-article types out of article metadata and the news back link', () => {
+  it('keeps non-article types out of the article reader', () => {
     for (const type of ['page', 'action', 'event'] as const) {
-      const module = contentTypeModule(type);
-      expect(module.article).toBe(false);
-      expect(module.showPublishedDate).toBe(false);
-      expect(module.showBackLink).toBe(false);
-      expect(module.priorityHero).toBe(false);
+      expect(contentTypeModule(type).reader).toBe('standard');
     }
   });
 

@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
+import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
 import { useDocumentSession } from '@/components/admin/editorial/useDocumentSession';
 import {
   EDITOR_DRAFT_WRITE_DELAY_MS,
@@ -10,12 +11,12 @@ import {
 import { useEditorHistory } from '@/components/admin/editorial/useEditorHistory';
 import type { EditorDocumentChange } from '@/components/editor';
 import { contentComposeHref, readingStats } from '@/lib/content';
+import { contentTypeModule } from '@/lib/content-types';
 import { htmlToExcerpt } from '@/lib/sanitize';
 import { ContentEditorAlerts, saveFailureLabel } from './ContentEditorAlerts';
 import { ContentEditorDocumentPanel } from './ContentEditorDocumentPanel';
 import { ContentEditorHeader } from './ContentEditorHeader';
 import { ContentEditorSettingsPanel } from './ContentEditorSettingsPanel';
-import { ContentPreview } from './ContentPreview';
 import type { ContentEditorInitial } from './content-editor-model';
 import { RevisionsPanel } from './RevisionsPanel';
 import { useContentEditorActions } from './useContentEditorActions';
@@ -175,12 +176,14 @@ export function ContentEditor({ initial, siteHost }: Props) {
       )}
 
       {showPreview && (
-        <ContentPreview
-          title={fields.title}
-          body={fields.body}
-          type={fields.type}
-          featuredImage={fields.featuredImage}
-          createdAt={initial.createdAt ?? null}
+        <EditorPreview
+          input={{
+            previewKey: contentTypeModule(fields.type).type,
+            title: fields.title,
+            body: fields.body,
+            featuredImage: fields.featuredImage,
+            createdAt: initial.createdAt ?? null,
+          }}
           onClose={() => setShowPreview(false)}
         />
       )}

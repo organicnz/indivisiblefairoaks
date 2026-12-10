@@ -7,8 +7,5 @@ export const pageContentType = {
   badgeLabel: 'Page',
   badgeClassName: 'bg-surface-muted text-foreground border-border',
   singular: 'page',
-  article: false,
-  showPublishedDate: false,
-  showBackLink: false,
-  priorityHero: false,
+  reader: 'standard',
 } as const satisfies ContentTypeModule;

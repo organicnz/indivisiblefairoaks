@@ -301,10 +301,11 @@ action (Publish) available in the state you are warning about.
 
 ### 14. A preview renders through the public page's own sanitizer
 
-`ContentPreview` must use the same `sanitizeWPContent` + `cw`/prose classes as
-`src/app/[slug]/page.tsx`. A preview that styled itself differently would be a
-lie the author ships on. Keep it a modal, never a route — an unsaved document
-must not have a shareable URL.
+`EditorPreview` and its `ContentReaderPreview` renderer must use the same
+`sanitizeWPContent` + `cw`/prose classes as `src/app/[slug]/page.tsx`. A preview
+that styled itself differently would be a lie the author ships on. Keep content
+previews a modal, never a route — an unsaved document must not have a shareable
+URL.
 
 Build it on `@radix-ui/react-dialog`, not a hand-rolled `role="dialog"`. The
 hand-rolled one declared `aria-modal="true"`, moved focus to the close button,

@@ -4,7 +4,7 @@ import { pageContentType } from './page';
 import { postContentType } from './post';
 import type { ContentType, ContentTypeModule } from './types';
 
-export type { ContentType, ContentTypeModule } from './types';
+export type { ContentType } from './types';
 export { CONTENT_TYPE_VALUES } from './types';
 
 /** The one registry. Missing a type is a type error, not a silent page fallback. */

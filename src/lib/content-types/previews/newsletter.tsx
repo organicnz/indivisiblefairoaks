@@ -1,27 +1,18 @@
 import { Archive, CalendarClock, Check, Eye, FileText } from 'lucide-react';
 import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
+import type { PreviewRendererProps } from './types';
 
-type NewsletterPreviewCardProps = {
-  dateLabel: string;
-  title: string;
-  description: string;
-  body: string;
-  pdfUrl: string;
-  archiveUrl: string;
-  topics: string[];
-  scheduled: boolean;
-};
+/**
+ * The bulletin archive card.
+ *
+ * This is the card readers see at `/newsletters`, not the full issue reader.
+ * The markup and classes match the previous archive-card preview exactly; only
+ * the entry point moved into the shared preview registry.
+ */
+export function NewsletterPreview({ input }: PreviewRendererProps) {
+  if (input.previewKey !== 'newsletter') return null;
 
-export function NewsletterPreviewCard({
-  dateLabel,
-  title,
-  description,
-  body,
-  pdfUrl,
-  archiveUrl,
-  topics,
-  scheduled,
-}: NewsletterPreviewCardProps) {
+  const { dateLabel, title, description, body, pdfUrl, archiveUrl, topics, scheduled } = input;
   const hasExternalCopy = Boolean(pdfUrl.trim() || archiveUrl.trim());
   const hasFullIssue = Boolean(hasExternalCopy || body.trim());
   const destinationLabel = hasExternalCopy

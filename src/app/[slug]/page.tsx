@@ -41,6 +41,7 @@ export async function generateMetadata({
   const hero = content.featured_image?.trim() || '';
   const heroSrc = hero && isOwnImageUrl(hero) ? hero : '';
   const typeModule = contentTypeModule(content.type);
+  const isArticle = typeModule.reader === 'article';
 
   return pageMetadata({
     // Meta fields win when set — that is what Google uses. The derived title /
@@ -48,7 +49,7 @@ export async function generateMetadata({
     title: metaTitle || content.title,
     description: metaDescription || htmlToExcerpt(content.body || ''),
     path: `/${slug}`,
-    type: typeModule.article ? 'article' : 'website',
+    type: isArticle ? 'article' : 'website',
     publishedTime: content.created_at ?? undefined,
     modifiedTime: content.updated_at ?? content.created_at ?? undefined,
     authors: ['Indivisible Fair Oaks-Carmichael'],
@@ -118,6 +119,7 @@ async function ContentBody({ params }: { params: Promise<{ slug: string }> }) {
   const hero = content.featured_image?.trim() || '';
   const heroSrc = hero && isOwnImageUrl(hero) ? hero : '';
   const typeModule = contentTypeModule(content.type);
+  const isArticle = typeModule.reader === 'article';
 
   // Breadcrumbs for every CMS page, not just product pages. Referencing the
   // organization node by @id links this page into the entity graph declared in the
@@ -134,7 +136,7 @@ async function ContentBody({ params }: { params: Promise<{ slug: string }> }) {
   // Google requires `image` and a `publisher.logo` of at least 112x112 for Article
   // rich results. Both were missing, so no migrated post qualified for a rich
   // result at all.
-  const articleJsonLd = typeModule.article
+  const articleJsonLd = isArticle
     ? {
         '@context': 'https://schema.org',
         '@type': 'Article',
@@ -166,20 +168,20 @@ async function ContentBody({ params }: { params: Promise<{ slug: string }> }) {
       <div className="site-shell site-shell--prose relative z-10">
         <ContentPageHeader
           title={content.title}
-          type={content.type}
           createdAt={content.created_at}
           dataPoints={dataPoints}
+          showPublishedDate={isArticle}
         />
 
         {/* The hero is a fixed aspect frame so an arbitrary CMS upload cannot
             introduce layout shift. */}
-        {heroSrc && <ContentHero src={heroSrc} priority={typeModule.priorityHero} />}
+        {heroSrc && <ContentHero src={heroSrc} priority={isArticle} />}
 
         {/* One reader for every authored body. `EditorialBody` delegates block
             HTML to `ContentSurface` (the composer's own surface) and keeps the
             visual-edit root marker on the public page. */}
         <EditorialBody body={content.body || ''} visualEditRoot />
-        {typeModule.showBackLink && <ContentBackLink dataPoints={dataPoints} />}
+        {isArticle && <ContentBackLink dataPoints={dataPoints} />}
       </div>
     </div>
   );

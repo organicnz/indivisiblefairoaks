@@ -7,8 +7,5 @@ export const eventContentType = {
   badgeLabel: 'Event',
   badgeClassName: 'bg-purple-50 text-purple-800 border-purple-200',
   singular: 'event',
-  article: false,
-  showPublishedDate: false,
-  showBackLink: false,
-  priorityHero: false,
+  reader: 'standard',
 } as const satisfies ContentTypeModule;

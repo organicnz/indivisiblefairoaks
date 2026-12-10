@@ -83,7 +83,7 @@ export function newsletterDraftFrom(newsletter: CivicNewsletterRecord): Newslett
  * `original_slug` is the row being edited, never the new slug; the server uses
  * it to find the row when a bulletin is renamed.
  */
-export function newsletterDraftToInput(
+function newsletterDraftToInput(
   draft: NewsletterDraft,
   topics: string[],
   publishedAt: string | null,

@@ -3,9 +3,9 @@
 import { AlertCircle, CalendarClock, Check, Loader2, Send } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
 import { useDocumentSession } from '@/components/admin/editorial/useDocumentSession';
 import { NewsletterBasicsFields } from '@/components/admin/news/NewsletterBasicsFields';
-import { NewsletterPreviewCard } from '@/components/admin/news/NewsletterPreviewCard';
 import { NewsletterPublicationField } from '@/components/admin/news/NewsletterPublicationField';
 import { NewsletterReaderFields } from '@/components/admin/news/NewsletterReaderFields';
 import { NewsletterSortingField } from '@/components/admin/news/NewsletterSortingField';
@@ -437,15 +437,18 @@ export function CivicNewsletterEditorModal({
               />
             </div>
 
-            <NewsletterPreviewCard
-              dateLabel={draft.dateLabel}
-              title={draft.title}
-              description={draft.description}
-              body={draft.body}
-              pdfUrl={draft.pdfUrl}
-              archiveUrl={draft.archiveUrl}
-              topics={previewTopics}
-              scheduled={scheduled}
+            <EditorPreview
+              input={{
+                previewKey: 'newsletter',
+                dateLabel: draft.dateLabel,
+                title: draft.title,
+                description: draft.description,
+                body: draft.body,
+                pdfUrl: draft.pdfUrl,
+                archiveUrl: draft.archiveUrl,
+                topics: previewTopics,
+                scheduled,
+              }}
             />
           </div>
 

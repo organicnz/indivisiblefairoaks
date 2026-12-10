@@ -102,6 +102,12 @@ describe('ContentEditor preview', () => {
     });
   };
 
+  const setNativeValue = (el: HTMLInputElement, value: string) => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
   const dialog = () => document.body.querySelector('[role="dialog"]');
 
   it('opens a modal preview that renders the sanitized body', () => {
@@ -112,6 +118,15 @@ describe('ContentEditor preview', () => {
     expect(el?.textContent).toContain('Draft preview');
     expect(el?.textContent).toContain('Meeting notes');
     expect(el?.textContent).toContain('March agenda');
+  });
+
+  it('renders the live draft title, not the title the editor opened with', () => {
+    render();
+    const titleInput = container.querySelector('input[type="text"]') as HTMLInputElement;
+    act(() => setNativeValue(titleInput, 'Live draft headline'));
+    openPreview();
+
+    expect(dialog()?.textContent).toContain('Live draft headline');
   });
 
   it('closes on the close button', () => {
