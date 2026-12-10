@@ -61,7 +61,7 @@ function redirectTarget(request: Request): string | null {
   return url.searchParams.get('redirect_to') ?? body.redirect_to ?? null;
 }
 
-async function openWildcardLogin(page: Page) {
+async function openWildcardLogin(page: Page, path = '/login') {
   await page.route(`${WILDCARD_URL}/**`, async (route) => {
     if (route.request().resourceType() !== 'document') {
       await route.continue();
@@ -80,7 +80,7 @@ async function openWildcardLogin(page: Page) {
     await route.fulfill({ response, headers });
   });
 
-  await page.goto(`${WILDCARD_URL}/login`);
+  await page.goto(`${WILDCARD_URL}${path}`);
   expect(new URL(page.url()).hostname).toBe('0.0.0.0');
   await expect(page.locator('main')).toBeVisible();
 }
@@ -116,6 +116,63 @@ test.describe('sign-in redirect origin', () => {
     const configuredOrigin = new URL(SITE_URL).origin;
     expect(redirectTo).toBe(`${configuredOrigin}/auth/callback`);
     expect(redirectTo).not.toContain('0.0.0.0');
+  });
+
+  test('a wildcard dev URL keeps an admin destination through the callback', async ({ page }) => {
+    // An array, not `let value = null`: TypeScript cannot see an assignment
+    // made inside the route callback, so it narrows the variable to `null` and
+    // then to `never` after the assertion. The array keeps the read honest.
+    const redirects: string[] = [];
+    await page.route('**/auth/v1/otp**', async (route) => {
+      if (route.request().method() === 'OPTIONS') {
+        await route.fulfill({ status: 204, headers: AUTH_CORS_HEADERS });
+        return;
+      }
+      const target = redirectTarget(route.request());
+      if (target) redirects.push(target);
+      await route.fulfill({
+        status: 200,
+        headers: AUTH_CORS_HEADERS,
+        contentType: 'application/json',
+        body: '{}',
+      });
+    });
+
+    // The admin deep link is the destination. On the wildcard host the page
+    // must hand it to the configured site's callback, not drop it.
+    await openWildcardLogin(page, '/login?next=%2Fadmin%2Fcontent');
+    expect(new URL(page.url()).searchParams.get('next')).toBe('/admin/content');
+
+    const submit = page.locator('button[type="submit"]');
+    await expect(submit).toBeEnabled();
+    await page.locator('#login-email').fill('redirect-admin@example.org');
+    await submit.click();
+
+    await expect.poll(() => redirects[0] ?? null, { timeout: 15_000 }).not.toBeNull();
+    const redirectTo = redirects[0];
+    if (!redirectTo) throw new Error('the sign-in form did not build a callback URL');
+
+    const configuredOrigin = new URL(SITE_URL).origin;
+    expect(redirectTo).toBe(`${configuredOrigin}/auth/callback?next=%2Fadmin%2Fcontent`);
+    expect(redirectTo).not.toContain('0.0.0.0');
+
+    // Follow the callback with a deliberately invalid code: this exercises the
+    // real route without a mailbox. The exchange fails, and the destination
+    // must survive onto the sign-in page rather than be replaced by /account.
+    //
+    // The configured site can be a different port from the throwaway e2e
+    // server, so keep the callback path but send it to the app under test.
+    const app = new URL(APP_URL);
+    const callback = new URL(redirectTo);
+    callback.protocol = app.protocol;
+    callback.host = app.host;
+    callback.searchParams.set('code', 'invalid-e2e-code');
+    await page.goto(callback.toString(), { waitUntil: 'domcontentloaded' });
+    await page.waitForURL((url) => url.pathname === '/login', { timeout: 20_000 });
+    const settled = new URL(page.url());
+    expect(settled.origin).toBe(callback.origin);
+    expect(settled.searchParams.get('error')).toBe('Invalid_Token');
+    expect(settled.searchParams.get('next')).toBe('/admin/content');
   });
 
   test('a wildcard page origin sends the reset callback to the configured site', async ({
