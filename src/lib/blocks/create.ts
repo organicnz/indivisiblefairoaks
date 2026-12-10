@@ -1,5 +1,6 @@
 import {
   type Block,
+  type CalloutTone,
   type ContentBlock,
   type LeafBlockType,
   nextBlockId,
@@ -82,53 +83,94 @@ export function rowColumnRemovalTarget(
 }
 
 /**
+ * How much starter copy a new block carries.
+ *
+ * `sample` seeds example text for the visual composer, where a block is added
+ * beside existing layout and its shape should be visible immediately. `blank`
+ * is for the inline editor, where the caret lands in the new block and typed
+ * copy must not have to replace a placeholder. They differ in content only;
+ * the type, its fields and its serializer are the same block.
+ */
+export type ContentBlockSeed = 'sample' | 'blank';
+
+export interface CreateContentBlockOptions {
+  /** Defaults to a fresh session id. */
+  id?: string;
+  /** `blank` for inline insertion, `sample` for the visual composer. */
+  seed?: ContentBlockSeed;
+  /** Only callouts use it; ignored by every other type. */
+  tone?: CalloutTone;
+}
+
+/**
  * The starting content for one insertable block.
  *
  * This used to live in the overlay's Add Block switch and, separately, in the
- * element library. The row editor is the third caller, and a row whose columns
- * got different defaults from the page is not a second style of block — it is
- * the same block, inserted somewhere else.
+ * element library, then again in the inline editor. The row editor is another
+ * caller. A block whose columns got different defaults from the page is not a
+ * second style of block — it is the same block, inserted somewhere else.
  */
-export function createContentBlock(type: InsertableBlockType, id = nextBlockId()): ContentBlock {
+export function createContentBlock(
+  type: InsertableBlockType,
+  { id = nextBlockId(), seed = 'sample', tone = 'info' }: CreateContentBlockOptions = {}
+): ContentBlock {
+  const blank = seed === 'blank';
   switch (type) {
     case 'paragraph':
-      return { id, type: 'paragraph', html: 'Add section copy here...' };
+      return { id, type: 'paragraph', html: blank ? '' : 'Add section copy here...' };
     case 'heading':
-      return { id, type: 'heading', level: 2, html: 'New Section Heading' };
+      return { id, type: 'heading', level: 2, html: blank ? '' : 'New Section Heading' };
     case 'bulletList':
-      return { id, type: 'bulletList', items: ['Action item 1', 'Action item 2'] };
+      return {
+        id,
+        type: 'bulletList',
+        items: blank ? [''] : ['Action item 1', 'Action item 2'],
+      };
     case 'orderedList':
-      return { id, type: 'orderedList', items: ['Step 1', 'Step 2'] };
+      return {
+        id,
+        type: 'orderedList',
+        items: blank ? [''] : ['Step 1', 'Step 2'],
+      };
     case 'table':
       return {
         id,
         type: 'table',
-        head: ['Column A', 'Column B'],
-        rows: [
-          ['Row 1', 'Row 1'],
-          ['Row 2', 'Row 2'],
-        ],
+        head: blank ? ['Column 1', 'Column 2'] : ['Column A', 'Column B'],
+        rows: blank
+          ? [['', '']]
+          : [
+              ['Row 1', 'Row 1'],
+              ['Row 2', 'Row 2'],
+            ],
       };
     case 'callout':
-      return { id, type: 'callout', tone: 'info', html: 'Important civic action note.' };
+      return {
+        id,
+        type: 'callout',
+        tone,
+        html: blank ? '' : 'Important civic action note.',
+      };
     case 'image':
       return {
         id,
         type: 'image',
         src: '',
-        alt: 'Image description',
+        alt: blank ? '' : 'Image description',
         caption: '',
         width: null,
         height: null,
       };
     case 'button':
-      return { id, type: 'button', label: 'Take Action', href: '/take-action' };
+      return blank
+        ? { id, type: 'button', label: 'Learn more', href: '/contact' }
+        : { id, type: 'button', label: 'Take Action', href: '/take-action' };
     case 'quote':
-      return { id, type: 'quote', html: 'Inspiring constituent quote.' };
+      return { id, type: 'quote', html: blank ? '' : 'Inspiring constituent quote.' };
     case 'divider':
       return { id, type: 'divider' };
     case 'code':
-      return { id, type: 'code', text: '// inline code block' };
+      return { id, type: 'code', text: blank ? '' : '// inline code block' };
   }
 }
 

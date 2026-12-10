@@ -297,41 +297,24 @@ describe('BlockEditor link insertion', () => {
   });
 
   it('applies an inline mark through Editor.InlineRegion', () => {
-    const originalExecCommand = document.execCommand;
-    const execCommand = vi.fn(() => true);
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      writable: true,
-      value: execCommand,
+    render();
+    const element = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    element.tabIndex = 0;
+    act(() => element.focus());
+    selectTextIn(element, 'Read');
+    const bold = [...container.querySelectorAll('button')].find(
+      (button) => button.getAttribute('aria-label') === 'Bold'
+    ) as HTMLButtonElement;
+
+    act(() => {
+      bold.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     });
-    try {
-      render();
-      const element = container.querySelector('[contenteditable="true"]') as HTMLElement;
-      element.tabIndex = 0;
-      act(() => element.focus());
-      selectTextIn(element, 'Read');
-      const bold = [...container.querySelectorAll('button')].find(
-        (button) => button.getAttribute('aria-label') === 'Bold'
-      ) as HTMLButtonElement;
 
-      act(() => {
-        bold.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-      });
-
-      expect(execCommand).toHaveBeenCalledWith('bold', false);
-      expect(document.activeElement).toBe(element);
-      expect(window.getSelection()?.toString()).toBe('Read');
-    } finally {
-      if (originalExecCommand) {
-        Object.defineProperty(document, 'execCommand', {
-          configurable: true,
-          writable: true,
-          value: originalExecCommand,
-        });
-      } else {
-        Reflect.deleteProperty(document, 'execCommand');
-      }
-    }
+    // The shared Range engine writes the same `<strong>` the visual composer
+    // serializes, not a browser-selected `<b>` from execCommand.
+    expect(element.innerHTML).toBe('<strong>Read</strong> about voting');
+    expect(document.activeElement).toBe(element);
+    expect(window.getSelection()?.toString()).toBe('Read');
   });
 
   it('opens the link editor on click', () => {

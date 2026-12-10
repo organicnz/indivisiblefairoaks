@@ -75,6 +75,14 @@ their selection-aware link command. A command added to the shared vocabulary
 appears everywhere that can perform it, and the three surfaces cannot drift on
 labels, grouping, active state or keyboard behaviour.
 
+The tag commands themselves are also one engine. `src/lib/rich-text-format.ts`
+reads the selection's active marks and applies `strong`, `em`, `u`, `s` and
+`code` by Range. `Editor.InlineRegion` and the composer call it; only structural
+commands (`formatBlock`, list insertion, clear formatting) still use
+`execCommand`, which has no block-model equivalent. A Range mutation does not
+fire `input` the way `execCommand` did, so the region dispatches one so the
+block editor's DOM-to-model bridge commits the format change.
+
 `Editor.Toolbar` takes `features` and remains the plain/email toolbar. A mode
 only renders the actions it declares: for example the ICE public summary
 declares `emoji` and `count`, while a news summary declares `emoji`. An email

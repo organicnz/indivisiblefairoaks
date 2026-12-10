@@ -38,6 +38,10 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Undo/redo | `src/components/admin/editorial/useEditorHistory.ts` | Snapshot history, coalescing intent and external restore as one step. Pure stack logic stays in `src/lib/editor-history.ts`. |
 | Draft recovery | `src/components/admin/editorial/useDraftRecovery.ts` | Local copy read/write/offer. A pending offer keeps the stored copy until the author accepts or discards it. |
 | Shared block document | `src/components/admin/editorial/BlockDocumentEditor.tsx` | `Editor.Document` plus `BlockEditor`, with an optional ref and accessible name; used by pages, posts and newsletter issues. |
+| Block-module contract | `src/components/editor/blocks/block-module-registry.ts` | The shared, exhaustive `LeafBlockType` registry. A missing module is a type error, so a block cannot appear on one authoring surface and nowhere else. |
+| Inline block modules | `src/components/admin/content/blocks/` | One registered editor per leaf type, split out of the old `BlockBody` chain: text blocks, lists, image, code, button, table, divider and preserved markup. |
+| Visual block modules | `src/components/visual-edit/composer/content/leaf-modules.tsx` | The composer's registered inspector per leaf type; `LeafContentStudio` now only selects the module. |
+| Mini-preview | `src/components/visual-edit/composer/content/BlockPreview.tsx` | The block-shape renderer used by `DevicePreviewFrame`; the device chrome no longer owns every preview branch. |
 | Shared reader | `src/components/editorial/EditorialBody.tsx` | One public/preview body renderer: sanitized block HTML or legacy plain-text paragraphs. |
 | Body boundary | `src/lib/editorial-body.ts` | Block detection, legacy plain-text-to-block conversion for edit, and plain-text reduction for the broadcast email. |
 | Shared panel | `src/components/admin/editorial/EditorialPanel.tsx` | The card and heading primitives used by the content and settings panels. |
@@ -45,6 +49,7 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer and overlay; the block wrapper keeps the Ctrl-key titles and compact link popover. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
 | Block inventory | `.../block-definitions.tsx` | The 11 insertable block types: labels, hints, search keywords. |
+| Block factory | `src/lib/blocks/create.ts` | One starting-content factory for the inline and visual surfaces; `blank` seeds the inline caret, `sample` seeds the visual composer. |
 | Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/admin/content/useBlockLinkEditor.ts`, `src/components/editor/EditorLinkDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's link editor prefills, updates and removes the anchor under the selection. Its hook owns the popover state, while the block's `Editor.InlineRegion` owns the captured range and focus return. |
 | Links — **the rule** | `src/lib/trusted-links.ts` | `TRUSTED_DOMAINS`, `isTrustedHost`, `isTrustedLinkHref`, `untrustedLinkReason`. One source of truth. |
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
@@ -338,6 +343,20 @@ Next *replaces* rather than merges `openGraph`, so a page that declares its own
 `images` discards the `opengraph-image` file convention's output entirely. That
 is why the hero is passed through `pageMetadata` rather than left to the
 convention.
+
+### One block registry, one factory, many surfaces
+
+`src/components/editor/blocks/block-module-registry.ts` defines the exhaustive
+`LeafBlockType` registry contract. Pages, posts and newsletter issues render the
+inline modules in `src/components/admin/content/blocks/`; the visual composer
+renders its own modules from `leaf-modules.tsx`. Both registries are exhaustive
+records, so adding a leaf type without an editor fails typecheck instead of
+falling through to a silent `unsupported` or blank panel on one surface.
+
+`createContentBlock` in `src/lib/blocks/create.ts` is the one starting-content
+factory. The inline editor asks for a `blank` seed because the caret lands in
+the new block; the composer asks for `sample` copy so the added block's shape is
+visible beside existing layout. The type, fields and serializer are identical.
 
 ### The block inventory, and the two rules the sanitizer imposes on it
 

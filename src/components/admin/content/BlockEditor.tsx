@@ -16,6 +16,7 @@ import {
   type Block,
   type CalloutTone,
   cloneBlockWithFreshIds,
+  createContentBlock,
   isTextualBlock,
   nextBlockId,
   stripTags,
@@ -363,33 +364,14 @@ export function BlockEditor({
   } = useBlockLinkEditor({ blockRefs, regions: regionRefs, commitDom: commitLinkDom });
 
   // ── Block construction ──────────────────────────────────────────────────
-  const makeBlock = useCallback((kind: BlockKind, tone: CalloutTone = 'info'): Block => {
-    const id = nextBlockId();
-    switch (kind) {
-      case 'paragraph':
-        return { id, type: 'paragraph', html: '' };
-      case 'heading':
-        return { id, type: 'heading', level: 2, html: '' };
-      case 'bulletList':
-        return { id, type: 'bulletList', items: [''] };
-      case 'orderedList':
-        return { id, type: 'orderedList', items: [''] };
-      case 'quote':
-        return { id, type: 'quote', html: '' };
-      case 'callout':
-        return { id, type: 'callout', tone, html: '' };
-      case 'code':
-        return { id, type: 'code', text: '' };
-      case 'image':
-        return { id, type: 'image', src: '', alt: '', caption: '', width: null, height: null };
-      case 'divider':
-        return { id, type: 'divider' };
-      case 'table':
-        return { id, type: 'table', head: ['Column 1', 'Column 2'], rows: [['', '']] };
-      case 'button':
-        return { id, type: 'button', label: 'Learn more', href: '/contact' };
-    }
-  }, []);
+  // One shared factory owns every block's fields and starter copy. The inline
+  // surface asks for blank seeds because the caret lands in the new block; the
+  // visual composer asks for sample seeds. Neither keeps a type switch.
+  const makeBlock = useCallback(
+    (kind: BlockKind, tone: CalloutTone = 'info'): Block =>
+      createContentBlock(kind, { seed: 'blank', tone }),
+    []
+  );
 
   const insertAt = useCallback(
     (index: number, block: Block) => {

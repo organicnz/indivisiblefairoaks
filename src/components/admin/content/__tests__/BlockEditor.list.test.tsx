@@ -144,37 +144,18 @@ describe('BlockEditor list inline editing', () => {
   });
 
   it('applies an inline mark to the selected item, not the first one', () => {
-    const original = document.execCommand;
-    const execCommand = vi.fn(() => true);
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      writable: true,
-      value: execCommand,
+    render();
+    const second = items()[1];
+    selectText(second, 'Organize');
+    const bold = toolbarButton('Bold') as HTMLButtonElement;
+
+    act(() => {
+      bold.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     });
-    try {
-      render();
-      const second = items()[1];
-      selectText(second, 'Organize');
-      const bold = toolbarButton('Bold') as HTMLButtonElement;
 
-      act(() => {
-        bold.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-      });
-
-      expect(execCommand).toHaveBeenCalledWith('bold', false);
-      expect(document.activeElement).toBe(second);
-      expect(window.getSelection()?.toString()).toBe('Organize');
-    } finally {
-      if (original) {
-        Object.defineProperty(document, 'execCommand', {
-          configurable: true,
-          writable: true,
-          value: original,
-        });
-      } else {
-        Reflect.deleteProperty(document, 'execCommand');
-      }
-    }
+    expect(second.innerHTML).toBe('<strong>Organize</strong>');
+    expect(document.activeElement).toBe(second);
+    expect(window.getSelection()?.toString()).toBe('Organize');
   });
 
   it('inserts a link into one item and leaves the rest of the list alone', () => {

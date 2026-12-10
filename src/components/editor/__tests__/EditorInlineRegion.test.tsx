@@ -102,6 +102,8 @@ describe('Editor.InlineRegion', () => {
     const { execCommand, restore } = installExecCommand();
     try {
       const { handle, editable, toolbar } = render();
+      const formatInput = vi.fn();
+      editable.addEventListener('input', formatInput);
       act(() => editable.focus());
       selectText(editable, 'Hello');
       act(() => {
@@ -117,7 +119,11 @@ describe('Editor.InlineRegion', () => {
         expect(handle.current?.apply('bold')).toBe(true);
       });
 
-      expect(execCommand).toHaveBeenCalledWith('bold', false);
+      expect(execCommand).not.toHaveBeenCalled();
+      expect(editable.innerHTML).toBe('<strong>Hello</strong> world');
+      // The block editor commits formatting through this event, not by reading
+      // the DOM on the next keystroke.
+      expect(formatInput).toHaveBeenCalledTimes(1);
       expect(document.activeElement).toBe(editable);
       expect(window.getSelection()?.toString()).toBe('Hello');
     } finally {
@@ -254,7 +260,8 @@ describe('Editor.InlineRegion', () => {
         expect(handle.current?.apply('underline')).toBe(true);
       });
 
-      expect(execCommand).toHaveBeenCalledWith('underline', false);
+      expect(execCommand).not.toHaveBeenCalled();
+      expect(second.innerHTML).toBe('<u>Second</u>');
       expect(document.activeElement).toBe(second);
       expect(window.getSelection()?.toString()).toBe('Second');
     } finally {
@@ -290,7 +297,8 @@ describe('Editor.InlineRegion', () => {
       act(() => {
         expect(api?.apply('bold')).toBe(true);
       });
-      expect(execCommand).toHaveBeenCalledWith('bold', false);
+      expect(execCommand).not.toHaveBeenCalled();
+      expect(pageElement.innerHTML).toBe('<strong>In-page</strong> copy');
       expect(document.activeElement).toBe(pageElement);
     } finally {
       restore();

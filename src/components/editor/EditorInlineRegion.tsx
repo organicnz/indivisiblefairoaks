@@ -19,6 +19,7 @@ import {
   rememberSelection,
   selectionRangeInEditor,
 } from '@/lib/rich-text-dom';
+import { applyInlineFormat, isInlineTagCommand } from '@/lib/rich-text-format';
 import { applyInlineFormatCommand, type InlineFormatCommand } from './inline-commands';
 
 type InlineRegionRootProps = {
@@ -251,7 +252,17 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
         }
       }
 
-      applyInlineFormatCommand(command);
+      // Marks share the Range engine with the visual composer; only structural
+      // commands fall back to `execCommand`.
+      if (isInlineTagCommand(command)) {
+        applyInlineFormat(editable, command);
+        // `execCommand` used to emit `input` as a side effect; a Range does not.
+        // The block editor's DOM-to-model bridge and the overlay's count both
+        // listen for it, so the command must announce the mutation it made.
+        editable.dispatchEvent(new Event('input', { bubbles: true }));
+      } else {
+        applyInlineFormatCommand(command);
+      }
       rememberSelection(editable);
       return true;
     },

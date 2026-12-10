@@ -25,7 +25,7 @@ export function useVisualEditBlockAuthoring(scope: VisualEditBlockAuthoringScope
     const block: Block =
       type === 'row'
         ? createRowBlock(id)
-        : createContentBlock(type === 'unsupported' ? 'paragraph' : type, id);
+        : createContentBlock(type === 'unsupported' ? 'paragraph' : type, { id });
     const next = [...scope.blocksRef.current];
     let index: number;
     if (
