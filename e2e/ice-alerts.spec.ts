@@ -519,7 +519,9 @@ test.describe('ICE arrest city map', () => {
     const selected = page.locator('section[aria-labelledby="ice-selected-city-title"]');
 
     await expect(selected).toBeVisible();
-    await expect(selected.getByText('29,537')).toBeVisible();
+    // `exact` matters: the snapshot note can also quote the population in a
+    // sentence, and a substring match then resolves to two elements.
+    await expect(selected.getByText('29,537', { exact: true })).toBeVisible();
     await expect(panel.getByText(/760,248/).first()).toBeVisible();
 
     await page.goto(`${HISTORY_PATH}&city=Atlantis&state=ZZ&count=1&report=invented`);
