@@ -46,6 +46,15 @@ describe('ContentSurface', () => {
     expect(container.querySelector('script')).toBeNull();
   });
 
+  it('emits the shared site-copy reader surface', async () => {
+    await render(<ContentSurface html="<p>Join us Saturday.</p>" />);
+
+    // Every reader typography rule is scoped to this class. Losing it would
+    // leave the body on preflight defaults while every element test still
+    // passed.
+    expect(container.querySelector('.cw.site-copy')).not.toBeNull();
+  });
+
   it('drops a removed container with its body rather than leaking the copy', async () => {
     await render(<ContentSurface html={'<p>Intro</p><form><p>Secret field copy</p></form>'} />);
 

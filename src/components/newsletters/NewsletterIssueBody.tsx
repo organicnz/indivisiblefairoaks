@@ -39,43 +39,42 @@ export function NewsletterIssueBody({
   // empty block body with a PDF attached is still an issue summary in this
   // panel, and the file links sit below it on the public page.
   const hasIssueBody = hasNewsletterFullIssue({ body: issueBody });
-  const hasFullIssue = hasNewsletterFullIssue({ body: issueBody, pdfUrl, archiveUrl });
+  const hasFile = Boolean(pdfUrl?.trim() || archiveUrl?.trim());
+  const hasFullIssue = hasIssueBody || hasFile;
   const preview = variant === 'preview';
 
   return (
-    <div
-      data-testid="newsletter-issue-body"
-      data-variant={variant}
-      className={cn(
-        'newsletter-issue-body civic-panel',
-        preview ? 'p-4 sm:p-5' : 'p-6 sm:p-8',
-        className
-      )}
-    >
-      <p className="civic-section-index">{hasIssueBody ? 'The full issue' : 'Issue summary'}</p>
-      <h2
+    // The panel owns the public reader scope instead of trusting its host.
+    // `/newsletters/[slug]` already sits inside `.civic-page`; the editor
+    // preview does not. Putting the scope here means both get the same cream
+    // plate, 2px radius and 11px/700 label without a per-context override.
+    <div className="civic-page">
+      <div
+        data-testid="newsletter-issue-body"
         className={cn(
-          'mt-2',
-          preview
-            ? 'font-display text-xl font-semibold leading-tight tracking-[-0.02em]'
-            : SECTION_TITLE
+          'newsletter-issue-body civic-panel',
+          preview ? 'p-4 sm:p-5' : 'p-6 sm:p-8',
+          className
         )}
       >
-        {hasIssueBody ? 'From the chapter' : 'What this issue covers'}
-      </h2>
+        <p className="civic-section-index">{hasIssueBody ? 'The full issue' : 'Issue summary'}</p>
+        <h2 className={cn('mt-2', SECTION_TITLE)}>
+          {hasIssueBody ? 'From the chapter' : 'What this issue covers'}
+        </h2>
 
-      {hasIssueBody ? (
-        <EditorialBody body={issueBody} />
-      ) : summary ? (
-        <p className="mt-5 break-words text-base leading-8 text-muted-foreground">{summary}</p>
-      ) : null}
+        {hasIssueBody ? (
+          <EditorialBody body={issueBody} />
+        ) : summary ? (
+          <p className="mt-5 break-words text-base leading-8 text-muted-foreground">{summary}</p>
+        ) : null}
 
-      {!hasFullIssue ? (
-        <p className="mt-6 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground">
-          This bulletin is archived as a summary. No full issue text or file is attached to this
-          record yet.
-        </p>
-      ) : null}
+        {!hasFullIssue ? (
+          <p className="mt-6 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground">
+            This bulletin is archived as a summary. No full issue text or file is attached to this
+            record yet.
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

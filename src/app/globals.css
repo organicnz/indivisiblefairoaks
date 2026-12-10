@@ -550,12 +550,12 @@ footer a:focus-visible {
   }
 
   /*
-     The block reader's typography. `ContentSurface` carries `prose` utility
-     classes, but this project does not ship the Tailwind typography plugin, so
-     those classes generate nothing. Tailwind preflight then removes list
-     markers and block margins, and a block-authored bulletin reads as one flat
-     column of text. These rules are scoped to `.site-copy`, which only the CMS
-     body emits, so hand-written civic sections keep their own typography.
+     The block reader's typography. `ContentSurface` emits `.site-copy`; this
+     project does not ship the Tailwind typography plugin, so Tailwind preflight
+     otherwise removes list markers and block margins, and a block-authored
+     bulletin reads as one flat column of text. These rules are scoped to
+     `.site-copy`, which only the CMS body emits, so hand-written civic sections
+     keep their own typography.
 
      Inline styles from migrated Google Sites bodies still win, which is what
      keeps the old pages looking like the snapshots taken before the editor.
@@ -604,7 +604,7 @@ footer a:focus-visible {
     margin-block: 1.5rem;
     padding-inline-start: 1.25rem;
     border-inline-start: 3px solid var(--border);
-    color: var(--secondary);
+    color: var(--foreground);
     font-size: 1.125rem;
     line-height: 1.6;
   }
@@ -653,20 +653,6 @@ footer a:focus-visible {
   .site-copy :where(hr) {
     margin-block: 2.5rem;
     border-color: var(--border);
-  }
-
-  /* The issue preview column is narrower than the public reading measure at
-     every viewport. Capping the body headings there keeps the bulletin title
-     and the section label above them as the visual hierarchy, instead of a
-     2rem body heading competing with both in a 280px panel. */
-  .newsletter-issue-body[data-variant='preview'] :where(h2) {
-    margin-block-start: 1.5rem;
-    font-size: 1.25rem;
-  }
-
-  .newsletter-issue-body[data-variant='preview'] :where(h3) {
-    margin-block-start: 1.25rem;
-    font-size: 1.125rem;
   }
 
   .drawer-safe-padding {
@@ -1087,7 +1073,10 @@ footer a:focus-visible {
     font-size: 1.25rem;
     font-weight: 700;
     line-height: 1.5;
-    color: var(--secondary);
+    /* The reader's ink. `--secondary` is a dark fixed surface token and reads
+       1.25:1 on the dark CMS plate; the foreground token is the same near-black
+       on paper and flips to the light ink on the dark palette. */
+    color: var(--foreground);
   }
 
   .cw-code {
@@ -1231,10 +1220,10 @@ footer a:focus-visible {
    Editor canvas
 
    The admin editor previews with the same `cw-*` rules the reader will get, so
-   a callout looks the same in both places. Typography for *plain* elements
-   (paragraphs, headings, lists) is defined here rather than in the shared layer,
-   because on the public page that job belongs to `prose` — see the scope note
-   above. Without it the author would be typing into unstyled text.
+   a callout looks the same in both places. The public reader's plain-element
+   typography lives in `.site-copy`; the editable canvas keeps its own compact
+   rules, because an author's cursor needs a different rhythm from a finished
+   page.
    ───────────────────────────────────────────────────────────────────────────── */
 @layer components {
   .cw-editor-canvas {

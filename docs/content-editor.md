@@ -753,7 +753,10 @@ and a URL that renders unsaved work is a URL that can be shared by accident.
 The bulletin preview is inline because it previews the public archive card in
 the editor. It also offers an Issue view, which renders `NewsletterIssueBody`,
 the same article panel the public detail page uses, so an author can read the
-full issue before publishing.
+full issue before publishing. The panel carries its own `.civic-page` scope, so
+its 11px/700 label, cream plate and body typography come from the public
+stylesheet rather than a preview-only variant. Its only compact rule is the
+panel padding, for the narrow editor column.
 
 Content-row previews are built on `@radix-ui/react-dialog` rather than a hand-rolled
 `role="dialog"`. That version declared `aria-modal="true"` and moved focus to the

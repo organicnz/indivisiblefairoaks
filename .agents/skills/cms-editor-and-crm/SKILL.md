@@ -307,8 +307,9 @@ and `event.tsx` each own their type's output and delegate to
 `ContentReaderPreview`, which must use the same `sanitizeWPContent` + `cw`/
 `site-copy` reader surface as `src/app/[slug]/page.tsx`; `newsletter.tsx` owns the archive card and
 its Issue view, which delegates to `NewsletterIssueBody`, the same article panel
-the public detail page uses. A preview that styled itself differently would be a
-lie the author ships on. Keep
+the public detail page uses. The panel owns its `.civic-page` scope, so the
+preview cannot silently lose the public label, plate or heading family. A
+preview that styled itself differently would be a lie the author ships on. Keep
 page, post, action and event previews a modal, never a route — an unsaved
 document must not have a shareable URL. The bulletin card renders inline
 because that is the public artifact it previews.

@@ -85,11 +85,9 @@ export function NewsletterPreview({ input }: PreviewRendererProps) {
           <NewsletterCardFooter body={body} pdfUrl={pdfUrl} archiveUrl={archiveUrl} />
         </div>
       ) : (
-        <div data-testid="newsletter-issue-preview" className="civic-page mt-3 space-y-3">
-          <div className="border border-border bg-surface-card p-4 shadow-xs">
-            <p className="text-xs font-bold uppercase tracking-wider text-primary-ink dark:text-accent-gold">
-              {dateLabel || NEWSLETTER_CARD_COPY.dateFallback}
-            </p>
+        <div data-testid="newsletter-issue-preview" className="mt-3 space-y-3">
+          <div className="civic-page border-b border-border pb-4">
+            <p className="civic-section-index">{dateLabel || NEWSLETTER_CARD_COPY.dateFallback}</p>
             <h3 className="mt-2 font-display text-2xl font-semibold leading-snug tracking-[-0.02em]">
               {title || NEWSLETTER_CARD_COPY.titleFallback}
             </h3>

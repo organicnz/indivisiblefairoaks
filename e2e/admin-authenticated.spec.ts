@@ -266,6 +266,98 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(dialog).toContainText('Same block editor as pages and news posts');
   });
 
+  test('bulletin Issue preview uses the public reader plate and typography', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 950 });
+    await page.goto('/admin/news');
+    await page.getByRole('button', { name: /new bulletin/i }).click();
+
+    const dialog = page.getByRole('dialog');
+    const blocks = dialog.getByRole('list', { name: 'Full issue content blocks' });
+    const firstBlock = blocks.locator('li[data-block-type="paragraph"]').first();
+    const editable = firstBlock.locator('[contenteditable="true"]');
+    await expect(editable).toBeVisible({ timeout: 20_000 });
+    await editable.click();
+    await page.keyboard.type('This month');
+    await page.waitForTimeout(250);
+
+    // Turn the paragraph into the body heading the public reader styles with
+    // Fraunces. The preview reads the live draft, so no row is written.
+    await firstBlock.getByRole('button', { name: 'Text', exact: true }).click();
+    await page
+      .getByRole('button', { name: /^Heading/ })
+      .first()
+      .click();
+    await page.waitForTimeout(500);
+
+    const topicInput = dialog.getByLabel('Add a topic');
+    await topicInput.fill('Election Defense');
+    await topicInput.press('Enter');
+
+    await dialog.getByTestId('newsletter-preview-issue').click();
+    const issueRoot = dialog.getByTestId('newsletter-issue-preview');
+    const panel = dialog.getByTestId('newsletter-issue-body');
+    await expect(panel).toBeVisible();
+
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: width === 1440 ? 950 : 844 });
+      await page.waitForTimeout(200);
+      const measured = await panel.evaluate((element) => {
+        const panelStyle = getComputedStyle(element);
+        const label = element.querySelector('.civic-section-index');
+        const sectionHeading = element.querySelector('h2');
+        const bodyHeading = element.querySelector('.site-copy h2');
+        if (!label || !sectionHeading || !bodyHeading) {
+          throw new Error('the preview did not render a body heading');
+        }
+        return {
+          background: panelStyle.backgroundColor,
+          radius: panelStyle.borderRadius,
+          border: panelStyle.borderTopWidth,
+          shadow: panelStyle.boxShadow,
+          labelFontSize: getComputedStyle(label).fontSize,
+          labelWeight: getComputedStyle(label).fontWeight,
+          labelTransform: getComputedStyle(label).textTransform,
+          sectionFamily: getComputedStyle(sectionHeading).fontFamily,
+          bodyFamily: getComputedStyle(bodyHeading).fontFamily,
+        };
+      });
+
+      expect(measured.background).toBe('rgb(251, 248, 240)');
+      expect(measured.radius).toBe('2px');
+      expect(measured.border).toBe('1px');
+      expect(measured.shadow).toBe('none');
+      expect(measured.labelFontSize).toBe('11px');
+      expect(measured.labelWeight).toBe('700');
+      expect(measured.labelTransform).toBe('uppercase');
+      // The body heading must use the same public display face as the section
+      // heading. Before the panel carried `.civic-page`, this was Outfit here
+      // and Fraunces on the public page.
+      expect(measured.bodyFamily).toBe(measured.sectionFamily);
+      expect(measured.bodyFamily.toLowerCase()).toContain('fraunces');
+
+      const dateLabel = issueRoot.locator('.civic-section-index').first();
+      const topic = issueRoot.getByText('Election Defense', { exact: true }).first();
+      const dateMetrics = await dateLabel.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+          fontSize: style.fontSize,
+          fontWeight: style.fontWeight,
+          textTransform: style.textTransform,
+        };
+      });
+      const topicMetrics = await topic.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { fontSize: style.fontSize, fontWeight: style.fontWeight };
+      });
+      expect(dateMetrics).toEqual({
+        fontSize: '11px',
+        fontWeight: '700',
+        textTransform: 'uppercase',
+      });
+      expect(topicMetrics).toEqual({ fontSize: '10px', fontWeight: '600' });
+    }
+  });
+
   test('a link can be added, edited, removed and inserted at a collapsed caret', async ({
     page,
   }) => {

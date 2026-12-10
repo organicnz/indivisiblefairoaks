@@ -124,8 +124,17 @@ describe('shared editor preview', () => {
     act(() => issueButton?.click());
 
     const issue = document.querySelector('[data-testid="newsletter-issue-preview"]');
-    expect(issue?.classList.contains('civic-page')).toBe(true);
-    expect(issue?.querySelector('.newsletter-issue-body.civic-panel')).not.toBeNull();
+    const panel = issue?.querySelector<HTMLElement>('[data-testid="newsletter-issue-body"]');
+    // The panel must own its public scope, not rely on the preview shell. This
+    // is the assertion that fails when the panel loses its cream plate and
+    // 11px/700 label in a future refactor.
+    expect(issue?.classList.contains('civic-page')).toBe(false);
+    expect(panel?.parentElement?.classList.contains('civic-page')).toBe(true);
+    // The title block has its own scope for the date label and topic chips.
+    expect(issue?.firstElementChild?.classList.contains('civic-page')).toBe(true);
+    expect(panel?.classList.contains('civic-panel')).toBe(true);
+    expect(panel?.classList.contains('border')).toBe(false);
+    expect(panel?.classList.contains('shadow-xs')).toBe(false);
     expect(issueButton?.getAttribute('aria-pressed')).toBe('true');
     expect(cardButton?.getAttribute('aria-pressed')).toBe('false');
     expect(document.querySelector('[aria-label="Public issue preview"]')).not.toBeNull();
