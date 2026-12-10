@@ -81,6 +81,7 @@ large concerns live beside it and keep the overlay as composition:
 | Block persistence | `src/components/visual-edit/useVisualEditPersist.ts` | Write gates, oversize pre-check and the acknowledged write payload; the overlay adopts it. |
 | Composer | `src/components/visual-edit/useVisualEditComposer.ts` | Open/close, active block, batch targets, close requests, preview and composer save paths. |
 | Composer surface | `src/components/visual-edit/VisualEditComposerSurface.tsx` | Sidebar, inspector, media, revisions, CRM, palette, drawer and diff-modal composition. It takes eleven explicit slice props, and each child builder receives only the slices it uses. |
+| Composer inspector | `src/components/visual-edit/VisualComposerInspector.tsx` | The inspector shell: header, live-preview and batch banners, tab strip, mini preview, footer, and the apply path. The draft and history live in `useComposerDraftSession`, the page report in `useComposerDraftPreview`, the tab panels in `ComposerInspectorPanels`, and leaving and the keyboard contract in `useComposerInspectorGuards` and `useComposerInspectorShortcuts`. |
 | Inline/link sessions | `src/components/visual-edit/useVisualEditLinkController.ts` | Link dialog range capture, confirm/cancel, slash selection and link writes. |
 | Page dialogs | `src/components/visual-edit/useVisualEditPageDialogs.ts` | Revisions list/restore and page-settings open/save guards. |
 | Navigation | `src/components/visual-edit/useVisualEditNavigationActions.ts` | Region switch, route leave and the visual-edit exit guard. |
@@ -106,6 +107,15 @@ is mapped in `buildVisualComposerProps`. The sidebar and dialog JSX live in
 `VisualEditComposerSurface`, and the overlay hands that surface the document,
 composer, selection, section, inline, link, dialog, chrome, context, drag and
 action slices. No single options object crosses that boundary.
+
+Inside the inspector, each module owns one question, and the shell keeps only
+the surface and the write. The draft hook holds the draft (`styles` +
+`currentBlock`), the baseline the page last agreed to, and the undo stack, so
+the dirty flag, the footer's changed groups and undo read one pair. The preview
+hook splits design from copy, so an untouched design stays off the page. The
+guard hook routes Close, Escape, ⌘E and block navigation through one question,
+and its prompt is keyed on the draft session the draft hook names. The shortcut
+hook owns the capture-phase document keys and the focus in/out pair.
 
 `Editor.Document` owns the block model and is the only serializer. The content
 editor keeps `body`, the exact HTML column the server stores, because autosave,
