@@ -52,8 +52,8 @@ export const APP_TABLES = new Set([
  *     service-only operational state for the edge scanner and are never read
  *     by the browser client.
  *   - The `legacy_*` tables exist only for the one-way content archive import.
- *   - `mfa_recovery_codes` and the `mobilize_*` tables are accessed through
- *     explicitly untyped admin clients.
+ *   - `mfa_recovery_codes`, `email_mfa_challenges`, `email_mfa_proofs` and the
+ *     `mobilize_*` tables are accessed through explicitly untyped clients.
  *
  * The static guard requires every migration table to be in exactly one of these
  * lists. A new table in neither is reported so somebody decides whether it
@@ -86,6 +86,8 @@ export const UNTYPED_TABLES = new Set([
   // Read and written only through raw service-role PostgREST calls, by the
   // watchdog and /api/health; it is not part of the generated client.
   'ice_watchdog_state',
+  'email_mfa_challenges',
+  'email_mfa_proofs',
   'legacy_assets',
   'legacy_documents',
   'legacy_import_runs',

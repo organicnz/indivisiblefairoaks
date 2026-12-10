@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { hasEnabledEmailMfa } from '@/lib/email-mfa';
 import { assertMfaVerified, verifiedTotpFactors } from '@/lib/mfa-guard';
 import type { UserSettings } from '@/lib/store/settings';
 import { createServerClient } from '@/lib/supabase-server';
@@ -195,10 +196,15 @@ export async function unenrollMfaFactorAction(factorId: string): Promise<Unenrol
     // Same predicate as the admin gate, so the two cannot disagree about what
     // counts as enrollment.
     const verifiedTotp = verifiedTotpFactors(factors);
-    if (verifiedTotp.some((factor) => factor.id === factorId) && verifiedTotp.length === 1) {
+    const emailSecondFactor = hasEnabledEmailMfa(user);
+    if (
+      !emailSecondFactor &&
+      verifiedTotp.some((factor) => factor.id === factorId) &&
+      verifiedTotp.length === 1
+    ) {
       return {
         error:
-          'Administrator accounts must keep at least one authenticator. Add another authenticator before removing this one.',
+          'Administrator accounts must keep at least one second factor. Add email codes or another authenticator before removing this one.',
       };
     }
   }

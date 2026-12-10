@@ -2,7 +2,13 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  getEmailMfaStatusAction,
+  sendEmailMfaCodeAction,
+  verifyEmailMfaCodeAction,
+} from '@/lib/actions/email-mfa';
 import { redeemMfaRecoveryCodeAction } from '@/lib/actions/mfa-recovery';
+import { isEmailMfaCodeShape, normalizeEmailMfaCode } from '@/lib/email-mfa';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { createClient } from '@/lib/supabase';
 
@@ -57,10 +63,19 @@ export function useMfaGate() {
     { id: string; friendly_name?: string }[]
   >([]);
   const [selectedFactorId, setSelectedFactorId] = useState('');
-  // A ref, because `loading` is state: two submits in one commit both read the
-  // old `false` and both issue a challenge. The disabled button does not cover
-  // Enter in the text field, and it cannot cover a second event in the same tick.
+  const [method, setMethodState] = useState<'totp' | 'email'>('totp');
+  const [emailStatus, setEmailStatus] = useState<{
+    enabled: boolean;
+    email: string;
+  } | null>(null);
+  const [emailSent, setEmailSent] = useState(false);
+  const [emailCode, setEmailCode] = useState('');
+  const [emailSending, setEmailSending] = useState(false);
+  // A ref, because `loading`/`emailSending` are state: two submits in one
+  // commit both read the old `false`. The disabled button is rendered a commit
+  // later and cannot cover a second event in the same tick.
   const submittingRef = useRef(false);
+  const emailSendingRef = useRef(false);
   const router = useRouter();
   const searchParams = useSearchParams();
   // In a ref, not a dep. `createClient()` builds a new object on every render,
@@ -74,7 +89,7 @@ export function useMfaGate() {
   // always called. `useMemo` is the memoisation the comment describes.
   const supabase = useMemo(() => (typeof window !== 'undefined' ? createClient() : null), []);
 
-  // Where to go once the session is AAL2. `getSafeNextPath` is the same guard
+  // Where to go once the step-up is complete. `getSafeNextPath` is the same guard
   // the login page and middleware use, so `?next=` cannot become an open
   // redirect by way of the challenge page.
   const destination = getSafeNextPath(searchParams.get('next'), '/account') ?? '/account';
@@ -83,10 +98,8 @@ export function useMfaGate() {
     if (!supabase) return;
     let cancelled = false;
 
-    // A hung Supabase call must not leave the user on a spinner forever with no
-    // way forward. `getAuthenticatorAssuranceLevel` is a network read, and a
-    // dead network produces a promise that never settles rather than a
-    // rejection on some paths.
+    // A hung Supabase or server-action call must not leave the user on a spinner
+    // forever with no way forward.
     const settle = setTimeout(() => {
       if (!cancelled) {
         setOutcome({ kind: 'unreadable', detail: 'The check did not complete in time.' });
@@ -96,18 +109,46 @@ export function useMfaGate() {
 
     async function checkAal() {
       if (!supabase) return;
-      const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      clearTimeout(settle);
+
+      // App-owned email MFA is not in the Supabase AAL. A proof for this session
+      // is the email half of the gate, so read it before deciding that AAL1 is
+      // the end of the road.
+      const emailResult = await getEmailMfaStatusAction();
       if (cancelled) return;
-      if (error) {
-        setOutcome({ kind: 'unreadable', detail: error.message });
+      if ('error' in emailResult) {
+        clearTimeout(settle);
+        setOutcome({ kind: 'unreadable', detail: emailResult.error });
+        setChecking(false);
+        return;
+      }
+      setEmailStatus(emailResult.enabled ? { enabled: true, email: emailResult.email } : null);
+      if (emailResult.proofValid) {
+        clearTimeout(settle);
+        setOutcome({ kind: 'already-verified' });
         setChecking(false);
         return;
       }
 
-      // `nextLevel === currentLevel` means there is nothing left to step up to —
-      // either already AAL2, or no factor enrolled at all. Both mean: not here.
-      if (data.nextLevel === data.currentLevel) {
+      const { data, error: aalError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      clearTimeout(settle);
+      if (cancelled) return;
+      if (aalError) {
+        setOutcome({ kind: 'unreadable', detail: aalError.message });
+        setChecking(false);
+        return;
+      }
+
+      // AAL2 is Supabase's own proof. It is enough for every surface, including
+      // an admin surface that also has email codes enabled.
+      if (data.currentLevel === 'aal2') {
+        setOutcome({ kind: 'already-verified' });
+        setChecking(false);
+        return;
+      }
+
+      // No verified Supabase factor means `nextLevel === currentLevel`. That is
+      // either "nothing to step up to" or "email is the only factor".
+      if (data.nextLevel === data.currentLevel && !emailResult.enabled) {
         setOutcome({ kind: 'already-verified' });
         setChecking(false);
         return;
@@ -125,25 +166,13 @@ export function useMfaGate() {
 
       const verified = factors?.all?.filter((f) => f.status === 'verified') ?? [];
 
-      // AAL said `aal2` was reachable, but nothing verified answers a code. An
-      // unverified factor can be sitting in the database from an enrollment the
-      // author abandoned, and challenging one of those fails with "Invalid TOTP
-      // code" forever.
-      if (verified.length === 0) {
-        setAvailableFactors([]);
-        setSelectedFactorId('');
-        setOutcome({ kind: 'no-factor', factorTypes: [] });
-        setChecking(false);
-        return;
-      }
-
       // `factor_type` is load-bearing here. `listFactors().all` mixes totp,
       // phone and webauthn; picking the first verified factor of *any* type and
       // rendering a TOTP box means a phone factor gets an SMS and the typed
       // digits then fail verification permanently, with no explanation. Say what
       // the account actually has instead.
       const totpFactors = verified.filter((f) => f.factor_type === TOTP);
-      if (totpFactors.length === 0) {
+      if (totpFactors.length === 0 && !emailResult.enabled) {
         setAvailableFactors([]);
         setSelectedFactorId('');
         setOutcome({ kind: 'no-factor', factorTypes: factorTypesOf(factors?.all ?? []) });
@@ -151,16 +180,13 @@ export function useMfaGate() {
         return;
       }
 
-      // Keep the user's choice if it still exists (a factor may have been removed
-      // in another tab), otherwise default to the first. The selector below is
-      // what makes multiple authenticators an actual option rather than a list
-      // of names on the account page.
       setAvailableFactors(
         totpFactors.map((factor) => ({ id: factor.id, friendly_name: factor.friendly_name }))
       );
       setSelectedFactorId((current) =>
-        totpFactors.some((factor) => factor.id === current) ? current : totpFactors[0].id
+        totpFactors.some((factor) => factor.id === current) ? current : (totpFactors[0]?.id ?? '')
       );
+      setMethodState(totpFactors.length > 0 ? 'totp' : 'email');
       setOutcome({ kind: 'challenge' });
       setChecking(false);
     }
@@ -185,32 +211,24 @@ export function useMfaGate() {
   }, [supabase]);
 
   /*
-   * Two redirects, from a real decision rather than from a throw. `router.replace`
-   * so the challenge does not become a history entry the Back button returns to.
-   *
-   * `no-factor` is deliberately NOT one of them. It used to be:
-   *
-   *   `router.replace('/account?tab=settings')`
-   *
-   * which made the `no-factor` shell below unreachable in a browser — the
-   * redirect fires in an effect in the same commit that renders it, so jsdom's
-   * inert router was the only reason the shell's own test could assert on its
-   * text. A redirect is not an instant state change, so on the way out the user
-   * saw a page change for no stated reason.
-   *
-   * Worse, it closed a loop. For an account whose only verified factor is a
-   * phone factor: the guard said `step_up_required`, this page said `no-factor`,
-   * the redirect sent them to `/account`, whose gate declines to redirect
-   * precisely because there is no TOTP factor to answer with — and retrying the
-   * write returned them to the guard. Four hops, no message, no way out. The
-   * guard now asks the same question this page does (a TOTP factor, or nothing),
-   * so the loop is closed at its source; rendering the explanation is what makes
-   * the remaining cases honest rather than silent.
+   * `already-verified` is the only redirect. `no-factor` used to redirect to
+   * `/account`, which closed a loop: the guard said `step_up_required`, this
+   * page said `no-factor`, `/account` declined to redirect because there was no
+   * factor to answer with, and the retry returned here. The guard and this page
+   * now ask the same question; the explanation remains on screen.
    */
   useEffect(() => {
     if (!outcome) return;
     if (outcome.kind === 'already-verified') router.replace(destination);
   }, [outcome, destination, router]);
+
+  function setMethod(next: 'totp' | 'email') {
+    setMethodState(next);
+    setError('');
+    setCode('');
+    setEmailCode('');
+    setUseRecoveryCode(false);
+  }
 
   async function handleRecoverySubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -276,8 +294,7 @@ export function useMfaGate() {
      * own `setLoading(false)`, so any *rejection* — a dropped connection, a
      * closed tab's fetch, an SDK throw rather than an `{ error }` — skipped the
      * reset and left the button `disabled` with an empty error box. One dropped
-     * packet and the page could never submit again without a reload, which is
-     * verbatim the `ContentEditor.handleSave` bug this repo documents.
+     * packet and the page could never submit again without a reload.
      */
     try {
       const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
@@ -357,7 +374,59 @@ export function useMfaGate() {
     }
   }
 
+  async function handleEmailSend() {
+    if (emailSendingRef.current) return;
+    emailSendingRef.current = true;
+    setEmailSending(true);
+    setError('');
+    try {
+      const result = await sendEmailMfaCodeAction('step_up');
+      if ('error' in result) {
+        setError(result.error);
+        return;
+      }
+      setEmailSent(true);
+      setEmailCode('');
+    } catch {
+      setError('Could not send the code. Check your connection and try again.');
+    } finally {
+      emailSendingRef.current = false;
+      setEmailSending(false);
+    }
+  }
+
+  async function handleEmailSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const normalized = normalizeEmailMfaCode(emailCode);
+    if (!isEmailMfaCodeShape(normalized)) {
+      setError('Enter the six-digit code from your email.');
+      return;
+    }
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setLoading(true);
+    setError('');
+    try {
+      const result = await verifyEmailMfaCodeAction(normalized);
+      if ('error' in result) {
+        setError(result.error);
+        setEmailCode('');
+        return;
+      }
+      // The proof is a cookie bound to this Supabase session. The destination
+      // gate reads it on the server, so refresh rather than keep client state.
+      router.replace(destination);
+      router.refresh();
+    } catch {
+      setError('Could not verify the code. Your code is still on screen — try again.');
+    } finally {
+      submittingRef.current = false;
+      setLoading(false);
+    }
+  }
+
   function toggleRecoveryMode() {
+    if (method !== 'totp') return;
     setUseRecoveryCode((value) => !value);
     setError('');
     setCode('');
@@ -377,11 +446,20 @@ export function useMfaGate() {
     availableFactors,
     selectedFactorId,
     destination,
+    method,
+    emailStatus,
+    emailSent,
+    emailCode,
+    emailSending,
     setCode,
     setRecoveryCode,
     setSelectedFactorId,
+    setMethod,
+    setEmailCode,
     handleRecoverySubmit,
     handleSubmit,
+    handleEmailSend,
+    handleEmailSubmit,
     toggleRecoveryMode,
   };
 }

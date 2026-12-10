@@ -21,6 +21,10 @@ type MfaChallengeFormProps = {
   onSubmit: (event: React.FormEvent) => void;
   onRecoverySubmit: (event: React.FormEvent) => void;
   onToggleMode: () => void;
+  /** Rendered above the form when the account has more than one method. */
+  methodSwitch?: React.ReactNode;
+  /** Recovery codes exist only for TOTP enrollments. */
+  canUseRecovery?: boolean;
 };
 
 export function MfaChallengeForm({
@@ -37,6 +41,8 @@ export function MfaChallengeForm({
   onSubmit,
   onRecoverySubmit,
   onToggleMode,
+  methodSwitch,
+  canUseRecovery = true,
 }: MfaChallengeFormProps) {
   return (
     <MfaShell
@@ -48,6 +54,8 @@ export function MfaChallengeForm({
       tone="normal"
       icon={<ShieldCheck size={32} aria-hidden="true" />}
     >
+      {methodSwitch}
+
       <p className="text-muted-foreground mb-10 font-medium leading-relaxed">
         {useRecoveryCode ? (
           'Enter one of the recovery codes you saved when you enabled two-factor authentication.'
@@ -58,10 +66,7 @@ export function MfaChallengeForm({
         )}
       </p>
 
-      <form
-        onSubmit={useRecoveryCode ? onRecoverySubmit : onSubmit}
-        className="space-y-6"
-      >
+      <form onSubmit={useRecoveryCode ? onRecoverySubmit : onSubmit} className="space-y-6">
         {!useRecoveryCode && availableFactors.length > 1 && (
           <div className="text-left">
             <label
@@ -169,13 +174,15 @@ export function MfaChallengeForm({
         )}
       </form>
 
-      <button
-        type="button"
-        onClick={onToggleMode}
-        className="mt-6 text-xs font-bold uppercase tracking-widest text-primary dark:text-primary-on-dark underline"
-      >
-        {useRecoveryCode ? 'Use authenticator code instead' : 'Use a recovery code instead'}
-      </button>
+      {canUseRecovery && (
+        <button
+          type="button"
+          onClick={onToggleMode}
+          className="mt-6 text-xs font-bold uppercase tracking-widest text-primary dark:text-primary-on-dark underline"
+        >
+          {useRecoveryCode ? 'Use authenticator code instead' : 'Use a recovery code instead'}
+        </button>
+      )}
 
       {/*
         `role="alert"` plus `aria-describedby` on the input. The error was

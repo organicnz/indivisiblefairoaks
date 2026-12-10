@@ -178,6 +178,25 @@ describe('admin authorization', () => {
     });
   });
 
+  it('records an email MFA proof as email, not aal2', async () => {
+    const { client, auditInsert } = adminClientWithProfile(
+      { data: { is_admin: true }, error: null },
+      { data: { id: 'profile-1' }, error: null },
+      { data: { id: 'profile-1', is_admin: false, email: 'member@example.com' }, error: null }
+    );
+    mocks.createAdminClient.mockResolvedValue(client);
+    mocks.assertMfaVerified.mockResolvedValue({ ok: true, method: 'email' });
+
+    await markAdminUser('profile-1', true);
+
+    expect(auditInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'admin.role.grant',
+        mfa_level: 'email',
+      })
+    );
+  });
+
   it('rejects an admin with no TOTP factor using the enrollment error name', async () => {
     const { client, update } = adminClientWithProfile({
       data: { is_admin: true },
@@ -187,7 +206,7 @@ describe('admin authorization', () => {
     mocks.assertMfaVerified.mockResolvedValue({
       ok: false,
       reason: 'enrollment_required',
-      error: 'MFA enrollment required. Set up an authenticator app to continue.',
+      error: 'MFA enrollment required. Set up an authenticator app or email codes to continue.',
     });
 
     await expect(markAdminUser('profile-1', true)).rejects.toMatchObject({

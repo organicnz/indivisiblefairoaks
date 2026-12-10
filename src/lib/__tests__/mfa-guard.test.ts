@@ -1,5 +1,17 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const cookieValue = vi.hoisted(() => ({ value: '' }));
+
+vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    get: (name: string) =>
+      name === 'email_mfa_proof' && cookieValue.value
+        ? { name, value: cookieValue.value }
+        : undefined,
+  }),
+}));
+
 import {
   assertMfaVerified,
   hasVerifiedTotpFactor,
@@ -19,8 +31,13 @@ interface FactorShape {
 
 function makeClient(
   options: {
-    user?: { id: string } | null;
+    user?: {
+      id: string;
+      email?: string;
+      app_metadata?: Record<string, unknown>;
+    } | null;
     mfa?: boolean;
+    proof?: { data?: { id: string } | null; error?: { message?: string } | null };
     listFactors?: {
       data?: { totp?: FactorShape[]; phone?: FactorShape[]; all?: FactorShape[] };
       error?: Error | null;
@@ -40,9 +57,19 @@ function makeClient(
   const getUser = vi.fn().mockResolvedValue({
     data: { user: options.user === undefined ? { id: 'user-1' } : options.user },
   });
+  const proofMaybeSingle = vi.fn().mockResolvedValue(options.proof ?? { data: null, error: null });
+  const proofQuery = {
+    select: vi.fn(() => ({
+      eq: vi.fn(() => ({
+        eq: vi.fn(() => ({ maybeSingle: proofMaybeSingle })),
+      })),
+    })),
+  };
+  const from = vi.fn(() => proofQuery);
 
   return {
     client: {
+      from,
       auth: {
         getUser,
         ...(options.mfa === false
@@ -58,10 +85,16 @@ function makeClient(
     listFactors,
     getAal,
     getUser,
+    from,
+    proofMaybeSingle,
   };
 }
 
 describe('assertMfaVerified', () => {
+  beforeEach(() => {
+    cookieValue.value = '';
+  });
+
   it('rejects unauthenticated users as a sign-in problem, not a step-up one', async () => {
     const { client } = makeClient({ user: null });
     const result = await assertMfaVerified(client);
@@ -108,7 +141,7 @@ describe('assertMfaVerified', () => {
     expect(result).toEqual({
       ok: false,
       reason: 'enrollment_required',
-      error: 'MFA enrollment required. Set up an authenticator app to continue.',
+      error: 'MFA enrollment required. Set up an authenticator app or email codes to continue.',
     });
     expect(isMfaEnrollmentRequired(result)).toBe(true);
     expect(isStepUpChallenge(result)).toBe(false);
@@ -299,6 +332,131 @@ describe('assertMfaVerified', () => {
     expect(result.ok).toBe(false);
     expect(isStepUpChallenge(result)).toBe(true);
   });
+
+  it('requires step-up for an email-only account without a session proof', async () => {
+    const { client, from } = makeClient({
+      user: {
+        id: 'user-1',
+        email: 'member@example.com',
+        app_metadata: {
+          email_mfa_enabled: true,
+          email_mfa_email: 'member@example.com',
+        },
+      },
+    });
+
+    const result = await assertMfaVerified(client);
+
+    expect(result).toEqual({
+      ok: false,
+      reason: 'step_up_required',
+      error: 'MFA verification required. Please complete 2FA.',
+    });
+    // No cookie means no proof query: the cheap check fails first.
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it('accepts a valid email proof and reports the method as email', async () => {
+    cookieValue.value = 'proof-token';
+    const { client } = makeClient({
+      user: {
+        id: 'user-1',
+        email: 'member@example.com',
+        app_metadata: {
+          email_mfa_enabled: true,
+          email_mfa_email: 'member@example.com',
+        },
+      },
+      proof: { data: { id: 'proof-1' }, error: null },
+    });
+
+    expect(await assertMfaVerified(client)).toEqual({ ok: true, method: 'email' });
+  });
+
+  it('fails closed when the email proof cannot be read', async () => {
+    cookieValue.value = 'proof-token';
+    const { client } = makeClient({
+      user: {
+        id: 'user-1',
+        email: 'member@example.com',
+        app_metadata: {
+          email_mfa_enabled: true,
+          email_mfa_email: 'member@example.com',
+        },
+      },
+      proof: { data: null, error: { message: 'connection failure' } },
+    });
+
+    expect(await assertMfaVerified(client)).toEqual({
+      ok: false,
+      reason: 'state_unknown',
+      error: 'Unable to verify email MFA status.',
+    });
+  });
+
+  it('treats an email account as enrolled for an admin surface', async () => {
+    const { client, getAal } = makeClient({
+      user: {
+        id: 'user-1',
+        email: 'admin@example.com',
+        app_metadata: {
+          email_mfa_enabled: true,
+          email_mfa_email: 'admin@example.com',
+        },
+      },
+    });
+
+    const result = await assertMfaVerified(client, { requireEnrollment: true });
+
+    // The account has a usable second factor, so this is a code challenge, not
+    // an enrollment request. No TOTP means no AAL read is needed.
+    expect(result).toEqual({
+      ok: false,
+      reason: 'step_up_required',
+      error: 'MFA verification required. Please complete 2FA.',
+    });
+    expect(getAal).not.toHaveBeenCalled();
+  });
+
+  it('requires enrollment again when email codes were enabled for a different address', async () => {
+    const { client, getAal } = makeClient({
+      user: {
+        id: 'user-1',
+        email: 'new@example.com',
+        app_metadata: {
+          email_mfa_enabled: true,
+          email_mfa_email: 'old@example.com',
+        },
+      },
+    });
+
+    const result = await assertMfaVerified(client, { requireEnrollment: true });
+
+    expect(result.ok).toBe(false);
+    expect(isMfaEnrollmentRequired(result)).toBe(true);
+    expect(getAal).not.toHaveBeenCalled();
+  });
+
+  it('accepts an email proof even when a TOTP factor is still at AAL1', async () => {
+    cookieValue.value = 'proof-token';
+    const { client } = makeClient({
+      user: {
+        id: 'user-1',
+        email: 'member@example.com',
+        app_metadata: {
+          email_mfa_enabled: true,
+          email_mfa_email: 'member@example.com',
+        },
+      },
+      listFactors: {
+        data: { all: [{ status: 'verified', factor_type: 'totp' }] },
+      },
+      aal: { data: { currentLevel: 'aal1', nextLevel: 'aal2' } },
+      proof: { data: { id: 'proof-1' }, error: null },
+    });
+
+    expect(await assertMfaVerified(client)).toEqual({ ok: true, method: 'email' });
+  });
 });
 
 describe('verifiedTotpFactors', () => {
@@ -441,7 +599,7 @@ describe('isStepUpChallenge', () => {
       isMfaEnrollmentRequired({
         ok: false,
         reason: 'enrollment_required',
-        error: 'MFA enrollment required. Set up an authenticator app to continue.',
+        error: 'MFA enrollment required. Set up an authenticator app or email codes to continue.',
       })
     ).toBe(true);
     expect(isMfaEnrollmentRequired({ ok: false, reason: 'step_up_required', error: 'x' })).toBe(

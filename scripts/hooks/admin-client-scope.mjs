@@ -46,6 +46,20 @@
  *                              unused code whose hash matches. The table has
  *                              RLS with no client policies, so the service
  *                              role is the only reader; only hashes are stored.
+ *   scripts/hooks/admin-client-scope.mjs — this guard mentions the admin
+ *                              client symbol in its own source; it is a build
+ *                              check, never shipped, and constructs no client.
+ *   src/lib/actions/email-mfa.ts — app-owned email MFA. Every entry point
+ *                              calls `getUser()` and takes the user id from
+ *                              that session, never from the caller. The admin
+ *                              client reaches only the user's own challenge and
+ *                              proof rows (service-role-only tables) and the
+ *                              user's `app_metadata`; codes and proof tokens are
+ *                              stored only as SHA-256 hashes. Enrolling a second
+ *                              factor beside an existing authenticator requires
+ *                              an already-verified factor, and disabling the only
+ *                              admin factor is refused. A proof is scoped by RLS
+ *                              to the same user and Supabase `session_id`.
  *
  * Test files are excluded, and the reasoning is narrow rather than
  * convenient. A file under `__tests__` is never shipped, so it cannot
@@ -73,7 +87,7 @@
  */
 
 const ALLOWLIST =
-  'src/app/admin/|src/app/api/webhooks/|src/app/api/crm/unsubscribe/|src/app/api/newsletter/confirm/|src/app/news/actions.ts|src/app/account/page.tsx|src/lib/supabase-server.ts|src/lib/admin-auth.ts|src/lib/admin-api-auth.ts|src/lib/crm-tag-scan.ts|src/lib/actions/mfa-recovery.ts';
+  'src/app/admin/|src/app/api/webhooks/|src/app/api/crm/unsubscribe/|src/app/api/newsletter/confirm/|src/app/news/actions.ts|src/app/account/page.tsx|src/lib/supabase-server.ts|src/lib/admin-auth.ts|src/lib/admin-api-auth.ts|src/lib/crm-tag-scan.ts|src/lib/actions/mfa-recovery.ts|src/lib/actions/email-mfa.ts|scripts/hooks/admin-client-scope.mjs';
 
 const files = process.argv.slice(2);
 const violations = [];

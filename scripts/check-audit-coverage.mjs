@@ -67,6 +67,10 @@ export const AUDIT_EXEMPTIONS = new Map([
     'self-service MFA recovery; operates on the signed-in user’s own factors',
   ],
   [
+    'src/lib/actions/email-mfa.ts',
+    'self-service email MFA; operates on the signed-in user’s own challenge, proof and app metadata',
+  ],
+  [
     'src/lib/actions/settings.ts',
     'signed-in user’s own settings; not an administrative mutation',
   ],

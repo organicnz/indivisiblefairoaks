@@ -3,6 +3,8 @@
 import { Loader2, ShieldCheck } from 'lucide-react';
 import { Suspense } from 'react';
 import { MfaChallengeForm } from '@/components/auth/mfa/MfaChallengeForm';
+import { MfaEmailChallengeForm } from '@/components/auth/mfa/MfaEmailChallengeForm';
+import { MfaMethodSwitch } from '@/components/auth/mfa/MfaMethodSwitch';
 import { MfaNoFactorPanel } from '@/components/auth/mfa/MfaNoFactorPanel';
 import { MfaShell } from '@/components/auth/mfa/MfaShell';
 import { MfaUnreadablePanel } from '@/components/auth/mfa/MfaUnreadablePanel';
@@ -31,8 +33,8 @@ export function MfaChallengePage() {
         icon={<ShieldCheck size={32} aria-hidden="true" />}
       >
         <p className="text-muted-foreground mb-8 font-medium leading-relaxed">
-          Your authenticator setup was reset. Sign in again, then enroll a new authenticator before
-          continuing.
+          Your authenticator setup was reset. Sign in again, then add a new authenticator in Account
+          → Settings if you want one.
         </p>
         {mfa.recoveryWarning && (
           <p
@@ -46,7 +48,7 @@ export function MfaChallengePage() {
           href={`/login?next=${encodeURIComponent(next)}`}
           className="inline-flex w-full items-center justify-center bg-primary dark:bg-primary-bright text-white font-bold rounded-sm py-5 uppercase tracking-[0.2em] text-sm transition-all hover:bg-primary-dark dark:hover:bg-primary-light"
         >
-          Sign in and enroll
+          Sign in again
         </a>
       </MfaShell>
     );
@@ -70,6 +72,30 @@ export function MfaChallengePage() {
     return <MfaNoFactorPanel factorTypes={mfa.outcome.factorTypes} />;
   }
 
+  const hasTotp = mfa.availableFactors.length > 0;
+  const hasEmail = Boolean(mfa.emailStatus?.enabled);
+  const methodSwitch =
+    hasTotp && hasEmail ? (
+      <MfaMethodSwitch method={mfa.method} onChange={mfa.setMethod} />
+    ) : undefined;
+
+  if (mfa.method === 'email' && mfa.emailStatus) {
+    return (
+      <MfaEmailChallengeForm
+        email={mfa.emailStatus.email}
+        code={mfa.emailCode}
+        sent={mfa.emailSent}
+        sending={mfa.emailSending}
+        loading={mfa.loading}
+        error={mfa.error}
+        methodSwitch={methodSwitch}
+        onSend={mfa.handleEmailSend}
+        onCodeChange={mfa.setEmailCode}
+        onSubmit={mfa.handleEmailSubmit}
+      />
+    );
+  }
+
   return (
     <MfaChallengeForm
       useRecoveryCode={mfa.useRecoveryCode}
@@ -85,6 +111,8 @@ export function MfaChallengePage() {
       onSubmit={mfa.handleSubmit}
       onRecoverySubmit={mfa.handleRecoverySubmit}
       onToggleMode={mfa.toggleRecoveryMode}
+      methodSwitch={methodSwitch}
+      canUseRecovery={hasTotp}
     />
   );
 }

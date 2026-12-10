@@ -1,10 +1,11 @@
 'use client';
 
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { KeyRound, Mail, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { EmailMfaDialog } from '@/components/account/EmailMfaDialog';
 import { MfaEnrollmentDialog } from '@/components/account/MfaEnrollmentDialog';
 import { MfaPanelHeader } from '@/components/account/MfaPanelHeader';
 import { MfaPanelLoading } from '@/components/account/MfaPanelLoading';
@@ -18,6 +19,12 @@ import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { Button } from '@/components/ui/Button';
 import { DataPoint } from '@/components/ui/DataPoint';
 import { SITE_NAME } from '@/config/site';
+import {
+  disableEmailMfaAction,
+  getEmailMfaStatusAction,
+  sendEmailMfaCodeAction,
+  verifyEmailMfaCodeAction,
+} from '@/lib/actions/email-mfa';
 import {
   generateMfaRecoveryCodesAction,
   getMfaRecoveryCodeStatusAction,
@@ -99,6 +106,16 @@ function MfaSettingsContent({
     'idle' | 'downloaded' | 'failed'
   >('idle');
   const [recoverySaveError, setRecoverySaveError] = useState('');
+  const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const [emailSent, setEmailSent] = useState(false);
+  const [emailCode, setEmailCode] = useState('');
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailVerifying, setEmailVerifying] = useState(false);
+  const [emailError, setEmailError] = useState('');
+  const [emailRemoving, setEmailRemoving] = useState(false);
+  const emailSendRef = useRef(false);
+  const emailVerifyRef = useRef(false);
+  const emailRemoveRef = useRef(false);
   const autoEnrollmentStarted = useRef(false);
   // These two locks are refs, not state. Two clicks can land in the same commit,
   // before the first `setState` has rendered the disabled control; a state-only
@@ -144,6 +161,24 @@ function MfaSettingsContent({
     (f) => f.status === 'verified' && f.factor_type === 'totp'
   );
   const hasVerifiedTotp = verified.length > 0;
+
+  const {
+    data: emailStatus,
+    isLoading: emailStatusLoading,
+    error: emailStatusError,
+    refetch: refetchEmailStatus,
+  } = useQuery({
+    queryKey: ['email-mfa-status'],
+    retry: false,
+    queryFn: async () => {
+      const result = await getEmailMfaStatusAction();
+      if ('error' in result) throw new Error(result.error);
+      return result;
+    },
+  });
+
+  const emailEnabled = emailStatus?.enabled === true;
+  const hasSecondFactor = hasVerifiedTotp || emailEnabled;
 
   const {
     data: recoveryStatus,
@@ -277,11 +312,139 @@ function MfaSettingsContent({
     void startEnrollment();
   });
 
+  function closeEmailDialog() {
+    setEmailDialogOpen(false);
+    setEmailSent(false);
+    setEmailCode('');
+    setEmailError('');
+    setEmailSending(false);
+    setEmailVerifying(false);
+  }
+
+  async function startEmailEnrollment() {
+    if (
+      emailSendRef.current ||
+      emailRemoveRef.current ||
+      enrollmentStartRef.current ||
+      removalRef.current
+    ) {
+      return;
+    }
+    emailSendRef.current = true;
+    setEmailSending(true);
+    setEmailDialogOpen(true);
+    setEmailSent(false);
+    setEmailCode('');
+    setEmailError('');
+    setPanelError('');
+    setErrorReason(null);
+    setSuccess('');
+    try {
+      const result = await sendEmailMfaCodeAction('enroll');
+      if ('error' in result) {
+        setEmailDialogOpen(false);
+        setPanelError(result.error);
+        setErrorReason(result.reason ?? null);
+        return;
+      }
+      setEmailSent(true);
+    } catch {
+      setEmailDialogOpen(false);
+      setPanelError('Could not send the code. Check your connection and try again.');
+      setErrorReason(null);
+    } finally {
+      emailSendRef.current = false;
+      setEmailSending(false);
+    }
+  }
+
+  async function sendEmailCode() {
+    if (emailSendRef.current) return;
+    emailSendRef.current = true;
+    setEmailSending(true);
+    setEmailError('');
+    try {
+      const result = await sendEmailMfaCodeAction('enroll');
+      if ('error' in result) {
+        setEmailError(result.error);
+        return;
+      }
+      setEmailSent(true);
+      setEmailCode('');
+    } catch {
+      setEmailError('Could not send the code. Check your connection and try again.');
+    } finally {
+      emailSendRef.current = false;
+      setEmailSending(false);
+    }
+  }
+
+  async function verifyEmailEnrollment() {
+    if (emailVerifyRef.current || emailCode.length < 6) return;
+    emailVerifyRef.current = true;
+    setEmailVerifying(true);
+    setEmailError('');
+    try {
+      const result = await verifyEmailMfaCodeAction(emailCode);
+      if ('error' in result) {
+        setEmailError(result.error);
+        setEmailCode('');
+        return;
+      }
+      setEmailDialogOpen(false);
+      setEmailSent(false);
+      setEmailCode('');
+      setSuccess('Email codes enabled.');
+      await queryClient.invalidateQueries({ queryKey: ['email-mfa-status'] });
+      await refetchEmailStatus();
+    } catch {
+      setEmailError('Could not verify the code. Check your connection and try again.');
+    } finally {
+      emailVerifyRef.current = false;
+      setEmailVerifying(false);
+    }
+  }
+
+  async function disableEmailMfa() {
+    if (emailRemoveRef.current) return;
+    emailRemoveRef.current = true;
+    setEmailRemoving(true);
+    setPanelError('');
+    setErrorReason(null);
+    setSuccess('');
+    try {
+      const result = await disableEmailMfaAction();
+      if ('error' in result) {
+        setPanelError(result.error);
+        setErrorReason(result.reason ?? null);
+        return;
+      }
+      setSuccess('Email codes turned off.');
+      await queryClient.invalidateQueries({ queryKey: ['email-mfa-status'] });
+      await refetchEmailStatus();
+    } catch {
+      setPanelError('Could not turn off email codes. Try again in a moment.');
+      setErrorReason(null);
+    } finally {
+      emailRemoveRef.current = false;
+      setEmailRemoving(false);
+    }
+  }
+
   useEffect(() => {
-    if (!autoEnroll || isLoading || autoEnrollmentStarted.current || hasVerifiedTotp) return;
+    if (
+      !autoEnroll ||
+      isLoading ||
+      emailStatusLoading ||
+      emailStatusError ||
+      autoEnrollmentStarted.current ||
+      hasSecondFactor
+    ) {
+      return;
+    }
     autoEnrollmentStarted.current = true;
     autoStartEnrollment();
-  }, [autoEnroll, hasVerifiedTotp, isLoading]);
+  }, [autoEnroll, hasSecondFactor, isLoading, emailStatusLoading, emailStatusError]);
 
   function closeDialog() {
     cancelledAttemptRef.current = enrollmentAttemptRef.current;
@@ -646,7 +809,7 @@ function MfaSettingsContent({
 
   return (
     <div className="civic-panel mt-12 overflow-hidden p-8">
-      <MfaPanelHeader required={required} active={Boolean(activeFactor)} />
+      <MfaPanelHeader required={required} active={Boolean(activeFactor) || emailEnabled} />
 
       <div className="space-y-6">
         {/*
@@ -683,7 +846,7 @@ function MfaSettingsContent({
                     <ShieldCheck size={14} aria-hidden="true" className="shrink-0" />
                     <span className="truncate">{factor.friendly_name || 'Authenticator app'}</span>
                   </span>
-                  {required && verified.length === 1 ? (
+                  {required && verified.length === 1 && !emailEnabled ? (
                     <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700/70 dark:text-emerald-400/70">
                       Required
                     </span>
@@ -715,13 +878,117 @@ function MfaSettingsContent({
             */}
             <p className="mt-4 text-[11px] font-medium text-emerald-900/80 dark:text-emerald-300/80">
               {required
-                ? 'Administrator accounts must keep at least one authenticator. Add another before removing this one.'
+                ? emailEnabled
+                  ? 'Administrator accounts must keep at least one second factor. Email codes are on, so you can remove this authenticator.'
+                  : 'Administrator accounts must keep at least one second factor. Add another authenticator or email codes before removing this one.'
                 : verified.length === 1
                   ? 'Add a second authenticator — a phone you no longer carry, say — so losing this one does not lock you out. If you lose every authenticator, use a recovery code to reset the setup and enroll again.'
                   : 'You can sign in with any of the authenticators above, or use a recovery code if you lose all of them.'}
             </p>
           </div>
         )}
+
+        <div
+          className={`rounded-2xl border p-4 ${emailEnabled ? 'border-sky-200 bg-sky-50 dark:border-sky-800/60 dark:bg-sky-950/30' : 'border-border bg-surface-muted'}`}
+        >
+          <div className="flex items-start gap-3">
+            <Mail
+              size={18}
+              aria-hidden="true"
+              className="mt-0.5 shrink-0 text-primary dark:text-primary-on-dark"
+            />
+            <div className="min-w-0 flex-1">
+              <h4 className="text-xs font-black text-foreground uppercase tracking-widest">
+                Email codes
+              </h4>
+              {emailStatusError ? (
+                <div role="alert" className="mt-2 text-xs font-medium text-accent-red">
+                  <p>Could not check your email codes. Your setting was not changed.</p>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="mt-3"
+                    onClick={() => void refetchEmailStatus()}
+                  >
+                    Try again
+                  </Button>
+                </div>
+              ) : emailStatusLoading ? (
+                <p className="mt-2 text-xs font-medium text-muted-foreground">
+                  Checking email codes…
+                </p>
+              ) : emailEnabled ? (
+                <>
+                  <p className="mt-2 text-xs font-medium leading-relaxed text-muted-foreground">
+                    On. A six-digit code is sent to{' '}
+                    <strong className="text-foreground">{emailStatus?.email}</strong> when you sign
+                    in from a new session.
+                  </p>
+                  <p className="mt-2 text-[11px] font-medium leading-relaxed text-muted-foreground">
+                    An authenticator app is stronger because it does not depend on your inbox. Keep
+                    one if you can.
+                  </p>
+                  <div className="mt-3">
+                    {required && !hasVerifiedTotp ? (
+                      <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700/70 dark:text-emerald-400/70">
+                        Required — add an authenticator app before turning this off.
+                      </p>
+                    ) : (
+                      <ConfirmAction
+                        busy={emailRemoving}
+                        label="Turn off email codes"
+                        message={
+                          required
+                            ? 'Administrator accounts must keep at least one second factor. The authenticator stays on. Continue?'
+                            : 'You will no longer be asked for a code sent to this inbox. Continue?'
+                        }
+                        confirmLabel="Turn off"
+                        danger
+                        idleClassName="text-[10px] font-black text-rose-500 uppercase tracking-widest hover:underline inline-flex items-center gap-1.5"
+                        onConfirm={() => void disableEmailMfa()}
+                      >
+                        <Trash2 size={12} aria-hidden="true" />
+                        Turn off email codes
+                      </ConfirmAction>
+                    )}
+                  </div>
+                </>
+              ) : emailStatus?.stale ? (
+                <>
+                  <p className="mt-2 text-xs font-medium leading-relaxed text-muted-foreground">
+                    Your account email changed, so the old email code setting is off. Enable it
+                    again for the new address.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="mt-3"
+                    onClick={() => void startEmailEnrollment()}
+                    disabled={emailSending || emailRemoving}
+                  >
+                    {emailSending ? 'Sending code...' : 'Enable email codes again'}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p className="mt-2 text-xs font-medium leading-relaxed text-muted-foreground">
+                    Get a six-digit code in your inbox when you sign in. This is easier than an
+                    authenticator app, but your inbox is a single point of failure.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="mt-3"
+                    onClick={() => void startEmailEnrollment()}
+                    disabled={emailSending || emailRemoving}
+                  >
+                    {emailSending ? 'Sending code...' : 'Enable email codes'}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
 
         {otherTypes.length > 0 && (
           <div
@@ -736,7 +1003,8 @@ function MfaSettingsContent({
             <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
               This account also has a{' '}
               <strong>{[...new Set(otherTypes.map((f) => f.factor_type))].join(', ')}</strong>{' '}
-              factor enrolled. This site can only ask for a code from an authenticator app.
+              factor enrolled. This site can ask for an authenticator app or email code, not that
+              factor.
             </p>
           </div>
         )}
@@ -814,12 +1082,27 @@ function MfaSettingsContent({
               Add another authenticator
             </DataPoint>
           </Button>
+        ) : emailEnabled ? (
+          <>
+            <p className="text-sm text-muted-foreground font-medium leading-relaxed">
+              Email codes are on. Add an authenticator app if you want a stronger second factor that
+              does not depend on your inbox.
+            </p>
+            <Button
+              onClick={startEnrollment}
+              variant="secondary"
+              disabled={startingEnrollment || Boolean(removingFactorId)}
+            >
+              <Plus size={16} className="mr-2" aria-hidden="true" />
+              Add an authenticator app
+            </Button>
+          </>
         ) : (
           <>
             <p className="text-sm text-muted-foreground font-medium leading-relaxed">
               {required
-                ? 'Administrator accounts must use two-factor authentication. Set up an authenticator to continue.'
-                : 'Optional: add an extra layer of security to your account. When enabled, you will be asked for a verification code from your mobile device when signing in.'}
+                ? 'Administrator accounts must use two-factor authentication. Set up an authenticator app or email codes to continue.'
+                : 'Optional: add an extra layer of security to your account. When enabled, you will be asked for a code from your authenticator app or your email inbox when signing in.'}
             </p>
             <Button
               onClick={startEnrollment}
@@ -843,6 +1126,20 @@ function MfaSettingsContent({
         onDownload={downloadRecoveryCodes}
         onPrint={printRecoveryCodes}
         onFinish={finishRecoveryDialog}
+      />
+
+      <EmailMfaDialog
+        open={emailDialogOpen}
+        email={emailStatus?.email ?? 'your account email'}
+        code={emailCode}
+        sent={emailSent}
+        sending={emailSending}
+        loading={emailVerifying}
+        error={emailError}
+        onClose={closeEmailDialog}
+        onSend={() => void sendEmailCode()}
+        onCodeChange={setEmailCode}
+        onVerify={() => void verifyEmailEnrollment()}
       />
 
       <MfaEnrollmentDialog

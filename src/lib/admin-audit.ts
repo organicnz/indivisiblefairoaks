@@ -2,8 +2,9 @@
  * Append-only audit records for privileged mutations.
  *
  * This module deliberately owns no authorization. Every caller reaches it only
- * after an admin gate has verified the profile grant, a TOTP factor and an AAL2
- * session; the recorder's job is to preserve what that gate already established.
+ * after an admin gate has verified the profile grant and a second factor (TOTP
+ * at AAL2, or the app-owned email factor); the recorder's job is to preserve
+ * what that gate already established.
  * The table itself rejects UPDATE and DELETE, so a record cannot be rewritten
  * after the fact even by the service role.
  */
@@ -91,12 +92,12 @@ export type AdminAuditTargetType =
 export type AdminAuditOutcome = 'success' | 'failure' | 'denied';
 
 /**
- * The assurance level of the session that performed the mutation. The admin
- * gates require AAL2, so their callers pass that; `unknown` exists for a
- * best-effort write where a caller cannot establish the level rather than
- * fabricating one.
+ * The second-factor proof used by the actor. `aal2` is a Supabase assurance
+ * level; `email` is the app-owned factor and must never be recorded as AAL2.
+ * `unknown` exists for a best-effort write where a caller cannot establish the
+ * level rather than fabricating one.
  */
-export type AdminAuditMfaLevel = 'aal1' | 'aal2' | 'unknown';
+export type AdminAuditMfaLevel = 'aal1' | 'aal2' | 'email' | 'unknown';
 
 export interface AdminAuditEntry {
   actorUserId: string;

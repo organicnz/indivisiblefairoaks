@@ -25,6 +25,10 @@ const unenroll = vi.hoisted(() => vi.fn());
 const unenrollMfaFactorAction = vi.hoisted(() => vi.fn());
 const getMfaRecoveryCodeStatusAction = vi.hoisted(() => vi.fn());
 const generateMfaRecoveryCodesAction = vi.hoisted(() => vi.fn());
+const getEmailMfaStatusAction = vi.hoisted(() => vi.fn());
+const sendEmailMfaCodeAction = vi.hoisted(() => vi.fn());
+const verifyEmailMfaCodeAction = vi.hoisted(() => vi.fn());
+const disableEmailMfaAction = vi.hoisted(() => vi.fn());
 const replace = vi.hoisted(() => vi.fn());
 
 vi.mock('next/navigation', () => ({
@@ -50,6 +54,13 @@ vi.mock('@/lib/actions/mfa-recovery', () => ({
   generateMfaRecoveryCodesAction,
 }));
 
+vi.mock('@/lib/actions/email-mfa', () => ({
+  getEmailMfaStatusAction,
+  sendEmailMfaCodeAction,
+  verifyEmailMfaCodeAction,
+  disableEmailMfaAction,
+}));
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PHONE = {
@@ -73,6 +84,18 @@ beforeEach(() => {
   unenrollMfaFactorAction.mockReset();
   getMfaRecoveryCodeStatusAction.mockReset().mockResolvedValue({ total: 0, remaining: 0 });
   generateMfaRecoveryCodesAction.mockReset();
+  getEmailMfaStatusAction.mockReset().mockResolvedValue({
+    enabled: false,
+    email: 'm***@example.com',
+    stale: false,
+    proofValid: false,
+  });
+  sendEmailMfaCodeAction.mockReset().mockResolvedValue({
+    sent: true,
+    email: 'm***@example.com',
+  });
+  verifyEmailMfaCodeAction.mockReset();
+  disableEmailMfaAction.mockReset();
   replace.mockClear();
 
   container = document.createElement('div');
@@ -1006,5 +1029,108 @@ describe('MfaSettings policy', () => {
     // The old empty-list render showed this, so a failed read looked like a
     // working account with no factors. It must not appear on the error path.
     expect(buttonByText('Enable 2FA')).toBeUndefined();
+  });
+});
+
+describe('MfaSettings email MFA', () => {
+  it('shows email codes as an available second factor', async () => {
+    await renderPanel();
+
+    expect(document.body.textContent).toContain('Email codes');
+    expect(buttonByText('Enable email codes')).toBeDefined();
+  });
+
+  it('sends a code, verifies it, and reflects the enabled state', async () => {
+    getEmailMfaStatusAction
+      .mockResolvedValueOnce({
+        enabled: false,
+        email: 'm***@example.com',
+        stale: false,
+        proofValid: false,
+      })
+      .mockResolvedValue({
+        enabled: true,
+        email: 'm***@example.com',
+        stale: false,
+        proofValid: true,
+      });
+    verifyEmailMfaCodeAction.mockResolvedValue({ success: true });
+
+    await renderPanel();
+    click(buttonByText('Enable email codes'));
+    await act(async () => {
+      await sleep(60);
+    });
+
+    expect(sendEmailMfaCodeAction).toHaveBeenCalledWith('enroll');
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+    const input = document.querySelector<HTMLInputElement>('#email-mfa-code');
+    if (!input) throw new Error('the email code input is not rendered');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set?.call(
+        input,
+        '123456'
+      );
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const form = input.closest('form');
+    if (!form) throw new Error('the email code form is not rendered');
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await sleep(80);
+    });
+
+    expect(verifyEmailMfaCodeAction).toHaveBeenCalledWith('123456');
+    expect(document.body.textContent).toContain('Email codes enabled.');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('lets an administrator remove the last authenticator when email codes are on', async () => {
+    factors = [PHONE];
+    getEmailMfaStatusAction.mockResolvedValue({
+      enabled: true,
+      email: 'a***@example.com',
+      stale: false,
+      proofValid: true,
+    });
+
+    await renderPanel({ required: true, dataPoints: SEEDED_MFA_COPY });
+
+    expect(document.querySelector('button[aria-label="Remove Phone"]')).not.toBeNull();
+  });
+
+  it('hides the turn-off control for an email-only administrator', async () => {
+    factors = [];
+    getEmailMfaStatusAction.mockResolvedValue({
+      enabled: true,
+      email: 'a***@example.com',
+      stale: false,
+      proofValid: true,
+    });
+
+    await renderPanel({ required: true, dataPoints: SEEDED_MFA_COPY });
+
+    expect(buttonByText('Turn off email codes')).toBeUndefined();
+    expect(document.body.textContent).toContain('add an authenticator app before turning this off');
+    expect(disableEmailMfaAction).not.toHaveBeenCalled();
+  });
+
+  it('does not present an email-only administrator as having no factor', async () => {
+    getEmailMfaStatusAction.mockResolvedValue({
+      enabled: true,
+      email: 'a***@example.com',
+      stale: false,
+      proofValid: true,
+    });
+
+    await renderPanel({ required: true, dataPoints: SEEDED_MFA_COPY });
+
+    const text = document.body.textContent ?? '';
+    expect(text).not.toContain('must use two-factor authentication');
+    expect(buttonByText('Enable 2FA')).toBeUndefined();
+    expect(text).toContain('Email codes are on. Add an authenticator app');
+    expect(buttonByText('Add an authenticator app')).toBeDefined();
   });
 });

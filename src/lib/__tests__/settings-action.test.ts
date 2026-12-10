@@ -534,9 +534,37 @@ describe('unenrollMfaFactorAction', () => {
     const result = await unenrollMfaFactorAction('factor-1');
 
     expect(result).toEqual({
-      error: expect.stringContaining('Administrator accounts must keep at least one authenticator'),
+      error: expect.stringContaining('Administrator accounts must keep at least one second factor'),
     });
     expect(mockUnenroll).not.toHaveBeenCalled();
+  });
+
+  it('allows an administrator to remove the last authenticator when email codes are on', async () => {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: 'user-123',
+          email: 'admin@example.com',
+          app_metadata: {
+            email_mfa_enabled: true,
+            email_mfa_email: 'admin@example.com',
+          },
+        },
+      },
+      error: null,
+    });
+    mockSingle.mockResolvedValue({ data: { is_admin: true }, error: null });
+    mockListFactors.mockResolvedValue({
+      data: { all: [{ id: 'factor-1', status: 'verified', factor_type: 'totp' }] },
+      error: null,
+    });
+    mockGetAal.mockResolvedValue({
+      data: { currentLevel: 'aal2', nextLevel: 'aal2' },
+      error: null,
+    });
+
+    expect(await unenrollMfaFactorAction('factor-1')).toEqual({ success: true });
+    expect(mockUnenroll).toHaveBeenCalledWith({ factorId: 'factor-1' });
   });
 
   it('counts a factor that appears in both SDK buckets once', async () => {

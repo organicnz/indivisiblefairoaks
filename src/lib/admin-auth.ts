@@ -1,19 +1,15 @@
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { cache } from 'react';
-import {
-  assertMfaVerified,
-  isMfaEnrollmentRequired,
-  isStepUpChallenge,
-} from '@/lib/mfa-guard';
+import { assertMfaVerified, isMfaEnrollmentRequired, isStepUpChallenge } from '@/lib/mfa-guard';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { createAdminClient, createServerClient } from '@/lib/supabase-server';
 
 export type AdminSession = {
   adminUserId: string;
   adminEmail: string;
-  /** `assertMfaVerified(..., { requireEnrollment: true })` just proved AAL2. */
-  mfaLevel: 'aal2';
+  /** Which second factor `assertMfaVerified(..., { requireEnrollment: true })` proved. */
+  mfaLevel: 'aal2' | 'email';
   adminClient: Awaited<ReturnType<typeof createAdminClient>>;
 };
 
@@ -89,7 +85,8 @@ async function requireAdminUncached(nextPath = '/admin'): Promise<AdminSession> 
     redirect('/account?error=admin_required');
   }
 
-  // Admin surfaces require both a verified TOTP factor and an AAL2 session.
+  // Admin surfaces require a second factor: either a verified TOTP factor at
+  // AAL2, or the app-owned email factor with a proof for this session.
   //
   // Only `step_up_required` earns the challenge redirect. Redirecting on *every*
   // denial is what built the loop: a `listFactors` failure on this page pushed
@@ -109,9 +106,7 @@ async function requireAdminUncached(nextPath = '/admin'): Promise<AdminSession> 
      */
     if (isStepUpChallenge(mfa)) redirect(`/auth/mfa?next=${encodeURIComponent(returnTo)}`);
     if (isMfaEnrollmentRequired(mfa)) {
-      redirect(
-        `/account?tab=settings&mfa=enroll&next=${encodeURIComponent(returnTo)}`
-      );
+      redirect(`/account?tab=settings&mfa=enroll&next=${encodeURIComponent(returnTo)}`);
     }
     throw new Error(mfa.error);
   }
@@ -119,7 +114,7 @@ async function requireAdminUncached(nextPath = '/admin'): Promise<AdminSession> 
   return {
     adminUserId: user.id,
     adminEmail: profile.email || user.email || '',
-    mfaLevel: 'aal2',
+    mfaLevel: mfa.method === 'email' ? 'email' : 'aal2',
     adminClient,
   };
 }

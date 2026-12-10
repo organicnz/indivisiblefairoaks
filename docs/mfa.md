@@ -4,9 +4,17 @@ How 2FA works in this codebase, what each gate does, and why several of them
 exist in the shape they do. Read this before changing anything under
 `src/app/auth/mfa/`, `src/lib/mfa-guard.ts`, or `src/components/account/MfaSettings.tsx`.
 
-Supabase GoTrue owns the factors. This site owns three things: which surfaces
-require a step-up, what the user is told when they cannot pass it, and what
-happens when the answer is "they have no authenticator at all".
+Supabase GoTrue owns TOTP, phone and WebAuthn factors. It has no email factor,
+so this site owns email MFA: a short-lived code sent to the account inbox, a
+proof row bound to one Supabase session, and the metadata that records whether
+the factor is on. The site also owns which surfaces require a step-up, what the
+user is told when they cannot pass it, and what happens when the answer is "they
+have no second factor at all".
+
+**Email codes are easier to use than an authenticator app, and weaker.** An
+inbox password reset, a forwarded message or a compromised mail account defeats
+them. They exist so an account without a phone app still has a second factor;
+they are not a replacement for TOTP where TOTP is practical.
 
 ---
 
@@ -16,23 +24,30 @@ happens when the answer is "they have no authenticator at all".
 
 | Account | Enrollment | Step-up |
 |---|---|---|
-| Administrator | Required. `/admin/*` passes `requireEnrollment: true`, and `/account` auto-opens enrollment for an admin with no verified TOTP factor. | Required for admin pages, admin actions and account mutations. |
-| Ordinary user | Optional. "Enable 2FA" in account settings. | Only after the user enrolls. With no verified TOTP factor there is nothing to challenge and account routes pass. |
+| Administrator | Required. `/admin/*` passes `requireEnrollment: true`, and `/account` auto-opens authenticator enrollment for an admin with neither a verified TOTP factor nor enabled email codes. | Required for admin pages, admin actions and account mutations. A TOTP code (AAL2) or an email proof passes. |
+| Ordinary user | Optional. "Enable 2FA" and "Enable email codes" in account settings. | Only after the user enrolls one. With no verified TOTP and no email codes there is nothing to challenge and account routes pass. |
 
-The invariant for administrators is "at least one verified TOTP factor".
-`unenrollMfaFactorAction` reads the profile role before it removes anything and
-refuses to remove an administrator's last one; adding a second authenticator
-and then removing the first is allowed. A role read that fails stops the
-removal rather than guessing, because the account might be an admin. The count
-uses `verifiedTotpFactors()` from the guard, so the gate and the removal check
-cannot disagree about which factors count, and an id the SDK reports in both
-buckets is counted once. The check and the removal are separate requests, so
-two simultaneous removals are not serialized; if that ever happens the admin
-gate sends the account back to enrollment before `/admin` loads.
+The administrator invariant is "at least one verified TOTP factor **or** enabled
+email codes". `unenrollMfaFactorAction` reads the profile role before it removes
+anything and refuses to remove an administrator's last authenticator unless
+email codes are enabled for the current address. Adding a second authenticator
+and then removing the first is allowed. A role read that fails stops the removal
+rather than guessing, because the account might be an admin. The count uses
+`verifiedTotpFactors()` from the guard, so the gate and the removal check cannot
+disagree about which TOTP factors count, and an id the SDK reports in both
+buckets is counted once. The check and the removal are separate requests, so two
+simultaneous removals are not serialized; if that ever happens the admin gate
+sends the account back to enrollment before `/admin` loads.
 
-A redeemed recovery code is the deliberate exception: it resets the TOTP
-factor so the user can sign in again, and an administrator is then sent back to
-enrollment before `/admin` will load.
+Turning email codes off follows the same rule: an administrator with no verified
+authenticator cannot turn them off, and an administrator with one can. Email
+codes are not a way to bypass the admin gate; they are the second factor that
+lets an account without a phone app satisfy it.
+
+A redeemed recovery code is the deliberate exception: it resets the TOTP factor
+so the user can sign in again, and an administrator is then sent back to
+enrollment before `/admin` will load. Email codes, if enabled, are untouched by
+that reset and remain available.
 
 ---
 
@@ -49,6 +64,14 @@ source of most of the bugs this file records:
 A session with 2FA enrolled is **AAL1** after sign-in and **AAL2** after
 `mfa.verify()`. The upgrade is written to the session cookies by GoTrue, so it
 persists across a reload — it is not client-side state.
+
+**Email MFA does not change AAL.** Supabase cannot upgrade a session for an
+email code, so the app records its own proof: a 256-bit token in an `httpOnly`
+cookie, stored as SHA-256 in `email_mfa_proofs` and bound by RLS to the user and
+the JWT `session_id` claim. `assertMfaVerified()` accepts either `currentLevel =
+'aal2'` from Supabase or a valid email proof. The result says which one:
+`{ ok: true, method: 'email' }`. An app-level proof must never be written to the
+audit log as `aal2`; the audit column has a separate `email` value for it.
 
 ```
 signInWithPassword ──▶ AAL1 session ──▶ gate fires ──▶ /auth/mfa
@@ -70,12 +93,15 @@ The gates, and they are not interchangeable.
 
 | Surface | Gate | On failure |
 |---|---|---|
-| `/account` | `account/page.tsx` | `redirect('/auth/mfa?next=…')`, **or redirect to `/auth/mfa`** when the factor list itself cannot be read |
-| `/admin/*` (pages) | `requireAdmin()` in `lib/admin-auth.ts` | redirect to `/auth/mfa?next=/admin`, redirect to enrollment for an admin with no TOTP factor, **or throw** for a fault |
+| `/account` | `assertMfaVerified()` in `account/page.tsx` | `redirect('/auth/mfa?next=…')` on `step_up_required`, **or redirect to `/auth/mfa`** when the factor list itself cannot be read |
+| `/admin/*` (pages) | `requireAdmin()` in `lib/admin-auth.ts` | redirect to `/auth/mfa?next=/admin`, redirect to enrollment for an admin with neither TOTP nor email, **or throw** for a fault |
 | `/admin/*` (actions) | `requireAdminClient()` in `app/admin/actions.ts` | `throw` with `name = 'MfaStepUpRequired'` or `name = 'MfaEnrollmentRequired'` |
-| account settings writes | `assertMfaVerified()` via `actions/settings.ts` | `return { error, reason }` |
+| account settings writes | `assertMfaVerified()` via `actions/settings.ts` | `return { error, reason }`; TOTP AAL2 or a valid email proof passes |
 | `/account/update-password` | `updatePasswordAction` via `account/update-password/actions.ts` | `return { error, reason }`; the page renders the step-up prompt on `step_up_required` |
-| verified-factor removal | `unenrollMfaFactorAction` via `actions/settings.ts` | `return { error, reason }`; the panel renders the step-up link on `step_up_required`, and the action refuses an administrator's last verified TOTP factor |
+| verified-factor removal | `unenrollMfaFactorAction` via `actions/settings.ts` | `return { error, reason }`; the panel renders the step-up link on `step_up_required`, and the action refuses an administrator's last second factor unless email codes are enabled |
+| email code send | `sendEmailMfaCodeAction` via `actions/email-mfa.ts` | signed-in user only; 3 sends per 10 minutes; enrollment beside an existing authenticator requires a passing factor |
+| email code verify | `verifyEmailMfaCodeAction` via `actions/email-mfa.ts` | six digits, 10 verify attempts per 10 minutes, five wrong tries per code, atomic consume, proof bound to the session |
+| email codes disable | `disableEmailMfaAction` via `actions/email-mfa.ts` | requires a passing factor; refuses an administrator's only remaining factor |
 | recovery-code generation | `generateMfaRecoveryCodesAction` via `actions/mfa-recovery.ts` | requires AAL2 and a verified TOTP factor; returns `{ error, reason }` otherwise |
 | recovery-code redemption | `redeemMfaRecoveryCodeAction` via `actions/mfa-recovery.ts` | consumes one code and removes verified TOTP factors; the user must sign in and re-enroll |
 | `/auth/mfa` itself | `middleware.ts` matcher | `redirect('/login?next=…')` for a visitor with no session at all |
@@ -96,9 +122,9 @@ password rotation shipped with no enforcement while reading as guarded.
 type MfaFailureReason =
   | 'not_authenticated'   // no session
   | 'unavailable'         // this client exposes no MFA API
-  | 'state_unknown'       // factors or AAL could not be read — a fault
-  | 'step_up_required'    // enrolled, verified factor, AAL1 session
-  | 'enrollment_required'; // admin surface, no verified TOTP factor
+  | 'state_unknown'       // factors, email status or AAL could not be read — a fault
+  | 'step_up_required'    // a factor exists, but this session has no proof
+  | 'enrollment_required'; // admin surface, no verified TOTP and no email codes
 ```
 
 Only `step_up_required` is answerable by a code. `enrollment_required` is
@@ -124,7 +150,8 @@ which is the correct trade for a surface holding other people's data.
 
 ## Which factors can be answered
 
-The challenge page answers **TOTP only**, and filters on `factor_type`.
+The challenge page answers **TOTP and the app-owned email factor**. It still
+filters TOTP on `factor_type` and never challenges phone or WebAuthn.
 
 `listFactors().all` mixes `totp`, `phone` and `webauthn`. Picking the first
 verified factor of *any* type and rendering a 6-digit box means:
@@ -133,21 +160,30 @@ verified factor of *any* type and rendering a 6-digit box means:
 - the digits the user then types fail `verify()` permanently, with no explanation.
 
 Both the mount gate and the submit handler filter to
-`factor_type === 'totp'`. A verified non-TOTP factor produces a page that names
-what the account actually has rather than an unanswerable form.
+`factor_type === 'totp'`. A verified non-TOTP factor is not a dead end any more:
+if email codes are enabled, the page offers them; if they are not, it names what
+the account actually has rather than an unanswerable form.
 
-The guard asks the same question. It used to count a verified factor in *any*
-modality bucket while both pages required TOTP, so an account whose only
-verified factor was a phone was caught in a permanent loop: the guard said
-`step_up_required`, the challenge said `no-factor`, `/auth/mfa` redirected to
-`/account`, whose gate declines to redirect precisely because there is no TOTP
-factor to answer with — and retrying the write returned to the guard. The
-`mfa-guard.test.ts` suite pinned the guard's half of the disagreement, which is
-how the loop survived review. Now `assertMfaVerified` requires a verified TOTP
-factor (in `totp` or in `all` with an explicit `factor_type`), and a phone-only
-account passes the gate rather than being sent somewhere it cannot arrive. That
-is weaker than demanding a second factor, and it is honest: the alternative is a
-requirement no interface the site offers can satisfy.
+The guard asks the same question. It counts verified TOTP factors, then checks
+whether email codes are enabled for the account's current address, then checks
+the session for a valid email proof. The decision is:
+
+- TOTP at AAL2, or a valid email proof → pass, with `method` set to `totp` (the
+  default) or `email`.
+- A usable factor exists but this session has no proof → `step_up_required`.
+- An admin surface needs enrollment and neither factor exists →
+  `enrollment_required`.
+- No TOTP and no email on an ordinary surface → pass. A phone-only account is
+  not sent to a challenge it cannot answer; needing a second factor is weaker
+  than promising one the site can satisfy.
+
+This replaces the old rule that counted a verified factor in *any* modality
+bucket while both pages required TOTP. That combination put a phone-only account
+in a permanent loop: the guard said `step_up_required`, the challenge said
+`no-factor`, `/auth/mfa` redirected to `/account`, whose gate declined to
+redirect because there was no TOTP factor to answer with — and retrying the
+write returned to the guard. The `mfa-guard.test.ts` suite pinned the guard's
+half of the disagreement, which is how the loop survived review.
 
 ---
 
@@ -159,11 +195,17 @@ snapshot**. `listFactors()` calls `getUser()` and reads **live** `/user` factors
 When they disagree — 2FA unenrolled from another browser after this session was
 issued — an AAL-only gate redirects to a challenge the user cannot pass, producing
 an endless "Invalid TOTP code". Both `/account` and `/auth/mfa` therefore read
-`listFactors()` before rendering a code box — *after* the AAL gate, not instead
-of it. AAL is checked first and the live factor read second: a stale cookie
-saying AAL1 sends the volunteer to the challenge unnecessarily (annoying,
-safe), while a stale AAL2 shows the form and the server action refuses the write.
-Either order fails safe; the live read is what makes the common case kind.
+`listFactors()` and the live email-MFA status before rendering a code box —
+*after* the AAL gate, not instead of it. AAL is checked first and the live
+factor read second: a stale cookie saying AAL1 sends the volunteer to the
+challenge unnecessarily (annoying, safe), while a stale AAL2 shows the form and
+the server action refuses the write. Either order fails safe; the live read is
+what makes the common case kind.
+
+The email factor adds the same rule for metadata: `email_mfa_state` compares the
+stored `email_mfa_email` with the live `user.email` on every read. A changed
+address is treated as stale and off, not as an enabled factor pointing at an
+inbox the account may no longer own.
 
 ### A correction to a commit message
 
@@ -185,14 +227,19 @@ so, because a wrong rationale in an authoritative file is worse than no rational
 
 ## Recovery is a second factor and a code
 
-Two layers keep a lost phone from becoming a permanent lockout:
+Three layers keep a lost phone from becoming a permanent lockout:
 
 1. **Multiple authenticators.** `MfaSettings` lists every verified TOTP factor
    with its own removal, and "Add another authenticator" is offered alongside.
    When more than one is enrolled, `/auth/mfa` shows a selector and challenges
    the one the user chooses; a factor removed in another tab falls back to one
    that still exists.
-2. **One-time recovery codes.** The first authenticator enrollment issues ten
+2. **Email codes.** A second, app-owned path that does not need a phone app. It
+   is opt-in, uses the account's current inbox, and can be turned off. An
+   account with no authenticator can use it as its only second factor; an
+   administrator can use it to satisfy the admin gate. It is weaker than TOTP
+   for the reasons at the top of this file.
+3. **One-time recovery codes.** The first authenticator enrollment issues ten
    80-bit codes, shown once and stored only as SHA-256 hashes in
    `mfa_recovery_codes`. The table has RLS enabled with no client policies and
    is reachable only through the service role. Each code can be claimed once.
@@ -200,13 +247,20 @@ Two layers keep a lost phone from becoming a permanent lockout:
    explicit action. The save dialog offers copy, download and print, so a
    volunteer can keep the set in whatever form they will actually find again.
 
-Generating a set requires AAL2 and a verified TOTP factor. Redeeming a code
-consumes it and removes the account's verified TOTP factors through the Admin
-API. That signs out the account's other sessions; the user signs in again and
-is sent to enrollment. A recovery code is deliberately **not** an app-level AAL2
-claim: an application cookie must never pretend to be Supabase's assurance
-level. Resetting the factor is the only safe way to turn "I still have the
-recovery sheet" into a session the Auth server will trust.
+Generating a set requires AAL2 and a verified TOTP factor; an email-only
+account does not get a recovery sheet. Email codes recover a lost TOTP app, but
+they are not a recovery-code substitute: if the inbox itself is lost, the
+account has no self-service second factor. Keep an authenticator where it is
+practical. An operator with service-role access can clear the email metadata
+for a locked-out account, but no self-service UI performs that reset. Redeeming
+a recovery code consumes it and removes the account's verified TOTP factors
+through the Admin API. That signs out the
+account's other sessions; the user signs in again and is sent to enrollment.
+Email codes are not removed by a recovery-code reset. A recovery code is
+deliberately **not** an app-level AAL2 claim: an application cookie must never
+pretend to be Supabase's assurance level. Resetting the factor is the only safe
+way to turn "I still have the recovery sheet" into a session the Auth server
+will trust.
 
 The hosted Auth server does not currently expose Supabase's native recovery-code
 API, so this set is app-owned. If hosted support arrives, the native API can
@@ -214,7 +268,10 @@ replace the storage layer, but the reset-and-re-enroll semantics must stay: a
 recovery code is not a second factor that GoTrue will accept for AAL2.
 
 The panel states the fallback conditionally — with one factor enrolled it says
-so explicitly, because the failure it prevents is silent and total.
+so explicitly, because the failure it prevents is silent and total. With email
+codes on and one authenticator, it says the authenticator can be removed
+because a second factor remains; with neither, an administrator sees the
+required copy and no removal control.
 
 ### Enrollment details worth knowing
 
@@ -301,6 +358,37 @@ so explicitly, because the failure it prevents is silent and total.
   and webauthn factors; starting a TOTP enrollment clears an unverified factor
   only when that factor is TOTP, so an in-progress phone enrollment made
   elsewhere is left alone.
+- **Email codes are app-owned and hashed.** A six-digit code is stored as
+  `sha256(challengeId:code)` in `email_mfa_challenges`; the challenge id is a
+  random UUID and acts as the per-code salt. The plaintext exists only in the
+  outgoing email. Codes expire after ten minutes and a row dies after five wrong
+  attempts. The atomic `consume_email_mfa_challenge` function locks the row, so
+  two concurrent submissions cannot both succeed.
+- **The proof is bound to one browser session.** A successful verification
+  creates a 256-bit token in an `httpOnly`, `sameSite=lax`, secure-in-production
+  cookie, stored as SHA-256 in `email_mfa_proofs`. RLS allows a read only for
+  the same user, the same JWT `session_id`, and before expiry. Copying the cookie
+  into another session does not pass.
+- **A changed account email turns the old setting off.** The app metadata records
+  the address that was verified. Every read compares it to the live account
+  email; a mismatch is shown as stale and the old codes are not sent to an inbox
+  the account may no longer own. The panel offers to enable codes again for the
+  new address.
+- **The email contains no sign-in link.** The code is useful only inside an
+  already authenticated session, so email MFA is a step-up, not a passwordless
+  way in. The message says so and tells the recipient not to enter a code they
+  did not request.
+- **Email is never written down as AAL2.** Admin audit rows use `mfa_level =
+  'email'`. The migration widens the check constraint from `aal1/aal2/unknown`
+  to include `email`; a proof is app-level, and the audit log must say what the
+  Auth server actually proved.
+- **Rate limits are per user.** Three sends per ten minutes and ten verification
+  attempts per ten minutes. The challenge also has a five-wrong-attempt lifetime
+  limit, so a code cannot be brute-forced by requesting a new one.
+- **Enrolling email beside an existing authenticator needs a passing factor.**
+  Otherwise a stolen password could enroll the attacker's inbox and lock the real
+  owner out. A first factor may be enrolled from an ordinary signed-in session;
+  there is nothing else to prove yet.
 
 ---
 
@@ -315,9 +403,14 @@ verify_enabled = false
 ```
 
 That is the **local CLI stack only** — the hosted project has its own settings in
-the dashboard. It means the entire MFA flow is unreachable against a local
-database, which is why `e2e/mfa-challenge.spec.ts` drives the hosted Supabase
-project through a seeded admin rather than a local one.
+the dashboard. It means the TOTP flow is unreachable against a local database,
+which is why `e2e/mfa-challenge.spec.ts` drives the hosted Supabase project
+through a seeded admin rather than a local one.
+
+Email MFA is app-owned and does not depend on those GoTrue settings, so its
+challenge path is reachable locally when `RESEND_API_KEY` and `EMAIL_FROM` are
+configured. It still needs an authenticated session and the two new tables
+(`bunx supabase db reset` applies the migration).
 
 ---
 
@@ -325,16 +418,21 @@ project through a seeded admin rather than a local one.
 
 | Suite | What it can and cannot see |
 |---|---|
-| `src/lib/__tests__/mfa-guard.test.ts` | The decision, with a mocked client. Every `reason`, every fail-closed path, TOTP in either bucket — and the phone-only cases asserting *no* step-up, which is what keeps the dead-end loop from returning. |
+| `src/lib/__tests__/mfa-guard.test.ts` | The decision, with a mocked client. Every `reason`, every fail-closed path, TOTP in either bucket, the phone-only cases asserting *no* step-up, and the email cases: enabled with no proof, a valid proof returning `method: 'email'`, a proof-read fault failing closed, an admin surface treating email as enrollment, and a stale address requiring enrollment again. |
+| `src/lib/__tests__/email-mfa.test.ts` | Client-safe state: enabled only for the current address, stale after an email change, non-boolean flags off, code normalization and shape, and masking. |
+| `src/lib/__tests__/email-mfa-server.test.ts` | Code generation, challenge-id salting, proof-token entropy and hashing, expiry windows, table names, and the outgoing mail: the code is present, the purpose is worded correctly, and there is no sign-in link. |
+| `src/lib/__tests__/email-mfa-actions.test.ts` | The server actions: malformed and signed-out requests, step-up refusal when email is off, enrollment beside an existing authenticator, the successful verify path (atomic consume, metadata, `session_id` claim, proof row and cookie), rejected/expired codes, a missing session claim, and the administrator last-factor refusal. |
+| `src/lib/__tests__/email-mfa-migration.test.ts` | The schema contract: challenge hashes are service-role-only, a proof is readable only by its user and session, one active challenge per user, the atomic consume and five-attempt guard, and the audit `email` level. |
 | `src/lib/__tests__/supabase-auth-cookie.test.ts` | The shape of a usable session: a single cookie, complete chunks, a missing chunk, chunks that do not start at zero, invalid JSON and a session without both tokens. The e2e helper uses the same parser. |
 | `src/lib/__tests__/admin-auth.test.ts` | The redirect-vs-throw decision: `step_up_required` redirects with `?next=/admin`, a fault throws, a signed-out visitor goes to sign-in. Two of its assertions fail against a bare `/auth/mfa` redirect. |
 | `src/lib/__tests__/mfa.test.ts` | The `otpauth://totp/` prefix validator. |
 | `src/lib/__tests__/mfa-recovery.test.ts` | Code entropy, normalization, formatting and hashing. |
 | `src/lib/__tests__/mfa-recovery-actions.test.ts` | AAL2-only generation, ten hashes stored, status counts, one-time redemption and TOTP-only factor removal. |
-| `src/lib/__tests__/settings-action.test.ts` | The removal action's step-up gate, plus the administrator invariant: the last verified TOTP factor cannot be removed, two factors allow one removal, an ordinary user can remove their only one, a factor reported in both SDK buckets counts once, an omitted `factor_type` counts as TOTP, and an unreadable role fails closed. |
+| `src/lib/__tests__/settings-action.test.ts` | The removal action's step-up gate, plus the administrator invariant: the last verified TOTP factor cannot be removed unless email codes are enabled, two factors allow one removal, an ordinary user can remove their only one, a factor reported in both SDK buckets counts once, an omitted `factor_type` counts as TOTP, and an unreadable role fails closed. |
 | `src/app/auth/mfa/__tests__/MfaChallengePage.test.tsx` | The rendered gate: which factors render a box, the explained (not bounced) `no-factor` state, `?next=` handling including the dot-segment cases, the submit path's own re-filter, choosing among multiple authenticators, the disappeared-factor fallback, and recovery-code redemption. |
+| `src/app/auth/mfa/__tests__/MfaEmailChallengePage.test.tsx` | The email half of the challenge: an email-only account gets the send box and no TOTP input, a valid proof redirects without a challenge, send/verify returns to `?next=`, both methods render the switch, and a send failure stays on screen. |
 | `src/components/account/__tests__/MfaEnrollmentDialog.test.tsx` | The enrollment dialog's own contract: a rejected code is announced inside the modal, Enter submits through the form, a second submit while in flight is ignored, and a pasted code is stripped to its digits. |
-| `src/components/account/__tests__/MfaSettings.test.tsx` | The panel's mutation owners: one `enroll()` for a double click, one challenge for a double verify, every removal control disabled while one is in flight, focus handed to the removal outcome, one recovery-set replacement for a double confirm, no second generation while the automatic first set is in flight, a verification that succeeds after Cancel is removed again, a late verify cannot touch or unlock a newer attempt, a failed cleanup says so in an alert before its refetch settles and its immediate retry clears the stale setup even when the close removal already won, an abandoned cleanup's late error cannot surface over a newer attempt, a malformed fresh list stops the retry rather than reusing cached data, an enrollment cancelled before its response is removed, an unverified phone factor left untouched, a stale factor row refetched away after a refused removal, and the role-aware policy: optional copy for an ordinary account, required copy for an administrator, and no removal control for an administrator's last authenticator. |
+| `src/components/account/__tests__/MfaSettings.test.tsx` | The panel's mutation owners: one `enroll()` for a double click, one challenge for a double verify, every removal control disabled while one is in flight, focus handed to the removal outcome, one recovery-set replacement for a double confirm, no second generation while the automatic first set is in flight, a verification that succeeds after Cancel is removed again, a late verify cannot touch or unlock a newer attempt, a failed cleanup says so in an alert before its refetch settles and its immediate retry clears the stale setup even when the close removal already won, an abandoned cleanup's late error cannot surface over a newer attempt, a malformed fresh list stops the retry rather than reusing cached data, an enrollment cancelled before its response is removed, an unverified phone factor left untouched, a stale factor row refetched away after a refused removal, the role-aware policy (optional copy for an ordinary account, required copy for an administrator, no removal control for a last authenticator), and the email card: off/enabled states, send then verify, an administrator's last authenticator removable when email is on, and a refused email disable when it is the only factor. |
 | `e2e/mfa-challenge.spec.ts` | The thing no unit test can: that GoTrue actually upgrades the session to AAL2 and the destination gate then lets the page through. |
 | `e2e/mfa-lifecycle.spec.ts` | The full lifecycle on a **disposable** user: enroll, remove the only factor, enroll again — through the real settings panel, dialogs, recovery sheets and server action. Opt-in (`E2E_ALLOW_DB_WRITES=1`) because it creates and deletes an auth user; it skips rather than leaving an account behind. |
 | `e2e/auth-session-cookie.spec.ts` | The two helpers that hid a lost session: a chunk-truncated cookie jar is rejected (this fails against a name-only check), a complete chunk set is accepted, and a forced stalled navigation is recovered (this fails if the branch in `submitLoginForm` is removed). |
@@ -442,3 +540,14 @@ have one signed out by the other's verify. The fallback sends that tab back to
 - **Do not store recovery codes in plaintext, log them, or turn one into an
   app-level AAL2 cookie.** They are high-entropy one-time secrets; a successful
   redemption resets the TOTP factor and forces re-enrollment.
+- **Do not record an email proof as `aal2`.** Supabase did not prove it. The
+  admin audit check constraint has a separate `email` value for this reason.
+- **Do not send a code to the address in app metadata without comparing it to
+  the live account email.** An address change must turn the old setting stale,
+  not keep mailing an inbox the account may no longer own.
+- **Do not drop the `session_id` scope from the proof RLS policy.** A proof is a
+  session credential. Without the JWT claim check, a copied cookie works in any
+  session the user has open.
+- **Do not store the plaintext email code or proof token.** The challenge stores
+  `sha256(challengeId:code)`; the proof stores `sha256(token)`. The plaintext
+  exists only in the outgoing mail and the browser cookie.

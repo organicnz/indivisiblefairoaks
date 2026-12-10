@@ -1,3 +1,5 @@
+import { emailMfaState } from '@/lib/email-mfa';
+import { checkEmailMfaProof } from '@/lib/email-mfa-server';
 import type { createServerClient } from '@/lib/supabase-server';
 
 type ServerClient = Awaited<ReturnType<typeof createServerClient>>;
@@ -12,18 +14,19 @@ type ServerClient = Awaited<ReturnType<typeof createServerClient>>;
  * advice was "try a hard reload", and `admin-auth.ts` redirected to
  * `/auth/mfa` on all of them alike. A `listFactors` network blip therefore
  * surfaced as "MFA verification required. Please complete 2FA." and a user with
- * no authenticator at all was told to go and fetch one.
+ * no second factor at all was told to go and fetch one.
  *
  *   `not_authenticated`  — no session. Sign in, do not step up.
  *   `unavailable`        — the MFA API is not exposed on this client at all.
- *   `state_unknown`      — factors or assurance level could not be read. Fail
- *                          closed, but this is a fault, not a request for a code.
- *   `step_up_required`   — the user has a verified factor and this session is
- *                          AAL1. This is the only reason to send someone to
- *                          `/auth/mfa`.
- *   `enrollment_required` — an admin surface, but the account has no verified
- *                          TOTP factor. Send them to account settings to enroll,
- *                          never to the code box.
+ *   `state_unknown`      — factors, assurance level or email proof could not be
+ *                          read. Fail closed, but this is a fault, not a request
+ *                          for a code.
+ *   `step_up_required`   — the account has a second factor and this session has
+ *                          not presented it. This is the only reason to send
+ *                          someone to `/auth/mfa`.
+ *   `enrollment_required` — an admin surface, but the account has no second
+ *                          factor at all. Send them to account settings to
+ *                          enroll, never to the code box.
  */
 export type MfaFailureReason =
   | 'not_authenticated'
@@ -32,13 +35,15 @@ export type MfaFailureReason =
   | 'step_up_required'
   | 'enrollment_required';
 
-export type MfaGuardResult = { ok: true } | { ok: false; reason: MfaFailureReason; error: string };
+export type MfaGuardResult =
+  | { ok: true; method?: 'email' }
+  | { ok: false; reason: MfaFailureReason; error: string };
 
 export type MfaGuardOptions = {
   /**
-   * Admin surfaces pass this. A verified TOTP factor is then mandatory even
-   * when the account has never enrolled; ordinary account surfaces still allow
-   * an account with no factor to use the site, matching the public policy.
+   * Admin surfaces pass this. A second factor is then mandatory even when the
+   * account has never enrolled; ordinary account surfaces still allow an
+   * account with no factor to use the site, matching the public policy.
    */
   requireEnrollment?: boolean;
 };
@@ -63,7 +68,8 @@ function deny(reason: MfaFailureReason, error: string): MfaGuardResult {
  *
  * `totp` is the SDK bucket; `all` is the fallback for versions that do not
  * populate it. A phone or webauthn factor is deliberately not enrollment here:
- * both step-up surfaces render a TOTP box and cannot answer those factors.
+ * the authenticator step-up surface renders a TOTP box and cannot answer those
+ * factors.
  *
  * Deduplicated by id because the SDK populates both buckets from the same
  * factors. Callers that count what is enrolled would otherwise see two factors
@@ -94,11 +100,14 @@ export function hasVerifiedTotpFactor(factors: MfaFactorsLike | null | undefined
 /**
  * Enforces step-up auth for account-mutating operations.
  *
- * If the user has no verified TOTP factor, ordinary account surfaces pass (the
- * site cannot challenge a factor the account does not have), while admin
- * surfaces pass `requireEnrollment` and deny with `enrollment_required`.
- * If they do have a verified TOTP factor, the session must already be AAL2 —
- * otherwise the caller must send the user to /auth/mfa instead of writing.
+ * A second factor can be a verified TOTP factor at AAL2, or the app-owned email
+ * factor with a valid proof for this session. Email is not a Supabase factor
+ * and never produces an AAL2 claim; `method: 'email'` tells audit callers which
+ * proof was used so they do not mislabel it.
+ *
+ * If the user has no second factor, ordinary account surfaces pass (the site
+ * cannot challenge a factor the account does not have), while admin surfaces
+ * pass `requireEnrollment` and deny with `enrollment_required`.
  *
  * Fails closed on unreadable state (`state_unknown`), which is the deliberate
  * asymmetry: an outage must not become a write path. Callers should show
@@ -123,59 +132,56 @@ export async function assertMfaVerified(
     if (factorsError || !factors) {
       return deny('state_unknown', 'Unable to verify MFA enrollment.');
     }
-    /*
-     * TOTP only, and that is a decision rather than an omission.
-     *
-     * The guard used to count a verified factor in *any* modality bucket —
-     * `totp`, `phone`, and `all`. Both step-up surfaces (`/account` and
-     * `/auth/mfa`) require a verified **TOTP** factor before they will render a
-     * six-digit box, because `listFactors().all` mixes totp, phone and webauthn
-     * and picking the first verified factor of any type once sent an SMS and
-     * then rejected the typed digits permanently, with no explanation.
-     *
-     * With the guard counting phone factors and the challenge refusing to answer
-     * them, an account whose only verified factor is a phone was caught in a
-     * permanent loop: the guard said `step_up_required`, the challenge said
-     * `no-factor`, `/auth/mfa` redirected to `/account`, `/account`'s gate
-     * declined to redirect because there was no TOTP factor to answer with, and
-     * the retry sent the volunteer back to the guard. Four hops with no way out —
-     * the exact class of failure the reason discriminant was introduced to
-     * eliminate.
-     *
-     * So the guard asks the same question the challenge does: *can this session
-     * be stepped up by the code we can render?* A phone-only account therefore
-     * passes here rather than being sent somewhere it cannot arrive. That is
-     * weaker than demanding a second factor, and it is honest: the alternative
-     * is a requirement the user cannot satisfy through any interface the site
-     * offers.
-     *
-     * `factors.totp` is the bucket to read, with `all` as the fallback for SDK
-     * versions that do not populate it — filtered on `factor_type` either way, so
-     * a phone factor surfacing through `all` cannot reintroduce the loop.
-     */
+
     const hasVerifiedTotp = hasVerifiedTotpFactor(factors as MfaFactorsLike);
-    if (!hasVerifiedTotp) {
+    const emailState = emailMfaState(user);
+    const hasEmail = emailState.enabled;
+
+    /*
+     * With neither a TOTP factor nor an enabled email factor there is nothing
+     * this site can challenge. An ordinary account passes; an admin surface
+     * asks for enrollment. A phone-only account also lands here: the site has
+     * no SMS step-up UI, and demanding a factor the user cannot present is the
+     * loop documented in docs/mfa.md.
+     */
+    if (!hasVerifiedTotp && !hasEmail) {
       if (options.requireEnrollment) {
         return deny(
           'enrollment_required',
-          'MFA enrollment required. Set up an authenticator app to continue.'
+          'MFA enrollment required. Set up an authenticator app or email codes to continue.'
         );
       }
-      return { ok: true }; // ordinary account surface: nothing this site can challenge
+      return { ok: true };
     }
 
-    let aalCurrent: string | null = null;
-    try {
-      const { data: aal, error: aalError } =
-        await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (aalError || !aal?.currentLevel) {
+    if (hasVerifiedTotp) {
+      let aalCurrent: string | null = null;
+      try {
+        const { data: aal, error: aalError } =
+          await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (aalError || !aal?.currentLevel) {
+          return deny('state_unknown', 'Unable to verify MFA status.');
+        }
+        aalCurrent = aal.currentLevel;
+      } catch {
         return deny('state_unknown', 'Unable to verify MFA status.');
       }
-      aalCurrent = aal.currentLevel;
-    } catch {
-      return deny('state_unknown', 'Unable to verify MFA status.');
+      if (aalCurrent === 'aal2') return { ok: true };
     }
-    if (aalCurrent === 'aal2') return { ok: true };
+
+    /*
+     * Email is checked only when the account has it enabled. The proof is a
+     * hashed row scoped by RLS to this user and to the Supabase `session_id`
+     * claim; the cookie alone is not enough. A database error is a fault, not
+     * a wrong code, so it fails closed with `state_unknown`.
+     */
+    if (hasEmail) {
+      const proof = await checkEmailMfaProof(supabase, user.id);
+      if (proof === 'valid') return { ok: true, method: 'email' };
+      if (proof === 'error') {
+        return deny('state_unknown', 'Unable to verify email MFA status.');
+      }
+    }
 
     return deny('step_up_required', 'MFA verification required. Please complete 2FA.');
   } catch {
@@ -210,7 +216,7 @@ export function isStepUpChallenge(result: MfaGuardResult): boolean {
   return !result.ok && result.reason === 'step_up_required';
 }
 
-/** Whether an admin must enroll a TOTP factor before the gate can pass. */
+/** Whether an admin must enroll a second factor before the gate can pass. */
 export function isMfaEnrollmentRequired(result: MfaGuardResult): boolean {
   return !result.ok && result.reason === 'enrollment_required';
 }
@@ -233,7 +239,8 @@ export function isMfaStepUpError(err: unknown): boolean {
 }
 
 /**
- * The rejection name for an admin action reached before TOTP enrollment.
+ * The rejection name for an admin action reached before second-factor
+ * enrollment.
  *
  * Kept distinct from `MFA_STEP_UP_ERROR`: sending this user to `/auth/mfa`
  * would show a code box for a factor that does not exist yet.

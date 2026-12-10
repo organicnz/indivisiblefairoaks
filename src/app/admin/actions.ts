@@ -43,7 +43,7 @@ async function requireAdminClient() {
     adminClient,
     adminUserId: user.id,
     adminEmail: user.email || '',
-    mfaLevel: 'aal2' as const,
+    mfaLevel: mfa.method === 'email' ? ('email' as const) : ('aal2' as const),
   };
 }
 

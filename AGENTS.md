@@ -2255,32 +2255,37 @@ Two admin surfaces own the material a volunteer actually edits. They have their
 own docs, because their failure modes are invisible to review and to unit tests.
 
 - **Two-factor authentication** — [`docs/mfa.md`](./docs/mfa.md). Enrolment,
-  the step-up contract, and the five gates. MFA is mandatory for administrators
-  and optional for every other account: admin routes require enrollment, the
-  account page auto-enrolls an admin with no factor, and the removal action
-  keeps an administrator's last authenticator. Read it before changing
-  `src/app/auth/mfa/`, `src/lib/mfa-guard.ts` or `MfaSettings.tsx`. Three things
-  there are load-bearing and each has failed visibly:
+  the step-up contract, and the gates. MFA is mandatory for administrators and
+  optional for every other account: admin routes require enrollment when neither
+  an authenticator nor email codes are on, the account page auto-enrolls an
+  admin with no factor, and the removal action keeps an administrator's last
+  second factor. Email codes are an app-owned option for every account, admins
+  included. Read it before changing `src/app/auth/mfa/`, `src/lib/mfa-guard.ts`,
+  `src/lib/email-mfa*` or `MfaSettings.tsx`. Three things there are load-bearing
+  and each has failed visibly:
 
-  - **The challenge page answers TOTP only** and filters on `factor_type`. Picking
-    the first verified factor of *any* type made a phone factor send an SMS and then
-    reject the digits permanently, with no explanation.
+  - **The challenge page answers TOTP and email**, and filters TOTP on
+    `factor_type`. Picking the first verified factor of *any* type made a phone
+    factor send an SMS and then reject the digits permanently, with no
+    explanation. Email is a separate app-owned challenge, not a phone factor.
   - **A guard failure has a `reason`, and only `step_up_required` earns a redirect.**
     Redirecting on every failure was a four-hop loop — a `listFactors` failure sent
     the user to a page that could not read its factors either, then to `/login`,
     then back to a gated route. `state_unknown` fails closed and is *shown* as a
-    fault.
-  - **Recovery has two layers.** A second authenticator survives one lost device;
-    one-time recovery codes reset a lost factor. Codes are app-owned, stored only
-    as hashes, generated only at AAL2, and consumed once. Redemption removes the
-    verified TOTP factors and forces re-enrollment; it never becomes an app-level
-    AAL2 cookie.
+    fault. Email proof-read errors take the same path.
+  - **Recovery has three layers.** A second authenticator survives one lost device;
+    email codes survive a lost phone; one-time recovery codes reset a lost TOTP
+    factor. Recovery codes are app-owned, stored only as hashes, generated only at
+    AAL2, and consumed once. Redemption removes the verified TOTP factors and
+    forces re-enrollment; it never becomes an app-level AAL2 cookie. Email MFA has
+    its own proof row bound to one Supabase session and must never be audited as
+    `aal2` — it uses `mfa_level = 'email'`.
 
-  `/account` and `/auth/mfa` read **live** `listFactors()` rather than AAL alone,
-  because AAL comes from the cookie snapshot and the two disagree after 2FA is
-  unenrolled elsewhere — which produced an unanswerable challenge. A commit
-  message on that gate named a cause that is unreachable on the installed SDK; the
-  comment above the gate now states the real one.
+  `/account` and `/auth/mfa` read **live** `listFactors()` and email-MFA status
+  rather than AAL alone, because AAL comes from the cookie snapshot and the two
+  disagree after 2FA is unenrolled elsewhere — which produced an unanswerable
+  challenge. A commit message on that gate named a cause that is unreachable on
+  the installed SDK; the comment above the gate now states the real one.
 
 - **Content editor** — [`docs/content-editor.md`](./docs/content-editor.md).
   Block model in `src/lib/blocks/`, shell in `ContentEditor.tsx`, server actions

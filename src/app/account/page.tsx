@@ -6,6 +6,7 @@ import { AccountHeading } from '@/components/account/AccountHeading';
 import { AccountPanel } from '@/components/account/AccountPanel';
 import { AccountTabShell } from '@/components/account/AccountTabShell';
 import { VgpuCivicConstellation } from '@/components/ui/VgpuCivicConstellation';
+import { assertMfaVerified } from '@/lib/mfa-guard';
 import { getDataPoints } from '@/lib/queries/civic';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { createAdminClient, createServerClient } from '@/lib/supabase-server';
@@ -33,53 +34,23 @@ export default async function AccountPage(props: {
   // at all, so bouncing to `/account` unqualified drops them on the first tab.
   const sp = await props.searchParams;
 
-  // MFA gate — only send the user to the TOTP challenge when a verified factor
-  // that this site can actually answer for exists.
+  // MFA gate: step up when this account has a second factor that this session
+  // has not presented. The guard reads live Supabase factors and the app-owned
+  // email proof, so a factor removed in another tab, or an email address that
+  // changed, cannot send the volunteer to a challenge they cannot pass.
   //
-  // Why `listFactors()` and not AAL alone: `getAuthenticatorAssuranceLevel()`
-  // reads `session.user.factors` out of the **cookie snapshot**, and
-  // `listFactors()` reads **live** `/user` factors. When they disagree — 2FA
-  // unenrolled from another browser after this session was issued — the old
-  // AAL-only gate redirected to a challenge the user could not pass, producing
-  // an endless "Invalid TOTP code". (A commit message on this gate claimed AAL
-  // reports `aal2` for an *unfinished* enrollment; that is not reachable on
-  // @supabase/auth-js 2.115, which filters `status === 'verified'` before
-  // returning `aal2`. The snapshot-vs-live divergence is the real cause.)
-  //
-  // Why the TOTP filter: `all` mixes totp, phone and webauthn. A verified phone
-  // factor cannot be answered by a 6-digit code from an authenticator app, so
-  // redirecting there shows a form that can never succeed.
-  //
-  // Why this fails **closed** on an unreadable factor list, unlike the previous
-  // version which ignored the error and let an AAL1 session through: an
-  // unreadable state is a fault, and the fault must not become a bypass. The
-  // cost is that a Supabase blip locks a user out of /account until it clears;
-  // that is the correct trade for a surface that displays other people's data.
-  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (aalData?.nextLevel === 'aal2' && aalData.nextLevel !== aalData.currentLevel) {
+  // It fails **closed** on an unreadable state: a Supabase blip must not become
+  // a bypass on a surface that displays other people's data. The challenge page
+  // renders a retryable fault instead of redirecting again.
+  const mfa = await assertMfaVerified(supabase);
+  if (!mfa.ok) {
+    if (mfa.reason === 'not_authenticated') redirect('/login');
     // An allowlist, not `sp.tab` echoed back: `?next` is read by the challenge
     // page through `getSafeNextPath`, and the value here originates in the URL a
     // third party can hand a user. Restricting it to the real tabs means a
-    // crafted `?tab=…` cannot smuggle anything into the return path.
+    // crafted `?tab=...` cannot smuggle anything into the return path.
     const tab = ALLOWED_TABS.has(sp.tab) ? sp.tab : 'settings';
-    const challengeUrl = `/auth/mfa?next=${encodeURIComponent(`/account?tab=${tab}`)}`;
-
-    const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
-    if (factorsError) {
-      // Surface it. A silent `/account` render here looked like a working page
-      // while the mutation panels below it refused every write.
-      //
-      // Keep `?next` on this redirect too. A transient factor-read fault used to
-      // drop the volunteer on the challenge with no destination, so recovering
-      // landed them on the default tab rather than the one they asked for. The
-      // fault is not the user's mistake; losing their place would be ours.
-      console.error('[Account] could not read MFA factors:', factorsError);
-      redirect(challengeUrl);
-    }
-    const answerable = factors?.all?.some(
-      (f) => f.status === 'verified' && f.factor_type === 'totp'
-    );
-    if (answerable) redirect(challengeUrl);
+    redirect(`/auth/mfa?next=${encodeURIComponent(`/account?tab=${tab}`)}`);
   }
 
   // Profile via admin client (bypasses RLS)

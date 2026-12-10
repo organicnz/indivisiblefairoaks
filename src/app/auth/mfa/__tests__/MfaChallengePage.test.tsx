@@ -12,6 +12,9 @@ const challenge = vi.hoisted(() => vi.fn());
 const verify = vi.hoisted(() => vi.fn());
 const signOut = vi.hoisted(() => vi.fn());
 const redeemRecoveryCode = vi.hoisted(() => vi.fn());
+const getEmailMfaStatus = vi.hoisted(() => vi.fn());
+const sendEmailMfaCode = vi.hoisted(() => vi.fn());
+const verifyEmailMfaCode = vi.hoisted(() => vi.fn());
 const searchParams = vi.hoisted(() => new URLSearchParams());
 
 vi.mock('next/navigation', () => ({
@@ -33,6 +36,11 @@ vi.mock('@/lib/supabase', () => ({
 }));
 vi.mock('@/lib/actions/mfa-recovery', () => ({
   redeemMfaRecoveryCodeAction: redeemRecoveryCode,
+}));
+vi.mock('@/lib/actions/email-mfa', () => ({
+  getEmailMfaStatusAction: getEmailMfaStatus,
+  sendEmailMfaCodeAction: sendEmailMfaCode,
+  verifyEmailMfaCodeAction: verifyEmailMfaCode,
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -64,6 +72,14 @@ beforeEach(() => {
   verify.mockReset();
   signOut.mockReset();
   redeemRecoveryCode.mockReset();
+  getEmailMfaStatus.mockReset().mockResolvedValue({
+    enabled: false,
+    email: 'm***@example.com',
+    stale: false,
+    proofValid: false,
+  });
+  sendEmailMfaCode.mockReset();
+  verifyEmailMfaCode.mockReset();
   searchParams.delete('next');
 });
 
