@@ -99,6 +99,37 @@ async function selectListItemText(page: Page, itemIndex: number, needle: string)
   );
 }
 
+/** A genuine clipboard paste through the page, not a call to the converter. */
+async function pasteClipboard(target: Locator, html: string, text: string): Promise<boolean> {
+  return target.evaluate(
+    (element, payload) => {
+      const data = new DataTransfer();
+      data.setData('text/html', payload.html);
+      data.setData('text/plain', payload.text);
+      const event = new ClipboardEvent('paste', {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      });
+      element.dispatchEvent(event);
+      return event.defaultPrevented;
+    },
+    { html, text }
+  );
+}
+
+/** Put the caret at the end of one editable region, away from any link. */
+async function placeCaretAtEnd(target: Locator): Promise<void> {
+  await target.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  });
+}
+
 /** A selection that starts in the first paragraph and ends in the second. */
 async function selectAcrossBlocks(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -441,6 +472,105 @@ test.describe('admin surfaces with a seeded session', () => {
     await input.fill('/calendar');
     await first.getByRole('button', { name: 'Apply', exact: true }).click();
     await expect(first.locator('a[href="/calendar"]')).toHaveText('/calendar');
+  });
+
+  test('a paste inside a heading link keeps one block and no nested anchor', async ({ page }) => {
+    await page.goto('/admin/content/new?type=post');
+    const blocks = page.getByRole('list', { name: 'Page content blocks' });
+    const first = blocks.locator('li[data-block-type="paragraph"]').first();
+    const paragraph = first.locator('[contenteditable="true"]');
+    await expect(paragraph).toBeVisible({ timeout: 20_000 });
+
+    await paragraph.click();
+    await page.keyboard.type('Read events now');
+    await page.waitForTimeout(250);
+
+    // A heading is one inline run, which is the shape this paste must keep.
+    await first.getByRole('button', { name: 'Text', exact: true }).click();
+    await page
+      .getByRole('button', { name: /^Heading/ })
+      .first()
+      .click();
+    await page.waitForTimeout(250);
+
+    const heading = blocks.locator('li[data-block-type="heading"]').first();
+    const editable = heading.locator('[contenteditable="true"]');
+    await expect(editable).toBeVisible();
+
+    await selectEditableText(editable, 'events');
+    await heading.getByRole('button', { name: 'Add or edit link' }).click();
+    const input = heading.locator('input[aria-label="Link URL"]');
+    await input.fill('/guide');
+    await heading.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(editable.locator('a[href="/guide"]')).toHaveText('events');
+    await page.waitForTimeout(250);
+
+    // The selection is inside the heading's link. The browser event has to
+    // reduce the pasted links to words rather than nest them.
+    await selectEditableText(editable, 'events');
+    const multiBlockHtml =
+      '<h2 style="font-size:40px" class="leak" onclick="steal()">Heading <b>bold</b></h2>' +
+      '<p>Visit <span style="color:red">styled</span> ' +
+      '<a href="https://indivisible.org/events">trusted</a> ' +
+      '<a href="https://example.org/x">outside</a> ' +
+      '<a href="javascript:alert(1)">bad</a></p>' +
+      '<ul><li>One</li><li>Two</li></ul>' +
+      '<script>alert(1)</script>';
+    const prevented = await pasteClipboard(
+      editable,
+      multiBlockHtml,
+      'Heading bold Visit styled trusted outside bad One Two'
+    );
+    expect(prevented).toBe(true);
+    await page.waitForTimeout(400);
+
+    // One heading block, one anchor, one inline HTML string.
+    await expect(blocks.locator('li[data-block-type="heading"]')).toHaveCount(1);
+    await expect(editable).toHaveCount(1);
+    await expect(editable.locator('a')).toHaveCount(1);
+    await expect(editable.locator('a a')).toHaveCount(0);
+    await expect(editable.locator('a')).toHaveAttribute('href', '/guide');
+
+    const html = await editable.evaluate((element) => element.innerHTML);
+    expect(html).toContain('Heading <strong>bold</strong>');
+    expect(html).toContain('Visit styled trusted outside bad');
+    expect(html).toContain('One<br><br>Two');
+    expect(html).not.toContain('indivisible.org');
+    expect(html).not.toContain('example.org');
+    expect(html).not.toContain('javascript:');
+    expect(html).not.toContain('style=');
+    expect(html).not.toContain('class="leak"');
+    expect(html).not.toContain('<script');
+    expect(await editable.locator('p, ul, li, script, style').count()).toBe(0);
+
+    // The same paste at the end of the heading is outside the link, so the
+    // trusted destination survives and the other two do not.
+    await placeCaretAtEnd(editable);
+    expect(
+      await pasteClipboard(
+        editable,
+        multiBlockHtml,
+        'Heading bold Visit styled trusted outside bad One Two'
+      )
+    ).toBe(true);
+    await page.waitForTimeout(400);
+
+    await expect(blocks.locator('li[data-block-type="heading"]')).toHaveCount(1);
+    await expect(editable.locator('a')).toHaveCount(2);
+    await expect(editable.locator('a a')).toHaveCount(0);
+    await expect(editable.locator('a[href="https://indivisible.org/events"]')).toHaveText(
+      'trusted'
+    );
+
+    const htmlAfter = await editable.evaluate((element) => element.innerHTML);
+    expect(htmlAfter).toContain('<a href="https://indivisible.org/events">trusted</a>');
+    expect(htmlAfter).toContain('One<br><br>Two');
+    expect(htmlAfter).not.toContain('example.org');
+    expect(htmlAfter).not.toContain('javascript:');
+    expect(htmlAfter).not.toContain('style=');
+    expect(htmlAfter).not.toContain('class="leak"');
+    expect(htmlAfter).not.toContain('<script');
+    expect(await editable.locator('p, ul, li, script, style').count()).toBe(0);
   });
 
   test('a list renders its items, splits at the caret and edits the selected item', async ({

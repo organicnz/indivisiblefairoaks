@@ -1,7 +1,109 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { ADMIN_STORAGE_STATE } from './helpers/admin-auth';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
+
+/** The saved document the shell reads while its admin routes are mocked. */
+const MOCK_BODY = '<p>Mock intro block</p><h2>Mock heading block</h2><ul><li>One</li></ul>';
+
+/**
+ * The two admin reads the shell needs, mocked so the test never depends on the
+ * shared project's current content rows.
+ */
+async function mockSavedDocument(page: Page): Promise<void> {
+  await page.route('**/api/admin/edit-context**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ isAdmin: true, target: null }),
+    })
+  );
+  await page.route('**/api/visual-edit/content**', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            content: {
+              id: 1,
+              slug: 'home',
+              title: 'Home',
+              body: MOCK_BODY,
+              status: 'publish',
+              featured_image: null,
+              updated_at: new Date().toISOString(),
+            },
+          }),
+        })
+      : route.fallback()
+  );
+}
+
+/**
+ * Keep a paste test read-only.
+ *
+ * A dirty visual-editor document autosaves after 2.5 s, and the composer's
+ * draft dirties it as soon as copy changes. Server actions are the only write
+ * path the browser has, and Next marks them with a `next-action` header.
+ * Aborting those keeps the draft local; the assertions never need a row.
+ */
+async function blockServerActionWrites(page: Page): Promise<void> {
+  await page.route('**/*', (route) => {
+    const request = route.request();
+    if (request.method() === 'POST' && request.headers()['next-action']) {
+      return route.abort();
+    }
+    return route.continue();
+  });
+}
+
+/** A genuine clipboard paste through the page, not a call to the converter. */
+async function pasteClipboard(locator: Locator, html: string, text: string): Promise<boolean> {
+  return locator.evaluate(
+    (element, payload) => {
+      const data = new DataTransfer();
+      data.setData('text/html', payload.html);
+      data.setData('text/plain', payload.text);
+      const event = new ClipboardEvent('paste', {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      });
+      element.dispatchEvent(event);
+      return event.defaultPrevented;
+    },
+    { html, text }
+  );
+}
+
+/** Put a collapsed caret inside the first link that contains `needle`. */
+async function placeCaretInsideLink(locator: Locator, needle: string): Promise<void> {
+  await locator.evaluate((element, text) => {
+    const anchor = [...element.querySelectorAll('a')].find((candidate) =>
+      candidate.textContent?.includes(text)
+    );
+    const node = anchor?.firstChild;
+    if (!node) throw new Error(`No link text ${text}`);
+    const range = document.createRange();
+    range.setStart(node, 2);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, needle);
+}
+
+/** Put the caret at the end of one editable region. */
+async function placeCaretAtEnd(locator: Locator): Promise<void> {
+  await locator.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  });
+}
 
 /**
  * Browser coverage for the visual editor shell's keyboard model.
@@ -30,38 +132,12 @@ test.describe('visual editor shell', () => {
   test('editor-view tabs are keyboard operable and wired to their panels', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
 
-    await page.route('**/api/admin/edit-context**', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ isAdmin: true, target: null }),
-      })
-    );
-
     // The saved-document read is the second server-side gate. It was added
     // after this spec was written, and without an answer here the shell stays
     // in its loading state and refuses every inline edit with a toast. A real
     // admin gets the `home` row; an empty one opens the same canvas, which is
     // all the keyboard assertions need.
-    await page.route('**/api/visual-edit/content**', (route) =>
-      route.request().method() === 'GET'
-        ? route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              content: {
-                id: 1,
-                slug: 'home',
-                title: 'Home',
-                body: '<p>Mock intro block</p><h2>Mock heading block</h2><ul><li>One</li></ul>',
-                status: 'publish',
-                featured_image: null,
-                updated_at: new Date().toISOString(),
-              },
-            }),
-          })
-        : route.fallback()
-    );
+    await mockSavedDocument(page);
 
     await page.goto('/?visual-edit=1');
 
@@ -198,6 +274,166 @@ test.describe('visual editor shell', () => {
       ['serious', 'critical'].includes(violation.impact ?? '')
     );
     expect(serious.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+  });
+
+  test('a real browser paste keeps the overlay and composer to safe inline runs', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await blockServerActionWrites(page);
+    await mockSavedDocument(page);
+
+    await page.goto('/?visual-edit=1');
+    const sidebar = page.getByTestId('visual-edit-overlay');
+    await expect(sidebar).toBeVisible();
+
+    const mission = page
+      .locator('main p')
+      .filter({ hasText: 'The mission of the Fair Oaks-Carmichael chapter' })
+      .first();
+    await expect(mission).toBeVisible();
+
+    // Give the live paragraph a link so the next paste starts inside one. This
+    // is page state, not the paste: the event below is the browser's own. The
+    // marker keeps the locator stable after the copy changes; a text filter
+    // would stop matching the moment the paragraph's words were replaced.
+    await mission.evaluate((element) => {
+      element.setAttribute('data-e2e-paste-target', 'overlay');
+      element.innerHTML = 'Read <a href="/guide">the guide</a> now';
+      element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+    });
+    const target = page.locator('[data-e2e-paste-target="overlay"]');
+    await target.click();
+    await expect(target).toHaveAttribute('contenteditable', 'true');
+
+    await placeCaretInsideLink(target, 'the guide');
+    const nested = {
+      html:
+        '<h2 style="font-size:40px" class="leak" onclick="steal()">Heading <b>bold</b></h2>' +
+        '<p>Para <span style="color:red">styled</span> ' +
+        '<a href="https://indivisible.org/events">events</a> ' +
+        '<a href="javascript:alert(1)">bad</a></p>' +
+        '<script>alert(1)</script>',
+      text: 'Heading bold Para styled events bad',
+    };
+    expect(await pasteClipboard(target, nested.html, nested.text)).toBe(true);
+
+    // The caret was inside the paragraph's link, so every pasted link becomes
+    // its words: one anchor, and no block markup inside the paragraph.
+    expect(await target.locator('a').count()).toBe(1);
+    expect(await target.locator('a a').count()).toBe(0);
+    await expect(target.locator('a')).toHaveAttribute('href', '/guide');
+    const insideLink = await target.innerHTML();
+    expect(insideLink).toContain('Heading <strong>bold</strong>');
+    expect(insideLink).toContain('Para styled events bad');
+    expect(insideLink).not.toContain('indivisible.org');
+    expect(insideLink).not.toContain('javascript:');
+    expect(insideLink).not.toContain('style=');
+    expect(insideLink).not.toContain('class="leak"');
+    expect(insideLink).not.toContain('<script');
+    expect(await target.locator('h2, p, ul, li').count()).toBe(0);
+
+    // The same event at the end of the paragraph is outside the link, so the
+    // trusted destination survives and the other two do not.
+    await placeCaretAtEnd(target);
+    const blockPaste = {
+      html:
+        '<h2 class="leak">Second</h2>' +
+        '<p>Visit <a href="https://indivisible.org/events">trusted</a> ' +
+        '<a href="https://example.org/x">outside</a> ' +
+        '<a href="javascript:alert(1)">bad</a></p>' +
+        '<ul><li>One</li><li>Two</li></ul>' +
+        '<script>alert(1)</script><style>p{display:none}</style>',
+      text: 'Second Visit trusted outside bad One Two',
+    };
+    expect(await pasteClipboard(target, blockPaste.html, blockPaste.text)).toBe(true);
+
+    const afterPaste = await target.innerHTML();
+    expect(afterPaste).toContain('Second');
+    expect(afterPaste).toContain('<a href="https://indivisible.org/events">trusted</a>');
+    // `home.hero.mission` is a data point, so the overlay deliberately keeps
+    // buttons and data points on one line: the block boundaries became spaces,
+    // not <br>. The words and marks still survive in one html string.
+    expect(afterPaste).toContain('One Two');
+    expect(afterPaste).not.toContain('<br');
+    expect(await target.locator('a').count()).toBe(2);
+    expect(await target.locator('a a').count()).toBe(0);
+    expect(await target.locator('h2, p, ul, li').count()).toBe(0);
+    for (const dropped of [
+      'style=',
+      'class="leak"',
+      '<script',
+      '<style',
+      'example.org',
+      'javascript:',
+    ]) {
+      expect(afterPaste).not.toContain(dropped);
+    }
+
+    // The block the commit reads is still one paragraph with one inline run.
+    expect(await target.evaluate((element) => element.tagName)).toBe('P');
+
+    // Cancel restores the pre-edit markup and removes the paste listener.
+    await page.keyboard.press('Escape');
+    await expect(target).not.toHaveAttribute('contenteditable', 'true');
+    expect(await target.innerHTML()).toBe('Read <a href="/guide">the guide</a> now');
+    expect(await pasteClipboard(target, '<p>after</p>', 'after')).toBe(false);
+    expect(await target.innerHTML()).toBe('Read <a href="/guide">the guide</a> now');
+
+    // The composer's copy region is the second rich-text surface. The Blocks
+    // tab owns the row that opens it on block #1.
+    await sidebar.getByRole('tab', { name: 'Blocks' }).click();
+    const composerButton = sidebar.locator('button[aria-label^="Visual Composer for "]').first();
+    await expect(composerButton).toBeVisible();
+    await composerButton.click();
+    await expect(page.getByText('Visual Composer Inspector').first()).toBeVisible();
+
+    const copy = page.locator('aside[role="dialog"] [contenteditable="true"]').first();
+    await expect(copy).toBeVisible();
+    await copy.evaluate((element) => {
+      element.innerHTML = 'Read <a href="/guide">the guide</a> now';
+      element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+    });
+    await placeCaretInsideLink(copy, 'the guide');
+    expect(await pasteClipboard(copy, nested.html, nested.text)).toBe(true);
+
+    expect(await copy.locator('a').count()).toBe(1);
+    expect(await copy.locator('a a').count()).toBe(0);
+    const copyInsideLink = await copy.innerHTML();
+    expect(copyInsideLink).toContain('Heading <strong>bold</strong>');
+    expect(copyInsideLink).toContain('Para styled events bad');
+    expect(copyInsideLink).not.toContain('indivisible.org');
+    expect(copyInsideLink).not.toContain('javascript:');
+    expect(copyInsideLink).not.toContain('style=');
+
+    await placeCaretAtEnd(copy);
+    expect(await pasteClipboard(copy, blockPaste.html, blockPaste.text)).toBe(true);
+    const copyAfter = await copy.innerHTML();
+    expect(copyAfter).toContain('<a href="https://indivisible.org/events">trusted</a>');
+    expect(copyAfter).toContain('One<br><br>Two');
+    expect(await copy.locator('a').count()).toBe(2);
+    expect(await copy.locator('a a').count()).toBe(0);
+    expect(await copy.locator('h2, p, ul, li').count()).toBe(0);
+    for (const dropped of [
+      'style=',
+      'class="leak"',
+      '<script',
+      '<style',
+      'example.org',
+      'javascript:',
+    ]) {
+      expect(copyAfter).not.toContain(dropped);
+    }
+
+    // The composer keeps one html string for the block; the copy region is
+    // still one contentEditable, not a new block list.
+    expect(await copy.evaluate((element) => element.tagName)).toBe('DIV');
+
+    // Discard the draft so the mocked document is left as it was found.
+    await sidebar.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+    await expect(page.getByText('Discard unsaved changes?')).toBeVisible();
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(copy).toHaveCount(0);
   });
 });
 
