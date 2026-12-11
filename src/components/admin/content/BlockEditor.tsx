@@ -1,24 +1,15 @@
 'use client';
 
 import { Plus } from 'lucide-react';
-import {
-  type ClipboardEvent,
-  type FormEvent,
-  type KeyboardEvent,
-  useCallback,
-  useState,
-} from 'react';
+import { type FormEvent, type KeyboardEvent, useCallback, useState } from 'react';
 import {
   type Block,
   type CalloutTone,
-  inlineHtmlFromClipboard,
   isListBlock,
   isTextualBlock,
   nextBlockId,
-  pasteBlocksFromClipboard,
   stripTags,
 } from '@/lib/blocks';
-import { insertHtmlAtSelection, rangeAtEnd, selectionRangeInEditor } from '@/lib/rich-text-dom';
 import { BlockBody } from './BlockBody';
 import { BlockToolbar } from './BlockToolbar';
 import type { BlockKind } from './block-definitions';
@@ -29,6 +20,7 @@ import { useBlockDomSync } from './useBlockDomSync';
 import { type BlockChangeHandler, useBlockDraftBridge } from './useBlockDraftBridge';
 import { useBlockLinkEditor } from './useBlockLinkEditor';
 import { useBlockMutations } from './useBlockMutations';
+import { useBlockPaste } from './useBlockPaste';
 import { useBlockSlashMenu } from './useBlockSlashMenu';
 
 interface Props {
@@ -272,139 +264,16 @@ export function BlockEditor({
     }
   };
 
-  /** Send one editable's current HTML to the model unless it is unchanged. */
-  const commitEditorHtml = (block: Block, html: string) => {
-    if (domHtml.current.get(block.id) === html) return;
-    domHtml.current.set(block.id, html);
-    scheduleUpdate(block, html);
-  };
+  const { commitEditorHtml, handlePaste } = useBlockPaste({
+    structural,
+    update,
+    pendingFocus,
+    domHtml,
+    scheduleUpdate,
+  });
 
   const handleInput = (event: FormEvent<HTMLElement>, block: Block) => {
     commitEditorHtml(block, event.currentTarget.innerHTML);
-  };
-
-  /**
-   * The HTML after the caret, removed from the editable.
-   *
-   * A structural paste replaces the block, so the words to the right of the
-   * caret have to move to a new block. The Range is the only honest source:
-   * extraction keeps the inline ancestors of both sides, so `<strong>ab</strong>`
-   * split after the first letter stays bold on both sides instead of losing the
-   * mark on one.
-   */
-  const takeTrailingHtml = (editor: HTMLElement): { before: string; after: string } => {
-    const live = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
-    // A paste replaces the selection; anything else would resurrect the text.
-    live.deleteContents();
-    const startNode = live.startContainer;
-    if (startNode !== editor && !editor.contains(startNode)) {
-      return { before: editor.innerHTML, after: '' };
-    }
-
-    const trailing = document.createRange();
-    trailing.selectNodeContents(editor);
-    trailing.setStart(startNode, live.startOffset);
-    const holder = document.createElement('div');
-    holder.appendChild(trailing.extractContents());
-    return { before: editor.innerHTML, after: holder.innerHTML };
-  };
-
-  /**
-   * The clipboard path, shared by every block that holds inline HTML.
-   *
-   * The default contentEditable paste inserts clipboard markup directly, so a
-   * paragraph from a word processor lands as `<p><div>…</div></p>`, and a copied
-   * heading arrives inside the block the author pasted into. This handler
-   * converts first: a paragraph target splits into real blocks, while a heading,
-   * quote, callout or list item — each one inline run — receives flattened,
-   * sanitized HTML. `preventDefault` runs only when the paste is handled, so an
-   * unusual clipboard still gets the browser's own behavior.
-   */
-  const handlePaste = (
-    event: ClipboardEvent<HTMLElement>,
-    block: Block,
-    _index: number,
-    itemIndex?: number
-  ) => {
-    const clipboard = event.clipboardData;
-    if (!clipboard) return;
-    const html = clipboard.getData('text/html');
-    const text = clipboard.getData('text/plain');
-    if (!html && !text) return;
-
-    const target = event.currentTarget;
-
-    if (itemIndex !== undefined || block.type !== 'paragraph') {
-      const safe = inlineHtmlFromClipboard(html, text);
-      if (
-        !safe ||
-        stripTags(safe)
-          .replace(/\u00a0/g, ' ')
-          .trim() === ''
-      )
-        return;
-
-      event.preventDefault();
-      if (!insertHtmlAtSelection(target, safe)) return;
-
-      if (itemIndex !== undefined) {
-        const listRoot = target.parentElement;
-        if (!listRoot) return;
-        update(
-          block.id,
-          { items: listItemHtml(listRoot) } as Partial<Block>,
-          `type:item:${block.id}:${itemIndex}`
-        );
-        return;
-      }
-      commitEditorHtml(block, target.innerHTML);
-      return;
-    }
-
-    const pasted = pasteBlocksFromClipboard(html, text);
-    if (pasted.length === 0) return;
-
-    // One paragraph is an insertion, not a structural change: the text becomes
-    // part of the paragraph the author is already in and the caret keeps its
-    // place.
-    if (pasted.length === 1 && pasted[0].type === 'paragraph') {
-      event.preventDefault();
-      if (insertHtmlAtSelection(target, pasted[0].html)) {
-        commitEditorHtml(block, target.innerHTML);
-      }
-      return;
-    }
-
-    event.preventDefault();
-    const { before, after } = takeTrailingHtml(target);
-    const hasText = (value: string) =>
-      stripTags(value)
-        .replace(/\u00a0/g, ' ')
-        .trim().length > 0;
-    const keepTarget = hasText(before);
-    const trailing: Block[] = hasText(after)
-      ? [{ id: nextBlockId(), type: 'paragraph', html: after }]
-      : [];
-    const focusTarget = trailing[0] ?? pasted[pasted.length - 1];
-
-    structural((current) => {
-      const targetIndex = current.findIndex((candidate) => candidate.id === block.id);
-      if (targetIndex === -1) return current;
-      const currentTarget = current[targetIndex];
-      if (currentTarget.type !== 'paragraph') return current;
-      const next = [...current];
-      next.splice(
-        targetIndex,
-        1,
-        ...(keepTarget ? [{ ...currentTarget, html: before }] : []),
-        ...pasted,
-        ...trailing
-      );
-      return next;
-    }, null);
-
-    if (keepTarget) domHtml.current.set(block.id, before);
-    pendingFocus.current = focusTarget.id;
   };
 
   return (

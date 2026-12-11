@@ -184,15 +184,17 @@ credential is involved.
 
 - `src/lib/blocks/__tests__/paste.test.ts` — clipboard HTML to blocks and to
   one inline run: paragraph splitting, a Google Docs wrapper, heading
-  clamping, lists, quote/code/divider/image/table mapping, script/style and
-  attribute removal, the trusted-link rule, plain-text fallback, empty input
-  and the 100-block cap.
+  clamping, lists, quote/code/divider/image/table mapping, an inline image
+  split out of a paragraph, script/style and attribute removal, the
+  trusted-link rule, plain-text fallback, empty input, the table row/column
+  caps and the 100-block cap.
 - `src/components/admin/content/__tests__/BlockEditor.paste.test.tsx` — the
   block editor's DOM path: a multi-block paste splits at the caret and focuses
   the last block, a selection is replaced rather than resurrected, one
   paragraph stays inline with its marks, a heading and a list item flatten, a
-  script and an untrusted destination are dropped, and blank-line plain text
-  splits.
+  script and an untrusted destination are dropped, an inline image becomes an
+  image block, a paste ending in a divider focuses a new paragraph, and
+  blank-line plain text splits.
 - `src/components/visual-edit/__tests__/RichTextEditor.test.tsx` — the visual
   composer's paste path: formatting survives, an untrusted destination does
   not.

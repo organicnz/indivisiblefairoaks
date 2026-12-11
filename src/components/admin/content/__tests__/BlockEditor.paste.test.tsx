@@ -232,6 +232,42 @@ describe('BlockEditor clipboard paste', () => {
     expect(JSON.stringify(blocks)).not.toContain('example.org');
   });
 
+  it('leaves the caret in a new paragraph when the paste ends in a divider', () => {
+    const onChange = render('<p>Intro</p>');
+    const editor = editableAt(container, 0);
+    placeCaret(editor, 5);
+
+    act(() => {
+      editor.dispatchEvent(clipboardPaste('<p>First</p><hr>', 'First'));
+    });
+
+    const blocks = lastBlocks(onChange);
+    expect(blocks).toHaveLength(4);
+    expect(blocks[2]).toMatchObject({ type: 'divider' });
+    expect(blocks[3]).toMatchObject({ type: 'paragraph', html: '' });
+    // The divider has no editable, so the caret lands in the paragraph after it.
+    expect(document.activeElement).toBe(editableAt(container, 2));
+  });
+
+  it('turns an image inside a pasted paragraph into an image block', () => {
+    const onChange = render('<p></p>');
+
+    act(() => {
+      editableAt(container, 0).dispatchEvent(
+        clipboardPaste('<p>Photo <img src="https://i0.wp.com/x.png" alt="Rally"> caption</p>', '')
+      );
+    });
+
+    const blocks = lastBlocks(onChange);
+    expect(blocks.map((block) => block.type)).toEqual(['paragraph', 'image', 'paragraph']);
+    expect(blocks[1]).toMatchObject({
+      type: 'image',
+      src: 'https://i0.wp.com/x.png',
+      alt: 'Rally',
+    });
+    expect(document.activeElement).toBe(editableAt(container, 1));
+  });
+
   it('splits a plain-text paste on blank lines', () => {
     const onChange = render('<p>Intro</p>');
     const editor = editableAt(container, 0);

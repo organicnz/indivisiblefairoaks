@@ -1,4 +1,5 @@
 import { isTrustedLinkHref } from '@/lib/trusted-links';
+import { blockDefinitionView, leafBlockContentText } from './definitions';
 import { escapeHtmlAttr, escapeHtmlText } from './render-utils';
 import { stripTags } from './text';
 import { type Block, type HeadingLevel, nextBlockId } from './types';
@@ -35,6 +36,9 @@ export const MAX_PASTED_BLOCKS = 100;
 
 /** A pasted table keeps its first 100 rows; the rest would freeze the editor. */
 const MAX_PASTED_TABLE_ROWS = 100;
+
+/** A pasted table keeps its first 20 columns; a wider grid is not readable. */
+const MAX_PASTED_TABLE_COLUMNS = 20;
 
 /** Elements whose contents are never copy: scripts, styles and page furniture. */
 const DROP_SUBTREE = new Set([
@@ -213,7 +217,9 @@ function pushImageBlock(image: Element, caption: string, blocks: Block[]): void 
 function pushTableBlock(table: HTMLTableElement, blocks: Block[]): void {
   const rows = [...table.rows]
     .slice(0, MAX_PASTED_TABLE_ROWS)
-    .map((row) => [...row.cells].map((cell) => flattenInline(cell)));
+    .map((row) =>
+      [...row.cells].slice(0, MAX_PASTED_TABLE_COLUMNS).map((cell) => flattenInline(cell))
+    );
 
   if (rows.length === 0) return;
   if (!rows.some((row) => row.some(hasVisibleHtml))) return;
@@ -243,14 +249,57 @@ function pushListBlock(element: Element, blocks: Block[]): void {
   blocks.push({ id: nextBlockId(), type, items });
 }
 
+/**
+ * A paragraph-like container as text runs and image blocks.
+ *
+ * An `<img>` is not inline text: storing one inside a paragraph's `html` puts a
+ * block element in an inline run, and the next parse cannot recover it. Word
+ * processors and web pages usually deliver an image inside a paragraph, a span
+ * or a link, so the walk splits the container around each image: the words
+ * before and after stay paragraphs, and the image becomes an image block.
+ */
+function pushParagraphLike(element: Element, blocks: Block[]): void {
+  let run = '';
+
+  const flush = () => {
+    if (hasVisibleHtml(run)) blocks.push({ id: nextBlockId(), type: 'paragraph', html: run });
+    run = '';
+  };
+
+  for (const child of element.childNodes) {
+    const images =
+      isElement(child) && tagOf(child) === 'img'
+        ? [child]
+        : isElement(child)
+          ? [...child.querySelectorAll('img')]
+          : [];
+
+    if (images.length === 0) {
+      run += inlineHtml(child);
+      continue;
+    }
+
+    flush();
+    for (const image of images) pushImageBlock(image, '', blocks);
+
+    // Keep the words around a wrapped image; the image is a block now.
+    if (isElement(child) && tagOf(child) !== 'img') {
+      const withoutImages = child.cloneNode(true) as Element;
+      for (const image of withoutImages.querySelectorAll('img')) image.remove();
+      const remainder = inlineHtml(withoutImages);
+      if (hasVisibleHtml(remainder)) run += remainder;
+    }
+  }
+  flush();
+}
+
 /** The block-level meaning of one element, or nothing when it holds no copy. */
 function pushBlock(element: Element, blocks: Block[]): void {
   const tag = tagOf(element);
   if (DROP_SUBTREE.has(tag)) return;
 
   if (tag === 'p' || tag === 'li') {
-    const html = flattenInline(element);
-    if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'paragraph', html });
+    pushParagraphLike(element, blocks);
     return;
   }
 
@@ -326,13 +375,11 @@ function pushBlock(element: Element, blocks: Block[]): void {
       pushChildren(element, blocks);
       return;
     }
-    const html = flattenInline(element);
-    if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'paragraph', html });
+    pushParagraphLike(element, blocks);
     return;
   }
 
-  const html = flattenInline(element);
-  if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'paragraph', html });
+  pushParagraphLike(element, blocks);
 }
 
 /**
@@ -397,25 +444,22 @@ function blocksFromPlainText(text: string): Block[] {
     .filter((block) => hasVisibleHtml(block.html));
 }
 
-/** The inline form of a block, used only when a paste is collapsed into one. */
+/**
+ * The inline form of a block, used only when a paste is collapsed into one.
+ *
+ * The per-type text comes from the block's own definition, so a new block type
+ * is not silently dropped from the cap's tail. Only the list keeps its own
+ * branch: its items are already inline HTML and must not be escaped.
+ */
 function blockInlineHtml(block: Block): string {
-  if (
-    block.type === 'paragraph' ||
-    block.type === 'heading' ||
-    block.type === 'quote' ||
-    block.type === 'callout'
-  ) {
-    return block.html;
-  }
+  if (block.type === 'row') return '';
   if (block.type === 'bulletList' || block.type === 'orderedList') {
     return block.items.join('<br>');
   }
-  if (block.type === 'code') return escapeHtmlText(block.text).replace(/\n/g, '<br>');
-  if (block.type === 'button') return escapeHtmlText(block.label);
-  if (block.type === 'image')
-    return escapeHtmlText([block.alt, block.caption].filter(Boolean).join(' '));
-  if (block.type === 'table') return [...block.head, ...block.rows.flat()].join(' ');
-  return '';
+  const content = leafBlockContentText(block);
+  return blockDefinitionView(block.type).textual
+    ? content
+    : escapeHtmlText(content).replace(/\n/g, '<br>');
 }
 
 /**

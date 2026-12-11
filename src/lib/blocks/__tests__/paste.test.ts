@@ -16,7 +16,7 @@ const htmlOf = (blocks: Block[]): string[] =>
     block.type === 'paragraph' || block.type === 'heading' || block.type === 'quote'
       ? block.html
       : block.type
-  ) as string[];
+  );
 
 describe('pasteBlocksFromClipboard', () => {
   it('splits stored paragraphs into blocks and keeps inline marks', () => {
@@ -96,6 +96,22 @@ describe('pasteBlocksFromClipboard', () => {
     });
   });
 
+  it('splits an image inside a paragraph into its own block', () => {
+    const blocks = pasteBlocksFromClipboard(
+      '<p>Before <span><img src="https://i0.wp.com/rally.png" alt="Rally"></span> after</p>',
+      ''
+    );
+
+    expect(blocks.map((block) => block.type)).toEqual(['paragraph', 'image', 'paragraph']);
+    expect(blocks[0]).toMatchObject({ type: 'paragraph', html: 'Before ' });
+    expect(blocks[1]).toMatchObject({
+      type: 'image',
+      src: 'https://i0.wp.com/rally.png',
+      alt: 'Rally',
+    });
+    expect(blocks[2]).toMatchObject({ type: 'paragraph', html: ' after' });
+  });
+
   it('uses the first table row as the header and keeps direct cells', () => {
     const withHead = pasteBlocksFromClipboard(
       '<table><thead><tr><th>Name</th><th>Role</th></tr></thead>' +
@@ -119,6 +135,26 @@ describe('pasteBlocksFromClipboard', () => {
     });
   });
 
+  it('caps a pathological table at 100 rows and 20 columns', () => {
+    const wide = `<table><tr>${Array.from(
+      { length: 25 },
+      (_, index) => `<td>Cell ${index}</td>`
+    ).join('')}</tr></table>`;
+    const [wideBlock] = pasteBlocksFromClipboard(wide, '');
+    expect(wideBlock?.type).toBe('table');
+    if (wideBlock?.type !== 'table') throw new Error('expected a table');
+    expect(wideBlock.head).toHaveLength(20);
+
+    const tall = `<table>${Array.from(
+      { length: 110 },
+      (_, index) => `<tr><td>Row ${index}</td></tr>`
+    ).join('')}</table>`;
+    const [tallBlock] = pasteBlocksFromClipboard(tall, '');
+    expect(tallBlock?.type).toBe('table');
+    if (tallBlock?.type !== 'table') throw new Error('expected a table');
+    expect(tallBlock.rows).toHaveLength(99);
+  });
+
   it('drops scripts, styles, classes and event attributes', () => {
     const blocks = pasteBlocksFromClipboard(
       '<p onclick="steal()" style="color:red" class="leak">Hello ' +
@@ -129,10 +165,16 @@ describe('pasteBlocksFromClipboard', () => {
       ''
     );
 
-    expect(blocks).toHaveLength(1);
+    // The image is content, so it becomes an image block; its handlers are gone.
+    expect(blocks).toHaveLength(2);
     expect(blocks[0]).toMatchObject({ type: 'paragraph', html: 'Hello world' });
+    expect(blocks[1]).toMatchObject({
+      type: 'image',
+      src: 'https://example.com/x.png',
+      alt: '',
+    });
     const saved = serializeBlocks(blocks);
-    for (const forbidden of ['script', 'style', 'class=', 'onclick', 'onerror', 'font-size']) {
+    for (const forbidden of ['script', 'style', 'onclick', 'onerror', 'font-size', 'leak']) {
       expect(saved).not.toContain(forbidden);
     }
   });
