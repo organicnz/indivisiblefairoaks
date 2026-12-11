@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
 import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
 import type { PreviewInput } from '@/lib/content-types/previews/types';
-import { buildNewsletterCardExcerpt } from '@/lib/news-text';
+import { buildNewsletterCardExcerpt, NEWSLETTER_CARD_EXCERPT_LENGTH } from '@/lib/news-text';
 
 vi.mock('@/hooks/useDataPoints', () => ({
   useDataPoints: () => ({
@@ -171,12 +171,13 @@ describe('shared editor preview', () => {
     expect(issue?.textContent).toContain('archived as a summary');
   });
 
-  it('crops the inline preview and the public card at the same word', () => {
+  it('crops a summary over 220 characters to the same words on the preview and the public card', () => {
     const longDescription =
       'Neighborhood canvassing teams met at the community center before the weekend action. ' +
       'They reviewed the phone-bank script, confirmed the food-drive drop-off times, and shared ' +
       'the choir rehearsal schedule with every volunteer who asked for a role. The final note ' +
       'lists the next meeting, the accessibility contact, and the rideshare pickup corner.';
+    expect(longDescription.length).toBeGreaterThan(NEWSLETTER_CARD_EXCERPT_LENGTH);
 
     act(() => {
       root.render(
@@ -209,7 +210,16 @@ describe('shared editor preview', () => {
 
     expect(descriptions).toHaveLength(2);
     expect(descriptions.map((element) => element.textContent)).toEqual([expected, expected]);
-    expect(expected.length).toBeLessThan(longDescription.length);
+    expect(expected).toBe(buildNewsletterCardExcerpt(longDescription));
+    expect(expected.length).toBeLessThanOrEqual(NEWSLETTER_CARD_EXCERPT_LENGTH + 1);
+    expect(expected.endsWith('…')).toBe(true);
+    expect(expected).not.toContain('rideshare pickup corner');
+    // Both surfaces render the same paragraph with no visual clamp: a clamp
+    // would cut the shared crop at a different word on a different width.
+    expect(descriptions[0]?.className).toBe(descriptions[1]?.className);
+    for (const description of descriptions) {
+      expect(description.className).not.toMatch(/line-clamp/);
+    }
   });
 
   it('takes the untitled dialog label from the content type module', () => {

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CivicNewsletterManager } from '@/components/admin/civic/CivicNewsletterManager';
 import type { CivicNewsletterRecord } from '@/lib/actions/civic';
+import { buildNewsletterCardExcerpt } from '@/lib/news-text';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -109,6 +110,30 @@ describe('CivicNewsletterManager', () => {
 
     expect(container.textContent).toContain('Fall Bulletin');
     expect(container.textContent).toContain('Choir Night');
+  });
+
+  it('crops a summary over 220 characters through the shared card crop', async () => {
+    const longDescription =
+      'Neighborhood canvassing teams met at the community center before the weekend action. ' +
+      'They reviewed the phone-bank script, confirmed the food-drive drop-off times, and shared ' +
+      'the choir rehearsal schedule with every volunteer who asked for a role. The final note ' +
+      'lists the next meeting, the accessibility contact, and the rideshare pickup corner.';
+
+    await act(async () => {
+      root.render(
+        <CivicNewsletterManager
+          initialNewsletters={[{ ...newsletters[0], description: longDescription }, newsletters[1]]}
+        />
+      );
+    });
+
+    const summary = container.querySelector<HTMLElement>(
+      '[data-testid="newsletter-card-description"]'
+    );
+
+    expect(summary?.textContent).toBe(buildNewsletterCardExcerpt(longDescription));
+    expect(summary?.className).not.toMatch(/line-clamp/);
+    expect(container.textContent).not.toContain('rideshare pickup corner');
   });
 
   it('offers an explicit clear action when the admin search has no matches', async () => {

@@ -751,12 +751,16 @@ that styled itself differently would be a lie the author ships on.
 A content-row preview is a modal, not a route: the document may be unsaved,
 and a URL that renders unsaved work is a URL that can be shared by accident.
 The bulletin preview is inline because it previews the public archive card in
-the editor. It also offers an Issue view, which renders `NewsletterIssueBody`,
-the same article panel the public detail page uses, so an author can read the
-full issue before publishing. The panel carries its own `.civic-page` scope, so
-its 11px/700 label, cream plate and body typography come from the public
-stylesheet rather than a preview-only variant. Its only compact rule is the
-panel padding, for the narrow editor column.
+the editor. The preview card, the public archive card and the admin bulletin
+row all render `NewsletterCardDescription`, so a summary over 220 characters
+ends at the same word on every surface. The crop is `buildNewsletterCardExcerpt`
+and no surface adds a visual clamp: a clamp would cut the same summary at a
+different word when the column width changes. It also offers an Issue view,
+which renders `NewsletterIssueBody`, the same article panel the public detail
+page uses, so an author can read the full issue before publishing. The panel
+carries its own `.civic-page` scope, so its 11px/700 label, cream plate and body
+typography come from the public stylesheet rather than a preview-only variant.
+Its only compact rule is the panel padding, for the narrow editor column.
 
 The reader's ink is one adaptive token, `--foreground`: the block quote, the
 legacy bare blockquote and every callout paragraph draw from it. Callout and

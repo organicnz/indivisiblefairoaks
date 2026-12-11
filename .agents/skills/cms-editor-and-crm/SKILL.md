@@ -314,7 +314,11 @@ ink is one adaptive token (`--foreground`); callout and table surfaces tint
 styled itself differently would be a lie the author ships on. Keep
 page, post, action and event previews a modal, never a route — an unsaved
 document must not have a shareable URL. The bulletin card renders inline
-because that is the public artifact it previews.
+because that is the public artifact it previews. The preview card, the public
+archive card and the admin bulletin row all render `NewsletterCardDescription`,
+so a summary over 220 characters ends at the same word everywhere. The crop is
+`buildNewsletterCardExcerpt`; no surface adds a visual clamp that would cut the
+same summary at a different word when the column width changes.
 
 Build it on `@radix-ui/react-dialog`, not a hand-rolled `role="dialog"`. The
 hand-rolled one declared `aria-modal="true"`, moved focus to the close button,

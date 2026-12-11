@@ -2,11 +2,10 @@
 
 import { Clock3, Mail, Newspaper, Pencil, Trash2 } from 'lucide-react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
+import { NewsletterCardDescription } from '@/components/newsletters/NewsletterCardDescription';
 import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
 import { HighlightedText } from '@/components/ui/HighlightedText';
-import { NewsSearchExcerpt } from '@/components/ui/NewsSearchExcerpt';
 import type { CivicNewsletterRecord } from '@/lib/actions/civic';
-import { NEWSLETTER_CARD_EXCERPT_LENGTH } from '@/lib/news-text';
 import { newsletterPublicationLabel } from '@/lib/newsletters';
 
 type NewsletterManagerRowProps = {
@@ -58,13 +57,9 @@ export function NewsletterManagerRow({
             <HighlightedText text={newsletter.title} query={searchQuery} />
           </h4>
           {newsletter.description ? (
-            <p className="mt-1 line-clamp-2 max-w-xl text-xs leading-relaxed text-muted-foreground">
-              <NewsSearchExcerpt
-                text={newsletter.description}
-                query={searchQuery}
-                maxLength={NEWSLETTER_CARD_EXCERPT_LENGTH}
-              />
-            </p>
+            <div className="mt-1 max-w-xl">
+              <NewsletterCardDescription text={newsletter.description} query={searchQuery} />
+            </div>
           ) : null}
           <NewsletterTopicPills topics={newsletter.topics} query={searchQuery} variant="admin" />
         </div>
