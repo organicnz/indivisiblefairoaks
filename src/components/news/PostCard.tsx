@@ -1,4 +1,3 @@
-import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { GalleryImage } from '@/components/gallery/GalleryImage';
 import { HighlightedText } from '@/components/ui/HighlightedText';
@@ -6,6 +5,7 @@ import { NewsSearchExcerpt } from '@/components/ui/NewsSearchExcerpt';
 import { CONTENT_CARD_EXCERPT_LENGTH } from '@/lib/content';
 import type { PublishedPostSummary } from '@/lib/queries/content';
 import { AdminEditLink, PostDate } from './NewsPostMeta';
+import { StoryCardFooter } from './StoryCardFooter';
 
 type PostCardProps = {
   post: PublishedPostSummary;
@@ -55,18 +55,7 @@ export function PostCard({ post, isAdmin, searchQuery }: PostCardProps) {
           ) : null}
         </div>
 
-        <div className="mt-5 flex items-center justify-between border-t border-border pt-4 dark:border-white/10">
-          <Link
-            href={`/${post.slug}`}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-sm text-xs font-bold text-primary-ink transition-all group-hover:gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card dark:text-primary-on-dark"
-          >
-            <span>Read Story</span>
-            <ArrowRight size={14} aria-hidden="true" />
-          </Link>
-          <span className="text-[11px] font-mono uppercase text-muted-foreground dark:text-ink-muted-on-dark">
-            Dispatch
-          </span>
-        </div>
+        <StoryCardFooter href={`/${post.slug}`} variant="card" />
       </div>
     </article>
   );

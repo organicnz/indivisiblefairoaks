@@ -1,10 +1,10 @@
-import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { GalleryImage } from '@/components/gallery/GalleryImage';
 import { HighlightedText } from '@/components/ui/HighlightedText';
 import { NewsSearchExcerpt } from '@/components/ui/NewsSearchExcerpt';
 import type { PublishedPostSummary } from '@/lib/queries/content';
 import { AdminEditLink, PostDate } from './NewsPostMeta';
+import { StoryCardFooter } from './StoryCardFooter';
 
 type LeadStoryProps = {
   post: PublishedPostSummary;
@@ -60,18 +60,7 @@ export function LeadStory({ post, isAdmin, searchQuery }: LeadStoryProps) {
             ) : null}
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 dark:border-white/10">
-            <Link
-              href={`/${post.slug}`}
-              className="inline-flex min-h-11 items-center gap-2 rounded-sm text-xs font-bold text-primary-ink transition-all group-hover:gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card dark:text-primary-on-dark"
-            >
-              <span>Read the full story</span>
-              <ArrowRight size={15} aria-hidden="true" />
-            </Link>
-            <span className="text-[11px] font-mono uppercase text-muted-foreground dark:text-ink-muted-on-dark">
-              Chapter dispatch
-            </span>
-          </div>
+          <StoryCardFooter href={`/${post.slug}`} variant="lead" />
         </div>
       </div>
     </article>

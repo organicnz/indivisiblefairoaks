@@ -2,7 +2,10 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
 import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFooter';
+import { NewsletterPreview } from '@/lib/content-types/previews/newsletter';
+import type { NewsletterRow } from '@/lib/queries/civic';
 
 vi.mock('@/hooks/useDataPoints', () => ({
   useDataPoints: () => ({
@@ -16,6 +19,19 @@ vi.mock('@/hooks/useDataPoints', () => ({
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PUBLIC_HREF = '/newsletters/test-bulletin';
+
+const BULLETIN: NewsletterRow = {
+  slug: 'test-bulletin',
+  title: 'Test Bulletin',
+  date_label: 'July 2026',
+  description: 'A short bulletin summary.',
+  body: '<p>The complete bulletin.</p>',
+  pdf_url: null,
+  archive_url: null,
+  topics: [],
+  sort_order: 0,
+  published_at: '2026-07-01T00:00:00Z',
+};
 
 /**
  * The footer is the one place that decides "Read Full Issue" or "Read Summary".
@@ -85,4 +101,50 @@ describe('NewsletterCardFooter', () => {
       expect(container.querySelector('a')).toBeNull();
     });
   }
+
+  it('renders the shared footer through the public card and the editor preview', async () => {
+    await act(async () => {
+      root.render(
+        <NewsletterCard
+          newsletter={BULLETIN}
+          dataPoints={{}}
+          isAdmin={false}
+          onEdit={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      );
+    });
+
+    const publicCta = [...container.querySelectorAll<HTMLAnchorElement>('a')].find(
+      (link) => link.textContent === 'Read Full Issue'
+    );
+    expect(publicCta?.getAttribute('href')).toBe(PUBLIC_HREF);
+    expect(publicCta?.querySelector('[data-data-point="news.read_bulletin"]')?.textContent).toBe(
+      'Read Full Issue'
+    );
+    expect(container.textContent).toContain('On-site issue');
+
+    await act(async () => {
+      root.render(
+        <NewsletterPreview
+          input={{
+            previewKey: 'newsletter',
+            dateLabel: BULLETIN.date_label,
+            title: BULLETIN.title,
+            description: BULLETIN.description,
+            body: BULLETIN.body ?? '',
+            pdfUrl: BULLETIN.pdf_url ?? '',
+            archiveUrl: BULLETIN.archive_url ?? '',
+            topics: BULLETIN.topics,
+            scheduled: false,
+          }}
+        />
+      );
+    });
+
+    const previewCta = container.querySelector('[data-data-point="news.read_bulletin"]');
+    expect(previewCta?.textContent).toBe('Read Full Issue');
+    expect(previewCta?.closest('a')).toBeNull();
+    expect(container.textContent).toContain('On-site issue');
+  });
 });
