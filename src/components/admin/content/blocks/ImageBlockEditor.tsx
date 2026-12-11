@@ -3,6 +3,7 @@
 import type { Block } from '@/lib/blocks';
 import { BlockTypeMenu } from '../BlockTypeMenu';
 import { ContentImageInput } from '../ContentImageInput';
+import { BlockTextField } from './BlockTextField';
 import type { InlineBlockEditorProps } from './editor-props';
 
 export function ImageBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockEditorProps) {
@@ -41,34 +42,18 @@ export function ImageBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockEd
         />
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
-        <label className="block text-xs font-medium text-muted-foreground">
-          Alt text
-          <input
-            type="text"
-            value={block.alt}
-            onChange={(e) =>
-              onUpdate(block.id, { alt: e.target.value } as Partial<Block>, `type:alt:${block.id}`)
-            }
-            placeholder="Describe the image for screen readers"
-            className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
-          />
-        </label>
-        <label className="block text-xs font-medium text-muted-foreground">
-          Caption
-          <input
-            type="text"
-            value={block.caption}
-            onChange={(e) =>
-              onUpdate(
-                block.id,
-                { caption: e.target.value } as Partial<Block>,
-                `type:caption:${block.id}`
-              )
-            }
-            placeholder="Optional"
-            className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
-          />
-        </label>
+        <BlockTextField
+          field="image-alt"
+          value={block.alt}
+          onChange={(alt) => onUpdate(block.id, { alt } as Partial<Block>, `type:alt:${block.id}`)}
+        />
+        <BlockTextField
+          field="image-caption"
+          value={block.caption}
+          onChange={(caption) =>
+            onUpdate(block.id, { caption } as Partial<Block>, `type:caption:${block.id}`)
+          }
+        />
       </div>
       {/*
         Alt text is not optional politeness here: the image block is the only

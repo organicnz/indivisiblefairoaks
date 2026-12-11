@@ -15,6 +15,10 @@ import {
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const FIELD_LABEL_CLASS = 'block text-xs font-medium text-muted-foreground';
+const FIELD_INPUT_CLASS =
+  'mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary';
+
 const LEAF_TYPES: readonly LeafBlockType[] = [
   'paragraph',
   'heading',
@@ -116,6 +120,43 @@ describe('content block module wiring', () => {
     document.body.innerHTML = '';
   });
 
+  const renderBlock = (block: ContentBlock, onUpdate = vi.fn()) => {
+    act(() => {
+      root.render(
+        <BlockBody
+          block={block}
+          index={0}
+          registerRef={() => () => undefined}
+          onInput={vi.fn()}
+          onKeyDown={vi.fn()}
+          onUpdate={onUpdate}
+          registerRegion={vi.fn()}
+          onOpenLinkEditor={vi.fn()}
+          onCloseLinkEditor={vi.fn()}
+          onApplyLink={() => null}
+          onRemoveLink={vi.fn()}
+          linkEditorOpen={false}
+          linkEditorHref=""
+          onPickBlock={vi.fn()}
+        />
+      );
+    });
+    return onUpdate;
+  };
+
+  const fieldRoot = (field: string) =>
+    container.querySelector<HTMLElement>(`[data-testid="block-text-field"][data-field="${field}"]`);
+
+  const inputFor = (field: string) => fieldRoot(field)?.querySelector<HTMLInputElement>('input');
+
+  const setInputValue = (input: HTMLInputElement, value: string) => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+    act(() => {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
   it.each(SAMPLE_BLOCKS)('renders the $type inline module through BlockBody', (block) => {
     act(() => {
       root.render(
@@ -148,6 +189,124 @@ describe('content block module wiring', () => {
     });
 
     expect(container.textContent).toContain(INSPECTOR_COPY[block.type]);
+  });
+
+  it('renders both button text fields through the shared shell', () => {
+    renderBlock({ id: 'button-text', type: 'button', label: 'Join us', href: '/contact' });
+
+    const fields = container.querySelectorAll<HTMLElement>('[data-testid="block-text-field"]');
+    expect(fields).toHaveLength(2);
+    expect(container.querySelectorAll('input')).toHaveLength(2);
+
+    const label = fieldRoot('button-label');
+    const destination = fieldRoot('button-destination');
+    expect(label?.firstChild?.textContent).toBe('Label');
+    expect(destination?.firstChild?.textContent).toBe('Destination');
+    expect(label?.className).toBe(FIELD_LABEL_CLASS);
+    expect(destination?.className).toBe(FIELD_LABEL_CLASS);
+    expect(inputFor('button-label')?.className).toBe(FIELD_INPUT_CLASS);
+    expect(inputFor('button-destination')?.className).toBe(FIELD_INPUT_CLASS);
+    expect(inputFor('button-label')?.value).toBe('Join us');
+    expect(inputFor('button-destination')?.value).toBe('/contact');
+    expect(inputFor('button-label')?.getAttribute('placeholder')).toBeNull();
+    expect(inputFor('button-destination')?.placeholder).toBe('/contact');
+
+    expect(container.textContent?.split('Label')).toHaveLength(2);
+    expect(container.textContent?.split('Destination')).toHaveLength(2);
+  });
+
+  it('renders both image text fields through the shared shell', () => {
+    renderBlock({
+      id: 'image-text',
+      type: 'image',
+      src: '',
+      alt: 'Rally photo',
+      caption: 'Crowd at the rally',
+      width: null,
+      height: null,
+    });
+
+    const fields = container.querySelectorAll<HTMLElement>('[data-testid="block-text-field"]');
+    expect(fields).toHaveLength(2);
+
+    const alt = fieldRoot('image-alt');
+    const caption = fieldRoot('image-caption');
+    expect(alt?.firstChild?.textContent).toBe('Alt text');
+    expect(caption?.firstChild?.textContent).toBe('Caption');
+    expect(alt?.className).toBe(FIELD_LABEL_CLASS);
+    expect(caption?.className).toBe(FIELD_LABEL_CLASS);
+    expect(inputFor('image-alt')?.className).toBe(FIELD_INPUT_CLASS);
+    expect(inputFor('image-caption')?.className).toBe(FIELD_INPUT_CLASS);
+    expect(inputFor('image-alt')?.value).toBe('Rally photo');
+    expect(inputFor('image-caption')?.value).toBe('Crowd at the rally');
+    expect(inputFor('image-alt')?.placeholder).toBe('Describe the image for screen readers');
+    expect(inputFor('image-caption')?.placeholder).toBe('Optional');
+
+    expect(container.textContent?.split('Alt text')).toHaveLength(2);
+    expect(container.textContent?.split('Caption')).toHaveLength(2);
+  });
+
+  it('sends each button text edit to its own block field', () => {
+    const onUpdate = renderBlock({
+      id: 'button-text',
+      type: 'button',
+      label: 'Join us',
+      href: '/contact',
+    });
+
+    const label = inputFor('button-label');
+    const destination = inputFor('button-destination');
+    if (!label || !destination) throw new Error('button text fields did not render');
+
+    setInputValue(label, 'New label');
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(onUpdate).toHaveBeenCalledWith(
+      'button-text',
+      { label: 'New label' },
+      'type:label:button-text'
+    );
+
+    setInputValue(destination, '/new-destination');
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      'button-text',
+      { href: '/new-destination' },
+      'type:href:button-text'
+    );
+    expect(onUpdate.mock.calls[0]?.[1]).toEqual({ label: 'New label' });
+  });
+
+  it('sends each image text edit to its own block field', () => {
+    const onUpdate = renderBlock({
+      id: 'image-text',
+      type: 'image',
+      src: '',
+      alt: 'Rally photo',
+      caption: 'Crowd at the rally',
+      width: null,
+      height: null,
+    });
+
+    const alt = inputFor('image-alt');
+    const caption = inputFor('image-caption');
+    if (!alt || !caption) throw new Error('image text fields did not render');
+
+    setInputValue(alt, 'New alt text');
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(onUpdate).toHaveBeenCalledWith(
+      'image-text',
+      { alt: 'New alt text' },
+      'type:alt:image-text'
+    );
+
+    setInputValue(caption, 'New caption');
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      'image-text',
+      { caption: 'New caption' },
+      'type:caption:image-text'
+    );
+    expect(onUpdate.mock.calls[0]?.[1]).toEqual({ alt: 'New alt text' });
   });
 });
 
