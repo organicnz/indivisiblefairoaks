@@ -20,26 +20,21 @@ import {
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { RovingToolbar } from '@/components/editor/RovingToolbar';
-import type { Block, CalloutTone, HeadingLevel, LeafBlockType } from '@/lib/blocks';
+import {
+  type Block,
+  blockConversionOptions,
+  blockDefinitionView,
+  blockTypeLabel,
+  type CalloutTone,
+  type HeadingLevel,
+  type LeafBlockType,
+} from '@/lib/blocks';
 import { canMoveSection, type VisualSection } from '@/lib/visual-sections';
 import type { VisualSectionOverlayItem } from '@/types/unified';
 
-const CONVERT_BLOCK_OPTIONS: ReadonlyArray<{
-  type: LeafBlockType;
-  label: string;
-  headingLevel?: HeadingLevel;
-  calloutTone?: CalloutTone;
-}> = [
-  { type: 'heading', label: 'Heading 2 (H2)', headingLevel: 2 },
-  { type: 'heading', label: 'Heading 3 (H3)', headingLevel: 3 },
-  { type: 'paragraph', label: 'Paragraph Text' },
-  { type: 'callout', label: 'Callout (Info)', calloutTone: 'info' },
-  { type: 'callout', label: 'Callout (Action)', calloutTone: 'action' },
-  { type: 'callout', label: 'Callout (Warning)', calloutTone: 'warning' },
-  { type: 'quote', label: 'Quote Block' },
-  { type: 'bulletList', label: 'Bullet List' },
-  { type: 'code', label: 'Code Snippet' },
-];
+const CONVERT_BLOCK_OPTIONS = blockConversionOptions();
+const HEADING_LEVELS = blockDefinitionView('heading').headingLevels ?? [];
+const CALLOUT_TONES = blockDefinitionView('callout').calloutTones ?? [];
 
 export function SectionOverlayLayer({
   items,
@@ -212,7 +207,7 @@ export function SectionOverlayLayer({
                 aria-hidden="true"
               />
               <span className="font-black text-accent-gold uppercase tracking-wider">
-                {item.blockType}
+                {blockTypeLabel(item.blockType)}
               </span>
               <span
                 className={`max-w-[120px] sm:max-w-[180px] truncate font-semibold text-[11px] ${
@@ -363,7 +358,7 @@ export function SectionOverlayLayer({
               {/* Quick heading level toggles if heading */}
               {item.blockType === 'heading' && (
                 <div className="flex items-center gap-0.5 border-l border-white/20 pl-1">
-                  {([2, 3, 4] as const).map((lvl) => {
+                  {HEADING_LEVELS.map((lvl) => {
                     const activeBlock = blocks[item.blockIndex];
                     const isCurrentLevel =
                       activeBlock?.type === 'heading' && activeBlock.level === lvl;
@@ -373,7 +368,7 @@ export function SectionOverlayLayer({
                         type="button"
                         onClick={() =>
                           onConvert(item.blockIndex, 'heading', {
-                            headingLevel: lvl,
+                            headingLevel: lvl as HeadingLevel,
                           })
                         }
                         title={`Set heading to H${lvl}`}
@@ -394,7 +389,7 @@ export function SectionOverlayLayer({
               {/* Quick callout tone toggles if callout */}
               {item.blockType === 'callout' && (
                 <div className="flex items-center gap-0.5 border-l border-white/20 pl-1">
-                  {(['info', 'action', 'warning'] as const).map((tone) => {
+                  {CALLOUT_TONES.map((tone) => {
                     const activeBlock = blocks[item.blockIndex];
                     const isCurrentTone =
                       activeBlock?.type === 'callout' && activeBlock.tone === tone;
@@ -404,7 +399,7 @@ export function SectionOverlayLayer({
                         type="button"
                         onClick={() =>
                           onConvert(item.blockIndex, 'callout', {
-                            calloutTone: tone,
+                            calloutTone: tone as CalloutTone,
                           })
                         }
                         title={`Set tone to ${tone}`}

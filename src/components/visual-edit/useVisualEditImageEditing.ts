@@ -3,7 +3,7 @@
 import { type MutableRefObject, useCallback } from 'react';
 import { toast } from 'sonner';
 import { uploadCRMMedia } from '@/lib/actions/crm';
-import type { Block } from '@/lib/blocks';
+import { type Block, isTextualBlock } from '@/lib/blocks';
 import type { History as EditorHistory } from '@/lib/editor-history';
 import { repairImageHistory, resolveImageBlockIndex } from '@/lib/visual-edit/image-history';
 import type { WriteToBlockArgs, WriteToCopyRegionArgs } from './useBlockWriter';
@@ -197,10 +197,7 @@ export function useVisualEditImageEditing(
        */
       const blockRoot = locate(blockIndex);
       const contentRoot = blockRoot ? resolveBlockContentRoot(element, blockRoot) : null;
-      if (
-        contentRoot &&
-        (target.type === 'paragraph' || target.type === 'quote' || target.type === 'callout')
-      ) {
+      if (contentRoot && isTextualBlock(target)) {
         const html = contentRoot.innerHTML;
         const writeKey = beginWrite();
         const saved = await writeToBlock({
@@ -209,10 +206,7 @@ export function useVisualEditImageEditing(
           coalesceKey: writeKey,
           successMessage: messages.successMessage,
           errorMessage: messages.errorMessage,
-          mutate: (block) =>
-            block.type === 'paragraph' || block.type === 'quote' || block.type === 'callout'
-              ? { ...block, html }
-              : undefined,
+          mutate: (block) => (isTextualBlock(block) ? { ...block, html } : undefined),
         });
         return finishWrite(writeKey, saved);
       }
@@ -290,10 +284,7 @@ export function useVisualEditImageEditing(
       }
 
       const contentRoot = resolveBlockContentRoot(session.element, blockRoot);
-      if (
-        contentRoot &&
-        (target.type === 'paragraph' || target.type === 'quote' || target.type === 'callout')
-      ) {
+      if (contentRoot && isTextualBlock(target)) {
         nextBlocks[blockIndex] = { ...target, html: contentRoot.innerHTML };
         commitRestored();
       }

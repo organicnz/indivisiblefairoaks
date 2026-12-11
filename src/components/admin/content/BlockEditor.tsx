@@ -2,7 +2,14 @@
 
 import { Plus } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useCallback, useState } from 'react';
-import { type Block, type CalloutTone, isTextualBlock, nextBlockId, stripTags } from '@/lib/blocks';
+import {
+  type Block,
+  type CalloutTone,
+  isListBlock,
+  isTextualBlock,
+  nextBlockId,
+  stripTags,
+} from '@/lib/blocks';
 import { BlockBody } from './BlockBody';
 import { BlockToolbar } from './BlockToolbar';
 import type { BlockKind } from './block-definitions';
@@ -120,7 +127,7 @@ export function BlockEditor({
     (blockId: string, root: HTMLElement) => {
       const block = liveBlocks().find((candidate) => candidate.id === blockId);
       if (!block) return;
-      if (block.type === 'bulletList' || block.type === 'orderedList') {
+      if (isListBlock(block)) {
         update(blockId, { items: listItemHtml(root) } as Partial<Block>, null);
         return;
       }
@@ -158,7 +165,7 @@ export function BlockEditor({
       return;
     }
 
-    const isList = block.type === 'bulletList' || block.type === 'orderedList';
+    const isList = isListBlock(block);
     const listItem = isList && itemIndex !== undefined ? event.currentTarget : null;
     const emptyListItem = listItem ? stripTags(listItem.innerHTML).trim() === '' : false;
     const isEmpty = isTextualBlock(block) && stripTags(block.html).trim() === '';

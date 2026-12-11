@@ -1,33 +1,8 @@
-import {
-  BLOCK_CLASS,
-  type Block,
-  BUTTON_WRAPPER_CLASS,
-  CALLOUT_CLASS,
-  CODE_CLASS,
-  DIVIDER_CLASS,
-  FIGURE_CLASS,
-  LIST_CLASS,
-  QUOTE_CLASS,
-  ROW_CLASS,
-  TABLE_CLASS,
-} from './types';
+import { blockDefinitionView } from './definitions';
+import { isStructuralBlockClass } from './structural-classes';
+import { type Block, ROW_CLASS } from './types';
 
-/**
- * The class prefix that identifies a block's structure rather than its look.
- *
- * `cw-callout`, `cw-callout--info`, `cw-table` and friends are how the block
- * parser recognises what a wrapper is. They travel in `class` because the
- * sanitizer's allow-list permits it (and does not permit `data-*`), which puts
- * them in the same attribute as every design utility. The two must not be
- * treated alike: a design reset may replace every look on a block, and the
- * block still has to parse as the same kind of block afterwards.
- */
-const STRUCTURAL_CLASS_RE = /^cw(?:-|$)/;
-
-/** True for a `cw` or `cw-*` class token; false for `cwx`, `custom-cw`, etc. */
-export function isStructuralBlockClass(token: string): boolean {
-  return STRUCTURAL_CLASS_RE.test(token);
-}
+export { isStructuralBlockClass } from './structural-classes';
 
 /**
  * The inside of a block's opening `<div …>` when the block has one.
@@ -65,36 +40,13 @@ export function isWrappedBlockHtml(html: string): boolean {
  * what makes its painted class list the saved one rather than a guess.
  */
 export function structuralClassesForBlock(block: Block): string {
-  switch (block.type) {
-    case 'heading':
-      return `${BLOCK_CLASS} ${BLOCK_CLASS}--h${block.level}`;
-    case 'bulletList':
-      return `${LIST_CLASS} ${LIST_CLASS}--bullet`;
-    case 'orderedList':
-      return `${LIST_CLASS} ${LIST_CLASS}--ordered`;
-    case 'quote':
-      return QUOTE_CLASS;
-    case 'callout':
-      return `${CALLOUT_CLASS} ${CALLOUT_CLASS}--${block.tone}`;
-    case 'code':
-      return CODE_CLASS;
-    case 'image':
-      return FIGURE_CLASS;
-    case 'divider':
-      return DIVIDER_CLASS;
-    case 'table':
-      return TABLE_CLASS;
-    case 'button':
-      return BUTTON_WRAPPER_CLASS;
-    case 'row':
-      /* The count is structural, derived from the model, never read back from
-       * the class list. A row whose markup says `cw-row--3` but that holds two
-       * columns saves as two, because the columns are the document. */
-      return `${ROW_CLASS} ${ROW_CLASS}--${Math.max(1, block.columns.length)}`;
-    case 'paragraph':
-    case 'unsupported':
-      return '';
+  if (block.type === 'row') {
+    /* The count is structural, derived from the model, never read back from
+     * the class list. A row whose markup says `cw-row--3` but that holds two
+     * columns saves as two, because the columns are the document. */
+    return `${ROW_CLASS} ${ROW_CLASS}--${Math.max(1, block.columns.length)}`;
   }
+  return blockDefinitionView(block.type).structuralClasses(block);
 }
 
 /**

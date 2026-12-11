@@ -55,7 +55,7 @@ describe('SlashCommandMenu', () => {
 
     expect(container.textContent).toContain('Heading 2');
     expect(container.textContent).toContain('Paragraph Text');
-    expect(container.textContent).toContain('Callout Box');
+    expect(container.textContent).toContain('Callout / Alert');
 
     const input = container.querySelector('input');
     const listbox = container.querySelector<HTMLElement>('[role="listbox"]');
@@ -82,7 +82,7 @@ describe('SlashCommandMenu', () => {
       }
     });
 
-    expect(container.textContent).toContain('Quote Block');
+    expect(container.textContent).toContain('Quote');
     expect(container.textContent).not.toContain('Paragraph Text');
     const filteredOption = container.querySelector<HTMLElement>('[role="option"]');
     expect(container.querySelectorAll('[role="option"]')).toHaveLength(1);
@@ -144,9 +144,7 @@ describe('SlashCommandMenu', () => {
     await act(async () => {
       input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
     });
-    expect(input?.getAttribute('aria-activedescendant')).toBe(
-      options[options.length - 1]?.id
-    );
+    expect(input?.getAttribute('aria-activedescendant')).toBe(options[options.length - 1]?.id);
 
     await act(async () => {
       input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
@@ -181,12 +179,12 @@ describe('SlashCommandMenu', () => {
       y: 0,
       toJSON: () => ({}),
     });
-    const rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: Element
-    ) {
-      if (this === container.firstElementChild) return asRect(288, 320);
-      return asRect(0, 0);
-    });
+    const rectSpy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element) {
+        if (this === container.firstElementChild) return asRect(288, 320);
+        return asRect(0, 0);
+      });
 
     try {
       await act(async () => {

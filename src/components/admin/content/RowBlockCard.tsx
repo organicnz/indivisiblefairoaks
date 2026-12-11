@@ -1,23 +1,7 @@
 'use client';
 
 import { Columns3 } from 'lucide-react';
-import type { Block, ContentBlock } from '@/lib/blocks';
-import { stripTags } from '@/lib/blocks';
-
-/** One nested block, named by its words rather than its type. */
-function rowBlockSummary(block: ContentBlock): string {
-  if (block.type === 'unsupported') return 'Preserved markup';
-  if (block.type === 'image') return block.alt || 'Image';
-  if (block.type === 'button') return block.label || 'Button';
-  if (block.type === 'table') return block.head.filter(Boolean).join(' · ') || 'Table';
-  if (block.type === 'code') return block.text.split('\n')[0] || 'Code';
-  if (block.type === 'divider') return 'Divider';
-  if (block.type === 'bulletList' || block.type === 'orderedList') {
-    const items = block.items.map((item) => stripTags(item).trim()).filter(Boolean);
-    return items.join(' · ') || 'Empty list';
-  }
-  return stripTags(block.html).trim() || 'Empty text block';
-}
+import { type Block, summaryLeafBlock } from '@/lib/blocks';
 
 /**
  * A row as the content editor can honestly show it.
@@ -82,7 +66,7 @@ export function RowBlockCard({
               <ul className="mt-1 space-y-1 text-xs text-foreground">
                 {column.blocks.map((child) => (
                   <li key={child.id} className="line-clamp-2 break-words">
-                    {rowBlockSummary(child)}
+                    {summaryLeafBlock(child)}
                   </li>
                 ))}
               </ul>

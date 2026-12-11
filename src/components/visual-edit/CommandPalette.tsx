@@ -3,17 +3,13 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import {
   Activity,
-  ArrowRight,
-  Code,
   Database,
   Download,
   Eye,
   EyeOff,
   FolderOpen,
   History,
-  Image as ImageIcon,
   Layers,
-  LayoutGrid,
   ListTree,
   Monitor,
   Moon,
@@ -34,9 +30,11 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { Block } from '@/lib/blocks';
+import { BLOCK_ICONS } from '@/components/editor/blocks/block-icons';
+import type { Block, InsertableBlockType } from '@/lib/blocks';
 import type { VisualSection } from '@/lib/visual-sections';
 import type { ViewportMode } from './useVisualEditViewport';
+import { BLOCK_TYPE_OPTIONS } from './visual-edit-block-types';
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -505,54 +503,16 @@ export function CommandPalette({
       }
     );
 
-    // Add Block Types
-    const blockTypes: Array<{ type: Block['type']; label: string; icon: React.ReactNode }> = [
-      {
-        type: 'paragraph',
-        label: 'Paragraph Text',
-        icon: <Type size={16} className="text-slate-300" />,
-      },
-      {
-        type: 'heading',
-        label: 'Heading Section',
-        icon: <Type size={16} className="text-amber-400 font-bold" />,
-      },
-      {
-        type: 'callout',
-        label: 'Callout / Alert Card',
-        icon: <Sparkles size={16} className="text-amber-400" />,
-      },
-      {
-        type: 'button',
-        label: 'Button CTA Link',
-        icon: <ArrowRight size={16} className="text-emerald-400" />,
-      },
-      {
-        type: 'image',
-        label: 'Image Asset (S3)',
-        icon: <ImageIcon size={16} className="text-purple-400" />,
-      },
-      {
-        type: 'quote',
-        label: 'Quote Block',
-        icon: <PenLine size={16} className="text-sky-300" />,
-      },
-      {
-        type: 'code',
-        label: 'Code Snippet',
-        icon: <Code size={16} className="text-indigo-400" />,
-      },
-      {
-        type: 'bulletList',
-        label: 'Bullet List',
-        icon: <Layers size={16} className="text-cyan-400" />,
-      },
-      {
-        type: 'table',
-        label: 'Data Table',
-        icon: <LayoutGrid size={16} className="text-emerald-300" />,
-      },
-    ];
+    // Add Block Types: the visual add order and labels are shared configuration.
+    const blockTypes: Array<{ type: Block['type']; label: string; icon: React.ReactNode }> =
+      BLOCK_TYPE_OPTIONS.map(({ type, label }) => {
+        const Icon = type === 'row' ? Layers : BLOCK_ICONS[type as InsertableBlockType];
+        return {
+          type,
+          label,
+          icon: <Icon size={16} className="text-accent-gold" />,
+        };
+      });
 
     for (const bt of blockTypes) {
       list.push({

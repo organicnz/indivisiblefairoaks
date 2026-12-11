@@ -1,4 +1,4 @@
-import { type Block, parseHtml, serializeBlocks } from '@/lib/blocks';
+import { type Block, isTextualBlock, parseHtml, serializeBlocks } from '@/lib/blocks';
 import type { History, HistoryEntry } from '@/lib/editor-history';
 
 /**
@@ -66,7 +66,7 @@ function restoreImageInBlock(
     return { ...block, src: nextSrc, alt: nextAlt };
   }
 
-  if (block.type !== 'paragraph' && block.type !== 'quote' && block.type !== 'callout') {
+  if (!isTextualBlock(block)) {
     return null;
   }
 

@@ -9,12 +9,24 @@ import {
 import { stripTags } from './text';
 import {
   BLOCK_CLASS,
+  type Block,
+  type BlockShell,
   BUTTON_CLASS,
+  BUTTON_WRAPPER_CLASS,
+  CALLOUT_CLASS,
   CALLOUT_TONES,
   type CalloutTone,
+  CODE_CLASS,
   type ContentBlock,
+  type ContentBlockType,
+  DIVIDER_CLASS,
+  FIGURE_CLASS,
+  type HeadingLevel,
   INSERTABLE_HEADING_LEVELS,
   type LeafBlockType,
+  LIST_CLASS,
+  QUOTE_CLASS,
+  TABLE_CLASS,
 } from './types';
 
 /** The two starter-copy modes: inline insertion and the visual composer. */
@@ -28,6 +40,24 @@ export interface CreateBlockOptions {
 }
 
 export type BlockValidation = { ok: true } | { ok: false; reason: string };
+
+/** The DOM helpers a block's parser needs from the shared parser. */
+export interface BlockParseContext {
+  nextId(): string;
+  readShell(el: Element): BlockShell | undefined;
+}
+
+/** The content a conversion carries into its target block. */
+export interface BlockConversionContext {
+  id: string;
+  targetType: LeafBlockType;
+  raw: string;
+  plain: string;
+  fallbackHtml: string;
+  carried: { shell?: BlockShell };
+  headingLevel: HeadingLevel;
+  calloutTone: CalloutTone;
+}
 
 const VALID: BlockValidation = { ok: true };
 
@@ -66,6 +96,12 @@ export interface BlockDefinitionFor<T extends LeafBlockType> {
   label: string;
   /** Fallback name in the visual section navigator. */
   sectionLabel: string;
+  /** The visual Add menu's name for this type. */
+  visualLabel: string;
+  /** The visual converter's name for this type. */
+  conversionLabel: string;
+  /** Whether the visual converter offers this type. */
+  convertible: boolean;
   hint: string;
   keywords: readonly string[];
   /** Heading only; the levels a new heading may choose. */
@@ -75,12 +111,39 @@ export interface BlockDefinitionFor<T extends LeafBlockType> {
   create: (options: CreateBlockOptions) => Extract<ContentBlock, { type: T }>;
   validate: (block: Extract<ContentBlock, { type: T }>) => BlockValidation;
   render: (block: Extract<ContentBlock, { type: T }>) => string;
+  /** The `cw-*` classes this type writes on its own root. */
+  structuralClasses: (block: Extract<ContentBlock, { type: T }>) => string;
+  /** Read one element from stored HTML, or null when it is another type. */
+  parse: (el: Element, ctx: BlockParseContext) => Extract<ContentBlock, { type: T }> | null;
+  /** Build this type from another block's preserved content. */
+  convert: (ctx: BlockConversionContext) => Extract<ContentBlock, { type: T }>;
+  /** The options this type carries into a conversion. */
+  conversionDefaults?: (block: Extract<ContentBlock, { type: T }>) => {
+    headingLevel?: HeadingLevel;
+    calloutTone?: CalloutTone;
+  };
   /** Plain text a reader sees, for counts and summaries. */
   text: (block: Extract<ContentBlock, { type: T }>) => string;
+  /** A short label for the row card and other compact lists. */
+  summary: (block: Extract<ContentBlock, { type: T }>) => string;
   /** The content a conversion carries: inline HTML, list text, or a label. */
   contentText: (block: Extract<ContentBlock, { type: T }>) => string;
   /** Whether the block carries authorable content worth saving. */
   isPopulated: (block: Extract<ContentBlock, { type: T }>) => boolean;
+  /** Whether the block is a run of inline HTML. */
+  textual: boolean;
+  /** List-only marker for the editor's list commit path. */
+  list?: boolean;
+  /** Code-only marker for the editor's code commit path. */
+  code?: boolean;
+  /** Button-only marker for the editor's button commit path. */
+  button?: boolean;
+  /** Whether the design lives on a wrapper around verbatim markup. */
+  wrapsMarkup?: boolean;
+  /** Whether an empty block of this type turns into the slash-menu choice. */
+  slashConvert?: boolean;
+  /** Whether an untouched block should be dropped on save. */
+  isTransient: (block: Extract<ContentBlock, { type: T }>) => boolean;
 }
 
 export type BlockDefinitions = {
@@ -99,6 +162,9 @@ export interface BlockDefinition {
   type: LeafBlockType;
   label: string;
   sectionLabel: string;
+  visualLabel: string;
+  conversionLabel: string;
+  convertible: boolean;
   hint: string;
   keywords: readonly string[];
   headingLevels?: readonly number[];
@@ -106,9 +172,24 @@ export interface BlockDefinition {
   create: (options: CreateBlockOptions) => ContentBlock;
   validate: (block: ContentBlock) => BlockValidation;
   render: (block: ContentBlock) => string;
+  structuralClasses: (block: ContentBlock) => string;
+  parse: (el: Element, ctx: BlockParseContext) => ContentBlock | null;
+  convert: (ctx: BlockConversionContext) => ContentBlock;
+  conversionDefaults?: (block: ContentBlock) => {
+    headingLevel?: HeadingLevel;
+    calloutTone?: CalloutTone;
+  };
   text: (block: ContentBlock) => string;
+  summary: (block: ContentBlock) => string;
   contentText: (block: ContentBlock) => string;
   isPopulated: (block: ContentBlock) => boolean;
+  textual: boolean;
+  list?: boolean;
+  code?: boolean;
+  button?: boolean;
+  wrapsMarkup?: boolean;
+  slashConvert?: boolean;
+  isTransient: (block: ContentBlock) => boolean;
 }
 
 /** Widen one definition for a registry that dispatches on a runtime type. */
@@ -121,6 +202,54 @@ const TONE_META: Record<CalloutTone, string> = {
   action: 'Action',
   warning: 'Warning',
 };
+
+const HEADING_TAG_RE = /^h([1-6])$/;
+const HEADING_CLASS_RE = new RegExp(`^${BLOCK_CLASS}--h([1-6])$`);
+const CALLOUT_TONE_RE = new RegExp(`^${CALLOUT_CLASS}--([a-z]+)$`);
+
+function withParsedShell<T extends ContentBlock>(block: T, el: Element, ctx: BlockParseContext): T {
+  const shell = ctx.readShell(el);
+  return shell ? ({ ...block, shell } as T) : block;
+}
+
+/** Undo the serializer's lone-paragraph wrapper on a quote or callout. */
+function unwrapLoneParagraph(el: Element): string {
+  const single = el.children.length === 1 ? el.children[0] : null;
+  if (single && single.tagName.toLowerCase() === 'p') return single.innerHTML;
+  return el.innerHTML;
+}
+
+function listItems(el: Element): string[] {
+  const items = [...el.children]
+    .filter((child) => child.tagName.toLowerCase() === 'li')
+    .map((li) => li.innerHTML);
+  return items.length ? items : [''];
+}
+
+function splitConversionItems(raw: string): string[] {
+  return raw
+    .split(/\n|<br\s*\/?>/i)
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+function headingLevelFor(el: Element, fallback: HeadingLevel): HeadingLevel {
+  for (const token of el.classList) {
+    const match = HEADING_CLASS_RE.exec(token);
+    if (match) return Number(match[1]) as HeadingLevel;
+  }
+  return fallback;
+}
+
+function calloutToneFor(el: Element): CalloutTone {
+  for (const token of el.classList) {
+    const match = CALLOUT_TONE_RE.exec(token);
+    if (match && (CALLOUT_TONES as readonly string[]).includes(match[1])) {
+      return match[1] as CalloutTone;
+    }
+  }
+  return 'info';
+}
 
 /**
  * The one definition per block type.
@@ -135,6 +264,9 @@ export const BLOCK_DEFINITIONS = {
     type: 'paragraph',
     label: 'Text',
     sectionLabel: 'Paragraph',
+    visualLabel: 'Paragraph Text',
+    conversionLabel: 'Paragraph',
+    convertible: true,
     hint: 'Plain body copy',
     keywords: ['paragraph', 'text', 'body', 'copy', 'p'],
     create: ({ id, seed }) => ({
@@ -144,15 +276,33 @@ export const BLOCK_DEFINITIONS = {
     }),
     validate: (block) =>
       isString(block.html) ? VALID : invalid('Paragraph text must be a string.'),
-    render: (block) => `<p${rootAttributes(block)}>${block.html}</p>`,
+    render: (block) => `<p${rootAttributes(block, '')}>${block.html}</p>`,
+    structuralClasses: () => '',
+    parse: (el, ctx) =>
+      el.tagName.toLowerCase() === 'p'
+        ? withParsedShell({ id: ctx.nextId(), type: 'paragraph', html: el.innerHTML }, el, ctx)
+        : null,
+    convert: (ctx) => ({
+      id: ctx.id,
+      type: 'paragraph',
+      html: ctx.fallbackHtml,
+      ...ctx.carried,
+    }),
     text: (block) => stripTags(block.html),
+    summary: (block) => stripTags(block.html).trim() || 'Empty text block',
     contentText: (block) => block.html,
     isPopulated: (block) => stripTags(block.html).trim().length > 0,
+    textual: true,
+    slashConvert: true,
+    isTransient: (block) => stripTags(block.html).trim() === '',
   },
   heading: {
     type: 'heading',
     label: 'Heading',
     sectionLabel: 'Heading',
+    visualLabel: 'Heading',
+    conversionLabel: 'Heading',
+    convertible: true,
     hint: 'A section title',
     keywords: ['heading', 'title', 'h2', 'h3', 'h4', 'subhead'],
     headingLevels: INSERTABLE_HEADING_LEVELS,
@@ -168,15 +318,44 @@ export const BLOCK_DEFINITIONS = {
       }
       return isString(block.html) ? VALID : invalid('Heading text must be a string.');
     },
-    render: (block) => `<h${block.level}${rootAttributes(block)}>${block.html}</h${block.level}>`,
+    render: (block) =>
+      `<h${block.level}${rootAttributes(
+        block,
+        `${BLOCK_CLASS} ${BLOCK_CLASS}--h${block.level}`
+      )}>${block.html}</h${block.level}>`,
+    structuralClasses: (block) => `${BLOCK_CLASS} ${BLOCK_CLASS}--h${block.level}`,
+    parse: (el, ctx) => {
+      const match = HEADING_TAG_RE.exec(el.tagName.toLowerCase());
+      if (!match) return null;
+      const level = headingLevelFor(el, Number(match[1]) as HeadingLevel);
+      return withParsedShell(
+        { id: ctx.nextId(), type: 'heading', level, html: el.innerHTML },
+        el,
+        ctx
+      );
+    },
+    convert: (ctx) => ({
+      id: ctx.id,
+      type: 'heading',
+      level: ctx.headingLevel,
+      html: ctx.fallbackHtml,
+      ...ctx.carried,
+    }),
+    conversionDefaults: (block) => ({ headingLevel: block.level }),
     text: (block) => stripTags(block.html),
+    summary: (block) => stripTags(block.html).trim() || 'Empty text block',
     contentText: (block) => block.html,
     isPopulated: (block) => stripTags(block.html).trim().length > 0,
+    textual: true,
+    isTransient: (block) => stripTags(block.html).trim() === '',
   },
   bulletList: {
     type: 'bulletList',
     label: 'Bulleted list',
     sectionLabel: 'Bullet list',
+    visualLabel: 'Bullet List',
+    conversionLabel: 'Bullet List',
+    convertible: true,
     hint: 'Unordered items',
     keywords: ['list', 'bullet', 'ul', 'unordered', 'points'],
     create: ({ id, seed }) => ({
@@ -186,15 +365,45 @@ export const BLOCK_DEFINITIONS = {
     }),
     validate: (block) =>
       isStringArray(block.items) ? VALID : invalid('Bullet list items must be strings.'),
-    render: (block) => serializeList(block.items, false, rootAttributes(block)),
+    render: (block) =>
+      serializeList(
+        block.items,
+        false,
+        rootAttributes(block, `${LIST_CLASS} ${LIST_CLASS}--bullet`)
+      ),
+    structuralClasses: () => `${LIST_CLASS} ${LIST_CLASS}--bullet`,
+    parse: (el, ctx) =>
+      el.tagName.toLowerCase() === 'ul'
+        ? withParsedShell({ id: ctx.nextId(), type: 'bulletList', items: listItems(el) }, el, ctx)
+        : null,
+    convert: (ctx) => {
+      const items = splitConversionItems(ctx.raw);
+      return {
+        id: ctx.id,
+        type: 'bulletList',
+        items: items.length > 0 ? items : ['Item 1', 'Item 2'],
+        ...ctx.carried,
+      };
+    },
     text: (block) => block.items.map(stripTags).join(' '),
+    summary: (block) =>
+      block.items
+        .map((item) => stripTags(item).trim())
+        .filter(Boolean)
+        .join(' · ') || 'Empty list',
     contentText: (block) => block.items.join('\n'),
     isPopulated: (block) => block.items.some((item) => stripTags(item).trim().length > 0),
+    textual: false,
+    list: true,
+    isTransient: () => false,
   },
   orderedList: {
     type: 'orderedList',
     label: 'Numbered list',
     sectionLabel: 'Numbered list',
+    visualLabel: 'Numbered Steps',
+    conversionLabel: 'Numbered List',
+    convertible: true,
     hint: 'Steps in order',
     keywords: ['list', 'number', 'ordered', 'ol', 'steps'],
     create: ({ id, seed }) => ({
@@ -204,15 +413,45 @@ export const BLOCK_DEFINITIONS = {
     }),
     validate: (block) =>
       isStringArray(block.items) ? VALID : invalid('Numbered list items must be strings.'),
-    render: (block) => serializeList(block.items, true, rootAttributes(block)),
+    render: (block) =>
+      serializeList(
+        block.items,
+        true,
+        rootAttributes(block, `${LIST_CLASS} ${LIST_CLASS}--ordered`)
+      ),
+    structuralClasses: () => `${LIST_CLASS} ${LIST_CLASS}--ordered`,
+    parse: (el, ctx) =>
+      el.tagName.toLowerCase() === 'ol'
+        ? withParsedShell({ id: ctx.nextId(), type: 'orderedList', items: listItems(el) }, el, ctx)
+        : null,
+    convert: (ctx) => {
+      const items = splitConversionItems(ctx.raw);
+      return {
+        id: ctx.id,
+        type: 'orderedList',
+        items: items.length > 0 ? items : ['Step 1', 'Step 2'],
+        ...ctx.carried,
+      };
+    },
     text: (block) => block.items.map(stripTags).join(' '),
+    summary: (block) =>
+      block.items
+        .map((item) => stripTags(item).trim())
+        .filter(Boolean)
+        .join(' · ') || 'Empty list',
     contentText: (block) => block.items.join('\n'),
     isPopulated: (block) => block.items.some((item) => stripTags(item).trim().length > 0),
+    textual: false,
+    list: true,
+    isTransient: () => false,
   },
   quote: {
     type: 'quote',
     label: 'Quote',
     sectionLabel: 'Quote',
+    visualLabel: 'Quote',
+    conversionLabel: 'Quote',
+    convertible: true,
     hint: 'Pulled-out statement',
     keywords: ['quote', 'blockquote', 'pull'],
     create: ({ id, seed }) => ({
@@ -222,15 +461,36 @@ export const BLOCK_DEFINITIONS = {
     }),
     validate: (block) => (isString(block.html) ? VALID : invalid('Quote text must be a string.')),
     render: (block) =>
-      `<blockquote${rootAttributes(block)}>${maybeWrapInline(block.html)}</blockquote>`,
+      `<blockquote${rootAttributes(block, QUOTE_CLASS)}>${maybeWrapInline(block.html)}</blockquote>`,
+    structuralClasses: () => QUOTE_CLASS,
+    parse: (el, ctx) =>
+      el.tagName.toLowerCase() === 'blockquote' || el.classList.contains(QUOTE_CLASS)
+        ? withParsedShell(
+            { id: ctx.nextId(), type: 'quote', html: unwrapLoneParagraph(el) },
+            el,
+            ctx
+          )
+        : null,
+    convert: (ctx) => ({
+      id: ctx.id,
+      type: 'quote',
+      html: ctx.fallbackHtml,
+      ...ctx.carried,
+    }),
     text: (block) => stripTags(block.html),
+    summary: (block) => stripTags(block.html).trim() || 'Empty text block',
     contentText: (block) => block.html,
     isPopulated: (block) => stripTags(block.html).trim().length > 0,
+    textual: true,
+    isTransient: (block) => stripTags(block.html).trim() === '',
   },
   callout: {
     type: 'callout',
     label: 'Callout',
     sectionLabel: 'Callout',
+    visualLabel: 'Callout / Alert',
+    conversionLabel: 'Callout',
+    convertible: true,
     hint: 'Highlighted box',
     keywords: ['callout', 'box', 'note', 'aside', 'alert', 'panel'],
     calloutTones: CALLOUT_TONES,
@@ -246,15 +506,47 @@ export const BLOCK_DEFINITIONS = {
       }
       return isString(block.html) ? VALID : invalid('Callout text must be a string.');
     },
-    render: (block) => `<div${rootAttributes(block)}>${maybeWrapInline(block.html)}</div>`,
+    render: (block) =>
+      `<div${rootAttributes(
+        block,
+        `${CALLOUT_CLASS} ${CALLOUT_CLASS}--${block.tone}`
+      )}>${maybeWrapInline(block.html)}</div>`,
+    structuralClasses: (block) => `${CALLOUT_CLASS} ${CALLOUT_CLASS}--${block.tone}`,
+    parse: (el, ctx) =>
+      el.classList.contains(CALLOUT_CLASS)
+        ? withParsedShell(
+            {
+              id: ctx.nextId(),
+              type: 'callout',
+              tone: calloutToneFor(el),
+              html: unwrapLoneParagraph(el),
+            },
+            el,
+            ctx
+          )
+        : null,
+    convert: (ctx) => ({
+      id: ctx.id,
+      type: 'callout',
+      tone: ctx.calloutTone,
+      html: ctx.fallbackHtml,
+      ...ctx.carried,
+    }),
+    conversionDefaults: (block) => ({ calloutTone: block.tone }),
     text: (block) => stripTags(block.html),
+    summary: (block) => stripTags(block.html).trim() || 'Empty text block',
     contentText: (block) => block.html,
     isPopulated: (block) => stripTags(block.html).trim().length > 0,
+    textual: true,
+    isTransient: (block) => stripTags(block.html).trim() === '',
   },
   code: {
     type: 'code',
     label: 'Code',
     sectionLabel: 'Code',
+    visualLabel: 'Code',
+    conversionLabel: 'Code',
+    convertible: true,
     hint: 'Preformatted text',
     keywords: ['code', 'pre', 'snippet', 'mono'],
     create: ({ id, seed }) => ({
@@ -264,15 +556,38 @@ export const BLOCK_DEFINITIONS = {
     }),
     validate: (block) => (isString(block.text) ? VALID : invalid('Code text must be a string.')),
     render: (block) =>
-      `<pre${rootAttributes(block)}><code>${escapeHtmlText(block.text)}</code></pre>`,
+      `<pre${rootAttributes(block, CODE_CLASS)}><code>${escapeHtmlText(block.text)}</code></pre>`,
+    structuralClasses: () => CODE_CLASS,
+    parse: (el, ctx) => {
+      if (el.tagName.toLowerCase() !== 'pre' && !el.classList.contains(CODE_CLASS)) return null;
+      const code = el.querySelector('code');
+      return withParsedShell(
+        { id: ctx.nextId(), type: 'code', text: (code ?? el).textContent ?? '' },
+        el,
+        ctx
+      );
+    },
+    convert: (ctx) => ({
+      id: ctx.id,
+      type: 'code',
+      text: ctx.plain || '// code',
+      ...ctx.carried,
+    }),
     text: (block) => block.text,
+    summary: (block) => block.text.split('\n')[0] || 'Code',
     contentText: (block) => block.text,
     isPopulated: (block) => block.text.length > 0,
+    textual: false,
+    code: true,
+    isTransient: () => false,
   },
   image: {
     type: 'image',
     label: 'Image',
     sectionLabel: 'Image',
+    visualLabel: 'Image (Supabase S3)',
+    conversionLabel: 'Image',
+    convertible: false,
     hint: 'Photo with optional caption',
     keywords: ['image', 'photo', 'picture', 'img', 'media', 'figure'],
     create: ({ id, seed }) => ({
@@ -301,29 +616,81 @@ export const BLOCK_DEFINITIONS = {
       const figcaption = block.caption
         ? `<figcaption class="${BLOCK_CLASS}-caption">${escapeHtmlText(block.caption)}</figcaption>`
         : '';
-      return `<figure${rootAttributes(block)}><img src="${escapeHtmlAttr(block.src)}" alt="${escapeHtmlAttr(block.alt)}"${dimensions} loading="lazy" />${figcaption}</figure>`;
+      return `<figure${rootAttributes(block, FIGURE_CLASS)}><img src="${escapeHtmlAttr(block.src)}" alt="${escapeHtmlAttr(block.alt)}"${dimensions} loading="lazy" />${figcaption}</figure>`;
     },
+    structuralClasses: () => FIGURE_CLASS,
+    parse: (el, ctx) => {
+      if (el.tagName.toLowerCase() !== 'figure' && !el.classList.contains(FIGURE_CLASS)) {
+        return null;
+      }
+      const img = el.querySelector('img');
+      if (!img) return null;
+      const figcaption = el.querySelector('figcaption');
+      const widthAttr = img.getAttribute('width');
+      const heightAttr = img.getAttribute('height');
+      return withParsedShell(
+        {
+          id: ctx.nextId(),
+          type: 'image',
+          src: img.getAttribute('src') ?? '',
+          alt: img.getAttribute('alt') ?? '',
+          caption: figcaption ? (figcaption.textContent ?? '') : '',
+          width: widthAttr ? Number(widthAttr) || null : null,
+          height: heightAttr ? Number(heightAttr) || null : null,
+        },
+        el,
+        ctx
+      );
+    },
+    convert: (ctx) => ({
+      id: ctx.id,
+      type: 'image',
+      src: '',
+      alt: ctx.plain.slice(0, 60),
+      caption: ctx.plain.slice(0, 100),
+      width: null,
+      height: null,
+      ...ctx.carried,
+    }),
     text: (block) => [block.alt, block.caption].filter(Boolean).join(' '),
+    summary: (block) => block.alt || 'Image',
     contentText: (block) => block.caption || block.alt || '',
     isPopulated: (block) => Boolean(block.src),
+    textual: false,
+    isTransient: () => false,
   },
   divider: {
     type: 'divider',
     label: 'Divider',
     sectionLabel: 'Divider',
+    visualLabel: 'Divider',
+    conversionLabel: 'Divider',
+    convertible: false,
     hint: 'A horizontal rule',
     keywords: ['divider', 'hr', 'rule', 'separator', 'line'],
     create: ({ id }) => ({ id, type: 'divider' }),
     validate: () => VALID,
-    render: (block) => `<hr${rootAttributes(block)} />`,
+    render: (block) => `<hr${rootAttributes(block, DIVIDER_CLASS)} />`,
+    structuralClasses: () => DIVIDER_CLASS,
+    parse: (el, ctx) =>
+      el.tagName.toLowerCase() === 'hr' || el.classList.contains(DIVIDER_CLASS)
+        ? withParsedShell({ id: ctx.nextId(), type: 'divider' }, el, ctx)
+        : null,
+    convert: (ctx) => ({ id: ctx.id, type: 'divider', ...ctx.carried }),
     text: () => '',
+    summary: () => 'Divider',
     contentText: () => '',
     isPopulated: () => true,
+    textual: false,
+    isTransient: () => false,
   },
   table: {
     type: 'table',
     label: 'Table',
     sectionLabel: 'Table',
+    visualLabel: 'Data Table',
+    conversionLabel: 'Table',
+    convertible: false,
     hint: 'Rows and columns of data',
     keywords: ['table', 'grid', 'rows', 'columns', 'data'],
     create: ({ id, seed }) => ({
@@ -344,16 +711,49 @@ export const BLOCK_DEFINITIONS = {
       }
       return VALID;
     },
-    render: (block) => serializeTable(block.head, block.rows, rootAttributes(block)),
+    render: (block) => serializeTable(block.head, block.rows, rootAttributes(block, TABLE_CLASS)),
+    structuralClasses: () => TABLE_CLASS,
+    parse: (el, ctx) => {
+      if (el.tagName.toLowerCase() !== 'table') return null;
+      const headCells = [...el.querySelectorAll('thead th')].map((th) => th.innerHTML);
+      const firstRowIsHeader =
+        headCells.length > 0 ||
+        el.querySelector('thead tr th') !== null ||
+        el.querySelector('tr th') !== null;
+      const head = firstRowIsHeader ? headCells : [];
+      const bodyRows = [...el.querySelectorAll('tbody tr')].map((tr) =>
+        [...tr.querySelectorAll('td, th')].map((cell) => cell.innerHTML)
+      );
+      if (head.length === 0 && bodyRows.length > 0) {
+        head.push(...(bodyRows.shift() as string[]));
+      }
+      return withParsedShell({ id: ctx.nextId(), type: 'table', head, rows: bodyRows }, el, ctx);
+    },
+    convert: (ctx) => ({
+      id: ctx.id,
+      type: 'table',
+      head: ['Column A', 'Column B'],
+      rows: [
+        [ctx.plain.slice(0, 30) || 'Row 1', 'Data'],
+        ['Row 2', 'Data'],
+      ],
+      ...ctx.carried,
+    }),
     text: (block) => [...block.head, ...block.rows.flat()].map(stripTags).join(' '),
+    summary: (block) => block.head.filter(Boolean).join(' · ') || 'Table',
     contentText: (block) =>
       [block.head.join(' | '), ...block.rows.map((row) => row.join(' | '))].join('\n'),
     isPopulated: (block) => block.head.length > 0 || block.rows.length > 0,
+    textual: false,
+    isTransient: () => false,
   },
   button: {
     type: 'button',
     label: 'Call to action',
     sectionLabel: 'Button',
+    visualLabel: 'Button CTA',
+    conversionLabel: 'Button',
+    convertible: true,
     hint: 'A single prominent link',
     keywords: ['button', 'cta', 'link', 'action', 'signup', 'rsvp'],
     create: ({ id, seed }) =>
@@ -365,24 +765,73 @@ export const BLOCK_DEFINITIONS = {
         ? VALID
         : invalid('Button label and destination must be strings.'),
     render: (block) =>
-      `<div${rootAttributes(block)}><a class="${BUTTON_CLASS}" href="${escapeHtmlAttr(block.href)}">${escapeHtmlText(block.label)}</a></div>`,
+      `<div${rootAttributes(block, BUTTON_WRAPPER_CLASS)}><a class="${BUTTON_CLASS}" href="${escapeHtmlAttr(block.href)}">${escapeHtmlText(block.label)}</a></div>`,
+    structuralClasses: () => BUTTON_WRAPPER_CLASS,
+    parse: (el, ctx) => {
+      const tag = el.tagName.toLowerCase();
+      const isButtonRoot =
+        tag === 'a' ||
+        el.classList.contains(BUTTON_WRAPPER_CLASS) ||
+        el.classList.contains(BUTTON_CLASS);
+      if (!isButtonRoot) return null;
+      const link = tag === 'a' ? el : el.querySelector('a');
+      if (!link) return null;
+      const label = link.textContent ?? '';
+      if (!label.trim()) return null;
+      return withParsedShell(
+        {
+          id: ctx.nextId(),
+          type: 'button',
+          label,
+          href: link.getAttribute('href') ?? '',
+        },
+        el,
+        ctx
+      );
+    },
+    convert: (ctx) => ({
+      id: ctx.id,
+      type: 'button',
+      label: ctx.plain.slice(0, 40) || 'Action',
+      href: '/',
+      ...ctx.carried,
+    }),
     text: (block) => block.label,
+    summary: (block) => block.label || 'Button',
     contentText: (block) => block.label,
     isPopulated: (block) => Boolean(block.href) && Boolean(block.label),
+    textual: false,
+    button: true,
+    isTransient: () => false,
   },
   unsupported: {
     type: 'unsupported',
     label: 'Unsupported markup',
     sectionLabel: 'Preserved markup',
+    visualLabel: 'Preserved markup',
+    conversionLabel: 'Unsupported',
+    convertible: false,
     hint: 'Preserved, not editable',
     keywords: ['unsupported', 'raw', 'html', 'legacy'],
     create: ({ id }) => ({ id, type: 'unsupported', html: '' }),
     validate: (block) =>
       isString(block.html) ? VALID : invalid('Unsupported markup must be a string.'),
     render: (block) => block.html,
+    structuralClasses: () => '',
+    parse: () => null,
+    convert: (ctx) => ({
+      id: ctx.id,
+      type: 'unsupported',
+      html: ctx.fallbackHtml,
+      ...ctx.carried,
+    }),
     text: (block) => stripTags(block.html),
+    summary: () => 'Preserved markup',
     contentText: (block) => block.html,
     isPopulated: (block) => block.html.trim().length > 0,
+    textual: false,
+    wrapsMarkup: true,
+    isTransient: () => false,
   },
 } as const satisfies BlockDefinitions;
 
@@ -459,6 +908,183 @@ export function leafBlockContentText(block: ContentBlock): string {
 export function isLeafBlockPopulated(block: ContentBlock): boolean {
   const isPopulated = anyDefinition(block.type).isPopulated as (block: ContentBlock) => boolean;
   return isPopulated(block);
+}
+
+/** Read one element through the definition that recognises it. */
+export function parseLeafBlock(el: Element, ctx: BlockParseContext): ContentBlock | null {
+  for (const type of LEAF_BLOCK_TYPES) {
+    if (type === 'unsupported') continue;
+    const parsed = blockDefinitionView(type).parse(el, ctx);
+    if (parsed) return parsed;
+  }
+  return null;
+}
+
+/** Build one block from another block's preserved content. */
+export function convertLeafBlock(ctx: BlockConversionContext): ContentBlock {
+  return blockDefinitionView(ctx.targetType).convert(ctx);
+}
+
+/** The `cw-*` classes a leaf block writes on its own root. */
+export function structuralClassesForLeafBlock(block: ContentBlock): string {
+  return blockDefinitionView(block.type).structuralClasses(block);
+}
+
+/** A short label for compact lists such as the row card. */
+export function summaryLeafBlock(block: ContentBlock): string {
+  return blockDefinitionView(block.type).summary(block);
+}
+
+/** Whether the block is a run of inline HTML. */
+export function isTextualLeafBlock(block: Block): boolean {
+  return block.type !== 'row' && blockDefinitionView(block.type).textual;
+}
+
+/** Whether the block is one of the list types. */
+export function isListLeafBlock(block: Block): boolean {
+  return block.type !== 'row' && blockDefinitionView(block.type).list === true;
+}
+
+/** Narrow to a list block, whose words live in `items`. */
+export function isListBlock(
+  block: Block
+): block is Extract<Block, { type: 'bulletList' | 'orderedList' }> {
+  return block.type === 'bulletList' || block.type === 'orderedList';
+}
+
+/** Whether the block is the code type. */
+export function isCodeLeafBlock(block: Block): boolean {
+  return block.type !== 'row' && blockDefinitionView(block.type).code === true;
+}
+
+/** Whether the block is the button type. */
+export function isButtonLeafBlock(block: Block): boolean {
+  return block.type !== 'row' && blockDefinitionView(block.type).button === true;
+}
+
+/** Whether an empty block of this type becomes the slash-menu choice. */
+export function convertsEmptySlashChoice(block: Block): boolean {
+  return block.type !== 'row' && blockDefinitionView(block.type).slashConvert === true;
+}
+
+/** Whether the design lives on a wrapper around verbatim markup. */
+export function wrapsMarkupForType(type: LeafBlockType): boolean {
+  return blockDefinitionView(type).wrapsMarkup === true;
+}
+
+/** Narrow to the block that keeps its design on a wrapper. */
+export function isWrappedMarkupBlock(
+  block: Block
+): block is Extract<Block, { type: 'unsupported' }> {
+  return block.type !== 'row' && wrapsMarkupForType(block.type);
+}
+
+/** Whether an untouched block should be dropped on save. */
+export function isTransientLeafBlock(block: ContentBlock): boolean {
+  return blockDefinitionView(block.type).isTransient(block);
+}
+
+/** The visual Add menu's order. This is per-surface configuration. */
+export const VISUAL_BLOCK_TYPE_ORDER = [
+  'paragraph',
+  'heading',
+  'bulletList',
+  'orderedList',
+  'image',
+  'table',
+  'callout',
+  'button',
+  'quote',
+  'code',
+  'divider',
+] as const satisfies readonly InsertableBlockType[];
+
+/** The visual converter's order. This is per-surface configuration. */
+export const CONVERTIBLE_BLOCK_TYPES = [
+  'heading',
+  'paragraph',
+  'callout',
+  'quote',
+  'bulletList',
+  'orderedList',
+  'button',
+  'code',
+] as const satisfies readonly InsertableBlockType[];
+
+/** The row is a container, not a leaf, so its visual option is configuration. */
+export const ROW_BLOCK_OPTION = { type: 'row', label: 'Row / Columns' } as const;
+
+/** One block command the visual slash menu offers, with its inline shortcut. */
+export interface VisualSlashBlockCommand {
+  id: string;
+  type: InsertableBlockType;
+  headingLevel?: HeadingLevel;
+  shortcut: string;
+}
+
+/**
+ * The visual slash menu's block commands.
+ *
+ * This is per-surface configuration: the order and shortcut belong to the
+ * menu, while every title, subtitle, keyword and icon comes from the shared
+ * definition and `BLOCK_ICONS`. Only commands the inline selection handler can
+ * apply are listed here.
+ */
+export const VISUAL_SLASH_BLOCK_COMMANDS: readonly VisualSlashBlockCommand[] = [
+  { id: 'h2', type: 'heading', headingLevel: 2, shortcut: '/h2' },
+  { id: 'h3', type: 'heading', headingLevel: 3, shortcut: '/h3' },
+  { id: 'paragraph', type: 'paragraph', shortcut: '/p' },
+  { id: 'callout', type: 'callout', shortcut: '/callout' },
+  { id: 'quote', type: 'quote', shortcut: '/quote' },
+  { id: 'bulletList', type: 'bulletList', shortcut: '/bullet' },
+  { id: 'orderedList', type: 'orderedList', shortcut: '/steps' },
+  { id: 'code', type: 'code', shortcut: '/code' },
+  { id: 'divider', type: 'divider', shortcut: '/hr' },
+];
+
+/** One row of the visual "Turn into" menu. */
+export interface BlockConversionOption {
+  type: InsertableBlockType;
+  label: string;
+  headingLevel?: HeadingLevel;
+  calloutTone?: CalloutTone;
+}
+
+/** Build the visual converter's options from the shared definitions. */
+export function blockConversionOptions(): BlockConversionOption[] {
+  const options: BlockConversionOption[] = [];
+  for (const type of CONVERTIBLE_BLOCK_TYPES) {
+    const definition = blockDefinitionView(type);
+    if (type === 'heading') {
+      for (const headingLevel of definition.headingLevels ?? INSERTABLE_HEADING_LEVELS) {
+        options.push({
+          type,
+          label: `${definition.conversionLabel} ${headingLevel}`,
+          headingLevel: headingLevel as HeadingLevel,
+        });
+      }
+      continue;
+    }
+    if (type === 'callout') {
+      for (const calloutTone of definition.calloutTones ?? CALLOUT_TONES) {
+        options.push({
+          type,
+          label: `${definition.conversionLabel} (${TONE_META[calloutTone]})`,
+          calloutTone,
+        });
+      }
+      continue;
+    }
+    options.push({ type, label: definition.conversionLabel });
+  }
+  return options;
+}
+
+/** The one human label for a block type, including containers and raw markup. */
+export function blockTypeLabel(type: ContentBlockType): string {
+  if (type === 'row') return ROW_BLOCK_OPTION.label;
+  if (type === 'unsupported') return 'Preserved markup';
+  return blockDefinitionView(type).sectionLabel;
 }
 
 export const CALLOUT_TONE_LABELS: Readonly<Record<CalloutTone, string>> = TONE_META;

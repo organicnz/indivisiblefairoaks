@@ -342,7 +342,7 @@ describe('VisualEditOverlay 10x Pro Features', () => {
     const slashMenu = container.querySelector('[role="listbox"][aria-label="Slash commands"]');
     expect(slashMenu).not.toBeNull();
     expect(slashMenu?.textContent).toContain('Heading 2');
-    expect(slashMenu?.textContent).toContain('Callout Box');
+    expect(slashMenu?.textContent).toContain('Callout / Alert');
   });
 
   it('names the composer as the only style surface beside the inline text editor', async () => {

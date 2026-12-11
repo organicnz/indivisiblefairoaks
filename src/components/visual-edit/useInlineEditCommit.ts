@@ -2,7 +2,13 @@
 
 import { useCallback } from 'react';
 import { toast } from 'sonner';
-import type { Block } from '@/lib/blocks';
+import {
+  type Block,
+  isButtonLeafBlock,
+  isCodeLeafBlock,
+  isListLeafBlock,
+  isTextualBlock,
+} from '@/lib/blocks';
 import { dataPointGroup } from '@/lib/data-point-groups';
 import { saveDataPoint } from '@/lib/queries/civic-client';
 import type { WriteToBlockArgs, WriteToCopyRegionArgs } from './useBlockWriter';
@@ -187,9 +193,10 @@ export function useInlineEditCommit({
       const blockHtml = contentRoot ? contentRoot.innerHTML : updatedHtml;
 
       if (hrefChanged && anchorInElement) {
-        if (blockIndex !== null && blocksRef.current[blockIndex]?.type === 'button') {
+        const buttonBlock = blockIndex !== null ? blocksRef.current[blockIndex] : undefined;
+        if (buttonBlock && isButtonLeafBlock(buttonBlock)) {
           await writeToBlock({
-            blockIndex,
+            blockIndex: blockIndex as number,
             blocks: blocksRef.current,
             successMessage: 'Button link saved to backend',
             mutate: (target) => {
@@ -207,7 +214,7 @@ export function useInlineEditCommit({
         }
         const targetBlock = blockIndex !== null ? blocksRef.current[blockIndex] : undefined;
 
-        if (targetBlock?.type === 'bulletList' || targetBlock?.type === 'orderedList') {
+        if (targetBlock && isListLeafBlock(targetBlock)) {
           const items = readInlineListItems(blockRoot, contentRoot);
           if (!items) {
             element.innerHTML = initialHtml;
@@ -226,7 +233,7 @@ export function useInlineEditCommit({
           return;
         }
 
-        if (targetBlock?.type === 'code') {
+        if (targetBlock && isCodeLeafBlock(targetBlock)) {
           await writeToBlock({
             blockIndex: blockIndex as number,
             blocks: blocksRef.current,
@@ -245,12 +252,7 @@ export function useInlineEditCommit({
             blocks: blocksRef.current,
             successMessage: 'Link saved to backend',
             mutate: (target) => {
-              if (
-                target.type === 'heading' ||
-                target.type === 'paragraph' ||
-                target.type === 'quote' ||
-                target.type === 'callout'
-              ) {
+              if (isTextualBlock(target)) {
                 return { ...target, html: blockHtml };
               }
               return undefined;
@@ -273,7 +275,7 @@ export function useInlineEditCommit({
 
       const targetBlock = blockIndex !== null ? blocksRef.current[blockIndex] : undefined;
 
-      if (targetBlock?.type === 'bulletList' || targetBlock?.type === 'orderedList') {
+      if (targetBlock && isListLeafBlock(targetBlock)) {
         const items = readInlineListItems(blockRoot, contentRoot);
         if (!items) {
           element.innerHTML = initialHtml;
@@ -292,7 +294,7 @@ export function useInlineEditCommit({
         return;
       }
 
-      if (targetBlock?.type === 'code') {
+      if (targetBlock && isCodeLeafBlock(targetBlock)) {
         await writeToBlock({
           blockIndex: blockIndex as number,
           blocks: blocksRef.current,
@@ -311,12 +313,7 @@ export function useInlineEditCommit({
           blocks: blocksRef.current,
           successMessage: 'Section saved to backend',
           mutate: (target) => {
-            if (
-              target.type === 'heading' ||
-              target.type === 'paragraph' ||
-              target.type === 'quote' ||
-              target.type === 'callout'
-            ) {
+            if (isTextualBlock(target)) {
               return { ...target, html: blockHtml };
             }
             if (target.type === 'button') {

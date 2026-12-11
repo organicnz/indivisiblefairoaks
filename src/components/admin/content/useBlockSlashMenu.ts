@@ -1,7 +1,13 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { type Block, type CalloutTone, stripTags } from '@/lib/blocks';
+import {
+  type Block,
+  type CalloutTone,
+  convertsEmptySlashChoice,
+  isTextualBlock,
+  stripTags,
+} from '@/lib/blocks';
 import { type BlockKind, searchBlocks } from './block-definitions';
 import type { BlockMutations } from './useBlockMutations';
 
@@ -84,7 +90,12 @@ export function useBlockSlashMenu({
       const current = liveBlocks()[slash.index];
       // Typing "/quote" in an empty paragraph means "turn this line into a
       // quote", not "insert a second quote below it".
-      if (current && current.type === 'paragraph' && stripTags(current.html).trim() === '') {
+      if (
+        current &&
+        convertsEmptySlashChoice(current) &&
+        isTextualBlock(current) &&
+        stripTags(current.html).trim() === ''
+      ) {
         mutations.convert(slash.index, choice.kind, tone);
       } else {
         const created = mutations.insertAt(slash.index + 1, mutations.makeBlock(choice.kind, tone));

@@ -1,3 +1,4 @@
+import { isWrappedMarkupBlock } from './definitions';
 import { escapeHtmlAttr, serializeBlocks } from './serialize';
 import {
   blockWrapperAttributes,
@@ -111,7 +112,7 @@ function legacyShellOpeningTag(block: Block, design: BlockShellDesign): string {
  * keeps its wrapper because it has no root the model owns.
  */
 export function applyBlockShell(block: Block, design: BlockShellDesign): Block {
-  if (block.type === 'unsupported') {
+  if (isWrappedMarkupBlock(block)) {
     const openingTag = legacyShellOpeningTag(block, design);
     const html = block.html.trim();
     if (isWrappedBlockHtml(html)) {

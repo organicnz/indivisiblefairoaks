@@ -1,5 +1,6 @@
 import { isLeafBlockPopulated, renderLeafBlock } from './definitions';
 import { rootAttributes } from './render-utils';
+import { structuralClassesForBlock } from './structural';
 import { type Block, CALLOUT_TONES, type CalloutTone, ROW_COLUMN_CLASS } from './types';
 
 export { blockRootPresentation, escapeHtmlAttr, escapeHtmlText } from './render-utils';
@@ -30,7 +31,7 @@ function serializeRowContent(row: Extract<Block, { type: 'row' }>): string {
  */
 function serializeBlock(block: Block): string {
   if (block.type === 'row') {
-    return `<div${rootAttributes(block)}>${serializeRowContent(block)}</div>`;
+    return `<div${rootAttributes(block, structuralClassesForBlock(block))}>${serializeRowContent(block)}</div>`;
   }
   return renderLeafBlock(block);
 }

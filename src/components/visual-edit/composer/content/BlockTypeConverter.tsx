@@ -2,7 +2,12 @@
 
 import { Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
-import { type Block, convertBlock, type LeafBlockType } from '@/lib/blocks';
+import {
+  type Block,
+  blockDefinitionView,
+  CONVERTIBLE_BLOCK_TYPES,
+  convertBlock,
+} from '@/lib/blocks';
 import { StudioSection } from '../ui';
 
 export interface BlockTypeConverterProps {
@@ -10,16 +15,10 @@ export interface BlockTypeConverterProps {
   setCurrentBlock: (block: Block) => void;
 }
 
-const BLOCK_TYPE_OPTIONS: readonly { type: LeafBlockType; label: string }[] = [
-  { type: 'heading', label: 'Heading' },
-  { type: 'paragraph', label: 'Paragraph' },
-  { type: 'callout', label: 'Callout' },
-  { type: 'quote', label: 'Quote' },
-  { type: 'bulletList', label: 'Bullet List' },
-  { type: 'orderedList', label: 'Numbered List' },
-  { type: 'button', label: 'Button' },
-  { type: 'code', label: 'Code' },
-] as const;
+const BLOCK_TYPE_OPTIONS = CONVERTIBLE_BLOCK_TYPES.map((type) => ({
+  type,
+  label: blockDefinitionView(type).conversionLabel,
+}));
 
 export function BlockTypeConverter({ currentBlock, setCurrentBlock }: BlockTypeConverterProps) {
   /* A row is a layout container, not a conversion target. The row editor owns

@@ -6,6 +6,7 @@ import {
   type CalloutTone,
   cloneBlockWithFreshIds,
   createContentBlock,
+  isListLeafBlock,
   isTextualBlock,
   nextBlockId,
 } from '@/lib/blocks';
@@ -142,10 +143,7 @@ export function useBlockMutations({
       // to carry the last *saved* words and silently revert what was on screen.
       if (isTextualBlock(current) && isTextualBlock(replacement)) {
         (replacement as { html: string }).html = current.html;
-      } else if (
-        isTextualBlock(current) &&
-        (replacement.type === 'bulletList' || replacement.type === 'orderedList')
-      ) {
+      } else if (isTextualBlock(current) && isListLeafBlock(replacement)) {
         // A list's words live in its items, so converting a paragraph has to
         // carry the same HTML into the first item instead of dropping it.
         (replacement as { items: string[] }).items = [current.html];
@@ -155,7 +153,7 @@ export function useBlockMutations({
         next[index] = replacement;
         return next;
       });
-      if (replacement.type === 'bulletList' || replacement.type === 'orderedList') {
+      if (isListLeafBlock(replacement)) {
         pendingFocus.current = null;
         pendingListItem.current = { blockId: replacement.id, index: 0, atEnd: true };
       } else {

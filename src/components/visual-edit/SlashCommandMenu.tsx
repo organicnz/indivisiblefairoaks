@@ -1,23 +1,11 @@
 'use client';
 
-import {
-  Code,
-  Eraser,
-  Heading2,
-  Heading3,
-  Link as LinkIcon,
-  List,
-  ListOrdered,
-  Minus,
-  Quote,
-  Search,
-  Sparkles,
-  Type,
-  Volume2,
-} from 'lucide-react';
+import { Eraser, Link as LinkIcon, Search, Sparkles } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { BLOCK_ICONS } from '@/components/editor/blocks/block-icons';
 import { focusEditorFallback } from '@/components/ui/focusable';
+import { blockDefinitionView, VISUAL_SLASH_BLOCK_COMMANDS } from '@/lib/blocks';
 import { clampFixedPanelPosition, type FixedPanelPosition } from './fixed-panel-position';
 
 export interface SlashCommandItem {
@@ -61,80 +49,27 @@ export const SlashCommandMenu: React.FC<SlashCommandMenuProps> = ({
     [listboxId]
   );
 
-  const commands: SlashCommandItem[] = useMemo(
-    () => [
-      {
-        id: 'h2',
-        title: 'Heading 2',
-        subtitle: 'Major civic section header',
-        shortcut: '/h2',
-        icon: <Heading2 size={15} className="text-accent-gold" />,
-        keywords: ['h2', 'heading', 'title', 'header'],
-        run: () => onExecuteCommand('h2'),
-      },
-      {
-        id: 'h3',
-        title: 'Heading 3',
-        subtitle: 'Sub-heading for group topics',
-        shortcut: '/h3',
-        icon: <Heading3 size={15} className="text-amber-300" />,
-        keywords: ['h3', 'subheading', 'subtitle'],
-        run: () => onExecuteCommand('h3'),
-      },
-      {
-        id: 'paragraph',
-        title: 'Paragraph Text',
-        subtitle: 'Standard clean body copy',
-        shortcut: '/p',
-        icon: <Type size={15} className="text-sky-400" />,
-        keywords: ['paragraph', 'text', 'p', 'body'],
-        run: () => onExecuteCommand('paragraph'),
-      },
-      {
-        id: 'callout',
-        title: 'Callout Box',
-        subtitle: 'Highlight critical civic alerts or notices',
-        shortcut: '/callout',
-        icon: <Volume2 size={15} className="text-emerald-400" />,
-        keywords: ['callout', 'alert', 'notice', 'highlight'],
-        run: () => onExecuteCommand('callout'),
-      },
-      {
-        id: 'quote',
-        title: 'Quote Block',
-        subtitle: 'Attributed quotation or activist testimonial',
-        shortcut: '/quote',
-        icon: <Quote size={15} className="text-purple-400" />,
-        keywords: ['quote', 'blockquote', 'cite'],
-        run: () => onExecuteCommand('quote'),
-      },
-      {
-        id: 'bulletList',
-        title: 'Bullet List',
-        subtitle: 'Organize bulleted points and notes',
-        shortcut: '/bullet',
-        icon: <List size={15} className="text-sky-300" />,
-        keywords: ['bullet', 'list', 'ul'],
-        run: () => onExecuteCommand('bulletList'),
-      },
-      {
-        id: 'orderedList',
-        title: 'Numbered Steps',
-        subtitle: 'Sequential activist action steps',
-        shortcut: '/steps',
-        icon: <ListOrdered size={15} className="text-amber-400" />,
-        keywords: ['numbered', 'steps', 'order', 'ol'],
-        run: () => onExecuteCommand('orderedList'),
-      },
-      {
-        id: 'code',
-        title: 'Code Snippet',
-        subtitle: 'Monospace code or technical syntax',
-        shortcut: '/code',
-        icon: <Code size={15} className="text-rose-400" />,
-        keywords: ['code', 'mono', 'snippet'],
-        run: () => onExecuteCommand('code'),
-      },
+  const commands: SlashCommandItem[] = useMemo(() => {
+    const blockCommands: SlashCommandItem[] = VISUAL_SLASH_BLOCK_COMMANDS.map((command) => {
+      const definition = blockDefinitionView(command.type);
+      const Icon = BLOCK_ICONS[command.type];
+      const title =
+        command.type === 'heading' && command.headingLevel
+          ? `${definition.sectionLabel} ${command.headingLevel}`
+          : definition.visualLabel;
+      return {
+        id: command.id,
+        title,
+        subtitle: definition.hint,
+        shortcut: command.shortcut,
+        icon: <Icon size={15} className="text-accent-gold" />,
+        keywords: [...definition.keywords],
+        run: () => onExecuteCommand(command.id),
+      };
+    });
+
+    return [
+      ...blockCommands,
       ...(onInsertLink
         ? [
             {
@@ -162,15 +97,6 @@ export const SlashCommandMenu: React.FC<SlashCommandMenuProps> = ({
           ]
         : []),
       {
-        id: 'divider',
-        title: 'Divider',
-        subtitle: 'Horizontal separator line',
-        shortcut: '/hr',
-        icon: <Minus size={15} className="text-slate-400" />,
-        keywords: ['divider', 'hr', 'line', 'separator'],
-        run: () => onExecuteCommand('divider'),
-      },
-      {
         id: 'clear',
         title: 'Clear Formatting',
         subtitle: 'Strip custom styling to default plain text',
@@ -179,9 +105,8 @@ export const SlashCommandMenu: React.FC<SlashCommandMenuProps> = ({
         keywords: ['clear', 'remove', 'reset', 'plain'],
         run: () => onExecuteCommand('clear'),
       },
-    ],
-    [onExecuteCommand, onInsertLink, onOpenGhostwriter]
-  );
+    ];
+  }, [onExecuteCommand, onInsertLink, onOpenGhostwriter]);
 
   const filtered = useMemo(() => {
     const q = query.replace(/^\//, '').toLowerCase().trim();

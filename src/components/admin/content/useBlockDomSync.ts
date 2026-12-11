@@ -2,7 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import type { EditorInlineRegionHandle } from '@/components/editor';
-import { type Block, isTextualBlock } from '@/lib/blocks';
+import { type Block, isListBlock, isTextualBlock } from '@/lib/blocks';
 import { placeCaretAtEnd } from '@/lib/rich-text-dom';
 import { focusListItemAt, listItemsIn } from './list-dom';
 
@@ -98,7 +98,7 @@ export function useBlockDomSync(blocks: Block[]): BlockDomSync {
   useLayoutEffect(() => {
     for (const block of blocks) {
       if (isTextualBlock(block)) writeBlockDom(block);
-      else if (block.type === 'bulletList' || block.type === 'orderedList') writeListDom(block);
+      else if (isListBlock(block)) writeListDom(block);
     }
     const live = new Set(blocks.map((b) => b.id));
     for (const id of domHtml.current.keys()) {

@@ -18,6 +18,7 @@ import { useId, useMemo, useState } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { blockIconFor } from '@/components/editor/blocks/block-icons';
 import type { Block } from '@/lib/blocks';
+import { blockTypeLabel } from '@/lib/blocks';
 import type { VisualSection } from '@/lib/visual-sections';
 
 export interface PageNavigatorDrawerProps {
@@ -207,10 +208,12 @@ export function PageNavigatorDrawer({
                     <div className="flex items-center gap-1.5">
                       <span className="text-[10px] font-mono text-slate-400">#{sec.ordinal}</span>
                       <span className="truncate text-xs font-semibold text-white">
-                        {sec.label || `Untitled ${sec.blockType}`}
+                        {sec.label || `Untitled ${blockTypeLabel(sec.blockType)}`}
                       </span>
                     </div>
-                    <span className="text-[10px] text-slate-400 capitalize">{sec.blockType}</span>
+                    <span className="text-[10px] text-slate-400">
+                      {blockTypeLabel(sec.blockType)}
+                    </span>
                   </div>
                 </button>
 
@@ -267,7 +270,7 @@ export function PageNavigatorDrawer({
                   </button>
                   <ConfirmAction
                     label={`Delete block #${sec.ordinal}`}
-                    message={`Delete #${sec.ordinal} (${sec.blockType})?`}
+                    message={`Delete #${sec.ordinal} (${blockTypeLabel(sec.blockType)})?`}
                     confirmLabel="Delete"
                     cancelLabel="Cancel"
                     danger

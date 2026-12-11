@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
+import { isWrappedMarkupBlock } from '@/lib/blocks/definitions';
 import { applyBlockShell, type BlockShellDesign } from '@/lib/blocks/save-shape';
 import { blockRootPresentation } from '@/lib/blocks/serialize';
 import { designClassesOf, structuralClassesForBlock } from '@/lib/blocks/structural';
@@ -179,12 +180,13 @@ function paintUnsupported(entry: AppliedPreview, design: BlockShellDesign, block
 function paintDesign(entry: AppliedPreview, design: BlockShellDesign, block: Block) {
   const { element } = entry;
 
-  if (block.type === 'unsupported') {
+  if (isWrappedMarkupBlock(block)) {
     paintUnsupported(entry, design, block);
     return;
   }
 
-  const root = blockRootPresentation(applyBlockShell(block, design));
+  const shelled = applyBlockShell(block, design);
+  const root = blockRootPresentation(shelled, structuralClassesForBlock(shelled));
   writeOrRemove(element, 'class', root.className || null);
   writeOrRemove(element, 'style', root.style);
   writeTheme(element, root.theme);

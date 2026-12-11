@@ -167,9 +167,17 @@ their block semantics.
 
 A block type is defined once in `src/lib/blocks/definitions.ts`. That entry owns
 its insertable metadata, starter content, structural validation, persisted HTML
-renderer, plain text and conversion text. `serializeBlocks`, `createContentBlock`, `blockText` and `extractBlockContentText`
-use it, and the inline editor shows its validation result; none of them keeps a
-second per-type switch or factory list.
+renderer, parser, converter, structural classes, summary, plain text and
+conversion text. `serializeBlocks`, `createContentBlock`, `parseHtml`,
+`convertBlock`, `structuralClassesForBlock`, `blockText` and
+`extractBlockContentText` use it, and the inline editor shows its validation
+result; none of them keeps a second per-type switch or factory list. The visual
+Add menu order, converter order and the row option are configuration exports
+from the same module, not copies of the type table. `wrapsMarkup`, `list`,
+`code`, `button` and `textual` are definition flags: callers ask the definition
+instead of naming types for classification, so save-shape and image-history stay
+type-agnostic. The inline-commit hook still builds each type's own field patch
+(`items`, `text`, `label`, `html`); the flags decide which patch applies.
 
 `src/components/editor/blocks/block-modules.tsx` is the matching UI registry. It
 attaches the miniature preview, the inline editor used by pages, posts and
@@ -183,8 +191,15 @@ serves page and post rows, the bulletin editor serves newsletter rows, and the
 legacy plain-text body is converted before the shared document opens. The reader
 is one path for all of them: `EditorialBody` renders the sanitized HTML that the
 definition's renderer produced, and `NewsletterIssueBody` wraps the same reader
-for a bulletin. The surface round-trip test covers all three names, including the
-fact that the blog and the news feed deliberately share the `post` type.
+for a bulletin. `block-surface-editor-save.test.tsx` authors every leaf type
+plus a row through the real `ContentEditor` for the shared blog/news `post` row,
+and through `CivicNewsletterEditorModal` for the bulletin. It compares the saved
+body to the expected model with block ids removed, so lost text, list items,
+table cells, image metadata or row children fail the test, then renders the
+saved body and checks the reader output. The blog/news claim comes from the
+module object: there is one `post` route, and the test asserts
+`contentTypeModule('post')` is `CONTENT_TYPE_MODULES.post` rather than comparing
+two labels.
 
 ### Content-type modules
 

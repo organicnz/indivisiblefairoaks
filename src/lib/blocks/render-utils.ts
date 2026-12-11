@@ -1,4 +1,4 @@
-import { isStructuralBlockClass, structuralClassesForBlock } from './structural';
+import { isStructuralBlockClass } from './structural-classes';
 import { themeAttributesFor, themeModeFromClassList } from './theme';
 import type { Block } from './types';
 
@@ -31,10 +31,7 @@ export interface BlockRootPresentation {
   style: string | null;
 }
 
-export function blockRootPresentation(
-  block: Block,
-  structural = structuralClassesForBlock(block)
-): BlockRootPresentation {
+export function blockRootPresentation(block: Block, structural = ''): BlockRootPresentation {
   const shell = block.shell;
   // A shell can arrive from pasted JSON as well as from the parser. Structural
   // classes are the type's, never the design's: letting one through would let a
@@ -52,8 +49,8 @@ export function blockRootPresentation(
 }
 
 /** The attributes the block's own root carries, escaped for markup. */
-export function rootAttributes(block: Block, structural?: string): string {
-  const root = blockRootPresentation(block, structural ?? structuralClassesForBlock(block));
+export function rootAttributes(block: Block, structural = ''): string {
+  const root = blockRootPresentation(block, structural);
   const idAttr = root.anchorId ? ` id="${escapeHtmlAttr(root.anchorId)}"` : '';
   const classAttr = root.className ? ` class="${escapeHtmlAttr(root.className)}"` : '';
   const themeAttr = root.theme ? ` ${root.theme.name}="${root.theme.value}"` : '';
