@@ -52,7 +52,10 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
   const pdfUrl = newsletter.pdf_url?.trim() || null;
   const archiveUrl = newsletter.archive_url?.trim() || null;
   const hasFullIssue = hasNewsletterFullIssue({ body, pdfUrl, archiveUrl });
-  const eyebrow = newsCopy['news.bulletin_tag'] || NEWSLETTER_CARD_COPY.tag;
+  // Read the same tag as the cards; the shared copy is the fallback. Use the
+  // card's emptiness rule so a whitespace-only value cannot blank the eyebrow.
+  const tag = newsCopy['news.bulletin_tag'];
+  const eyebrow = tag && tag.trim() !== '' ? tag : NEWSLETTER_CARD_COPY.tag;
   // The masthead is the shared card excerpt. The issue body below deliberately
   // keeps the full summary: with no full issue, it is the reader's only complete
   // record. The eyebrow and masthead are the surfaces that must match the cards.

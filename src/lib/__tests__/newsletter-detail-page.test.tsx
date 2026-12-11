@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NewsletterDetailPage, { generateMetadata } from '@/app/newsletters/[slug]/page';
+import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
+import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
 import { LONG_BULLETIN_SUMMARY } from '@/lib/__tests__/fixtures/newsletter-summary';
 import { buildNewsletterCardExcerpt, NEWSLETTER_CARD_EXCERPT_LENGTH } from '@/lib/news-text';
 import { getDataPointsForKeys, getNewsletterBySlug } from '@/lib/queries/civic';
@@ -49,6 +51,37 @@ describe('NewsletterDetailPage', () => {
     getBulletin.mockReset();
     getNewsCopy.mockReset();
   });
+
+  const renderPage = async (tag?: string) => {
+    getNewsCopy.mockResolvedValue(tag === undefined ? {} : { 'news.bulletin_tag': tag });
+    const page = await NewsletterDetailPage({
+      params: Promise.resolve({ slug: bulletin.slug }),
+    });
+    await act(async () => {
+      root.render(page);
+    });
+  };
+
+  const renderPageWithCard = async (tag: string) => {
+    getNewsCopy.mockResolvedValue({ 'news.bulletin_tag': tag });
+    const page = await NewsletterDetailPage({
+      params: Promise.resolve({ slug: bulletin.slug }),
+    });
+    await act(async () => {
+      root.render(
+        <>
+          {page}
+          <NewsletterCard
+            newsletter={bulletin}
+            dataPoints={{ 'news.bulletin_tag': tag }}
+            isAdmin={false}
+            onEdit={vi.fn()}
+            onDelete={vi.fn()}
+          />
+        </>
+      );
+    });
+  };
 
   it('renders the full issue and durable PDF/archive links', async () => {
     const page = await NewsletterDetailPage({
@@ -110,6 +143,34 @@ describe('NewsletterDetailPage', () => {
     expect(container.textContent).toContain(longDescription);
     expect(container.textContent).toContain('Issue summary');
     expect(container.textContent).toContain('What this issue covers');
+  });
+
+  it('shows the same edited tag on the masthead and the archive card', async () => {
+    await renderPageWithCard('Chapter Dispatch');
+
+    const eyebrow = container.querySelector('.civic-kicker')?.textContent;
+    const cardTag = container.querySelector('[data-testid="newsletter-card-tag"]')?.textContent;
+
+    expect(eyebrow).toBe('Chapter Dispatch');
+    expect(cardTag).toBe('Chapter Dispatch');
+    expect(eyebrow).toBe(cardTag);
+  });
+
+  it('falls back to the shared card tag when the bulletin tag is empty', async () => {
+    await renderPage();
+
+    expect(container.querySelector('.civic-kicker')?.textContent).toBe(NEWSLETTER_CARD_COPY.tag);
+  });
+
+  it('matches the archive card when the bulletin tag is only whitespace', async () => {
+    await renderPageWithCard('   ');
+
+    const eyebrow = container.querySelector('.civic-kicker')?.textContent;
+    const cardTag = container.querySelector('[data-testid="newsletter-card-tag"]')?.textContent;
+
+    expect(eyebrow).toBe(NEWSLETTER_CARD_COPY.tag);
+    expect(cardTag).toBe(NEWSLETTER_CARD_COPY.tag);
+    expect(eyebrow).toBe(cardTag);
   });
 
   it('renders a block-format issue through the shared sanitized reader', async () => {
