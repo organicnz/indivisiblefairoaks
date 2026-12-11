@@ -107,6 +107,24 @@ const BLOCK_TAGS = new Set([
   'img',
 ]);
 
+/**
+ * The same boundaries for an inline run, plus table structure.
+ *
+ * A table is one block, but when a paste lands in a heading or the overlay a
+ * table has no block to become. Its rows and cells are boundaries here so the
+ * cells stay apart; without them every cell is glued into one word.
+ */
+const INLINE_BOUNDARIES = new Set([
+  ...BLOCK_TAGS,
+  'thead',
+  'tbody',
+  'tfoot',
+  'tr',
+  'th',
+  'td',
+  'caption',
+]);
+
 function tagOf(element: Element): string {
   return element.tagName.toLowerCase();
 }
@@ -193,7 +211,7 @@ function flattenInline(element: Element, links = true): string {
   };
 
   for (const child of element.childNodes) {
-    if (isElement(child) && BLOCK_TAGS.has(tagOf(child))) {
+    if (isElement(child) && INLINE_BOUNDARIES.has(tagOf(child))) {
       flush();
       const inner = tagOf(child) === 'img' ? inlineHtml(child, links) : flattenInline(child, links);
       if (hasVisibleHtml(inner)) parts.push(inner);

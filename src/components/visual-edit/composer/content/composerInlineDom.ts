@@ -6,6 +6,7 @@ export {
   insertHtmlAtSelection,
   insertLinkAtSelection,
   linkInsertionRefusal,
+  pasteInlineAtSelection,
   placeCaretAtEnd,
   rangeAtEnd,
   rememberSelection,

@@ -15,7 +15,7 @@ import {
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { Editor, useLinkEntryDialog } from '@/components/editor';
 import type { InlineFormatCommand } from '@/components/editor/inline-commands';
-import { inlineHtmlFromClipboard, stripTags } from '@/lib/blocks';
+import { stripTags } from '@/lib/blocks';
 import { countEditorialWords } from '@/lib/editorial-metrics';
 import {
   applyInlineFormat,
@@ -24,10 +24,10 @@ import {
   focusRange,
   INLINE_TEXT_COMMANDS,
   type InlineTextCommand,
-  insertHtmlAtSelection,
   insertLineBreakAtSelection,
   insertLinkAtSelection,
   linkInsertionRefusal,
+  pasteInlineAtSelection,
   placeCaretAtEnd,
   rangeAtEnd,
   readSelectionFormat,
@@ -330,17 +330,16 @@ function EditableInline({
            * The shared clipboard pipeline, not the browser's insertion. Pasting
            * formatted copy from a document used to flatten it to plain text;
            * pasting HTML without a handler kept tags the block cannot store.
-           * `inlineHtmlFromClipboard` keeps the inline marks and the links the
-           * publish sanitizer would keep, and turns block boundaries into
-           * `<br><br>` because this surface is one inline run.
+           * `pasteInlineAtSelection` keeps the inline marks and the links the
+           * publish sanitizer would keep, flattens block boundaries into
+           * `<br><br>` because this surface is one inline run, and drops links
+           * when the caret is inside an existing anchor.
            */
           event.preventDefault();
           const html = event.clipboardData?.getData('text/html') ?? '';
           const text = event.clipboardData?.getData('text/plain') ?? '';
           if (!html && !text) return;
-          const safe = inlineHtmlFromClipboard(html, text);
-          if (!safe) return;
-          insertHtmlAtSelection(event.currentTarget, safe);
+          if (!pasteInlineAtSelection(event.currentTarget, { html, text })) return;
           rememberSelection(event.currentTarget);
           onChange(event.currentTarget.innerHTML);
         }}

@@ -57,7 +57,7 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Discard prompt | `src/components/admin/editorial/DiscardChangesPrompt.tsx` | The inline discard question, with the safe answer focused first. |
 | Bulletin editor | `src/components/admin/civic/CivicNewsletterEditorModal.tsx` | Dialog chrome. `useNewsletterEditor` owns the draft, its shared session and the derivation the preview reads; `useNewsletterSave` owns the save and the test send. |
 | Block UI | `.../BlockEditor.tsx` | The list chrome and keyboard grammar: one row per block, the Enter/Backspace rules, the clipboard handler, and the add button. The five modules below own the draft bridge, DOM sync, mutations, menu and row controls; the shell keeps the list markup, drag state and the one generic patch helper. |
-| Clipboard | `src/lib/blocks/paste.ts` + `.../useBlockPaste.ts` | One conversion from clipboard HTML to the block model, or to one inline run, plus the DOM split and caret handoff. The inline editor and the visual composer both call it. |
+| Clipboard | `src/lib/blocks/paste.ts` + `.../useBlockPaste.ts` | One conversion from clipboard HTML to the block model, or to one inline run, plus the DOM split and caret handoff. The inline editor, the visual composer and the in-page overlay's inline edit all call it through `pasteInlineAtSelection`. |
 | Block draft bridge | `src/components/admin/content/useBlockDraftBridge.ts` | The DOM-to-model debounce: the live document, one flush per typing burst, and the one undo intent a structural operation carries. |
 | Block DOM sync | `.../useBlockDomSync.ts` | Element registration, model-to-DOM writes and caret restoration after a structural change. |
 | Block operations | `.../useBlockMutations.ts` | Insert, move, duplicate, remove and convert, all built from the live document. |
@@ -210,10 +210,20 @@ calls it:
 replaces the selection with already-sanitized HTML and leaves the caret after
 the insertion. `insertTextAtSelection` is its plain-text sibling for a code
 block. Neither accepts raw clipboard data from a caller, so the sanitizer
-boundary is the paste module rather than each surface. The overlay's native
-`paste` listener is installed and removed with its inline session in
-`visual-edit-overlay-helpers.ts`, so closing or cancelling an edit cannot leave
-a stale handler on the page.
+boundary is the paste module rather than each surface.
+
+`pasteInlineAtSelection` is the shared handler above both: it reads the two
+clipboard representations, converts once, applies the link rule at the caret
+and inserts. The block editor, the visual composer and the overlay's inline
+edit all call it, so the policy cannot drift between them. The link rule is
+range-aware: when the caret is inside an existing anchor, the pasted links
+become their words on every surface, because a nested `<a>` is invalid and the
+publish sanitizer would split it into two destinations. A button or data point
+is a single-line value, so its block boundaries become one space.
+
+The overlay's native `paste` listener is installed and removed with its inline
+session in `visual-edit-overlay-helpers.ts`, so closing or cancelling an edit
+cannot leave a stale handler on the page.
 
 ### One definition per block
 

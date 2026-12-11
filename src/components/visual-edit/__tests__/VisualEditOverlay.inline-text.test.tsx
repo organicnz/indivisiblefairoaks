@@ -234,6 +234,25 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     return event;
   };
 
+  const placeCaretInText = (element: HTMLElement, needle: string, offset: number) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node) {
+      const index = node.textContent?.indexOf(needle) ?? -1;
+      if (index >= 0) {
+        const range = document.createRange();
+        range.setStart(node, index + offset);
+        range.collapse(true);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        return;
+      }
+      node = walker.nextNode();
+    }
+    throw new Error(`expected to find "${needle}"`);
+  };
+
   const placeCaretAtEnd = (element: HTMLElement) => {
     const range = document.createRange();
     range.selectNodeContents(element);
@@ -332,6 +351,71 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     expect(written).not.toContain('javascript:');
     expect(written).not.toContain('font-size');
     expect(written).not.toContain('<script');
+  });
+
+  it('does not nest a pasted link inside a link in the paragraph', async () => {
+    await withLinkedPage();
+
+    const paragraph = document.querySelector<HTMLElement>('[data-visual-edit-root] p');
+    if (!paragraph) throw new Error('expected the rendered paragraph');
+    await act(async () => {
+      paragraph.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(paragraph.contentEditable).toBe('true');
+    placeCaretInText(paragraph, 'the guide', 3);
+
+    const paste = clipboardPaste(
+      '<p>Visit <a href="https://indivisible.org/events">events</a> today</p>',
+      'Visit events today'
+    );
+    await act(async () => {
+      paragraph.dispatchEvent(paste);
+    });
+
+    // The session started on the paragraph, but the caret is inside its link.
+    expect(paste.defaultPrevented).toBe(true);
+    expect(paragraph.querySelectorAll('a')).toHaveLength(1);
+    expect(paragraph.querySelector('a a')).toBeNull();
+    expect(paragraph.querySelector('a')?.getAttribute('href')).toBe('/guide');
+    expect(paragraph.querySelector('a')?.textContent).toContain('Visit events today');
+
+    await saveWithShortcut();
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const written = saveContent.mock.calls[0][0].body as string;
+    expect(written.match(/<a /g)).toHaveLength(1);
+    expect(written).not.toContain('indivisible.org');
+  });
+
+  it('pastes literal text into a code block', async () => {
+    const codeBody = '<pre><code>const x = 1;</code></pre>';
+    await withPage({ body: codeBody, rendered: codeBody });
+
+    const pre = document.querySelector<HTMLElement>('[data-visual-edit-root] pre');
+    if (!pre) throw new Error('expected the rendered code block');
+    const code = pre.querySelector('code') ?? pre;
+    await act(async () => {
+      code.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(code.contentEditable).toBe('true');
+    placeCaretAtEnd(code);
+
+    const paste = clipboardPaste('<p><b>bold</b></p>', 'line one\nline two');
+    await act(async () => {
+      code.dispatchEvent(paste);
+    });
+
+    // A code block's model is text: the clipboard's marks must not enter it.
+    expect(paste.defaultPrevented).toBe(true);
+    expect(code.querySelector('strong, b')).toBeNull();
+    expect(code.textContent).toContain('line one\nline two');
+
+    saveContent.mockClear();
+    await saveWithShortcut();
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const written = saveContent.mock.calls[0][0].body as string;
+    expect(written).toContain('line one');
+    expect(written).toContain('line two');
+    expect(written).not.toContain('<strong>');
   });
 
   it('pastes into a link as inline marks only, without nesting another anchor', async () => {

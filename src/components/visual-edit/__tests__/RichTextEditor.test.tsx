@@ -466,6 +466,34 @@ describe('visual rich-text content editors', () => {
     expect(serialized()).not.toContain('example.org');
   });
 
+  it('does not nest a pasted link inside the link at the caret', async () => {
+    await act(async () => {
+      root.render(
+        <BlockHarness
+          initial={{ id: 'p', type: 'paragraph', html: 'Read <a href="/guide">the guide</a> now' }}
+        />
+      );
+    });
+
+    const editor = contentEditor();
+    placeCaretAtText(editor, 'the guide', 3);
+
+    await act(async () => {
+      editor.dispatchEvent(
+        clipboardPaste(
+          '<p>Visit <a href="https://indivisible.org/events">events</a> today</p>',
+          'Visit events today'
+        )
+      );
+    });
+
+    // The caret is inside the paragraph's link, so the pasted link becomes its
+    // words. The paragraph keeps exactly one anchor, with its own destination.
+    expect(container.querySelectorAll('a')).toHaveLength(1);
+    expect(serialized()).toContain('Visit events today');
+    expect(serialized()).not.toContain('indivisible.org');
+  });
+
   it('switches to raw HTML, edits the same value and comes back to the visual surface', async () => {
     await act(async () => {
       root.render(<BlockHarness initial={{ id: 'p', type: 'paragraph', html: 'Civic action' }} />);

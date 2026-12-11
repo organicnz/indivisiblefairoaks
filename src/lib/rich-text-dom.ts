@@ -1,9 +1,11 @@
+import { inlineHtmlFromClipboard } from '@/lib/blocks/paste';
+
 /**
- * The DOM half of rich-text selection and links, shared by the visual composer
- * and the block editor.
+ * The DOM half of rich-text selection, links and paste, shared by the visual
+ * composer, the block editor and the in-page overlay.
  *
- * Both are contenteditable surfaces over their own model. What they must not
- * have is their own idea of what a link is. The composer wraps, updates and
+ * All three are contenteditable surfaces over their own model. What they must
+ * not have is their own idea of what a link is. The composer wraps, updates and
  * unwraps anchors by `Range`; the block editor used
  * `document.execCommand('createLink')`, which cannot prefill an existing href,
  * cannot update it in place, and does nothing at all on a collapsed selection.
@@ -265,6 +267,73 @@ export function insertTextAtSelection(editor: HTMLElement, text: string): boolea
   range.insertNode(node);
   focusAfter(editor, node);
   return true;
+}
+
+/** The two representations a clipboard event carries. */
+export interface ClipboardContent {
+  html: string;
+  text: string;
+}
+
+export interface InlinePasteOptions {
+  /** For a surface whose model is text: insert the text, not inline HTML. */
+  plainText?: boolean;
+  /** For a single-line value: turn block boundaries into one space. */
+  oneLine?: boolean;
+}
+
+/**
+ * Whether the paste would land inside an anchor this editor already owns.
+ *
+ * The session element is not the insertion point: a paragraph can hold several
+ * links, and the caret can be in one of them while the session started on the
+ * paragraph. A link inserted there would nest one `<a>` inside another, which
+ * is invalid markup and would be split into two destinations on publish.
+ */
+export function selectionInsideAnchor(editor: HTMLElement): boolean {
+  const range = selectionRangeInEditor(editor);
+  if (!range) return false;
+  const anchor = elementFor(range.startContainer)?.closest('a') ?? null;
+  return Boolean(anchor && editor.contains(anchor));
+}
+
+/**
+ * The safe inline HTML for a paste into this editor, or '' when there is none.
+ *
+ * The conversion belongs to `src/lib/blocks/paste.ts`. This function adds the
+ * one decision that needs the live selection: links are dropped when the
+ * insertion point is inside an existing anchor. A single-line surface passes
+ * `oneLine`, so a multi-block paste becomes words separated by spaces rather
+ * than a `<br>` the model would flatten to nothing.
+ */
+export function inlinePasteHtml(
+  editor: HTMLElement,
+  content: ClipboardContent,
+  { oneLine = false }: Pick<InlinePasteOptions, 'oneLine'> = {}
+): string {
+  if (!content.html && !content.text) return '';
+  let safe = inlineHtmlFromClipboard(content.html, content.text, {
+    links: !selectionInsideAnchor(editor),
+  });
+  if (oneLine && safe) safe = safe.replace(/(?:<br\s*\/?>\s*)+/gi, ' ');
+  return safe;
+}
+
+/**
+ * Paste into one inline-rich editable region, through the shared pipeline.
+ *
+ * Returns false when nothing was inserted, so a caller can leave its own value
+ * alone. A plain-text surface (a code block) takes the clipboard's text and
+ * never gains inline tags.
+ */
+export function pasteInlineAtSelection(
+  editor: HTMLElement,
+  content: ClipboardContent,
+  { plainText = false, oneLine = false }: InlinePasteOptions = {}
+): boolean {
+  if (plainText) return insertTextAtSelection(editor, content.text);
+  const safe = inlinePasteHtml(editor, content, { oneLine });
+  return safe ? insertHtmlAtSelection(editor, safe) : false;
 }
 
 /** Focus immediately after an inserted or updated anchor. */

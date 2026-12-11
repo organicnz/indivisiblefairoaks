@@ -41,6 +41,25 @@ const placeCaret = (element: HTMLElement, offset: number) => {
   selection?.addRange(range);
 };
 
+const placeCaretInText = (element: HTMLElement, needle: string, offset: number) => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node) {
+    const index = node.textContent?.indexOf(needle) ?? -1;
+    if (index >= 0) {
+      const range = document.createRange();
+      range.setStart(node, index + offset);
+      range.collapse(true);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      return;
+    }
+    node = walker.nextNode();
+  }
+  throw new Error(`expected to find "${needle}"`);
+};
+
 const selectText = (element: HTMLElement, needle: string) => {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   let node = walker.nextNode();
@@ -212,6 +231,29 @@ describe('BlockEditor clipboard paste', () => {
       items: ['OneTwo<br><br>Three'],
     });
     expect(item.querySelector('p')).toBeNull();
+  });
+
+  it('does not nest a pasted link inside a heading link at the caret', () => {
+    const onChange = render('<h2>Read <a href="/guide">the guide</a></h2>');
+    const editor = editableAt(container, 0);
+    placeCaretInText(editor, 'the guide', 3);
+
+    act(() => {
+      editor.dispatchEvent(
+        clipboardPaste(
+          '<p>Visit <a href="https://indivisible.org/events">events</a></p>',
+          'Visit events'
+        )
+      );
+    });
+
+    const blocks = flush(onChange);
+    expect(blocks).toHaveLength(1);
+    const html = blocks[0]?.type === 'heading' ? blocks[0].html : '';
+    expect(html).toContain('Visit events');
+    // The heading keeps its own link; the pasted destination was not nested.
+    expect(html.match(/<a /g)).toHaveLength(1);
+    expect(html).not.toContain('indivisible.org');
   });
 
   it('drops a script and an untrusted destination from a paragraph paste', () => {

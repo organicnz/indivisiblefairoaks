@@ -193,19 +193,21 @@ credential is involved.
   block editor's DOM path: a multi-block paste splits at the caret and focuses
   the last block, a selection is replaced rather than resurrected, one
   paragraph stays inline with its marks, a heading and a list item flatten, a
-  script and an untrusted destination are dropped, an inline image becomes an
-  image block, a paste ending in a divider focuses a new paragraph, and
-  blank-line plain text splits.
+  script and an untrusted destination are dropped, a paste inside a heading's
+  link does not nest a second anchor, an inline image becomes an image block,
+  a paste ending in a divider focuses a new paragraph, and blank-line plain
+  text splits.
 - `src/components/visual-edit/__tests__/RichTextEditor.test.tsx` — the visual
   composer's paste path: formatting survives, an untrusted destination does
-  not.
+  not, and a paste inside an existing link does not nest a second anchor.
 - `src/components/visual-edit/__tests__/VisualEditOverlay.inline-text.test.tsx`
   — the in-page overlay's DOM paste: a multi-block clipboard becomes safe
   inline runs with no nested block markup, script/style/class attributes are
   dropped, a trusted link survives while an untrusted and a `javascript:`
-  destination become words, the saved body keeps that shape, a paste inside
-  an existing link adds no second anchor, and closing the edit removes the
-  paste rule.
+  destination become words, the saved body keeps that shape, a code block
+  takes literal text with no inline tags, a paste inside an existing link adds
+  no second anchor whether the session starts on the link or on its paragraph,
+  and closing the edit removes the paste rule.
 - `src/components/editor/__tests__/Editor.test.tsx` — selection and toolbar-first
   insertion, refusal/caret, transactional emoji refusal at the limit, picker
   search/Escape/Tab trap/outside click, external replacement without a notice

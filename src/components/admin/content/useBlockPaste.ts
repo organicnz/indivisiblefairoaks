@@ -3,13 +3,17 @@
 import { type ClipboardEvent, type RefObject, useCallback } from 'react';
 import {
   type Block,
-  inlineHtmlFromClipboard,
   isTextualBlock,
   nextBlockId,
   pasteBlocksFromClipboard,
   stripTags,
 } from '@/lib/blocks';
-import { insertHtmlAtSelection, rangeAtEnd, selectionRangeInEditor } from '@/lib/rich-text-dom';
+import {
+  inlinePasteHtml,
+  insertHtmlAtSelection,
+  rangeAtEnd,
+  selectionRangeInEditor,
+} from '@/lib/rich-text-dom';
 import { listItemHtml } from './list-dom';
 
 export interface BlockPasteOptions {
@@ -109,7 +113,7 @@ export function useBlockPaste({
       const target = event.currentTarget;
 
       if (itemIndex !== undefined || block.type !== 'paragraph') {
-        const safe = inlineHtmlFromClipboard(html, text);
+        const safe = inlinePasteHtml(target, { html, text });
         if (!hasText(safe)) return;
 
         event.preventDefault();
@@ -134,10 +138,13 @@ export function useBlockPaste({
 
       // One paragraph is an insertion, not a structural change: the text
       // becomes part of the paragraph the author is already in and the caret
-      // keeps its place.
+      // keeps its place. The shared helper also applies the link rule at the
+      // caret, so a paste inside a link cannot nest a second anchor.
       if (pasted.length === 1 && pasted[0].type === 'paragraph') {
+        const safe = inlinePasteHtml(target, { html, text });
+        if (!hasText(safe)) return;
         event.preventDefault();
-        if (insertHtmlAtSelection(target, pasted[0].html)) {
+        if (insertHtmlAtSelection(target, safe)) {
           commitEditorHtml(block, target.innerHTML);
         }
         return;

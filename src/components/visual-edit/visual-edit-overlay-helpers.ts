@@ -1,5 +1,5 @@
-import { type Block, inlineHtmlFromClipboard } from '@/lib/blocks';
-import { insertHtmlAtSelection, insertTextAtSelection } from '@/lib/rich-text-dom';
+import type { Block } from '@/lib/blocks';
+import { pasteInlineAtSelection } from '@/lib/rich-text-dom';
 
 /**
  * Elements whose `innerHTML` is a block's own editable content.
@@ -120,9 +120,9 @@ function detachInlinePaste(element: HTMLElement): void {
  * The session is one editable region, not a block list, so a multi-block paste
  * is flattened to safe inline runs with `<br><br>` between them. The persisted
  * shape does not change: a paragraph is still one `html` string, a list item is
- * still one item. A code block takes literal text instead, because its model is
- * text and a `<pre>` must not gain inline tags. Inside an existing anchor the
- * links are dropped to their words, because a nested `<a>` is invalid.
+ * still one item. `pasteInlineAtSelection` owns the conversion and the link
+ * rule at the caret; a code block takes literal text, and a button or data
+ * point stays on one line.
  *
  * The listener is removed by `closeInlineEditElement`, which every commit, cancel
  * and forced exit already calls.
@@ -138,14 +138,14 @@ export function attachInlinePaste(element: HTMLElement): void {
     if (!html && !text) return;
 
     event.preventDefault();
-    if (element.closest('pre, code')) {
-      insertTextAtSelection(element, text);
-    } else {
-      const safe = inlineHtmlFromClipboard(html, text, {
-        links: element.closest('a') === null,
-      });
-      if (safe) insertHtmlAtSelection(element, safe);
-    }
+    pasteInlineAtSelection(
+      element,
+      { html, text },
+      {
+        plainText: Boolean(element.closest('pre, code')),
+        oneLine: element.matches('button, [data-data-point]'),
+      }
+    );
     // The inline toolbar's word count listens for input on the element.
     element.dispatchEvent(new Event('input', { bubbles: true }));
   };

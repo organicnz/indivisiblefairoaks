@@ -251,6 +251,15 @@ describe('inlineHtmlFromClipboard', () => {
     );
   });
 
+  it('keeps table cells and rows apart in one inline run', () => {
+    expect(
+      inlineHtmlFromClipboard(
+        '<table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>',
+        ''
+      )
+    ).toBe('A<br><br>B<br><br>C<br><br>D');
+  });
+
   it('keeps the words of every link when links are not allowed', () => {
     // The in-page overlay edits inside an existing anchor; another <a> there
     // would be invalid markup, so the destination goes and the words stay.

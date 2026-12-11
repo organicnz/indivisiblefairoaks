@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   anchorAtRange,
   currentLinkHref,
+  inlinePasteHtml,
   insertLinkAtSelection,
   linkInsertionRefusal,
+  pasteInlineAtSelection,
   placeCaretAtEnd,
   rememberSelection,
   selectionRangeInEditor,
@@ -433,6 +435,54 @@ describe('rich-text DOM selection and links', () => {
     select(rangeIn(other.firstChild as Text, 0, 6));
     expect(selectionRangeInEditor(editor)).toBeNull();
     other.remove();
+  });
+
+  it('drops a pasted link when the caret is inside an existing one', () => {
+    editor.innerHTML = 'Read <a href="/guide">the guide</a> now';
+    select(rangeIn(textNode('the guide'), 3));
+    const content = {
+      html: '<p>Visit <a href="https://indivisible.org/events">events</a> today</p>',
+      text: 'Visit events today',
+    };
+
+    expect(inlinePasteHtml(editor, content)).toBe('Visit events today');
+    expect(pasteInlineAtSelection(editor, content)).toBe(true);
+
+    // The caret was in the paragraph's link, not in the session root. A link
+    // inserted there would be an <a> inside an <a>.
+    expect(editor.querySelectorAll('a')).toHaveLength(1);
+    expect(editor.querySelector('a a')).toBeNull();
+    expect(editor.querySelector('a')?.getAttribute('href')).toBe('/guide');
+    expect(editor.querySelector('a')?.textContent).toContain('Visit events today');
+  });
+
+  it('keeps a one-line surface on one line', () => {
+    editor.innerHTML = 'Start';
+    placeCaretAtEnd(editor);
+
+    expect(
+      inlinePasteHtml(
+        editor,
+        { html: '<p>One</p><p>Two</p>', text: 'One\n\nTwo' },
+        { oneLine: true }
+      )
+    ).toBe('One Two');
+  });
+
+  it('inserts literal text for a surface whose model is text', () => {
+    editor.innerHTML = 'Code';
+    placeCaretAtEnd(editor);
+
+    expect(
+      pasteInlineAtSelection(
+        editor,
+        { html: '<p><b>bold</b></p>', text: 'a\nb' },
+        { plainText: true }
+      )
+    ).toBe(true);
+
+    expect(editor.querySelector('b, strong')).toBeNull();
+    expect(editor.textContent).toBe('Codea\nb');
   });
 
   it('does nothing when the environment has no selection object', () => {
