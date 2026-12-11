@@ -36,10 +36,18 @@
  *      the string literals of the key's seed rows. The seed side accepts any
  *      literal of the rows rather than a guessed value position, because the
  *      tuple order varies per migration file — some write (key, group, label,
- *      value), others (key, value, group, label). The cost is that a fallback
- *      carrying a superseded wording is out of this gate's reach; that is
- *      accepted rather than guessed at. A fallback containing a JSX expression
- *      is counted as skipped, never compared.
+ *      value), others (key, value, group, label), and a later single-key
+ *      `UPDATE ... SET value = ... WHERE key = ...` changes the wording
+ *      without writing a new row. The cost is that a fallback carrying a
+ *      superseded wording is out of this gate's reach; that is accepted rather
+ *      than guessed at. A fallback containing a JSX expression is counted as
+ *      skipped, never compared — except the shared-copy form in check 4.
+ *   4. every `<DataPoint name="key">{CONSTANT.property}</DataPoint>` fallback
+ *      has a `SHARED_COPY_BINDINGS` entry naming its module, constant and
+ *      property. The guard reads the literal from the module source and
+ *      compares it with the key's seed exactly as in check 3. A
+ *      member-expression child with no binding fails instead of being skipped,
+ *      so moving a label into a module cannot silently retire the check.
  *
  * Exemptions are explicit and reviewed:
  *   - `DERIVED_KEY_FAMILIES` — keys built at runtime from another key's value,
@@ -71,8 +79,36 @@ const DERIVED_KEY_FAMILIES = [
   },
 ];
 
+/**
+ * Fallbacks held in a shared copy module rather than typed in JSX.
+ *
+ * `{NEWSLETTER_CARD_COPY.tag}` is a JSX expression, so the literal scan cannot
+ * see the string, and the seed comparison silently stops covering it. Each
+ * binding names the key, module, constant and property; the guard reads the
+ * value from the module source and compares it with the seed. A
+ * member-expression child with no binding is a failure, not a skip.
+ */
+const SHARED_COPY_BINDINGS = [
+  {
+    key: 'news.bulletin_tag',
+    module: 'src/components/newsletters/newsletter-card-copy.ts',
+    constant: 'NEWSLETTER_CARD_COPY',
+    property: 'tag',
+  },
+  {
+    key: 'news.read_bulletin',
+    module: 'src/components/newsletters/newsletter-card-copy.ts',
+    constant: 'NEWSLETTER_CARD_COPY',
+    property: 'readFullIssue',
+  },
+];
+
 /** A row inside a data_points INSERT: `('<key>', …`. The key is always first. */
 const KEY_ROW_RE = /\(\s*'([a-z0-9][a-z0-9_.]*)'\s*,/;
+
+/** A single-key seed value update: `SET value = '…' … WHERE key = '…'`. */
+const SEED_UPDATE_RE =
+  /UPDATE\s+(?:public\.)?data_points\s+SET\s+value\s*=\s*'((?:[^']|'')*)'\s+WHERE\s+key\s*=\s*'([a-z0-9][a-z0-9_.]*)'/gis;
 
 /** A row that owns its line — the only rows whose literals can be collected. */
 const FULL_ROW_RE = /^\s*\(\s*'[a-z0-9][a-z0-9_.]*'\s*,/;
@@ -84,6 +120,17 @@ const SQL_LITERAL_RE = /'((?:[^']|'')*)'/g;
 const DOTTED_KEY_RE = /^[a-z0-9][a-z0-9_]*(\.[a-z0-9_]+)+$/;
 
 const MIGRATION_NAME_RE = /^\d{14}.*\.sql$/;
+
+/** A `<DataPoint>` whose whole child is `{CONSTANT.property}`. */
+const CONSTANT_CHILD_RE =
+  /<DataPoint\b([^>]*)>\s*\{\s*([A-Za-z_$][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)\s*\}\s*<\s*\/\s*DataPoint>/g;
+
+/** The three literal `name=` shapes a constant fallback can sit beside. */
+const JSX_NAME_RES = [
+  /\bname=\s*"([a-z0-9][a-z0-9_.]*)"/,
+  /\bname=\s*'([a-z0-9][a-z0-9_.]*)'/,
+  /\bname=\{\s*'([a-z0-9][a-z0-9_.]*)'\s*\}/,
+];
 
 /** The three fallback shapes the equality check reads. */
 const INLINE_SINGLE_RE =
@@ -152,8 +199,12 @@ async function listMigrations() {
 async function readSeeds() {
   const seeds = new Map();
   const seedLiterals = new Map();
+  const updates = [];
   for (const file of (await listMigrations()).filter((f) => MIGRATION_NAME_RE.test(f)).sort()) {
     const text = await Bun.file(join(MIGRATIONS_DIR, file)).text();
+    for (const m of text.matchAll(SEED_UPDATE_RE)) {
+      updates.push({ key: m[2], literal: m[1].replaceAll("''", "'") });
+    }
     let inDataPoints = false;
     for (const line of text.split('\n')) {
       if (/INSERT\s+INTO\s+(public\.)?data_points\b/i.test(line)) inDataPoints = true;
@@ -184,6 +235,14 @@ async function readSeeds() {
       }
     }
   }
+  // Applied after every file so an update can appear in a migration that sorts
+  // before the row it changes.
+  for (const { key, literal } of updates) {
+    if (!seeds.has(key)) continue;
+    const set = seedLiterals.get(key) ?? new Set();
+    set.add(literal);
+    seedLiterals.set(key, set);
+  }
   return { seeds, seedLiterals };
 }
 
@@ -210,6 +269,15 @@ function put(map, key, file) {
   map.set(key, files);
 }
 
+/** The literal `name=` value of a DataPoint open tag; null when computed. */
+function jsxLiteralName(attributes) {
+  for (const re of JSX_NAME_RES) {
+    const m = attributes.match(re);
+    if (m && DOTTED_KEY_RE.test(m[1])) return m[1];
+  }
+  return null;
+}
+
 /**
  * src/ readers, four ways:
  *   - literal: any quoted key-shaped string. A wired key is always written
@@ -231,6 +299,7 @@ async function readReaders() {
   const prefix = new Map();
   const explicit = new Map();
   const fallbacks = [];
+  const constantUses = [];
   for (const file of files) {
     const text = await Bun.file(file).text();
     for (const m of text.matchAll(/'([a-z0-9][a-z0-9_.]*)'/g)) put(literal, m[1], file);
@@ -255,6 +324,13 @@ async function readReaders() {
     }
     for (const m of text.matchAll(/\bdataPoints\[\s*"([a-z0-9][a-z0-9_.]*)"\s*\]/g)) {
       put(explicit, m[1], file);
+    }
+    for (const m of text.matchAll(CONSTANT_CHILD_RE)) {
+      const key = jsxLiteralName(m[1]);
+      // A computed name (`{step.titleKey}`) is not a static key, and its
+      // fallback comes from the same untyped data — nothing to bind.
+      if (!key) continue;
+      constantUses.push({ key, file, constant: m[2], property: m[3] });
     }
 
     for (const m of text.matchAll(INLINE_SINGLE_RE)) {
@@ -282,7 +358,115 @@ async function readReaders() {
       fallbacks.push({ key: m[1], file, shape: 'map', text: m[2].replaceAll("\\'", "'") });
     }
   }
-  return { literal, prefix, explicit, fallbacks };
+  return { literal, prefix, explicit, fallbacks, constantUses };
+}
+
+/** Escape a literal for use inside a RegExp. */
+function escapeRegExp(value) {
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * The body of `export const NAME = { … }` in a shared copy module, found by
+ * brace matching so a nested object or a brace inside a string cannot end it
+ * early.
+ */
+function readExportedObjectBody(text, constant) {
+  const start = text.search(
+    new RegExp(`\\bexport\\s+const\\s+${escapeRegExp(constant)}\\s*=\\s*\\{`),
+  );
+  if (start === -1) return null;
+  const open = text.indexOf('{', start);
+  let depth = 0;
+  let quote = null;
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '/') {
+      const newline = text.indexOf('\n', i);
+      i = newline === -1 ? text.length : newline;
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end === -1 ? text.length : end + 1;
+      continue;
+    }
+    if (ch === '{') depth++;
+    if (ch === '}') {
+      depth--;
+      if (depth === 0) return text.slice(open + 1, i);
+    }
+  }
+  return null;
+}
+
+/** A string property of an object literal, single- or double-quoted. */
+function readObjectString(body, property) {
+  const name = escapeRegExp(property);
+  const re = new RegExp(
+    `(?:^|[\\n,{])\\s*(?:'${name}'|"${name}"|${name})\\s*:\\s*(?:'((?:[^'\\\\]|\\\\.)*)'|"((?:[^"\\\\]|\\\\.)*)")`,
+  );
+  const m = body.match(re);
+  if (!m) return null;
+  return (m[1] ?? m[2]).replaceAll("\\'", "'").replaceAll('\\"', '"');
+}
+
+/**
+ * Resolve every registered shared-copy binding from its module source. A
+ * missing module, constant or property is a hard failure: the guard would
+ * otherwise report fewer fallbacks without saying that one stopped being
+ * checked.
+ */
+async function readSharedCopyBindings() {
+  const values = [];
+  const errors = [];
+  const moduleText = new Map();
+  const keys = new Set();
+  for (const binding of SHARED_COPY_BINDINGS) {
+    if (keys.has(binding.key)) {
+      errors.push(`shared copy binding declared twice: ${binding.key}`);
+      continue;
+    }
+    keys.add(binding.key);
+    let text = moduleText.get(binding.module);
+    if (text === undefined) {
+      try {
+        text = await Bun.file(binding.module).text();
+        moduleText.set(binding.module, text);
+      } catch {
+        errors.push(`shared copy module is missing: ${binding.module} (bound to ${binding.key})`);
+        continue;
+      }
+    }
+    const body = readExportedObjectBody(text, binding.constant);
+    if (body === null) {
+      errors.push(
+        `shared copy constant is missing: ${binding.constant} in ${binding.module} ` +
+          `(bound to ${binding.key})`,
+      );
+      continue;
+    }
+    const literal = readObjectString(body, binding.property);
+    if (literal === null) {
+      errors.push(
+        `shared copy property is missing or not a string literal: ` +
+          `${binding.constant}.${binding.property} in ${binding.module} ` +
+          `(bound to ${binding.key})`,
+      );
+      continue;
+    }
+    values.push({ ...binding, text: literal });
+  }
+  return { values, errors };
 }
 
 function mismatchId(fallback) {
@@ -328,7 +512,7 @@ async function writeBaseline(unread, unseeded, mismatches, previous) {
           'wire-up is still to come), "no matching UI" (the string the seed names no longer ' +
           'exists) or "superseded" (a later key carries the copy). `acceptedUnread` and ' +
           '`acceptedUnseededReads` are keyed by data-point key; `acceptedMismatches` is ' +
-          'keyed by `<key> @ <file> (<shape>)` with shape inline, jsx or map. The gate fails ' +
+          'keyed by `<key> @ <file> (<shape>)` with shape inline, jsx, map or constant. The gate fails ' +
           'when a finding is not listed here AND when a listed entry is no longer a finding, ' +
           'so a fix must delete its own excuse. Regenerate with: ' +
           'bun scripts/check-data-points.mjs --update-baseline',
@@ -346,7 +530,8 @@ async function writeBaseline(unread, unseeded, mismatches, previous) {
 // ── Main ─────────────────────────────────────────────────────────────────────
 
 const { seeds, seedLiterals } = await readSeeds();
-const { literal, prefix, explicit, fallbacks } = await readReaders();
+const { literal, prefix, explicit, fallbacks, constantUses } = await readReaders();
+const { values: sharedConstants, errors: sharedConstantErrors } = await readSharedCopyBindings();
 
 const isDerived = (key) => DERIVED_KEY_FAMILIES.some((f) => f.pattern.test(key));
 
@@ -355,6 +540,38 @@ const isRead = (key) => {
   for (const p of prefix.keys()) if (key.startsWith(p)) return true;
   return false;
 };
+
+const sharedConstantByKey = new Map(sharedConstants.map((value) => [value.key, value]));
+const usedSharedConstants = new Set();
+for (const use of constantUses) {
+  const binding = sharedConstantByKey.get(use.key);
+  if (!binding) {
+    sharedConstantErrors.push(
+      `shared copy fallback is not bound: ${use.key} @ ${use.file} (constant)\n` +
+        `    {${use.constant}.${use.property}} is a fallback the literal scan cannot\n` +
+        `    see. Add { key, module, constant, property } to SHARED_COPY_BINDINGS.`,
+    );
+    continue;
+  }
+  usedSharedConstants.add(use.key);
+  if (binding.constant !== use.constant || binding.property !== use.property) {
+    sharedConstantErrors.push(
+      `shared copy fallback disagrees with its binding: ${use.key} @ ${use.file}\n` +
+        `    use:     {${use.constant}.${use.property}}\n` +
+        `    binding: {${binding.constant}.${binding.property}} in ${binding.module}\n` +
+        `    align the use and SHARED_COPY_BINDINGS.`,
+    );
+  }
+}
+for (const binding of sharedConstants) {
+  if (!usedSharedConstants.has(binding.key)) {
+    sharedConstantErrors.push(
+      `shared copy binding is unused: ${binding.key} -> ${binding.constant}.${binding.property}\n` +
+        `    no <DataPoint name="${binding.key}"> child reads it. Remove the binding,\n` +
+        `    or point it at the surface that carries the constant.`,
+    );
+  }
+}
 
 const unread = [...seeds.keys()].filter((key) => !isRead(key) && !isDerived(key)).sort();
 const unseededReads = [...explicit.keys()].filter((key) => !seeds.has(key)).sort();
@@ -371,6 +588,36 @@ for (const fallback of fallbacks) {
   }
   fallbacksChecked++;
   if (!seeded.has(fallback.text)) fallbackMismatches.push(fallback);
+}
+
+let sharedConstantsChecked = 0;
+for (const shared of sharedConstants) {
+  const seeded = seedLiterals.get(shared.key);
+  if (!seeded) {
+    sharedConstantErrors.push(
+      `shared copy fallback has no seed: ${shared.key} @ ${shared.module}\n` +
+        `    add a seed row for ${shared.key} or remove the fallback constant.`,
+    );
+    continue;
+  }
+  sharedConstantsChecked++;
+  if (!seeded.has(shared.text)) {
+    fallbackMismatches.push({
+      key: shared.key,
+      file: shared.module,
+      module: shared.module,
+      constant: shared.constant,
+      property: shared.property,
+      shape: 'constant',
+      text: shared.text,
+    });
+  }
+}
+
+if (sharedConstantErrors.length > 0) {
+  console.error(`data-points: ${sharedConstantErrors.length} shared-copy finding(s)\n`);
+  for (const finding of sharedConstantErrors) console.error(`  - ${finding}\n`);
+  process.exit(1);
 }
 
 const updateBaseline = process.argv.includes('--update-baseline');
@@ -421,8 +668,12 @@ for (const fallback of fallbackMismatches) {
   if (literals.length > 4) shown[0] = `…${shown[0]}`;
   failures.push(
     `fallback disagrees with its seed: ${id}\n` +
-      `    fallback: ${JSON.stringify(fallback.text)}\n` +
-      `    seed row literal(s): ${shown.join(', ')}\n` +
+      `    fallback: ${JSON.stringify(fallback.text)}` +
+      (fallback.shape === 'constant'
+        ? ` (${fallback.constant}.${fallback.property} in ${fallback.module})`
+        : '') +
+      `\n` +
+      `    seed literal(s) (row or update): ${shown.join(', ')}\n` +
       `    align one with the other (the shipped copy has been the reference — see\n` +
       `    20261017040000) or add "${id}" to ${BASELINE_PATH} acceptedMismatches`,
   );
@@ -463,5 +714,8 @@ console.log(
   `data-points: OK — ${seeds.size} seed(s), ${unread.length} accepted unread, ` +
     `${explicit.size} wired key(s), ${unseededReads.length} accepted unseeded read(s), ` +
     `${fallbacksChecked} fallback(s) equal` +
+    (sharedConstantsChecked > 0
+      ? `, ${sharedConstantsChecked} shared copy constant(s) equal`
+      : '') +
     (fallbacksSkipped > 0 ? ` (${fallbacksSkipped} expression child(ren) skipped)` : ''),
 );
