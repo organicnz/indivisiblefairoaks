@@ -60,12 +60,33 @@
  * Regenerate the baseline after reviewing new findings:
  *   bun scripts/check-data-points.mjs --update-baseline
  * (new entries are written with a TODO reason that must be replaced by hand).
+ *
+ * The fixture suite in `scripts/__tests__/data-points-guard.test.mjs` runs
+ * this script against a temporary tree with `--root`; the flag changes which
+ * tree is read, never which checks run.
  */
-import { dirname, join, normalize } from 'node:path';
+import { dirname, join, normalize, relative } from 'node:path';
 
-const MIGRATIONS_DIR = 'supabase/migrations';
-const SRC_DIR = 'src';
-const BASELINE_PATH = 'scripts/data-points-baseline.json';
+/**
+ * The tree to read. `--root` exists for the fixture suite in
+ * `scripts/__tests__/data-points-guard.test.mjs`, which builds a temporary
+ * repo and asks the real script to judge it.
+ */
+function readRootArg() {
+  const index = process.argv.indexOf('--root');
+  if (index === -1) return '.';
+  const value = process.argv[index + 1];
+  if (!value) {
+    console.error('data-points: --root needs a directory');
+    process.exit(2);
+  }
+  return value;
+}
+
+const ROOT = readRootArg();
+const MIGRATIONS_DIR = join(ROOT, 'supabase/migrations');
+const SRC_DIR = join(ROOT, 'src');
+const BASELINE_PATH = join(ROOT, 'scripts/data-points-baseline.json');
 
 /**
  * Key families that are assembled at runtime from another seed's value, so no
@@ -126,6 +147,14 @@ const DATA_POINT_BLOCK_RE = /<DataPoint\b([^>]*)>([\s\S]*?)<\s*\/\s*DataPoint>/g
 
 /** A named import whose source can resolve to a repository module. */
 const NAMED_IMPORT_RE = /import\s+\{([^}]*)\}\s+from\s+['"]([^'"]+)['"]/g;
+
+/** A namespace import whose source can resolve to a repository module. */
+const NAMESPACE_IMPORT_RE =
+  /import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+)['"]/g;
+
+/** `const COPY = NEWSLETTER_CARD_COPY` or `const COPY = MODULE.CONSTANT`. */
+const OBJECT_ALIAS_RE =
+  /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$]*)(?:\s*\.\s*([A-Za-z_$][\w$]*))?\s*;/g;
 
 /** `const label = COPY.tag` or `const label = COPY['tag']`. */
 const COPY_ALIAS_RE =
@@ -315,7 +344,11 @@ function stripJoinerExpressions(raw) {
 /** Resolve an import source to a `src/` path, or null for a package. */
 function resolveImportPath(file, source) {
   if (source.startsWith('@/')) return `src/${source.slice(2)}`;
-  if (source.startsWith('.')) return normalize(join(dirname(file), source));
+  if (source.startsWith('.')) {
+    // The fixture suite scans an absolute root; compare every path in the
+    // same, root-relative space as the binding registry.
+    return normalize(relative(ROOT, join(dirname(file), source)));
+  }
   return null;
 }
 
@@ -341,6 +374,16 @@ function readNamedImports(text, file) {
   return imports;
 }
 
+/** The namespace imports of a file that resolve into `src/`, by local name. */
+function readNamespaceImports(text, file) {
+  const namespaces = new Map();
+  for (const m of text.matchAll(NAMESPACE_IMPORT_RE)) {
+    const module = resolveImportPath(file, m[2]);
+    if (module) namespaces.set(m[1], { module });
+  }
+  return namespaces;
+}
+
 /** A direct member access of `property` on `local`, dot or bracket form. */
 function memberAccessRe(local, property) {
   const name = escapeRegExp(local);
@@ -358,6 +401,16 @@ function bindingFor(module, constant, property) {
       binding.property === property &&
       sameModule(module, binding.module),
   );
+}
+
+/** True when `text` names `identifier` outside a member expression. */
+function mentionsIdentifier(text, identifier) {
+  return new RegExp(`(^|[^.\\w$])${escapeRegExp(identifier)}\\b`).test(text);
+}
+
+/** True when `text` reads a member of `identifier`. */
+function mentionsMember(text, identifier) {
+  return new RegExp(`(^|[^.\\w$])${escapeRegExp(identifier)}\\b\\s*[.\\[]`).test(text);
 }
 
 /**
@@ -391,6 +444,7 @@ async function readReaders() {
     // Named imports, so a constant use resolves to the module it came from
     // rather than to a same-named constant in another file.
     const imports = readNamedImports(text, file);
+    const namespaces = readNamespaceImports(text, file);
     const sharedLocals = new Map();
     for (const [local, spec] of imports) {
       if (
@@ -402,25 +456,66 @@ async function readReaders() {
         sharedLocals.set(local, spec);
       }
     }
-    // A destructured property or a local alias is still the same module value.
-    // Resolve it to the binding so `{tag}` and `{readLabel}` cannot hide.
+    // A destructured property or a local alias is still a module value.
+    // Resolve every import, not only a registered one: an alias from another
+    // module must fail as unbound rather than disappear from the scan.
     const aliases = new Map();
-    for (const [local, spec] of sharedLocals) {
-      for (const binding of SHARED_COPY_BINDINGS) {
-        if (binding.constant !== spec.imported || !sameModule(spec.module, binding.module)) {
-          continue;
+    for (const [local, spec] of imports) {
+      for (const m of text.matchAll(COPY_ALIAS_RE)) {
+        if (m[2] !== local) continue;
+        aliases.set(m[1], {
+          module: spec.module,
+          imported: spec.imported,
+          property: m[3] ?? m[4],
+        });
+      }
+      for (const m of text.matchAll(COPY_DESTRUCTURE_RE)) {
+        if (m[2] !== local) continue;
+        for (const part of m[1].split(',')) {
+          const [property, alias] = part.trim().split(/\s*:\s*/);
+          if (!property || property.startsWith('...')) continue;
+          aliases.set(alias ?? property, {
+            module: spec.module,
+            imported: spec.imported,
+            property,
+          });
         }
-        for (const m of text.matchAll(COPY_ALIAS_RE)) {
-          if (m[2] !== local) continue;
-          if ((m[3] ?? m[4]) === binding.property) aliases.set(m[1], binding);
-        }
-        for (const m of text.matchAll(COPY_DESTRUCTURE_RE)) {
-          if (m[2] !== local) continue;
-          for (const part of m[1].split(',')) {
-            const [property, alias] = part.trim().split(/\s*:\s*/);
-            if (property === binding.property) aliases.set(alias ?? property, binding);
-          }
-        }
+      }
+    }
+    // A whole module value can be copied under another name before a member is
+    // read (`const COPY = NEWSLETTER_CARD_COPY`). Without this the child
+    // `{COPY.tag}` would look like a local prop and skip the seed comparison.
+    for (const m of text.matchAll(OBJECT_ALIAS_RE)) {
+      if (m[3]) continue;
+      const spec = imports.get(m[2]);
+      if (spec) {
+        aliases.set(m[1], {
+          module: spec.module,
+          imported: spec.imported,
+          property: undefined,
+        });
+      }
+    }
+    // `const COPY = NAMESPACE.CONSTANT` is the same object through a namespace.
+    for (const m of text.matchAll(OBJECT_ALIAS_RE)) {
+      if (!m[3]) continue;
+      const namespace = namespaces.get(m[2]);
+      if (namespace) {
+        aliases.set(m[1], {
+          module: namespace.module,
+          imported: m[3],
+          property: undefined,
+        });
+      }
+    }
+    // Destructuring from one of those object aliases is still the module value.
+    for (const m of text.matchAll(COPY_DESTRUCTURE_RE)) {
+      const root = aliases.get(m[2]);
+      if (!root || root.property) continue;
+      for (const part of m[1].split(',')) {
+        const [property, alias] = part.trim().split(/\s*:\s*/);
+        if (!property || property.startsWith('...')) continue;
+        aliases.set(alias ?? property, { ...root, property });
       }
     }
     // A binding stays checked while any surface reads the constant, not just
@@ -434,7 +529,22 @@ async function readReaders() {
         }
       }
     }
-    for (const binding of aliases.values()) sharedCopyMentions.add(binding.key);
+    for (const [name, alias] of aliases) {
+      if (alias.property) {
+        const binding = bindingFor(alias.module, alias.imported, alias.property);
+        if (binding) sharedCopyMentions.add(binding.key);
+        continue;
+      }
+      for (const binding of SHARED_COPY_BINDINGS) {
+        if (
+          binding.constant === alias.imported &&
+          sameModule(alias.module, binding.module) &&
+          memberAccessRe(name, binding.property).test(text)
+        ) {
+          sharedCopyMentions.add(binding.key);
+        }
+      }
+    }
 
     for (const m of text.matchAll(/'([a-z0-9][a-z0-9_.]*)'/g)) put(literal, m[1], file);
     for (const m of text.matchAll(/"([a-z0-9][a-z0-9_.]*)"/g)) put(literal, m[1], file);
@@ -470,9 +580,31 @@ async function readReaders() {
       if (direct) {
         const ident = direct[1];
         const property = direct[2] ?? direct[3];
-        const aliasBinding = aliases.get(ident);
-        if (aliasBinding) {
-          constantUses.push({ key, file, binding: aliasBinding });
+        const alias = aliases.get(ident);
+        if (alias) {
+          if (alias.property && (direct[2] || direct[3])) {
+            constantUses.push({
+              key,
+              file,
+              unresolved: `{${ident}} reads a member of a property alias`,
+            });
+            continue;
+          }
+          const property = direct[2] ?? direct[3] ?? alias.property;
+          const binding = property ? bindingFor(alias.module, alias.imported, property) : null;
+          if (binding) {
+            constantUses.push({ key, file, binding });
+          } else {
+            constantUses.push({
+              key,
+              file,
+              unresolved:
+                `{${ident}${property ? `.${property}` : ''}} comes from ` +
+                `${alias.module} (${alias.imported}` +
+                `${property ? `.${property}` : ''}) but matches no ` +
+                'SHARED_COPY_BINDINGS entry',
+            });
+          }
           continue;
         }
         const spec = imports.get(ident);
@@ -494,7 +626,11 @@ async function readReaders() {
         continue;
       }
       const names = [...sharedLocals.keys(), ...aliases.keys()];
-      if (names.some((name) => new RegExp(`\\b${escapeRegExp(name)}\\b`).test(child))) {
+      const namesAConstant =
+        names.some((name) => mentionsIdentifier(child, name)) ||
+        [...imports.keys()].some((name) => mentionsMember(child, name)) ||
+        [...namespaces.keys()].some((name) => mentionsMember(child, name));
+      if (namesAConstant) {
         constantUses.push({
           key,
           file,
@@ -644,7 +780,7 @@ async function readSharedCopyBindings() {
     let text = moduleText.get(binding.module);
     if (text === undefined) {
       try {
-        text = await Bun.file(binding.module).text();
+        text = await Bun.file(join(ROOT, binding.module)).text();
         moduleText.set(binding.module, text);
       } catch {
         errors.push(`shared copy module is missing: ${binding.module} (bound to ${binding.key})`);
