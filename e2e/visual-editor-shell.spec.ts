@@ -163,6 +163,12 @@ test.describe('visual editor shell', () => {
     await page.keyboard.press('Control+k');
     const palette = page.getByRole('dialog', { name: 'Visual Editor Command Palette' });
     await expect(palette).toBeVisible();
+    // The site search also listens for Command-K. While the visual editor is
+    // mounted it must not open, or it becomes the topmost dialog and the
+    // palette's input is unreachable behind an aria-hidden ancestor.
+    await expect(
+      page.locator('[role="dialog"]').filter({ hasText: 'Civic quick search' })
+    ).toHaveCount(0);
     await expect(palette).toContainText('Add Block');
     await expect(palette).toContainText('Add Paragraph Text');
     await expect(palette).toContainText('Add Heading');

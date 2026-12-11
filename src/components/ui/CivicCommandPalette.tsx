@@ -43,7 +43,11 @@ export function CivicCommandPalette({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        // The visual editor owns Command-K while its overlay is mounted: it
+        // opens its own command palette. Two window listeners otherwise both
+        // fire, and whichever opens last steals focus from the other.
+        if (document.querySelector('[data-visual-edit-active="true"]')) return;
         event.preventDefault();
         handleOpenChange(!isOpen);
       }

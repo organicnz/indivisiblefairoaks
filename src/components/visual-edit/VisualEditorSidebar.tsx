@@ -258,6 +258,7 @@ export function VisualEditorSidebar(props: VisualEditorSidebarProps) {
       <aside
         aria-label="Visual Editor Toolbar"
         data-testid="visual-edit-overlay"
+        data-visual-edit-active="true"
         data-document-state={documentLoadState}
         data-editor-focus-fallback
         tabIndex={-1}
@@ -360,6 +361,7 @@ export function VisualEditorSidebar(props: VisualEditorSidebarProps) {
     <aside
       aria-label="Visual Editor Toolbar"
       data-testid="visual-edit-overlay"
+      data-visual-edit-active="true"
       data-document-state={documentLoadState}
       data-editor-focus-fallback
       tabIndex={-1}

@@ -161,6 +161,36 @@ describe('CivicCommandPalette component', () => {
     expect(mockCycle).toHaveBeenCalledWith('next');
   });
 
+  it('leaves Command-K to the visual editor while its overlay is mounted', async () => {
+    const marker = document.createElement('aside');
+    marker.dataset.visualEditActive = 'true';
+    document.body.appendChild(marker);
+
+    await act(async () => {
+      root.render(<CivicCommandPalette />);
+    });
+
+    const pressCommandK = async () => {
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })
+        );
+      });
+    };
+
+    await pressCommandK();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    // Once the editor closes, the site search owns the shortcut again.
+    marker.remove();
+    await pressCommandK();
+    await act(async () => {
+      await import('@/components/ui/CivicCommandPaletteDialog');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
   it('shows admin publishing and management options when logged in as admin', async () => {
     mockUseEditContext.mockReturnValue({ loading: false, isAdmin: true, target: null });
     await renderOpenPalette();
