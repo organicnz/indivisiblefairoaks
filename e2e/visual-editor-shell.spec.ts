@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { ADMIN_STORAGE_STATE } from './helpers/admin-auth';
+import { pasteClipboard, placeCaretAtEnd, placeCaretInsideLink } from './helpers/clipboard';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
 
 /** The saved document the shell reads while its admin routes are mocked. */
@@ -54,54 +55,6 @@ async function blockServerActionWrites(page: Page): Promise<void> {
       return route.abort();
     }
     return route.continue();
-  });
-}
-
-/** A genuine clipboard paste through the page, not a call to the converter. */
-async function pasteClipboard(locator: Locator, html: string, text: string): Promise<boolean> {
-  return locator.evaluate(
-    (element, payload) => {
-      const data = new DataTransfer();
-      data.setData('text/html', payload.html);
-      data.setData('text/plain', payload.text);
-      const event = new ClipboardEvent('paste', {
-        clipboardData: data,
-        bubbles: true,
-        cancelable: true,
-      });
-      element.dispatchEvent(event);
-      return event.defaultPrevented;
-    },
-    { html, text }
-  );
-}
-
-/** Put a collapsed caret inside the first link that contains `needle`. */
-async function placeCaretInsideLink(locator: Locator, needle: string): Promise<void> {
-  await locator.evaluate((element, text) => {
-    const anchor = [...element.querySelectorAll('a')].find((candidate) =>
-      candidate.textContent?.includes(text)
-    );
-    const node = anchor?.firstChild;
-    if (!node) throw new Error(`No link text ${text}`);
-    const range = document.createRange();
-    range.setStart(node, 2);
-    range.collapse(true);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  }, needle);
-}
-
-/** Put the caret at the end of one editable region. */
-async function placeCaretAtEnd(locator: Locator): Promise<void> {
-  await locator.evaluate((element) => {
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    range.collapse(false);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
   });
 }
 
@@ -323,6 +276,8 @@ test.describe('visual editor shell', () => {
     expect(await target.locator('a').count()).toBe(1);
     expect(await target.locator('a a').count()).toBe(0);
     await expect(target.locator('a')).toHaveAttribute('href', '/guide');
+    // The run landed inside the link that was already there, not beside it.
+    await expect(target.locator('a[href="/guide"]')).toContainText('Heading');
     const insideLink = await target.innerHTML();
     expect(insideLink).toContain('Heading <strong>bold</strong>');
     expect(insideLink).toContain('Para styled events bad');
@@ -331,6 +286,7 @@ test.describe('visual editor shell', () => {
     expect(insideLink).not.toContain('style=');
     expect(insideLink).not.toContain('class="leak"');
     expect(insideLink).not.toContain('<script');
+    expect(insideLink).not.toContain('onclick=');
     expect(await target.locator('h2, p, ul, li').count()).toBe(0);
 
     // The same event at the end of the paragraph is outside the link, so the
@@ -351,6 +307,7 @@ test.describe('visual editor shell', () => {
     const afterPaste = await target.innerHTML();
     expect(afterPaste).toContain('Second');
     expect(afterPaste).toContain('<a href="https://indivisible.org/events">trusted</a>');
+    expect(afterPaste).toContain('outside bad');
     // `home.hero.mission` is a data point, so the overlay deliberately keeps
     // buttons and data points on one line: the block boundaries became spaces,
     // not <br>. The words and marks still survive in one html string.
@@ -366,11 +323,14 @@ test.describe('visual editor shell', () => {
       '<style',
       'example.org',
       'javascript:',
+      'onclick=',
     ]) {
       expect(afterPaste).not.toContain(dropped);
     }
 
     // The block the commit reads is still one paragraph with one inline run.
+    // The jsdom suites pin the committed payload; this E2E pins the DOM shape
+    // the payload is read from.
     expect(await target.evaluate((element) => element.tagName)).toBe('P');
 
     // Cancel restores the pre-edit markup and removes the paste listener.
@@ -399,17 +359,22 @@ test.describe('visual editor shell', () => {
 
     expect(await copy.locator('a').count()).toBe(1);
     expect(await copy.locator('a a').count()).toBe(0);
+    await expect(copy.locator('a[href="/guide"]')).toContainText('Heading');
     const copyInsideLink = await copy.innerHTML();
     expect(copyInsideLink).toContain('Heading <strong>bold</strong>');
     expect(copyInsideLink).toContain('Para styled events bad');
     expect(copyInsideLink).not.toContain('indivisible.org');
     expect(copyInsideLink).not.toContain('javascript:');
     expect(copyInsideLink).not.toContain('style=');
+    expect(copyInsideLink).not.toContain('class="leak"');
+    expect(copyInsideLink).not.toContain('<script');
+    expect(copyInsideLink).not.toContain('onclick=');
 
     await placeCaretAtEnd(copy);
     expect(await pasteClipboard(copy, blockPaste.html, blockPaste.text)).toBe(true);
     const copyAfter = await copy.innerHTML();
     expect(copyAfter).toContain('<a href="https://indivisible.org/events">trusted</a>');
+    expect(copyAfter).toContain('outside bad');
     expect(copyAfter).toContain('One<br><br>Two');
     expect(await copy.locator('a').count()).toBe(2);
     expect(await copy.locator('a a').count()).toBe(0);
@@ -421,12 +386,14 @@ test.describe('visual editor shell', () => {
       '<style',
       'example.org',
       'javascript:',
+      'onclick=',
     ]) {
       expect(copyAfter).not.toContain(dropped);
     }
 
     // The composer keeps one html string for the block; the copy region is
-    // still one contentEditable, not a new block list.
+    // still one contentEditable, not a new block list. The jsdom suite pins
+    // the onChange payload; this E2E pins the DOM shape it is read from.
     expect(await copy.evaluate((element) => element.tagName)).toBe('DIV');
 
     // Discard the draft so the mocked document is left as it was found.

@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_STORAGE_STATE } from './helpers/admin-auth';
+import { pasteClipboard, placeCaretAtEnd } from './helpers/clipboard';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
 
 /**
@@ -97,37 +98,6 @@ async function selectListItemText(page: Page, itemIndex: number, needle: string)
     page.locator('li[data-block-type="bulletList"] .cw-list > li').nth(itemIndex),
     needle
   );
-}
-
-/** A genuine clipboard paste through the page, not a call to the converter. */
-async function pasteClipboard(target: Locator, html: string, text: string): Promise<boolean> {
-  return target.evaluate(
-    (element, payload) => {
-      const data = new DataTransfer();
-      data.setData('text/html', payload.html);
-      data.setData('text/plain', payload.text);
-      const event = new ClipboardEvent('paste', {
-        clipboardData: data,
-        bubbles: true,
-        cancelable: true,
-      });
-      element.dispatchEvent(event);
-      return event.defaultPrevented;
-    },
-    { html, text }
-  );
-}
-
-/** Put the caret at the end of one editable region, away from any link. */
-async function placeCaretAtEnd(target: Locator): Promise<void> {
-  await target.evaluate((element) => {
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    range.collapse(false);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  });
 }
 
 /** A selection that starts in the first paragraph and ends in the second. */
@@ -530,6 +500,8 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(editable.locator('a')).toHaveCount(1);
     await expect(editable.locator('a a')).toHaveCount(0);
     await expect(editable.locator('a')).toHaveAttribute('href', '/guide');
+    // The run landed inside the link that was already there, not beside it.
+    await expect(editable.locator('a[href="/guide"]')).toContainText('Heading');
 
     const html = await editable.evaluate((element) => element.innerHTML);
     expect(html).toContain('Heading <strong>bold</strong>');
@@ -541,6 +513,7 @@ test.describe('admin surfaces with a seeded session', () => {
     expect(html).not.toContain('style=');
     expect(html).not.toContain('class="leak"');
     expect(html).not.toContain('<script');
+    expect(html).not.toContain('onclick=');
     expect(await editable.locator('p, ul, li, script, style').count()).toBe(0);
 
     // The same paste at the end of the heading is outside the link, so the
@@ -564,12 +537,15 @@ test.describe('admin surfaces with a seeded session', () => {
 
     const htmlAfter = await editable.evaluate((element) => element.innerHTML);
     expect(htmlAfter).toContain('<a href="https://indivisible.org/events">trusted</a>');
-    expect(htmlAfter).toContain('One<br><br>Two');
+    // This exact tail is unique to the second paste: the words of the two
+    // dropped destinations survive around the trusted one.
+    expect(htmlAfter).toContain('trusted</a> outside bad<br><br>One<br><br>Two');
     expect(htmlAfter).not.toContain('example.org');
     expect(htmlAfter).not.toContain('javascript:');
     expect(htmlAfter).not.toContain('style=');
     expect(htmlAfter).not.toContain('class="leak"');
     expect(htmlAfter).not.toContain('<script');
+    expect(htmlAfter).not.toContain('onclick=');
     expect(await editable.locator('p, ul, li, script, style').count()).toBe(0);
   });
 
