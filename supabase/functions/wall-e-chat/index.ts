@@ -162,12 +162,15 @@ function requestIp(request: Request): string {
 
 async function checkRateLimit(client: AnyClient, ip: string): Promise<boolean> {
   const cutoff = new Date(Date.now() - RATE_MIN * 60_000).toISOString()
-  await client.from('search_rate_limit').insert({ ip: `walle:${ip}` })
-  const { count } = await client
+  const key = `walle:${ip}`
+  const { error: insertError } = await client.from('search_rate_limit').insert({ ip: key })
+  if (insertError) throw insertError
+  const { count, error } = await client
     .from('search_rate_limit')
     .select('id', { count: 'exact', head: true })
-    .eq('ip', `walle:${ip}`)
+    .eq('ip', key)
     .gt('created_at', cutoff)
+  if (error) throw error
   return (count ?? 0) <= RATE_MAX
 }
 
