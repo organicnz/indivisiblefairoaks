@@ -679,7 +679,10 @@ describe('VisualEditOverlay — inline persistence and copy regions', () => {
     expect(first).toMatchObject({ slug: 'copy-events-trainings' });
     expect(first.id).toBeUndefined();
     expect(container.textContent).not.toContain('Not connected');
-    expect(container.textContent).toContain('Published');
+    const statusButton = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.getAttribute('title') === 'Click to toggle between Published and Draft'
+    );
+    expect(statusButton?.textContent).toBe('Published');
 
     await act(async () => {
       paragraph?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));

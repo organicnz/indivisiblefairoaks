@@ -1,6 +1,7 @@
 'use client';
 
 import { Loader2, Redo2, Sparkles, Undo2 } from 'lucide-react';
+import { contentStatusLabel } from '@/lib/content-status';
 import { canRedo, canUndo } from '@/lib/editor-history';
 import type { VisualEditorSidebarProps } from './VisualEditorSidebar';
 
@@ -48,7 +49,7 @@ export function EditorDocumentPanel({ props }: { props: VisualEditorSidebarProps
                 : 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/30'
             }`}
           >
-            {contentRow.status === 'publish' ? 'Published' : 'Draft'}
+            {contentStatusLabel(contentRow.status)}
           </button>
         ) : (
           <button

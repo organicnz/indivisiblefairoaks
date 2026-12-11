@@ -1,5 +1,6 @@
 import { ArrowLeft, ExternalLink, Paintbrush } from 'lucide-react';
 import Link from 'next/link';
+import { ContentStatusBadge } from '@/components/ui/ContentStatusBadge';
 
 type ComposerWorkspaceHeaderProps = {
   id: number;
@@ -33,9 +34,7 @@ export function ComposerWorkspaceHeader({
           <span aria-hidden="true">·</span>
           <span className="font-mono font-medium normal-case tracking-normal">/{slug}</span>
           <span aria-hidden="true">·</span>
-          <span className={status === 'publish' ? 'text-primary-ink' : 'text-accent-gold'}>
-            {status === 'publish' ? 'Published' : 'Draft'}
-          </span>
+          <ContentStatusBadge status={status} variant="composer" />
           {!publicHref && !conflict ? (
             <>
               <span aria-hidden="true">·</span>

@@ -82,6 +82,21 @@ describe('ContentList publish-state actions', () => {
   const action = (label: string) =>
     [...container.querySelectorAll('a')].find((a) => a.textContent?.trim() === label);
 
+  it('renders one shared publish-state badge with the exact label', () => {
+    render([row()]);
+
+    let badges = container.querySelectorAll<HTMLElement>('[data-testid="content-status-badge"]');
+    expect(badges).toHaveLength(1);
+    expect(badges[0].getAttribute('data-variant')).toBe('table');
+    expect(badges[0].textContent).toBe('Published');
+
+    render([row({ status: 'draft' })]);
+
+    badges = container.querySelectorAll<HTMLElement>('[data-testid="content-status-badge"]');
+    expect(badges).toHaveLength(1);
+    expect(badges[0].textContent).toBe('Draft');
+  });
+
   it('offers View, pointing at the live URL, for a published page', () => {
     render([row()]);
     expect(action('View')?.getAttribute('href')).toBe('/meeting-notes');

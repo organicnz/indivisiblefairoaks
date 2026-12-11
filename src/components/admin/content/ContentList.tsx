@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
+import { ContentStatusBadge } from '@/components/ui/ContentStatusBadge';
 import { useDataPoints } from '@/hooks/useDataPoints';
 import { type ContentListRow, deleteContent, setContentStatus } from '@/lib/actions/content';
 import {
@@ -15,11 +16,6 @@ import {
   describeSlugConflict,
 } from '@/lib/content';
 import { contentTypeModule } from '@/lib/content-types';
-
-const STATUS_BADGE: Record<string, string> = {
-  publish: 'bg-emerald-100 text-emerald-800 border-emerald-300',
-  draft: 'bg-surface-muted text-foreground border-border',
-};
 
 interface Props {
   initialRows: ContentListRow[];
@@ -338,13 +334,7 @@ export function ContentList({
                         <ContentTypeBadge type={row.type} />
                       </td>
                       <td className="px-4 py-3">
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${
-                            STATUS_BADGE[row.status ?? 'draft'] ?? STATUS_BADGE.draft
-                          }`}
-                        >
-                          {row.status === 'publish' ? 'Published' : 'Draft'}
-                        </span>
+                        <ContentStatusBadge status={row.status} variant="table" />
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground">
                         {row.updated_at

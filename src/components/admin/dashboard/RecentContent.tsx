@@ -1,5 +1,6 @@
 import { ArrowRight, FileText } from 'lucide-react';
 import Link from 'next/link';
+import { ContentStatusBadge } from '@/components/ui/ContentStatusBadge';
 import { DataPoint } from '@/components/ui/DataPoint';
 import type { ContentRow } from './dashboard-types';
 
@@ -54,15 +55,7 @@ export function RecentContent({ dataPoints, recentContent }: RecentContentProps)
                       : 'N/A'}
                   </span>
                 </span>
-                <span
-                  className={`text-[10px] font-black uppercase tracking-widest rounded-full px-2.5 py-1 ${
-                    c.status === 'publish'
-                      ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400'
-                      : 'bg-surface-muted text-muted-foreground'
-                  }`}
-                >
-                  {c.status === 'publish' ? 'Published' : 'Draft'}
-                </span>
+                <ContentStatusBadge status={c.status} variant="dashboard" />
               </Link>
             </li>
           ))}

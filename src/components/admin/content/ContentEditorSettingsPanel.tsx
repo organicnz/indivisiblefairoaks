@@ -4,6 +4,7 @@ import { Eye } from 'lucide-react';
 import { EditorialPanel } from '@/components/admin/editorial/EditorialPanel';
 import { Editor } from '@/components/editor';
 import { CONTENT_TYPES, type ContentType } from '@/lib/content';
+import { CONTENT_STATUS_COPY } from '@/lib/content-status';
 import { CONTENT_TYPE_MODULES, contentTypeModule } from '@/lib/content-types';
 import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { ContentExcerptField } from './ContentExcerptField';
@@ -78,8 +79,8 @@ export function ContentEditorSettingsPanel({
             onChange={(e) => onStatusChange(e.target.value as 'publish' | 'draft')}
             className="mt-1 w-full rounded-lg border border-border bg-surface-card px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <option value="draft">Draft</option>
-            <option value="publish">Published</option>
+            <option value="draft">{CONTENT_STATUS_COPY.draft}</option>
+            <option value="publish">{CONTENT_STATUS_COPY.publish}</option>
           </select>
         </label>
 
