@@ -5,9 +5,14 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CivicNewsletterEditorModal } from '@/components/admin/civic/CivicNewsletterEditorModal';
+import { LONG_BULLETIN_SUMMARY } from '@/lib/__tests__/fixtures/newsletter-summary';
 import { type CivicNewsletterRecord, saveCivicNewsletter } from '@/lib/actions/civic';
 import { sendCivicNewsletterTest } from '@/lib/actions/civic-newsletter-broadcast';
-import { NEWSLETTER_LONG_SENTENCE_WORDS } from '@/lib/news-text';
+import {
+  buildNewsletterCardExcerpt,
+  NEWSLETTER_CARD_EXCERPT_LENGTH,
+  NEWSLETTER_LONG_SENTENCE_WORDS,
+} from '@/lib/news-text';
 import { NEWSLETTER_LIMITS } from '@/lib/newsletters';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -110,6 +115,31 @@ describe('CivicNewsletterEditorModal', () => {
     expect(payload?.pdf_url).toBe('https://example.org/summer-bulletin.pdf');
     expect(payload?.archive_url).toBe('https://example.org/archive/summer-bulletin');
     expect(onSaved).toHaveBeenCalledWith(newsletter, 'summer-bulletin');
+  });
+
+  it('previews the active archive search on the card summary', async () => {
+    const longDescription = LONG_BULLETIN_SUMMARY;
+    expect(longDescription.length).toBeGreaterThan(NEWSLETTER_CARD_EXCERPT_LENGTH);
+
+    await act(async () => {
+      root.render(
+        <CivicNewsletterEditorModal
+          isOpen={true}
+          onClose={vi.fn()}
+          newsletter={{ ...newsletter, description: longDescription }}
+          previewQuery="rideshare"
+          onSaved={vi.fn()}
+        />
+      );
+    });
+
+    const summary = document.querySelector<HTMLElement>(
+      '[data-testid="newsletter-card-description"]'
+    );
+    const expected = buildNewsletterCardExcerpt(longDescription, { query: 'rideshare' });
+
+    expect(summary?.textContent).toBe(expected);
+    expect(summary?.textContent).toContain('rideshare');
   });
 
   it('warns before unload only while the dialog is open and dirty', async () => {

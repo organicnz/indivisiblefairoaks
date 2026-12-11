@@ -25,7 +25,8 @@ export function NewsletterPreview({ input }: PreviewRendererProps) {
   const [view, setView] = useState<PreviewView>('card');
   if (input.previewKey !== 'newsletter') return null;
 
-  const { dateLabel, title, description, body, pdfUrl, archiveUrl, topics, scheduled } = input;
+  const { dateLabel, title, description, body, pdfUrl, archiveUrl, topics, scheduled, query } =
+    input;
   const isCard = view === 'card';
 
   return (
@@ -81,6 +82,7 @@ export function NewsletterPreview({ input }: PreviewRendererProps) {
             description={description}
             descriptionFallback={NEWSLETTER_CARD_COPY.descriptionFallback}
             topics={topics}
+            query={query}
           />
           <NewsletterCardFooter body={body} pdfUrl={pdfUrl} archiveUrl={archiveUrl} />
         </div>

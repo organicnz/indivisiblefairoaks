@@ -168,6 +168,7 @@ export function CivicNewsletterManager({
         isOpen={isEditorOpen}
         onClose={closeEditor}
         newsletter={editingNewsletter}
+        previewQuery={effectiveQuery || undefined}
         onSaved={(saved, previousSlug) => {
           setNewsletters((previous) => mergeNewsletterRows(previous, saved, previousSlug));
           onRefreshParent?.();

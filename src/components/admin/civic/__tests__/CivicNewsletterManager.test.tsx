@@ -3,8 +3,9 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CivicNewsletterManager } from '@/components/admin/civic/CivicNewsletterManager';
+import { LONG_BULLETIN_SUMMARY } from '@/lib/__tests__/fixtures/newsletter-summary';
 import type { CivicNewsletterRecord } from '@/lib/actions/civic';
-import { buildNewsletterCardExcerpt } from '@/lib/news-text';
+import { buildNewsletterCardExcerpt, NEWSLETTER_CARD_EXCERPT_LENGTH } from '@/lib/news-text';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -113,11 +114,8 @@ describe('CivicNewsletterManager', () => {
   });
 
   it('crops a summary over 220 characters through the shared card crop', async () => {
-    const longDescription =
-      'Neighborhood canvassing teams met at the community center before the weekend action. ' +
-      'They reviewed the phone-bank script, confirmed the food-drive drop-off times, and shared ' +
-      'the choir rehearsal schedule with every volunteer who asked for a role. The final note ' +
-      'lists the next meeting, the accessibility contact, and the rideshare pickup corner.';
+    const longDescription = LONG_BULLETIN_SUMMARY;
+    expect(longDescription.length).toBeGreaterThan(NEWSLETTER_CARD_EXCERPT_LENGTH);
 
     await act(async () => {
       root.render(
@@ -131,8 +129,12 @@ describe('CivicNewsletterManager', () => {
       '[data-testid="newsletter-card-description"]'
     );
 
-    expect(summary?.textContent).toBe(buildNewsletterCardExcerpt(longDescription));
+    const text = summary?.textContent ?? '';
+
+    expect(text).toBe(buildNewsletterCardExcerpt(longDescription));
+    expect(text.length).toBeGreaterThan(NEWSLETTER_CARD_EXCERPT_LENGTH - 30);
     expect(summary?.className).not.toMatch(/line-clamp/);
+    expect(summary?.className).toContain('break-words');
     expect(container.textContent).not.toContain('rideshare pickup corner');
   });
 

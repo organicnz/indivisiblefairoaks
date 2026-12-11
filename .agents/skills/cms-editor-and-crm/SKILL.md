@@ -316,7 +316,8 @@ page, post, action and event previews a modal, never a route — an unsaved
 document must not have a shareable URL. The bulletin card renders inline
 because that is the public artifact it previews. The preview card, the public
 archive card and the admin bulletin row all render `NewsletterCardDescription`,
-so a summary over 220 characters ends at the same word everywhere. The crop is
+and the editor preview receives the archive's active search, so a summary over
+220 characters ends at the same word for the same search state. The crop is
 `buildNewsletterCardExcerpt`; no surface adds a visual clamp that would cut the
 same summary at a different word when the column width changes.
 

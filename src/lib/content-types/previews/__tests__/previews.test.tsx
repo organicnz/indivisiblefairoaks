@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
 import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
+import { LONG_BULLETIN_SUMMARY } from '@/lib/__tests__/fixtures/newsletter-summary';
 import type { PreviewInput } from '@/lib/content-types/previews/types';
 import { buildNewsletterCardExcerpt, NEWSLETTER_CARD_EXCERPT_LENGTH } from '@/lib/news-text';
 
@@ -172,11 +173,7 @@ describe('shared editor preview', () => {
   });
 
   it('crops a summary over 220 characters to the same words on the preview and the public card', () => {
-    const longDescription =
-      'Neighborhood canvassing teams met at the community center before the weekend action. ' +
-      'They reviewed the phone-bank script, confirmed the food-drive drop-off times, and shared ' +
-      'the choir rehearsal schedule with every volunteer who asked for a role. The final note ' +
-      'lists the next meeting, the accessibility contact, and the rideshare pickup corner.';
+    const longDescription = LONG_BULLETIN_SUMMARY;
     expect(longDescription.length).toBeGreaterThan(NEWSLETTER_CARD_EXCERPT_LENGTH);
 
     act(() => {
@@ -210,7 +207,9 @@ describe('shared editor preview', () => {
 
     expect(descriptions).toHaveLength(2);
     expect(descriptions.map((element) => element.textContent)).toEqual([expected, expected]);
-    expect(expected).toBe(buildNewsletterCardExcerpt(longDescription));
+    // The budget is actually used: a crop that regressed to 100 characters
+    // would still match on both surfaces and pass a parity-only assertion.
+    expect(expected.length).toBeGreaterThan(NEWSLETTER_CARD_EXCERPT_LENGTH - 30);
     expect(expected.length).toBeLessThanOrEqual(NEWSLETTER_CARD_EXCERPT_LENGTH + 1);
     expect(expected.endsWith('…')).toBe(true);
     expect(expected).not.toContain('rideshare pickup corner');
@@ -219,7 +218,50 @@ describe('shared editor preview', () => {
     expect(descriptions[0]?.className).toBe(descriptions[1]?.className);
     for (const description of descriptions) {
       expect(description.className).not.toMatch(/line-clamp/);
+      expect(description.className).toContain('break-words');
     }
+  });
+
+  it('crops a searched summary around the same word on the preview and the public card', () => {
+    const query = 'rideshare';
+
+    act(() => {
+      root.render(
+        <>
+          <EditorPreview
+            input={{ ...newsletterInput, description: LONG_BULLETIN_SUMMARY, query }}
+          />
+          <NewsletterCard
+            newsletter={{
+              slug: 'summer-bulletin',
+              title: 'Summer Bulletin',
+              date_label: 'July 2026',
+              description: LONG_BULLETIN_SUMMARY,
+              body: '',
+              topics: ['Election Defense', 'Choir'],
+              sort_order: 10,
+              published_at: null,
+            }}
+            dataPoints={{}}
+            isAdmin={false}
+            onEdit={vi.fn()}
+            onDelete={vi.fn()}
+            searchQuery={query}
+          />
+        </>
+      );
+    });
+
+    const descriptions = [
+      ...document.querySelectorAll<HTMLElement>('[data-testid="newsletter-card-description"]'),
+    ];
+    const expected = buildNewsletterCardExcerpt(LONG_BULLETIN_SUMMARY, { query });
+
+    // This query matches the summary, so both cards center the same words.
+    // A title-only match would leave the summary's front crop in place.
+    expect(expected).toContain(query);
+    expect(expected).not.toBe(buildNewsletterCardExcerpt(LONG_BULLETIN_SUMMARY));
+    expect(descriptions.map((element) => element.textContent)).toEqual([expected, expected]);
   });
 
   it('takes the untitled dialog label from the content type module', () => {

@@ -28,6 +28,8 @@ interface CivicNewsletterEditorModalProps {
   isOpen: boolean;
   onClose: () => void;
   newsletter: CivicNewsletterRecord | null;
+  /** The archive's active search, so the card preview matches the filtered public card. */
+  previewQuery?: string;
   /** `previousSlug` lets the caller remove the old row when a bulletin is renamed. */
   onSaved: (saved: CivicNewsletterRecord, previousSlug: string | null) => void;
 }
@@ -45,6 +47,7 @@ export function CivicNewsletterEditorModal({
   isOpen,
   onClose,
   newsletter,
+  previewQuery,
   onSaved,
 }: CivicNewsletterEditorModalProps) {
   const editor = useNewsletterEditor({ isOpen, newsletter });
@@ -245,6 +248,7 @@ export function CivicNewsletterEditorModal({
                 dateLabel: draft.dateLabel,
                 title: draft.title,
                 description: draft.description,
+                query: previewQuery,
                 body: draft.body,
                 pdfUrl: draft.pdfUrl,
                 archiveUrl: draft.archiveUrl,

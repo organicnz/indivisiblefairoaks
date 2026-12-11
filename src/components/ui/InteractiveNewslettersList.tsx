@@ -207,6 +207,7 @@ export function InteractiveNewslettersList({
           isOpen={isEditorModalOpen}
           onClose={closeEditor}
           newsletter={selectedNewsletterForEdit}
+          previewQuery={effectiveQuery || undefined}
           onSaved={handleNewsletterSaved}
         />
       ) : null}

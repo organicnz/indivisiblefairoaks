@@ -28,6 +28,8 @@ export interface NewsletterPreviewInput extends BasePreviewInput {
   previewKey: 'newsletter';
   dateLabel: string;
   description: string;
+  /** The archive's active search, so the card preview shows the same crop. */
+  query?: string;
   body: string;
   pdfUrl: string;
   archiveUrl: string;

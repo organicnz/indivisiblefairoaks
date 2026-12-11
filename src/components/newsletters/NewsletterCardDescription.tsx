@@ -8,11 +8,13 @@ type NewsletterCardDescriptionProps = {
 };
 
 /**
- * The one rendered summary on the archive card and the editor preview.
+ * The one rendered summary on the archive card, the editor preview and the
+ * admin bulletin row.
  *
  * The crop lives in `buildNewsletterCardExcerpt`; this component owns the
  * paragraph and its typography so a caller cannot re-introduce a visual clamp
- * or a different excerpt length on one surface.
+ * or a different excerpt length on one surface. `break-words` keeps an
+ * unbroken 220-character token, such as a URL, inside the card column.
  */
 export function NewsletterCardDescription({
   text,
@@ -25,7 +27,7 @@ export function NewsletterCardDescription({
   return (
     <p
       data-testid="newsletter-card-description"
-      className="text-xs leading-relaxed text-muted-foreground dark:text-ink-on-dark"
+      className="break-words text-xs leading-relaxed text-muted-foreground dark:text-ink-on-dark"
     >
       <HighlightedText text={excerpt} query={query} />
     </p>

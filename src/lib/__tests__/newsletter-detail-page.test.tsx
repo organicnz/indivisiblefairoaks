@@ -3,7 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NewsletterDetailPage, { generateMetadata } from '@/app/newsletters/[slug]/page';
-import { buildNewsletterCardExcerpt } from '@/lib/news-text';
+import { LONG_BULLETIN_SUMMARY } from '@/lib/__tests__/fixtures/newsletter-summary';
+import { buildNewsletterCardExcerpt, NEWSLETTER_CARD_EXCERPT_LENGTH } from '@/lib/news-text';
 import { getDataPointsForKeys, getNewsletterBySlug } from '@/lib/queries/civic';
 
 vi.mock('@/lib/queries/civic', () => ({
@@ -82,11 +83,8 @@ describe('NewsletterDetailPage', () => {
   });
 
   it('uses the shared card crop and the bulletin tag on the masthead', async () => {
-    const longDescription =
-      'Neighborhood canvassing teams met at the community center before the weekend action. ' +
-      'They reviewed the phone-bank script, confirmed the food-drive drop-off times, and shared ' +
-      'the choir rehearsal schedule with every volunteer who asked for a role. The final note ' +
-      'lists the next meeting, the accessibility contact, and the rideshare pickup corner.';
+    const longDescription = LONG_BULLETIN_SUMMARY;
+    expect(longDescription.length).toBeGreaterThan(NEWSLETTER_CARD_EXCERPT_LENGTH);
     getBulletin.mockResolvedValue({
       ...bulletin,
       description: longDescription,
