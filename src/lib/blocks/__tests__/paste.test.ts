@@ -1,0 +1,205 @@
+// @vitest-environment jsdom-same-realm
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  type Block,
+  inlineHtmlFromClipboard,
+  MAX_PASTED_BLOCKS,
+  pasteBlocksFromClipboard,
+  resetBlockIds,
+  serializeBlocks,
+} from '@/lib/blocks';
+
+beforeEach(() => resetBlockIds());
+
+const htmlOf = (blocks: Block[]): string[] =>
+  blocks.map((block) =>
+    block.type === 'paragraph' || block.type === 'heading' || block.type === 'quote'
+      ? block.html
+      : block.type
+  ) as string[];
+
+describe('pasteBlocksFromClipboard', () => {
+  it('splits stored paragraphs into blocks and keeps inline marks', () => {
+    const blocks = pasteBlocksFromClipboard(
+      '<p>First <strong>bold</strong></p><p>Second <a href="/events">events</a></p>',
+      'First bold\n\nSecond events'
+    );
+
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toMatchObject({
+      type: 'paragraph',
+      html: 'First <strong>bold</strong>',
+    });
+    expect(blocks[1]).toMatchObject({
+      type: 'paragraph',
+      html: 'Second <a href="/events">events</a>',
+    });
+  });
+
+  it('keeps the paragraphs inside a Google Docs wrapper', () => {
+    // The wrapper is an inline tag (a `<b>` with normal weight) around block
+    // children. Treating it as an inline run merged the whole paste into one
+    // paragraph.
+    const blocks = pasteBlocksFromClipboard(
+      '<b style="font-weight:normal;" id="docs-internal-guid-1">' +
+        '<p dir="ltr"><span style="font-size:11pt;">One</span></p>' +
+        '<p><span style="color:#ff0000;">Two</span></p></b>',
+      ''
+    );
+
+    expect(htmlOf(blocks)).toEqual(['One', 'Two']);
+    expect(serializeBlocks(blocks)).not.toContain('style');
+    expect(serializeBlocks(blocks)).not.toContain('docs-internal-guid');
+  });
+
+  it('clamps pasted heading levels to the editor range', () => {
+    const blocks = pasteBlocksFromClipboard('<h1>Page</h1><h3>Section</h3><h6>Small</h6>', '');
+
+    expect(blocks.map((block) => (block.type === 'heading' ? block.level : null))).toEqual([
+      2, 3, 4,
+    ]);
+  });
+
+  it('turns pasted lists into list blocks with inline item marks', () => {
+    const blocks = pasteBlocksFromClipboard(
+      '<ul><li>One</li><li><b>Two</b></li></ul><ol><li>Step</li></ol>',
+      ''
+    );
+
+    expect(blocks[0]).toMatchObject({
+      type: 'bulletList',
+      items: ['One', '<strong>Two</strong>'],
+    });
+    expect(blocks[1]).toMatchObject({ type: 'orderedList', items: ['Step'] });
+  });
+
+  it('maps quote, code, divider and image markup to their blocks', () => {
+    const blocks = pasteBlocksFromClipboard(
+      '<blockquote><p>Quoted</p><p>More</p></blockquote>' +
+        '<pre><code>const x = 1;</code></pre>' +
+        '<hr>' +
+        '<figure><img src="https://i0.wp.com/rally.png" alt="Rally" width="640" height="480">' +
+        '<figcaption>At the capitol</figcaption></figure>',
+      ''
+    );
+
+    expect(blocks[0]).toMatchObject({ type: 'quote', html: 'Quoted<br><br>More' });
+    expect(blocks[1]).toMatchObject({ type: 'code', text: 'const x = 1;' });
+    expect(blocks[2]).toMatchObject({ type: 'divider' });
+    expect(blocks[3]).toMatchObject({
+      type: 'image',
+      src: 'https://i0.wp.com/rally.png',
+      alt: 'Rally',
+      caption: 'At the capitol',
+      width: 640,
+      height: 480,
+    });
+  });
+
+  it('uses the first table row as the header and keeps direct cells', () => {
+    const withHead = pasteBlocksFromClipboard(
+      '<table><thead><tr><th>Name</th><th>Role</th></tr></thead>' +
+        '<tbody><tr><td>Erin</td><td>Lead</td></tr></tbody></table>',
+      ''
+    );
+    expect(withHead[0]).toMatchObject({
+      type: 'table',
+      head: ['Name', 'Role'],
+      rows: [['Erin', 'Lead']],
+    });
+
+    const withoutHead = pasteBlocksFromClipboard(
+      '<table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>',
+      ''
+    );
+    expect(withoutHead[0]).toMatchObject({
+      type: 'table',
+      head: ['A', 'B'],
+      rows: [['C', 'D']],
+    });
+  });
+
+  it('drops scripts, styles, classes and event attributes', () => {
+    const blocks = pasteBlocksFromClipboard(
+      '<p onclick="steal()" style="color:red" class="leak">Hello ' +
+        '<span style="font-size:99px">world</span>' +
+        '<script>alert(1)</script>' +
+        '<img src="https://example.com/x.png" onerror="alert(1)">' +
+        '</p><style>p{display:none}</style>',
+      ''
+    );
+
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({ type: 'paragraph', html: 'Hello world' });
+    const saved = serializeBlocks(blocks);
+    for (const forbidden of ['script', 'style', 'class=', 'onclick', 'onerror', 'font-size']) {
+      expect(saved).not.toContain(forbidden);
+    }
+  });
+
+  it('keeps trusted links and reduces every other link to its text', () => {
+    const blocks = pasteBlocksFromClipboard(
+      '<p><a href="https://indivisible.org/next">National</a> ' +
+        '<a href="https://example.org/x">Other site</a> ' +
+        '<a href="javascript:alert(1)">Bad</a> ' +
+        '<a href="/events" class="x" target="_blank">Local</a></p>',
+      ''
+    );
+
+    expect(blocks[0]).toMatchObject({
+      type: 'paragraph',
+      html:
+        '<a href="https://indivisible.org/next">National</a> Other site Bad ' +
+        '<a href="/events">Local</a>',
+    });
+  });
+
+  it('splits plain text on blank lines and escapes its markup', () => {
+    const blocks = pasteBlocksFromClipboard('', 'One\ncontinued\n\nTwo <tag>');
+
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toMatchObject({ type: 'paragraph', html: 'One<br>continued' });
+    expect(blocks[1]).toMatchObject({ type: 'paragraph', html: 'Two &lt;tag&gt;' });
+  });
+
+  it('returns no blocks for an empty clipboard', () => {
+    expect(pasteBlocksFromClipboard('', '')).toEqual([]);
+    expect(pasteBlocksFromClipboard('<p> </p>', '   ')).toEqual([]);
+  });
+
+  it('caps a huge paste and keeps the tail as one paragraph', () => {
+    const html = Array.from({ length: 150 }, (_, index) => `<p>Line ${index}</p>`).join('');
+    const blocks = pasteBlocksFromClipboard(html, '');
+
+    expect(blocks).toHaveLength(MAX_PASTED_BLOCKS);
+    const last = blocks.at(-1);
+    expect(last?.type).toBe('paragraph');
+    if (last?.type !== 'paragraph') throw new Error('expected a trailing paragraph');
+    expect(last.html).toContain('Line 149');
+    expect(last.html).toContain('Line 99');
+  });
+});
+
+describe('inlineHtmlFromClipboard', () => {
+  it('keeps inline marks and turns block boundaries into blank lines', () => {
+    expect(inlineHtmlFromClipboard('<p>One <em>line</em></p><p>Two</p>', '')).toBe(
+      'One <em>line</em><br><br>Two'
+    );
+  });
+
+  it('uses the trusted-link rule and drops an untrusted destination', () => {
+    expect(
+      inlineHtmlFromClipboard(
+        '<p><a href="https://indivisible.org/x">Keep</a> ' +
+          '<a href="https://example.org/y">Drop</a></p>',
+        ''
+      )
+    ).toBe('<a href="https://indivisible.org/x">Keep</a> Drop');
+  });
+
+  it('falls back to escaped plain text when the HTML has no visible copy', () => {
+    expect(inlineHtmlFromClipboard('', 'a\nb')).toBe('a<br>b');
+    expect(inlineHtmlFromClipboard('', '<b>raw</b>')).toBe('&lt;b&gt;raw&lt;/b&gt;');
+    expect(inlineHtmlFromClipboard('<p> </p>', '')).toBe('');
+  });
+});

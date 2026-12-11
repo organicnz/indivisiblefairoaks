@@ -1,6 +1,6 @@
 'use client';
 
-import type { FormEvent, HTMLAttributes, KeyboardEvent } from 'react';
+import type { ClipboardEvent, FormEvent, HTMLAttributes, KeyboardEvent } from 'react';
 import { Editor, type EditorInlineRegionApi } from '@/components/editor';
 import {
   CALLOUT_TONES,
@@ -37,6 +37,7 @@ export function TextBlockEditor({
   registerRef,
   onInput,
   onKeyDown,
+  onPaste,
   onUpdate,
   registerRegion,
   onOpenLinkEditor,
@@ -66,6 +67,7 @@ export function TextBlockEditor({
       className: INLINE_CLASS,
       onInput: (e: FormEvent<HTMLElement>) => onInput(e, block),
       onKeyDown: (e: KeyboardEvent<HTMLElement>) => onKeyDown(e, block, index),
+      onPaste: (e: ClipboardEvent<HTMLElement>) => onPaste(e, block, index),
       onFocus: onDismissLinkNotice,
     };
 

@@ -132,6 +132,7 @@ describe('content block module wiring', () => {
           registerRef={() => () => undefined}
           onInput={vi.fn()}
           onKeyDown={vi.fn()}
+          onPaste={vi.fn()}
           onUpdate={onUpdate}
           registerRegion={vi.fn()}
           onOpenLinkEditor={vi.fn()}
@@ -169,6 +170,7 @@ describe('content block module wiring', () => {
           registerRef={() => () => undefined}
           onInput={vi.fn()}
           onKeyDown={vi.fn()}
+          onPaste={vi.fn()}
           onUpdate={vi.fn()}
           registerRegion={vi.fn()}
           onOpenLinkEditor={vi.fn()}

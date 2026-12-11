@@ -1,0 +1,466 @@
+import { isTrustedLinkHref } from '@/lib/trusted-links';
+import { escapeHtmlAttr, escapeHtmlText } from './render-utils';
+import { stripTags } from './text';
+import { type Block, type HeadingLevel, nextBlockId } from './types';
+
+/**
+ * The clipboard pipeline shared by every rich-text authoring surface.
+ *
+ * A contentEditable's default paste is a direct DOM insertion: markup from
+ * Google Docs, Word or a web page arrives with its own block elements, classes,
+ * inline CSS and event attributes and is pasted *inside* the current block. A
+ * paragraph then holds `<div>`, `<h1>` or `<table>`, which is invalid HTML the
+ * browser re-shapes on its next read; a heading can end up holding a list. The
+ * published sanitizer removes the dangerous parts, but the editor has already
+ * shown the author a structure it cannot save.
+ *
+ * This module is the one conversion from clipboard HTML to the block model.
+ * Both surfaces use it:
+ *
+ *   - the inline block editor in `BlockEditor` splits a multi-block paste into
+ *     real blocks and flattens a paste into a heading, quote or list item into
+ *     safe inline HTML;
+ *   - the visual composer's rich-text editor inserts the same inline HTML.
+ *
+ * The rules are deliberately narrow. Text and the inline marks the editor can
+ * serialize survive; links keep only a trusted destination (the same predicate
+ * the publish sanitizer uses); images become image blocks when the source can
+ * render; and everything else is unwrapped rather than copied. No `class`,
+ * `style`, `id` or `data-*` attribute crosses the boundary, so a pasted page
+ * cannot restyle the editor or the site.
+ */
+
+/** A paste larger than this is merged into one trailing paragraph. */
+export const MAX_PASTED_BLOCKS = 100;
+
+/** A pasted table keeps its first 100 rows; the rest would freeze the editor. */
+const MAX_PASTED_TABLE_ROWS = 100;
+
+/** Elements whose contents are never copy: scripts, styles and page furniture. */
+const DROP_SUBTREE = new Set([
+  'script',
+  'style',
+  'noscript',
+  'template',
+  'iframe',
+  'svg',
+  'math',
+  'canvas',
+  'video',
+  'audio',
+  'object',
+  'embed',
+  'form',
+  'select',
+  'textarea',
+  'button',
+  'input',
+  'meta',
+  'link',
+  'base',
+  'head',
+  'title',
+  'colgroup',
+  'col',
+]);
+
+/** Inline tags the block model keeps, and the tags they are normalized to. */
+const INLINE_MAP: Record<string, string> = {
+  b: 'strong',
+  i: 'em',
+  strike: 's',
+  del: 's',
+};
+
+const INLINE_TAGS = new Set(['strong', 'em', 'u', 's', 'code', 'sub', 'sup']);
+
+/** Elements that start a new block when they appear at a block boundary. */
+const BLOCK_TAGS = new Set([
+  'p',
+  'div',
+  'section',
+  'article',
+  'main',
+  'header',
+  'footer',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'ul',
+  'ol',
+  'li',
+  'blockquote',
+  'pre',
+  'hr',
+  'table',
+  'figure',
+  'img',
+]);
+
+function tagOf(element: Element): string {
+  return element.tagName.toLowerCase();
+}
+
+/** True when a wrapper holds block-level children rather than inline copy. */
+function containsBlockChild(element: Element): boolean {
+  return [...element.children].some((child) => BLOCK_TAGS.has(tagOf(child)));
+}
+
+function isElement(node: Node): node is Element {
+  return node.nodeType === Node.ELEMENT_NODE;
+}
+
+/** True when the HTML has text a reader can see. `<br>` and `&nbsp;` do not count. */
+function hasVisibleHtml(html: string): boolean {
+  return (
+    stripTags(html)
+      .replace(/\u00a0/g, ' ')
+      .trim().length > 0
+  );
+}
+
+/** The site's link rule, applied at paste instead of at publish. */
+function trustedHref(value: string | null): string | null {
+  if (!value) return null;
+  const href = value.trim();
+  return href && isTrustedLinkHref(href) ? href : null;
+}
+
+/** A source the image block can render and the sanitizer keeps. */
+function isPasteableImageSrc(value: string): boolean {
+  const src = value.trim();
+  if (!src) return false;
+  if (src.startsWith('/') && !src.startsWith('//')) return true;
+  return /^https?:\/\//i.test(src);
+}
+
+/**
+ * One node as the inline HTML a block stores.
+ *
+ * Block elements are unwrapped, because the caller has already decided where
+ * the block boundary is. A link without a trusted destination keeps its words.
+ */
+function inlineHtml(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return escapeHtmlText(node.textContent ?? '');
+  if (!isElement(node)) return '';
+
+  const element = node;
+  const tag = tagOf(element);
+  if (DROP_SUBTREE.has(tag)) return '';
+  if (tag === 'br') return '<br>';
+  if (tag === 'img') return escapeHtmlText(element.getAttribute('alt') ?? '');
+
+  const inner = [...element.childNodes].map(inlineHtml).join('');
+  if (!inner) return '';
+
+  if (tag === 'a') {
+    const href = trustedHref(element.getAttribute('href'));
+    return href ? `<a href="${escapeHtmlAttr(href)}">${inner}</a>` : inner;
+  }
+
+  const mapped = INLINE_MAP[tag] ?? tag;
+  return INLINE_TAGS.has(mapped) ? `<${mapped}>${inner}</${mapped}>` : inner;
+}
+
+/**
+ * A container's content as one inline run, with blank lines between its block
+ * children. Used by the block types that hold a single run: quote, callout,
+ * heading and the plain-text fallback.
+ */
+function flattenInline(element: Element): string {
+  const parts: string[] = [];
+  let run = '';
+
+  const flush = () => {
+    if (hasVisibleHtml(run)) parts.push(run);
+    run = '';
+  };
+
+  for (const child of element.childNodes) {
+    if (isElement(child) && BLOCK_TAGS.has(tagOf(child))) {
+      flush();
+      const inner = inlineHtml(child);
+      if (hasVisibleHtml(inner)) parts.push(inner);
+      continue;
+    }
+    run += inlineHtml(child);
+  }
+  flush();
+
+  return parts.join('<br><br>');
+}
+
+function pushImageBlock(image: Element, caption: string, blocks: Block[]): void {
+  const src = (image.getAttribute('src') ?? '').trim();
+  if (!isPasteableImageSrc(src)) return;
+
+  const width = Number(image.getAttribute('width'));
+  const height = Number(image.getAttribute('height'));
+  blocks.push({
+    id: nextBlockId(),
+    type: 'image',
+    src,
+    alt: (image.getAttribute('alt') ?? '').trim(),
+    caption: caption.trim(),
+    width: Number.isFinite(width) && width > 0 ? Math.trunc(width) : null,
+    height: Number.isFinite(height) && height > 0 ? Math.trunc(height) : null,
+  });
+}
+
+function pushTableBlock(table: HTMLTableElement, blocks: Block[]): void {
+  const rows = [...table.rows]
+    .slice(0, MAX_PASTED_TABLE_ROWS)
+    .map((row) => [...row.cells].map((cell) => flattenInline(cell)));
+
+  if (rows.length === 0) return;
+  if (!rows.some((row) => row.some(hasVisibleHtml))) return;
+
+  // The first row is the header, whether it used `<th>` or not. The parser does
+  // the same for a table without headings, so a round trip is stable.
+  const [head = [], ...body] = rows;
+  blocks.push({ id: nextBlockId(), type: 'table', head, rows: body });
+}
+
+function pushHeadingBlock(element: Element, blocks: Block[]): void {
+  const html = flattenInline(element);
+  if (!hasVisibleHtml(html)) return;
+  const source = Number(tagOf(element).slice(1));
+  const level = Math.min(4, Math.max(2, source)) as HeadingLevel;
+  blocks.push({ id: nextBlockId(), type: 'heading', level, html });
+}
+
+function pushListBlock(element: Element, blocks: Block[]): void {
+  const items = [...element.children]
+    .filter((child) => tagOf(child) === 'li')
+    .map((item) => flattenInline(item))
+    .filter(hasVisibleHtml);
+
+  if (items.length === 0) return;
+  const type = tagOf(element) === 'ol' ? 'orderedList' : 'bulletList';
+  blocks.push({ id: nextBlockId(), type, items });
+}
+
+/** The block-level meaning of one element, or nothing when it holds no copy. */
+function pushBlock(element: Element, blocks: Block[]): void {
+  const tag = tagOf(element);
+  if (DROP_SUBTREE.has(tag)) return;
+
+  if (tag === 'p' || tag === 'li') {
+    const html = flattenInline(element);
+    if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'paragraph', html });
+    return;
+  }
+
+  if (
+    tag === 'h1' ||
+    tag === 'h2' ||
+    tag === 'h3' ||
+    tag === 'h4' ||
+    tag === 'h5' ||
+    tag === 'h6'
+  ) {
+    pushHeadingBlock(element, blocks);
+    return;
+  }
+
+  if (tag === 'ul' || tag === 'ol') {
+    pushListBlock(element, blocks);
+    return;
+  }
+
+  if (tag === 'blockquote') {
+    const html = flattenInline(element);
+    if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'quote', html });
+    return;
+  }
+
+  if (tag === 'pre') {
+    const code = element.querySelector('code') ?? element;
+    const text = (code.textContent ?? '').replace(/\n$/, '');
+    if (text.trim()) blocks.push({ id: nextBlockId(), type: 'code', text });
+    return;
+  }
+
+  if (tag === 'hr') {
+    blocks.push({ id: nextBlockId(), type: 'divider' });
+    return;
+  }
+
+  if (tag === 'table') {
+    pushTableBlock(element as HTMLTableElement, blocks);
+    return;
+  }
+
+  if (tag === 'img') {
+    pushImageBlock(element, '', blocks);
+    return;
+  }
+
+  if (tag === 'figure') {
+    const image = element.querySelector('img');
+    if (image) {
+      const caption = element.querySelector('figcaption')?.textContent ?? '';
+      pushImageBlock(image, caption, blocks);
+      return;
+    }
+    const html = flattenInline(element);
+    if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'paragraph', html });
+    return;
+  }
+
+  if (
+    tag === 'div' ||
+    tag === 'section' ||
+    tag === 'article' ||
+    tag === 'main' ||
+    tag === 'header' ||
+    tag === 'footer'
+  ) {
+    // A wrapper around blocks is grouping, not copy: recurse so each child keeps
+    // its own block type. A wrapper around inline content is one paragraph,
+    // which is what Google Docs and Word produce around a line of text.
+    if (containsBlockChild(element)) {
+      pushChildren(element, blocks);
+      return;
+    }
+    const html = flattenInline(element);
+    if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'paragraph', html });
+    return;
+  }
+
+  const html = flattenInline(element);
+  if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'paragraph', html });
+}
+
+/**
+ * Walk a container's children, grouping inline runs into paragraphs and
+ * handing every block element to `pushBlock`.
+ */
+function pushChildren(root: ParentNode, blocks: Block[]): void {
+  let inlineRun: Node[] = [];
+
+  const flush = () => {
+    if (inlineRun.length === 0) return;
+    const html = inlineRun.map(inlineHtml).join('');
+    inlineRun = [];
+    if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'paragraph', html });
+  };
+
+  for (const node of root.childNodes) {
+    if (isElement(node) && BLOCK_TAGS.has(tagOf(node))) {
+      flush();
+      pushBlock(node, blocks);
+      continue;
+    }
+    /*
+     * A wrapper around block children is grouping, not text. Google Docs wraps
+     * an entire paste in `<b style="font-weight:normal" id="docs-internal-…">`
+     * around its paragraphs; treating that as an inline run merged every line
+     * into one bold paragraph and lost the structure.
+     */
+    if (isElement(node) && containsBlockChild(node)) {
+      flush();
+      pushChildren(node, blocks);
+      continue;
+    }
+    if (node.nodeType === Node.TEXT_NODE || isElement(node)) inlineRun.push(node);
+  }
+  flush();
+}
+
+function blocksFromHtml(html: string): Block[] {
+  const document = new DOMParser().parseFromString(html, 'text/html');
+  const blocks: Block[] = [];
+  pushChildren(document.body, blocks);
+  return blocks;
+}
+
+/** Plain text pasted with no HTML: blank lines split blocks, single lines break. */
+function plainTextHtml(text: string): string {
+  return text.replace(/\r\n?/g, '\n').split('\n').map(escapeHtmlText).join('<br>');
+}
+
+function blocksFromPlainText(text: string): Block[] {
+  const normalized = text.replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return [];
+
+  return normalized
+    .split(/\n{2,}/)
+    .map((chunk) => ({
+      id: nextBlockId(),
+      type: 'paragraph' as const,
+      html: chunk.split('\n').map(escapeHtmlText).join('<br>'),
+    }))
+    .filter((block) => hasVisibleHtml(block.html));
+}
+
+/** The inline form of a block, used only when a paste is collapsed into one. */
+function blockInlineHtml(block: Block): string {
+  if (
+    block.type === 'paragraph' ||
+    block.type === 'heading' ||
+    block.type === 'quote' ||
+    block.type === 'callout'
+  ) {
+    return block.html;
+  }
+  if (block.type === 'bulletList' || block.type === 'orderedList') {
+    return block.items.join('<br>');
+  }
+  if (block.type === 'code') return escapeHtmlText(block.text).replace(/\n/g, '<br>');
+  if (block.type === 'button') return escapeHtmlText(block.label);
+  if (block.type === 'image')
+    return escapeHtmlText([block.alt, block.caption].filter(Boolean).join(' '));
+  if (block.type === 'table') return [...block.head, ...block.rows.flat()].join(' ');
+  return '';
+}
+
+/**
+ * Keep a huge paste finite without losing its words.
+ *
+ * A 10,000-paragraph paste would create 10,000 blocks and a re-render the
+ * browser cannot complete. The tail is merged into one final paragraph, so the
+ * text is still there and the author can split it deliberately.
+ */
+function capPastedBlocks(blocks: Block[]): Block[] {
+  if (blocks.length <= MAX_PASTED_BLOCKS) return blocks;
+
+  const head = blocks.slice(0, MAX_PASTED_BLOCKS - 1);
+  const tail = blocks
+    .slice(MAX_PASTED_BLOCKS - 1)
+    .map(blockInlineHtml)
+    .filter(hasVisibleHtml)
+    .join('<br><br>');
+  return tail ? [...head, { id: nextBlockId(), type: 'paragraph', html: tail }] : head;
+}
+
+/**
+ * Convert clipboard HTML (or its plain-text fallback) into blocks.
+ *
+ * Returns an empty array when the clipboard carries no visible content.
+ */
+export function pasteBlocksFromClipboard(html: string, text: string): Block[] {
+  const fromHtml = html.trim() ? blocksFromHtml(html) : [];
+  const blocks = fromHtml.length > 0 ? fromHtml : blocksFromPlainText(text);
+  return capPastedBlocks(blocks);
+}
+
+/**
+ * Convert a paste into one inline run, for the surfaces that cannot split into
+ * blocks: a heading, a quote, a callout, a list item and the visual composer.
+ *
+ * Formatting survives; block boundaries become `<br><br>`. The plain-text
+ * fallback keeps every character, escaped.
+ */
+export function inlineHtmlFromClipboard(html: string, text: string): string {
+  if (html.trim()) {
+    const document = new DOMParser().parseFromString(html, 'text/html');
+    const inline = flattenInline(document.body);
+    if (hasVisibleHtml(inline)) return inline;
+  }
+  const plain = plainTextHtml(text);
+  return hasVisibleHtml(plain) ? plain : '';
+}

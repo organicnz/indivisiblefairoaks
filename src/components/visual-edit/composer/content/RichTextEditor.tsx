@@ -15,7 +15,7 @@ import {
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { Editor, useLinkEntryDialog } from '@/components/editor';
 import type { InlineFormatCommand } from '@/components/editor/inline-commands';
-import { stripTags } from '@/lib/blocks';
+import { inlineHtmlFromClipboard, stripTags } from '@/lib/blocks';
 import { countEditorialWords } from '@/lib/editorial-metrics';
 import {
   applyInlineFormat,
@@ -24,9 +24,9 @@ import {
   focusRange,
   INLINE_TEXT_COMMANDS,
   type InlineTextCommand,
+  insertHtmlAtSelection,
   insertLineBreakAtSelection,
   insertLinkAtSelection,
-  insertPlainTextAtSelection,
   linkInsertionRefusal,
   placeCaretAtEnd,
   rangeAtEnd,
@@ -326,10 +326,22 @@ function EditableInline({
           }
         }}
         onPaste={(event) => {
+          /*
+           * The shared clipboard pipeline, not the browser's insertion. Pasting
+           * formatted copy from a document used to flatten it to plain text;
+           * pasting HTML without a handler kept tags the block cannot store.
+           * `inlineHtmlFromClipboard` keeps the inline marks and the links the
+           * publish sanitizer would keep, and turns block boundaries into
+           * `<br><br>` because this surface is one inline run.
+           */
           event.preventDefault();
-          const text = event.clipboardData?.getData('text/plain');
-          if (!text) return;
-          insertPlainTextAtSelection(event.currentTarget, text);
+          const html = event.clipboardData?.getData('text/html') ?? '';
+          const text = event.clipboardData?.getData('text/plain') ?? '';
+          if (!html && !text) return;
+          const safe = inlineHtmlFromClipboard(html, text);
+          if (!safe) return;
+          insertHtmlAtSelection(event.currentTarget, safe);
+          rememberSelection(event.currentTarget);
           onChange(event.currentTarget.innerHTML);
         }}
         onDrop={(event) => {

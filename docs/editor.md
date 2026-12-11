@@ -27,6 +27,7 @@ the server schemas measure the same thing as the UI.
 | Picker | `src/components/editor/EditorEmojiPicker.tsx` | Search, categories, recents, keyboard/focus behavior, fixed-position portal |
 | Catalogue | `src/lib/editor/emoji.ts` | Curated local dataset, search, device-local recents |
 | Measurement | `src/lib/editor/graphemes.ts` | UAX #29 counting shared by client and server |
+| Clipboard | `src/lib/blocks/paste.ts` | One clipboard-to-block or clipboard-to-inline conversion; the block editor and the visual composer both call it |
 
 `Editor.Root` is a controlled component: the parent owns the value and receives
 the next value through `onChange`. `Editor.Content` is the only plain/email
@@ -181,6 +182,20 @@ credential is involved.
 
 ## Tests
 
+- `src/lib/blocks/__tests__/paste.test.ts` — clipboard HTML to blocks and to
+  one inline run: paragraph splitting, a Google Docs wrapper, heading
+  clamping, lists, quote/code/divider/image/table mapping, script/style and
+  attribute removal, the trusted-link rule, plain-text fallback, empty input
+  and the 100-block cap.
+- `src/components/admin/content/__tests__/BlockEditor.paste.test.tsx` — the
+  block editor's DOM path: a multi-block paste splits at the caret and focuses
+  the last block, a selection is replaced rather than resurrected, one
+  paragraph stays inline with its marks, a heading and a list item flatten, a
+  script and an untrusted destination are dropped, and blank-line plain text
+  splits.
+- `src/components/visual-edit/__tests__/RichTextEditor.test.tsx` — the visual
+  composer's paste path: formatting survives, an untrusted destination does
+  not.
 - `src/components/editor/__tests__/Editor.test.tsx` — selection and toolbar-first
   insertion, refusal/caret, transactional emoji refusal at the limit, picker
   search/Escape/Tab trap/outside click, external replacement without a notice

@@ -430,6 +430,42 @@ describe('visual rich-text content editors', () => {
     expect(container.querySelector('form[role="dialog"]')).not.toBeNull();
   });
 
+  it('pastes formatted clipboard HTML through the shared pipeline', async () => {
+    await act(async () => {
+      root.render(<BlockHarness initial={{ id: 'p', type: 'paragraph', html: 'Civic action' }} />);
+    });
+
+    const editor = contentEditor();
+    placeCaretAtText(editor, 'action', 6);
+
+    await act(async () => {
+      editor.dispatchEvent(clipboardPaste('<p> tomorrow <b>at noon</b></p>', ' tomorrow at noon'));
+    });
+
+    // The paragraph is one inline run: block boundaries flatten and the mark
+    // the block can serialize survives.
+    expect(serialized()).toBe('<p>Civic action tomorrow <strong>at noon</strong></p>');
+    expect(contentEditor().innerHTML).toBe('Civic action tomorrow <strong>at noon</strong>');
+  });
+
+  it('keeps the words of an untrusted pasted link and drops its destination', async () => {
+    await act(async () => {
+      root.render(<BlockHarness initial={{ id: 'p', type: 'paragraph', html: 'Civic action' }} />);
+    });
+
+    const editor = contentEditor();
+    placeCaretAtText(editor, 'action', 6);
+
+    await act(async () => {
+      editor.dispatchEvent(
+        clipboardPaste('<p> <a href="https://example.org/x">more</a></p>', ' more')
+      );
+    });
+
+    expect(serialized()).toBe('<p>Civic action more</p>');
+    expect(serialized()).not.toContain('example.org');
+  });
+
   it('switches to raw HTML, edits the same value and comes back to the visual surface', async () => {
     await act(async () => {
       root.render(<BlockHarness initial={{ id: 'p', type: 'paragraph', html: 'Civic action' }} />);
@@ -829,6 +865,16 @@ function placeCaretAtText(editor: HTMLElement, text: string, offset: number) {
   if (!selection) throw new Error('expected a selection');
   selection.removeAllRanges();
   selection.addRange(range);
+}
+
+function clipboardPaste(html: string, text: string): Event {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', {
+    value: {
+      getData: (type: string) => (type === 'text/html' ? html : text),
+    },
+  });
+  return event;
 }
 
 function mousedown(element: Element | null) {

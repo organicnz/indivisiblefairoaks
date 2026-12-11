@@ -56,7 +56,8 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Save status | `src/components/admin/editorial/DocumentSaveStatus.tsx` | The one failure/saving/unsaved/saved readout, used by the content header and the bulletin footer. Only the wording is a prop. |
 | Discard prompt | `src/components/admin/editorial/DiscardChangesPrompt.tsx` | The inline discard question, with the safe answer focused first. |
 | Bulletin editor | `src/components/admin/civic/CivicNewsletterEditorModal.tsx` | Dialog chrome. `useNewsletterEditor` owns the draft, its shared session and the derivation the preview reads; `useNewsletterSave` owns the save and the test send. |
-| Block UI | `.../BlockEditor.tsx` | The list chrome and keyboard grammar: one row per block, the Enter/Backspace rules, and the add button. The five modules below own the draft bridge, DOM sync, mutations, menu and row controls; the shell keeps the list markup, drag state and the one generic patch helper. |
+| Block UI | `.../BlockEditor.tsx` | The list chrome and keyboard grammar: one row per block, the Enter/Backspace rules, the clipboard handler, and the add button. The five modules below own the draft bridge, DOM sync, mutations, menu and row controls; the shell keeps the list markup, drag state and the one generic patch helper. |
+| Clipboard | `src/lib/blocks/paste.ts` | One conversion from clipboard HTML to the block model, or to one inline run. The inline editor and the visual composer both call it. |
 | Block draft bridge | `src/components/admin/content/useBlockDraftBridge.ts` | The DOM-to-model debounce: the live document, one flush per typing burst, and the one undo intent a structural operation carries. |
 | Block DOM sync | `.../useBlockDomSync.ts` | Element registration, model-to-DOM writes and caret restoration after a structural change. |
 | Block operations | `.../useBlockMutations.ts` | Insert, move, duplicate, remove and convert, all built from the live document. |
@@ -162,6 +163,40 @@ surface adds its compact link popover, and the overlay adds its selection-aware
 link dialog. The overlay's block-level slash transforms (quote/divider/callout)
 still use its block wrapper; the region owns the selection they restore, not
 their block semantics.
+
+### Paste is one pipeline
+
+A contentEditable's default paste inserts the clipboard's markup directly at
+the caret. From a word processor or a web page that means `<div>`, `<h1>`,
+`<table>`, `class`, `style` and event attributes *inside* the current block: a
+paragraph holding a table, a heading holding a list, and DOM the browser
+re-shapes on its next read. The published sanitizer removes the dangerous
+parts, but the editor has already shown the author a structure it cannot save.
+
+`src/lib/blocks/paste.ts` is the one conversion, and both rich-text surfaces
+call it:
+
+- **A paragraph target splits.** The blocks the clipboard describes become
+  real blocks, the current paragraph keeps the words before the caret, and the
+  words after it move to a new trailing paragraph. The change is one undo step
+  computed from the live document, so it cannot lose a pending keystroke.
+- **A heading, quote, callout, list item or the visual composer flattens.**
+  These surfaces are one inline run, so block boundaries become `<br><br>`
+  instead of nested markup.
+- **The rules are the model's.** Paragraphs, headings (clamped to H2–H4),
+  lists, quotes, code, dividers, images and tables map to their block types; a
+  table's first row becomes its header. Text and `strong`/`em`/`u`/`s`/`code`
+  survive, and a link keeps its destination only when
+  `isTrustedLinkHref` accepts it — the same predicate the publish sanitizer
+  uses. Every `class`, `style`, `id` and `on*` attribute is dropped.
+- **A huge paste stays finite.** More than 100 blocks are merged into one
+  trailing paragraph rather than creating thousands of blocks; no words are
+  lost.
+
+`insertHtmlAtSelection` in `src/lib/rich-text-dom.ts` is the DOM half: it
+replaces the selection with already-sanitized HTML and leaves the caret after
+the insertion. It does not accept raw clipboard data from any caller, so the
+sanitizer boundary is the paste module rather than each surface.
 
 ### One definition per block
 

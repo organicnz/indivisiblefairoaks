@@ -223,6 +223,33 @@ function usableRange(editor: HTMLElement, captured: Range | null): Range | null 
   return selectionRangeInEditor(editor);
 }
 
+/**
+ * Replace the selection (or place at the caret) with sanitized inline HTML.
+ *
+ * The caller owns the HTML: this function never questions it. Every paste path
+ * runs the fragment through `src/lib/blocks/paste.ts` first, so the editor's
+ * inline vocabulary and the site's link rule are applied before anything
+ * reaches the DOM.
+ *
+ * Returns false when there is nothing to insert, so a caller can leave the
+ * document and its model alone.
+ */
+export function insertHtmlAtSelection(editor: HTMLElement, html: string): boolean {
+  if (!html) return false;
+  const range = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
+  range.deleteContents();
+
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const fragment = template.content;
+  const last = fragment.lastChild;
+  if (!last) return false;
+
+  range.insertNode(fragment);
+  focusAfter(editor, last);
+  return true;
+}
+
 /** Focus immediately after an inserted or updated anchor. */
 function focusAfter(editor: HTMLElement, node: Node): void {
   const range = document.createRange();

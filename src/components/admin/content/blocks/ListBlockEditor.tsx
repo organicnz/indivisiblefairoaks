@@ -18,6 +18,7 @@ export function ListBlockEditor({
   index,
   registerRef,
   onKeyDown,
+  onPaste,
   onUpdate,
   registerRegion,
   onOpenLinkEditor,
@@ -62,6 +63,7 @@ export function ListBlockEditor({
               onUpdate(block.id, { items } as Partial<Block>, `type:item:${block.id}:${itemIndex}`);
             }}
             onKeyDown={(e) => onKeyDown(e, block, index, itemIndex)}
+            onPaste={(e) => onPaste(e, block, index, itemIndex)}
             onFocus={onDismissLinkNotice}
             className="min-h-[1.5rem] rounded px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           />

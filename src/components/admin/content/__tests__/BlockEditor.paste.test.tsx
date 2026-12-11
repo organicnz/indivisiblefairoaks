@@ -1,0 +1,246 @@
+// @vitest-environment jsdom-same-realm
+'use client';
+
+import { act, useState } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BlockEditor } from '@/components/admin/content/BlockEditor';
+import { type Block, parseHtml, resetBlockIds } from '@/lib/blocks';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** A clipboard event React can read, without a real DataTransfer. */
+const clipboardPaste = (html: string, text: string) => {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', {
+    value: {
+      getData: (type: string) => (type === 'text/html' ? html : text),
+    },
+  });
+  return event;
+};
+
+const editableAt = (container: HTMLElement, index: number) => {
+  const element = container.querySelectorAll<HTMLElement>('[contenteditable="true"]')[index];
+  if (!element) throw new Error(`expected editable ${index}`);
+  return element;
+};
+
+const placeCaret = (element: HTMLElement, offset: number) => {
+  element.focus();
+  const text = element.firstChild;
+  const range = document.createRange();
+  if (text?.nodeType === Node.TEXT_NODE) {
+    range.setStart(text, Math.min(offset, text.textContent?.length ?? 0));
+  } else {
+    range.selectNodeContents(element);
+  }
+  range.collapse(true);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+};
+
+const selectText = (element: HTMLElement, needle: string) => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node) {
+    const index = node.textContent?.indexOf(needle) ?? -1;
+    if (index >= 0) {
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + needle.length);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      return;
+    }
+    node = walker.nextNode();
+  }
+  throw new Error(`expected to find "${needle}"`);
+};
+
+const shape = (blocks: Block[]) =>
+  blocks.map((block) =>
+    block.type === 'paragraph' || block.type === 'heading' || block.type === 'quote'
+      ? block.html
+      : block.type
+  );
+
+describe('BlockEditor clipboard paste', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetBlockIds();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    document.body.innerHTML = '';
+    window.getSelection()?.removeAllRanges();
+    vi.useRealTimers();
+  });
+
+  const render = (html: string) => {
+    const onChange = vi.fn();
+    function Harness() {
+      const [blocks, setBlocks] = useState<Block[]>(() => parseHtml(html));
+      return (
+        <BlockEditor
+          blocks={blocks}
+          onChange={(next, intent) => {
+            onChange(next, intent);
+            setBlocks(next);
+          }}
+        />
+      );
+    }
+    act(() => {
+      root.render(<Harness />);
+    });
+    return onChange;
+  };
+
+  const lastBlocks = (onChange: ReturnType<typeof vi.fn>) =>
+    onChange.mock.calls.at(-1)?.[0] as Block[];
+
+  /** The inline path commits on the same debounce as typing. */
+  const flush = (onChange: ReturnType<typeof vi.fn>) => {
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    return lastBlocks(onChange);
+  };
+
+  it('turns a multi-block paste into blocks and focuses the last one', () => {
+    const onChange = render('<p>Intro</p>');
+    const editor = editableAt(container, 0);
+    placeCaret(editor, 5);
+
+    act(() => {
+      editor.dispatchEvent(clipboardPaste('<p>First</p><p>Second</p>', 'First\n\nSecond'));
+    });
+
+    const blocks = lastBlocks(onChange);
+    expect(blocks).toHaveLength(3);
+    expect(shape(blocks)).toEqual(['Intro', 'First', 'Second']);
+    expect(editableAt(container, 2).textContent).toBe('Second');
+    expect(document.activeElement).toBe(editableAt(container, 2));
+  });
+
+  it('replaces the selected words instead of resurrecting them', () => {
+    const onChange = render('<p>Alpha Beta</p>');
+    const editor = editableAt(container, 0);
+    selectText(editor, 'Beta');
+
+    act(() => {
+      editor.dispatchEvent(clipboardPaste('<p>Two</p><p>Three</p>', 'Two\n\nThree'));
+    });
+
+    expect(shape(lastBlocks(onChange))).toEqual(['Alpha ', 'Two', 'Three']);
+  });
+
+  it('splits at the caret and keeps the words after it in their own block', () => {
+    const onChange = render('<p>AlphaBeta</p>');
+    const editor = editableAt(container, 0);
+    placeCaret(editor, 5);
+
+    act(() => {
+      editor.dispatchEvent(clipboardPaste('<h2>Heading</h2>', 'Heading'));
+    });
+
+    const blocks = lastBlocks(onChange);
+    expect(blocks).toHaveLength(3);
+    expect(shape(blocks)).toEqual(['Alpha', 'Heading', 'Beta']);
+    expect(blocks[1]).toMatchObject({ type: 'heading', level: 2 });
+  });
+
+  it('keeps a single pasted paragraph inline with its marks and no style', () => {
+    const onChange = render('<p></p>');
+
+    act(() => {
+      editableAt(container, 0).dispatchEvent(
+        clipboardPaste(
+          '<p style="color:red">New <b>bold</b> <a href="https://example.org">out</a></p>',
+          'New bold out'
+        )
+      );
+    });
+
+    const blocks = flush(onChange);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({
+      type: 'paragraph',
+      html: 'New <strong>bold</strong> out',
+    });
+  });
+
+  it('pastes a heading as one inline run, not a nested block', () => {
+    const onChange = render('<h2>Title</h2>');
+    const editor = editableAt(container, 0);
+    placeCaret(editor, 5);
+
+    act(() => {
+      editor.dispatchEvent(clipboardPaste('<p>One</p><p>Two</p>', 'One\n\nTwo'));
+    });
+
+    const blocks = flush(onChange);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({ type: 'heading', html: 'TitleOne<br><br>Two' });
+  });
+
+  it('keeps a paste inside a list item as inline content', () => {
+    const onChange = render('<ul><li>One</li></ul>');
+    const item = container.querySelector<HTMLElement>('li[contenteditable="true"]');
+    if (!item) throw new Error('expected a list item');
+    placeCaret(item, 3);
+
+    act(() => {
+      item.dispatchEvent(clipboardPaste('<p>Two</p><p>Three</p>', 'Two\n\nThree'));
+    });
+
+    const blocks = flush(onChange);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({
+      type: 'bulletList',
+      items: ['OneTwo<br><br>Three'],
+    });
+    expect(item.querySelector('p')).toBeNull();
+  });
+
+  it('drops a script and an untrusted destination from a paragraph paste', () => {
+    const onChange = render('<p></p>');
+
+    act(() => {
+      editableAt(container, 0).dispatchEvent(
+        clipboardPaste(
+          '<p>Read <a href="https://example.org/x">this</a><script>bad()</script></p>',
+          'Read this'
+        )
+      );
+    });
+
+    const blocks = flush(onChange);
+    expect(blocks[0]).toMatchObject({ type: 'paragraph', html: 'Read this' });
+    expect(JSON.stringify(blocks)).not.toContain('script');
+    expect(JSON.stringify(blocks)).not.toContain('example.org');
+  });
+
+  it('splits a plain-text paste on blank lines', () => {
+    const onChange = render('<p>Intro</p>');
+    const editor = editableAt(container, 0);
+    placeCaret(editor, 5);
+
+    act(() => {
+      editor.dispatchEvent(clipboardPaste('', 'One\n\nTwo'));
+    });
+
+    expect(shape(lastBlocks(onChange))).toEqual(['Intro', 'One', 'Two']);
+  });
+});

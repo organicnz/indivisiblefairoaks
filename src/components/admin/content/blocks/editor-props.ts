@@ -1,4 +1,4 @@
-import type { FormEvent, KeyboardEvent } from 'react';
+import type { ClipboardEvent, FormEvent, KeyboardEvent } from 'react';
 import type { EditorInlineRegionHandle } from '@/components/editor';
 import type { Block, CalloutTone, InsertableBlockType } from '@/lib/blocks';
 
@@ -16,6 +16,16 @@ export interface InlineBlockEditorProps {
   onInput: (event: FormEvent<HTMLElement>, block: Block) => void;
   onKeyDown: (
     event: KeyboardEvent<HTMLElement>,
+    block: Block,
+    index: number,
+    itemIndex?: number
+  ) => void;
+  /**
+   * The clipboard path. The editor owns block splitting and inline flattening;
+   * a module only hands it the element the paste landed in.
+   */
+  onPaste: (
+    event: ClipboardEvent<HTMLElement>,
     block: Block,
     index: number,
     itemIndex?: number
