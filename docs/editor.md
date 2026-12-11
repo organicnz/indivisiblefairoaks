@@ -27,7 +27,7 @@ the server schemas measure the same thing as the UI.
 | Picker | `src/components/editor/EditorEmojiPicker.tsx` | Search, categories, recents, keyboard/focus behavior, fixed-position portal |
 | Catalogue | `src/lib/editor/emoji.ts` | Curated local dataset, search, device-local recents |
 | Measurement | `src/lib/editor/graphemes.ts` | UAX #29 counting shared by client and server |
-| Clipboard | `src/lib/blocks/paste.ts` | One clipboard-to-block or clipboard-to-inline conversion; the block editor and the visual composer both call it |
+| Clipboard | `src/lib/blocks/paste.ts` | One clipboard-to-block or clipboard-to-inline conversion; the block editor, the visual composer and the in-page overlay's inline edit all call it |
 
 `Editor.Root` is a controlled component: the parent owns the value and receives
 the next value through `onChange`. `Editor.Content` is the only plain/email
@@ -186,8 +186,9 @@ credential is involved.
   one inline run: paragraph splitting, a Google Docs wrapper, heading
   clamping, lists, quote/code/divider/image/table mapping, an inline image
   split out of a paragraph, script/style and attribute removal, the
-  trusted-link rule, plain-text fallback, empty input, the table row/column
-  caps and the 100-block cap.
+  trusted-link rule with and without links, a nested list's item separators,
+  plain-text fallback, empty input, the table row/column caps and the 100-block
+  cap.
 - `src/components/admin/content/__tests__/BlockEditor.paste.test.tsx` — the
   block editor's DOM path: a multi-block paste splits at the caret and focuses
   the last block, a selection is replaced rather than resurrected, one
@@ -198,6 +199,13 @@ credential is involved.
 - `src/components/visual-edit/__tests__/RichTextEditor.test.tsx` — the visual
   composer's paste path: formatting survives, an untrusted destination does
   not.
+- `src/components/visual-edit/__tests__/VisualEditOverlay.inline-text.test.tsx`
+  — the in-page overlay's DOM paste: a multi-block clipboard becomes safe
+  inline runs with no nested block markup, script/style/class attributes are
+  dropped, a trusted link survives while an untrusted and a `javascript:`
+  destination become words, the saved body keeps that shape, a paste inside
+  an existing link adds no second anchor, and closing the edit removes the
+  paste rule.
 - `src/components/editor/__tests__/Editor.test.tsx` — selection and toolbar-first
   insertion, refusal/caret, transactional emoji refusal at the limit, picker
   search/Escape/Tab trap/outside click, external replacement without a notice

@@ -6,7 +6,11 @@ import { toast } from 'sonner';
 import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import type { Block } from '@/lib/blocks';
 import { countEditorialWords } from '@/lib/editorial-metrics';
-import { closeInlineEditElement, INLINE_EDITABLE_BLOCK_TYPES } from './visual-edit-overlay-helpers';
+import {
+  attachInlinePaste,
+  closeInlineEditElement,
+  INLINE_EDITABLE_BLOCK_TYPES,
+} from './visual-edit-overlay-helpers';
 import type { ImageEditSession, InlineEditSession } from './visual-edit-types';
 
 let imageEditSequence = 0;
@@ -171,6 +175,7 @@ function beginInlineEdit(
 
   const initialHtml = editable.innerHTML;
   editable.contentEditable = 'true';
+  attachInlinePaste(editable);
   editable.classList.add('visual-inline-active');
   editable.focus();
   const rect = editable.getBoundingClientRect();

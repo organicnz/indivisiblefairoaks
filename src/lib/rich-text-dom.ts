@@ -250,6 +250,23 @@ export function insertHtmlAtSelection(editor: HTMLElement, html: string): boolea
   return true;
 }
 
+/**
+ * Replace the selection (or place at the caret) with literal text.
+ *
+ * A code block is the one surface whose model is text, not inline HTML. Its
+ * paste goes here so a `<strong>` cannot appear inside a `<pre>`, and the
+ * clipboard's line breaks stay line breaks.
+ */
+export function insertTextAtSelection(editor: HTMLElement, text: string): boolean {
+  if (!text) return false;
+  const range = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
+  range.deleteContents();
+  const node = document.createTextNode(text);
+  range.insertNode(node);
+  focusAfter(editor, node);
+  return true;
+}
+
 /** Focus immediately after an inserted or updated anchor. */
 function focusAfter(editor: HTMLElement, node: Node): void {
   const range = document.createRange();

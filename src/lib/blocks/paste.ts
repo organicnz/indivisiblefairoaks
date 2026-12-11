@@ -16,12 +16,15 @@ import { type Block, type HeadingLevel, nextBlockId } from './types';
  * shown the author a structure it cannot save.
  *
  * This module is the one conversion from clipboard HTML to the block model.
- * Both surfaces use it:
+ * Every rich-text surface uses it:
  *
  *   - the inline block editor in `BlockEditor` splits a multi-block paste into
  *     real blocks and flattens a paste into a heading, quote or list item into
  *     safe inline HTML;
- *   - the visual composer's rich-text editor inserts the same inline HTML.
+ *   - the visual composer's rich-text editor inserts the same inline HTML;
+ *   - the in-page overlay's inline edit inserts it into the live element it
+ *     is editing, because that session commits one block root and cannot hold
+ *     nested block markup.
  *
  * The rules are deliberately narrow. Text and the inline marks the editor can
  * serialize survive; links keep only a trusted destination (the same predicate
@@ -146,8 +149,10 @@ function isPasteableImageSrc(value: string): boolean {
  *
  * Block elements are unwrapped, because the caller has already decided where
  * the block boundary is. A link without a trusted destination keeps its words.
+ * `links` is false when the paste lands inside an existing anchor: a nested
+ * `<a>` is invalid HTML, so the words survive and the destination does not.
  */
-function inlineHtml(node: Node): string {
+function inlineHtml(node: Node, links = true): string {
   if (node.nodeType === Node.TEXT_NODE) return escapeHtmlText(node.textContent ?? '');
   if (!isElement(node)) return '';
 
@@ -157,11 +162,11 @@ function inlineHtml(node: Node): string {
   if (tag === 'br') return '<br>';
   if (tag === 'img') return escapeHtmlText(element.getAttribute('alt') ?? '');
 
-  const inner = [...element.childNodes].map(inlineHtml).join('');
+  const inner = [...element.childNodes].map((child) => inlineHtml(child, links)).join('');
   if (!inner) return '';
 
   if (tag === 'a') {
-    const href = trustedHref(element.getAttribute('href'));
+    const href = links ? trustedHref(element.getAttribute('href')) : null;
     return href ? `<a href="${escapeHtmlAttr(href)}">${inner}</a>` : inner;
   }
 
@@ -172,9 +177,13 @@ function inlineHtml(node: Node): string {
 /**
  * A container's content as one inline run, with blank lines between its block
  * children. Used by the block types that hold a single run: quote, callout,
- * heading and the plain-text fallback.
+ * heading, a table cell, and the overlay's inline edit.
+ *
+ * A block child is flattened recursively rather than unwrapped in one step, so
+ * a list or wrapper inside it keeps a separator between its own items. The one
+ * exception is an image, whose only inline form is its alt text.
  */
-function flattenInline(element: Element): string {
+function flattenInline(element: Element, links = true): string {
   const parts: string[] = [];
   let run = '';
 
@@ -186,11 +195,11 @@ function flattenInline(element: Element): string {
   for (const child of element.childNodes) {
     if (isElement(child) && BLOCK_TAGS.has(tagOf(child))) {
       flush();
-      const inner = inlineHtml(child);
+      const inner = tagOf(child) === 'img' ? inlineHtml(child, links) : flattenInline(child, links);
       if (hasVisibleHtml(inner)) parts.push(inner);
       continue;
     }
-    run += inlineHtml(child);
+    run += inlineHtml(child, links);
   }
   flush();
 
@@ -391,7 +400,7 @@ function pushChildren(root: ParentNode, blocks: Block[]): void {
 
   const flush = () => {
     if (inlineRun.length === 0) return;
-    const html = inlineRun.map(inlineHtml).join('');
+    const html = inlineRun.map((node) => inlineHtml(node)).join('');
     inlineRun = [];
     if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'paragraph', html });
   };
@@ -497,12 +506,18 @@ export function pasteBlocksFromClipboard(html: string, text: string): Block[] {
  * blocks: a heading, a quote, a callout, a list item and the visual composer.
  *
  * Formatting survives; block boundaries become `<br><br>`. The plain-text
- * fallback keeps every character, escaped.
+ * fallback keeps every character, escaped. `links: false` is for a paste
+ * inside an existing anchor, where a link could not be represented without
+ * nested anchors.
  */
-export function inlineHtmlFromClipboard(html: string, text: string): string {
+export function inlineHtmlFromClipboard(
+  html: string,
+  text: string,
+  { links = true }: { links?: boolean } = {}
+): string {
   if (html.trim()) {
     const document = new DOMParser().parseFromString(html, 'text/html');
-    const inline = flattenInline(document.body);
+    const inline = flattenInline(document.body, links);
     if (hasVisibleHtml(inline)) return inline;
   }
   const plain = plainTextHtml(text);

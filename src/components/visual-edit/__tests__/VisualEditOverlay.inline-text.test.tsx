@@ -223,6 +223,35 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     });
   };
 
+  /** A DOM paste event with a clipboard, without constructing a DataTransfer. */
+  const clipboardPaste = (html: string, text: string) => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        getData: (type: string) => (type === 'text/html' ? html : text),
+      },
+    });
+    return event;
+  };
+
+  const placeCaretAtEnd = (element: HTMLElement) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  };
+
+  const saveWithShortcut = async () => {
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true })
+      );
+      await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    });
+  };
+
   const typeLinkValue = async (input: HTMLInputElement, value: string) => {
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     await act(async () => {
@@ -242,6 +271,133 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     });
     return enter;
   };
+
+  it('pastes only sanitized inline runs into live page text and saves that shape', async () => {
+    await withPage();
+
+    const paragraph = document.querySelector<HTMLElement>('[data-visual-edit-root] p');
+    if (!paragraph) throw new Error('expected the rendered paragraph');
+    await act(async () => {
+      paragraph.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(paragraph.contentEditable).toBe('true');
+    placeCaretAtEnd(paragraph);
+
+    const paste = clipboardPaste(
+      '<h2 style="font-size:40px" class="leak" onclick="steal()">Heading <b>bold</b></h2>' +
+        '<p>Para <span style="color:red">styled</span> ' +
+        '<a href="https://indivisible.org/events">trusted</a> ' +
+        '<a href="https://example.org/x">outside</a> ' +
+        '<a href="javascript:alert(1)">bad</a></p>' +
+        '<ul><li>One</li><li>Two</li></ul>' +
+        '<script>alert(1)</script><style>p{display:none}</style>',
+      'Heading bold Para styled trusted outside bad One Two'
+    );
+    await act(async () => {
+      paragraph.dispatchEvent(paste);
+    });
+
+    // The browser must not insert its own markup; the shared pipeline does.
+    expect(paste.defaultPrevented).toBe(true);
+    const pasted = paragraph.innerHTML;
+    expect(pasted).toContain('Heading <strong>bold</strong>');
+    expect(pasted).toContain('<a href="https://indivisible.org/events">trusted</a>');
+    expect(pasted).toContain('Para styled');
+    expect(pasted).toContain('outside');
+    expect(pasted).toContain('bad');
+    // A block boundary is a blank line, including between list items; this is
+    // one editable region, not a new block list.
+    expect(pasted).toContain('One<br><br>Two');
+    expect(paragraph.querySelector('h2, p, ul, li')).toBeNull();
+    for (const forbidden of [
+      'style=',
+      'class="leak"',
+      'onclick',
+      '<script',
+      '<style',
+      'example.org',
+      'javascript:',
+    ]) {
+      expect(pasted).not.toContain(forbidden);
+    }
+
+    saveContent.mockClear();
+    await saveWithShortcut();
+
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const written = saveContent.mock.calls[0][0].body as string;
+    expect(written).toContain('Heading <strong>bold</strong>');
+    expect(written).toContain('href="https://indivisible.org/events"');
+    expect(written).not.toContain('example.org');
+    expect(written).not.toContain('javascript:');
+    expect(written).not.toContain('font-size');
+    expect(written).not.toContain('<script');
+  });
+
+  it('pastes into a link as inline marks only, without nesting another anchor', async () => {
+    await withLinkedPage();
+
+    const anchor = document.querySelector<HTMLAnchorElement>('main a');
+    if (!anchor) throw new Error('expected the linked anchor');
+    await act(async () => {
+      anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(anchor.contentEditable).toBe('true');
+    placeCaretAtEnd(anchor);
+
+    const paste = clipboardPaste(
+      '<p>Visit <b>now</b> <a href="https://indivisible.org/events">events</a> ' +
+        '<a href="/donate">donate</a></p>',
+      'Visit now events donate'
+    );
+    await act(async () => {
+      anchor.dispatchEvent(paste);
+    });
+
+    expect(paste.defaultPrevented).toBe(true);
+    // The edit is inside an existing anchor: links become their words, and the
+    // original destination is the only anchor left.
+    expect(anchor.querySelector('a')).toBeNull();
+    expect(anchor.innerHTML).toContain('Visit <strong>now</strong> events donate');
+    expect(anchor.getAttribute('href')).toBe('/guide');
+
+    await saveWithShortcut();
+
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const written = saveContent.mock.calls[0][0].body as string;
+    expect(written).toContain('href="/guide"');
+    expect(written).toContain('<strong>now</strong>');
+    expect(written).toContain('events donate');
+    expect(written).not.toContain('indivisible.org/events');
+    expect(written).not.toContain('/donate');
+    expect(written.match(/<a /g)).toHaveLength(1);
+  });
+
+  it('removes the paste rule when the inline edit closes', async () => {
+    await withPage();
+
+    const paragraph = document.querySelector<HTMLElement>('[data-visual-edit-root] p');
+    if (!paragraph) throw new Error('expected the rendered paragraph');
+    await act(async () => {
+      paragraph.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(paragraph.contentEditable).toBe('true');
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(paragraph.contentEditable).not.toBe('true');
+
+    // A closed session must not keep editing the page through a stale listener.
+    const before = paragraph.innerHTML;
+    const paste = clipboardPaste('<p>After close</p>', 'After close');
+    await act(async () => {
+      paragraph.dispatchEvent(paste);
+    });
+
+    expect(paste.defaultPrevented).toBe(false);
+    expect(paragraph.innerHTML).toBe(before);
+  });
 
   it('makes a link inside the page editable instead of following it', async () => {
     await withLinkedPage();

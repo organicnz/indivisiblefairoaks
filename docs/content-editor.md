@@ -173,16 +173,22 @@ paragraph holding a table, a heading holding a list, and DOM the browser
 re-shapes on its next read. The published sanitizer removes the dangerous
 parts, but the editor has already shown the author a structure it cannot save.
 
-`src/lib/blocks/paste.ts` is the one conversion, and both rich-text surfaces
-call it:
+`src/lib/blocks/paste.ts` is the one conversion, and every rich-text surface
+calls it:
 
 - **A paragraph target splits.** The blocks the clipboard describes become
   real blocks, the current paragraph keeps the words before the caret, and the
   words after it move to a new trailing paragraph. The change is one undo step
   computed from the live document, so it cannot lose a pending keystroke.
-- **A heading, quote, callout, list item or the visual composer flattens.**
-  These surfaces are one inline run, so block boundaries become `<br><br>`
-  instead of nested markup.
+- **A heading, quote, callout, list item, the visual composer, or the in-page
+  overlay's inline edit flattens.** These surfaces are one inline run, so block
+  boundaries become `<br><br>` instead of nested markup. The overlay edits live
+  page DOM, so its native paste listener flattens there too; the persisted
+  shape does not change.
+- **A code block takes literal text.** Its model is a text string, so a paste
+  in the block editor or the overlay inserts the clipboard's text and keeps
+  inline tags out of the `<pre>`. Inside an existing anchor, links become their
+  words: a nested `<a>` is invalid markup and cannot be saved.
 - **The rules are the model's.** Paragraphs, headings (clamped to H2–H4),
   lists, quotes, code, dividers, images and tables map to their block types; a
   table's first row becomes its header. Text and `strong`/`em`/`u`/`s`/`code`
@@ -202,8 +208,12 @@ call it:
 
 `insertHtmlAtSelection` in `src/lib/rich-text-dom.ts` is the DOM half: it
 replaces the selection with already-sanitized HTML and leaves the caret after
-the insertion. It does not accept raw clipboard data from any caller, so the
-sanitizer boundary is the paste module rather than each surface.
+the insertion. `insertTextAtSelection` is its plain-text sibling for a code
+block. Neither accepts raw clipboard data from a caller, so the sanitizer
+boundary is the paste module rather than each surface. The overlay's native
+`paste` listener is installed and removed with its inline session in
+`visual-edit-overlay-helpers.ts`, so closing or cancelling an edit cannot leave
+a stale handler on the page.
 
 ### One definition per block
 

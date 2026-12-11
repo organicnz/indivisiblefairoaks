@@ -1,4 +1,5 @@
-import type { Block } from '@/lib/blocks';
+import { type Block, inlineHtmlFromClipboard } from '@/lib/blocks';
+import { insertHtmlAtSelection, insertTextAtSelection } from '@/lib/rich-text-dom';
 
 /**
  * Elements whose `innerHTML` is a block's own editable content.
@@ -100,6 +101,59 @@ export function resolveInlineAnchor(root: HTMLElement): HTMLAnchorElement | null
   return anchors.length === 1 ? (anchors[0] as HTMLAnchorElement) : null;
 }
 
+/** The paste listener installed on each open inline-edit element. */
+const inlinePasteDetachers = new WeakMap<HTMLElement, () => void>();
+
+function detachInlinePaste(element: HTMLElement): void {
+  inlinePasteDetachers.get(element)?.();
+  inlinePasteDetachers.delete(element);
+}
+
+/**
+ * Route a live inline edit's paste through the shared clipboard pipeline.
+ *
+ * The overlay edits page DOM directly, so React's `onPaste` is not available
+ * and the browser's default insertion would put the clipboard's own block
+ * markup inside the element being edited. A paragraph would receive `<p>` or
+ * `<table>`, and the session commits that element's `innerHTML` as one block.
+ *
+ * The session is one editable region, not a block list, so a multi-block paste
+ * is flattened to safe inline runs with `<br><br>` between them. The persisted
+ * shape does not change: a paragraph is still one `html` string, a list item is
+ * still one item. A code block takes literal text instead, because its model is
+ * text and a `<pre>` must not gain inline tags. Inside an existing anchor the
+ * links are dropped to their words, because a nested `<a>` is invalid.
+ *
+ * The listener is removed by `closeInlineEditElement`, which every commit, cancel
+ * and forced exit already calls.
+ */
+export function attachInlinePaste(element: HTMLElement): void {
+  detachInlinePaste(element);
+
+  const onPaste = (event: ClipboardEvent) => {
+    const clipboard = event.clipboardData;
+    if (!clipboard) return;
+    const html = clipboard.getData('text/html');
+    const text = clipboard.getData('text/plain');
+    if (!html && !text) return;
+
+    event.preventDefault();
+    if (element.closest('pre, code')) {
+      insertTextAtSelection(element, text);
+    } else {
+      const safe = inlineHtmlFromClipboard(html, text, {
+        links: element.closest('a') === null,
+      });
+      if (safe) insertHtmlAtSelection(element, safe);
+    }
+    // The inline toolbar's word count listens for input on the element.
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  element.addEventListener('paste', onPaste);
+  inlinePasteDetachers.set(element, () => element.removeEventListener('paste', onPaste));
+}
+
 /**
  * Close an inline edit without leaving editor state in the document.
  *
@@ -109,6 +163,7 @@ export function resolveInlineAnchor(root: HTMLElement): HTMLAnchorElement | null
  * forever.
  */
 export function closeInlineEditElement(element: HTMLElement): void {
+  detachInlinePaste(element);
   // jsdom records the property separately from the attribute; setting the
   // property first keeps both views false, then the attribute is removed so
   // the next block read cannot persist it.

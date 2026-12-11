@@ -244,4 +244,22 @@ describe('inlineHtmlFromClipboard', () => {
     expect(inlineHtmlFromClipboard('', '<b>raw</b>')).toBe('&lt;b&gt;raw&lt;/b&gt;');
     expect(inlineHtmlFromClipboard('<p> </p>', '')).toBe('');
   });
+
+  it('keeps a separator between the items of a nested list', () => {
+    expect(inlineHtmlFromClipboard('<ul><li>One</li><li>Two</li></ul><p>After</p>', '')).toBe(
+      'One<br><br>Two<br><br>After'
+    );
+  });
+
+  it('keeps the words of every link when links are not allowed', () => {
+    // The in-page overlay edits inside an existing anchor; another <a> there
+    // would be invalid markup, so the destination goes and the words stay.
+    expect(
+      inlineHtmlFromClipboard(
+        '<p><a href="/guide">Guide</a> and ' + '<a href="https://indivisible.org">National</a></p>',
+        '',
+        { links: false }
+      )
+    ).toBe('Guide and National');
+  });
 });
