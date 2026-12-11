@@ -9,6 +9,7 @@ import { CONTENT_TYPE_MODULES, contentTypeModule } from '@/lib/content-types';
 import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { ContentExcerptField } from './ContentExcerptField';
 import { ContentImageInput } from './ContentImageInput';
+import { SerpCharacterCount } from './SerpCharacterCount';
 
 interface ContentEditorSettingsPanelProps {
   title: string;
@@ -163,13 +164,7 @@ export function ContentEditorSettingsPanel({
             maxLength={80}
             className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
           />
-          <span
-            className={`mt-0.5 block text-right text-[11px] ${
-              metaTitle.length > 60 ? 'font-bold text-accent-red' : 'text-muted-foreground'
-            }`}
-          >
-            {metaTitle.length}/60
-          </span>
+          <SerpCharacterCount field="meta-title" count={metaTitle.length} />
         </label>
         <div>
           <label
@@ -191,13 +186,7 @@ export function ContentEditorSettingsPanel({
               className="w-full resize-none rounded-lg border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary"
             />
           </Editor.Root>
-          <span
-            className={`mt-0.5 block text-right text-[11px] ${
-              metaDescriptionCount > 155 ? 'font-bold text-accent-red' : 'text-muted-foreground'
-            }`}
-          >
-            {metaDescriptionCount}/155
-          </span>
+          <SerpCharacterCount field="meta-description" count={metaDescriptionCount} />
         </div>
       </EditorialPanel>
 

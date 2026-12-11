@@ -82,6 +82,13 @@ describe('ContentEditor SEO meta fields', () => {
   const metaDescTextArea = () =>
     container.querySelector('#content-meta-description') as HTMLTextAreaElement;
 
+  const countFor = (field: 'meta-title' | 'meta-description') =>
+    container.querySelector<HTMLElement>(
+      `[data-testid="serp-character-count"][data-field="${field}"]`
+    );
+
+  const textOccurrences = (text: string) => container.textContent?.split(text).length - 1;
+
   const setInputValue = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     const proto =
       el instanceof HTMLTextAreaElement
@@ -99,8 +106,36 @@ describe('ContentEditor SEO meta fields', () => {
     expect(metaDescTextArea()).not.toBeNull();
     expect(container.textContent).toContain('Meta title');
     expect(container.textContent).toContain('Meta description');
-    expect(container.textContent).toContain('0/60');
-    expect(container.textContent).toContain('0/155');
+
+    const counts = container.querySelectorAll<HTMLElement>('[data-testid="serp-character-count"]');
+    expect(counts).toHaveLength(2);
+
+    expect(countFor('meta-title')?.textContent).toBe('0/60');
+    expect(countFor('meta-title')?.className).toContain('text-muted-foreground');
+    expect(countFor('meta-description')?.textContent).toBe('0/155');
+    expect(countFor('meta-description')?.className).toContain('text-muted-foreground');
+
+    // A second, unshared count beside the field would fail these.
+    expect(textOccurrences('0/60')).toBe(1);
+    expect(textOccurrences('0/155')).toBe(1);
+  });
+
+  it('marks each over-budget field through the shared counter', () => {
+    render();
+    act(() => {
+      setInputValue(metaTitleInput(), 'x'.repeat(61));
+      setInputValue(metaDescTextArea(), 'x'.repeat(156));
+    });
+
+    expect(countFor('meta-title')?.textContent).toBe('61/60');
+    expect(countFor('meta-title')?.className).toContain('font-bold');
+    expect(countFor('meta-title')?.className).toContain('text-accent-red');
+    expect(countFor('meta-description')?.textContent).toBe('156/155');
+    expect(countFor('meta-description')?.className).toContain('font-bold');
+    expect(countFor('meta-description')?.className).toContain('text-accent-red');
+
+    expect(textOccurrences('61/60')).toBe(1);
+    expect(textOccurrences('156/155')).toBe(1);
   });
 
   it('shows meta fields in the search preview when set', () => {
