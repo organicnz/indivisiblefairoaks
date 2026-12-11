@@ -26,8 +26,9 @@
  *     with no `WHERE`. The statement-level rules are anchored to the start of a
  *     statement, because the same words appear harmlessly mid-statement: a
  *     `BEFORE TRUNCATE` trigger event and a `REVOKE TRUNCATE` privilege list
- *     both read like destruction to a substring match. `DROP COLUMN` is matched
- *     in place because it only appears inside `ALTER TABLE`. The DML rules also
+ *     both read like destruction to a substring match. `DROP COLUMN` is parsed
+ *     from `ALTER TABLE` actions, including PostgreSQL's optional-`COLUMN`
+ *     form. The DML rules also
  *     read `WITH` statements, where a data-modifying CTE can put an unfiltered
  *     `DELETE` or `UPDATE` behind the CTE definitions; `DO UPDATE` (an upsert
  *     clause) and `FOR UPDATE` (a row lock) are excluded.
@@ -38,7 +39,10 @@
  *
  * Comments, string literals and dollar-quoted bodies are blanked before the
  * statements are split, so `COMMENT ON … IS 'DROP TABLE x'` and a `-- TRUNCATE`
- * note are not findings. The text of real comments is returned alongside the
+ * note are not findings. Quoted identifiers are reduced to a one-character
+ * placeholder and padding rather than erased, because `ALTER TABLE "widgets"
+ * DROP COLUMN name` must still be parseable as an `ALTER TABLE` action; erasing
+ * the table token made the column-drop rule fail open. The text of real comments is returned alongside the
  * blanked SQL, so the opt-out below is read from a comment and nowhere else.
  * That also means **SQL inside a dollar-quoted function body is not analysed**
  * — the trade is fewer false positives on the bodies that legitimately contain
@@ -142,8 +146,9 @@ export function lineAt(text, index) {
 }
 
 /**
- * Blank comments, string literals, quoted identifiers and dollar-quoted
- * bodies, preserving every newline so offsets still map to source lines.
+ * Blank comments, string literals and dollar-quoted bodies, and reduce quoted
+ * identifiers to a placeholder, preserving every newline and character count
+ * so offsets still map to source lines.
  *
  * This is the whole reason the rules can be regexes: once the prose and the
  * data are gone, `drop table` in the remaining text is a statement, not a
@@ -222,30 +227,38 @@ export function sanitizeSql(sql) {
       const start = i;
       const escapeString =
         quote === "'" && /[eE]/.test(sql[i - 1] ?? '') && !IDENTIFIER_CHAR.test(sql[i - 2] ?? '');
-      blank(ch);
+      // Strings stay fully blank so their prose cannot look like a statement.
+      // A quoted identifier becomes a solid run of `_` of the same length, so
+      // `ALTER TABLE "my schema"."widgets" …` keeps one parseable table token
+      // instead of gaps that turn a later identifier into a fake action.
+      const fill = (char) => {
+        if (quote === '"') out.push(char === '\n' ? '\n' : '_');
+        else blank(char);
+      };
+      fill(ch);
       i++;
       let closed = false;
 
       while (i < sql.length) {
         if (escapeString && sql[i] === '\\') {
-          blank(sql[i]);
-          if (i + 1 < sql.length) blank(sql[i + 1]);
+          fill(sql[i]);
+          if (i + 1 < sql.length) fill(sql[i + 1]);
           i += 2;
           continue;
         }
         if (sql[i] === quote) {
           if (sql[i + 1] === quote) {
-            blank(sql[i]);
-            blank(sql[i + 1]);
+            fill(sql[i]);
+            fill(sql[i + 1]);
             i += 2;
             continue;
           }
-          blank(sql[i]);
+          fill(sql[i]);
           i++;
           closed = true;
           break;
         }
-        blank(sql[i]);
+        fill(sql[i]);
         i++;
       }
 

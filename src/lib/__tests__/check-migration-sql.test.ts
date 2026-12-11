@@ -125,6 +125,20 @@ describe('check-migration-sql', () => {
     out.restore();
   });
 
+  it('flags column drops through quoted table and column identifiers', async () => {
+    const out = captureOutput();
+    const sql = [
+      'ALTER TABLE "widgets" DROP COLUMN name;',
+      'ALTER TABLE public.widgets DROP "Name";',
+      'ALTER TABLE "my schema"."widgets" DROP obsolete;',
+      '',
+    ].join('\n');
+
+    expect(await main(await trees({ [OLD]: 'select 1;\n' }, { [NEW]: sql }))).toBe(1);
+    expect(out.all().match(/DROP COLUMN destroys/g)).toHaveLength(3);
+    out.restore();
+  });
+
   it('flags DELETE and UPDATE only when there is no WHERE', async () => {
     const out = captureOutput();
     const sql = [

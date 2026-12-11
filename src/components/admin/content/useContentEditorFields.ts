@@ -22,8 +22,11 @@ import type { EditorFields } from './editor-fields';
  */
 export function useContentEditorFields(initial: ContentEditorInitial) {
   const [fields, setFields] = useState<EditorFields>(() => {
-    const loaded = fieldsFromInitial(initial);
-    return { ...loaded, body: canonicalDocumentHtml(loaded.body) };
+    // Keep the stored HTML as the document's initial and persisted value. A
+    // canonicalization here re-parsed and re-serialized it before the block
+    // document saw it, which dropped an empty heading and duplicated nested
+    // table rows even when the author only edited the title.
+    return fieldsFromInitial(initial);
   });
   // A slug is only auto-derived while the author has not taken it over. An
   // existing page starts "touched" so saving never renames a live URL by

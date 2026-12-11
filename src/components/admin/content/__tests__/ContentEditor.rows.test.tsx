@@ -91,6 +91,25 @@ describe('ContentEditor keeps a row intact through a save', () => {
     ]);
   });
 
+  it('does not rewrite the stored body when only the title changes', async () => {
+    const stored = '<h2></h2><p>Body</p>';
+    act(() => {
+      root.render(
+        <ContentEditor initial={{ ...initial, body: stored }} siteHost="indivisiblefairoaks.org" />
+      );
+    });
+
+    const titleInput = container.querySelector('input[type="text"]') as HTMLInputElement;
+    act(() => setNativeValue(titleInput, 'Meeting notes revised'));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    expect(saveContent.mock.calls[0][0].body).toBe(stored);
+  });
+
   it('renders a non-convertible row card and writes the row back unchanged', async () => {
     act(() => {
       root.render(<ContentEditor initial={initial} siteHost="indivisiblefairoaks.org" />);
