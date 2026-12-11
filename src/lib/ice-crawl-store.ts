@@ -993,30 +993,120 @@ export async function updateIceCrawlSource(
   return data;
 }
 
+const PAGE_WRITE_COLUMNS =
+  'id, final_url, http_status, content_type, content_hash, title, error, extraction_method, report_count';
+
+type IceCrawlPageSnapshot = Pick<
+  IceCrawlPageRow,
+  | 'id'
+  | 'final_url'
+  | 'http_status'
+  | 'content_type'
+  | 'content_hash'
+  | 'title'
+  | 'error'
+  | 'extraction_method'
+  | 'report_count'
+>;
+
+function changedPageFields(existing: IceCrawlPageSnapshot, page: IceCrawlPageInput) {
+  const patch: Partial<IceCrawlPageInput> = {};
+  if (page.final_url !== undefined && page.final_url !== existing.final_url) {
+    patch.final_url = page.final_url;
+  }
+  if (page.http_status !== undefined && page.http_status !== existing.http_status) {
+    patch.http_status = page.http_status;
+  }
+  if (page.content_type !== undefined && page.content_type !== existing.content_type) {
+    patch.content_type = page.content_type;
+  }
+  if (page.title !== undefined && page.title !== existing.title) {
+    patch.title = page.title;
+  }
+  if (page.error !== undefined && page.error !== existing.error) {
+    patch.error = page.error;
+  }
+  if (
+    page.extraction_method !== undefined &&
+    page.extraction_method !== existing.extraction_method
+  ) {
+    patch.extraction_method = page.extraction_method;
+  }
+  if (page.report_count !== undefined && page.report_count !== existing.report_count) {
+    patch.report_count = page.report_count;
+  }
+  return patch;
+}
+
+/**
+ * Store a crawled page without rewriting an unchanged article.
+ *
+ * `ice_crawl_pages` was the largest recurring writer: a source that is walked
+ * repeatedly re-sent the same title, body and metadata through an upsert, so
+ * Postgres rewrote a row (and its large `text_content`) even when the page had
+ * not changed. The unique `(source_id, url)` lookup makes the comparison a
+ * single indexed read. A page whose content hash and metadata still match is
+ * not written at all; a page whose text is unchanged but whose metadata moved
+ * updates only the fields that moved.
+ *
+ * `fetched_at` is deliberately not part of the comparison or the partial
+ * update. Nothing reads it to schedule a crawl — the source row and the run
+ * ledger record that the tick happened — so advancing it on every sighting
+ * would recreate the write this avoids.
+ */
 export async function upsertIceCrawlPage(
   store: IceCrawlStore,
   sourceId: string,
   page: IceCrawlPageInput
-) {
+): Promise<{ id: string }> {
+  const { data: existing, error: readError } = await store
+    .from('ice_crawl_pages')
+    .select(PAGE_WRITE_COLUMNS)
+    .eq('source_id', sourceId)
+    .eq('url', page.url)
+    .maybeSingle();
+  if (readError) throw new Error(`crawl page read failed: ${readError.message}`);
+
+  if (existing) {
+    const snapshot = existing as unknown as IceCrawlPageSnapshot;
+    const contentUnchanged =
+      typeof page.content_hash === 'string' &&
+      page.content_hash.length > 0 &&
+      page.content_hash === snapshot.content_hash;
+    const hashChanged =
+      typeof page.content_hash === 'string' &&
+      page.content_hash.length > 0 &&
+      page.content_hash !== snapshot.content_hash;
+    const bodyPresent = page.text_content !== undefined && page.text_content !== null;
+    // A feed page stores no body but still has metadata and a report count to
+    // compare. A page moving from HTML to a feed clears its stored body once;
+    // after that it compares like any other body-less mark.
+    const clearsStoredBody = page.text_content === null && snapshot.content_hash !== null;
+    // Without a hash, a mark without a body (blocked, fetch error) can still be
+    // compared field-for-field. A page with a body and no hash cannot prove the
+    // body is unchanged, so it takes the full upsert below.
+    if (!hashChanged && (contentUnchanged || (!bodyPresent && !clearsStoredBody))) {
+      const patch = changedPageFields(snapshot, page);
+      if (Object.keys(patch).length === 0) return { id: snapshot.id };
+      const { data: updated, error: updateError } = await store
+        .from('ice_crawl_pages')
+        .update(patch)
+        .eq('id', snapshot.id)
+        .select('id');
+      if (updateError) throw new Error(`crawl page update failed: ${updateError.message}`);
+      if (updated && updated.length > 0) return { id: snapshot.id };
+      // The row vanished between the read and the update. Fall through to the
+      // upsert so reports still get a valid page id.
+    }
+  }
+
   const { data, error } = await store
     .from('ice_crawl_pages')
     .upsert({ ...page, source_id: sourceId }, { onConflict: 'source_id,url' })
-    .select('*')
+    .select('id')
     .single();
   if (error) throw new Error(`crawl page upsert failed: ${error.message}`);
-  return data;
-}
-
-export async function updateIceCrawlPageReportCount(
-  store: IceCrawlStore,
-  id: string,
-  reportCount: number
-) {
-  const { error } = await store
-    .from('ice_crawl_pages')
-    .update({ report_count: reportCount })
-    .eq('id', id);
-  if (error) throw new Error(`crawl page update failed: ${error.message}`);
+  return { id: data.id };
 }
 
 export async function insertIceSourceReports(store: IceCrawlStore, rows: IceSourceReportInput[]) {

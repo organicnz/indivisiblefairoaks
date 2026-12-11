@@ -24,7 +24,6 @@ vi.mock('@/lib/ice-crawl-store', () => ({
   listIceCrawlSources: vi.fn(async () => []),
   recordIceCrawlTick: vi.fn(async () => {}),
   saveIceCrawlFrontier: vi.fn(async () => 1),
-  updateIceCrawlPageReportCount: vi.fn(async () => {}),
   updateIceCrawlSource: vi.fn(async () => {}),
   upsertIceCrawlPage: vi.fn(async () => ({ id: 'page-1' })),
 }));

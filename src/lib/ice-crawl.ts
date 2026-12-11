@@ -54,7 +54,6 @@ import {
   listIceCrawlSources,
   recordIceCrawlTick,
   saveIceCrawlFrontier,
-  updateIceCrawlPageReportCount,
   updateIceCrawlSource,
   upsertIceCrawlPage,
 } from '@/lib/ice-crawl-store';
@@ -1485,14 +1484,20 @@ export async function crawlIceSource(
 
     let pageId: string;
     try {
+      // Hash the readable body that is actually persisted, not the raw HTML.
+      // Ads, nonces and analytics attributes change the markup on almost every
+      // request; hashing them would defeat the unchanged-page write guard.
+      const storedPageText = feed ? null : pageTextForStorage(page.text);
+      const contentHash = storedPageText === null ? null : await sha256(storedPageText);
       const storedPage = await upsertIceCrawlPage(store, source.id, {
         url: item.url,
         final_url: page.finalUrl,
         http_status: page.status,
         content_type: page.contentType.slice(0, 200),
-        content_hash: await sha256(page.text),
+        content_hash: contentHash,
         title: pageTitle || null,
-        text_content: feed ? null : pageTextForStorage(page.text),
+        text_content: storedPageText,
+        error: null,
         extraction_method: method,
         report_count: reports.length,
         fetched_at: now,
@@ -1593,11 +1598,6 @@ export async function crawlIceSource(
       } catch {
         errors.push(`${item.url}: evidence images could not be stored.`);
       }
-    }
-    try {
-      await updateIceCrawlPageReportCount(store, pageId, reports.length);
-    } catch {
-      // The run summary still carries the observed count.
     }
   }
 
