@@ -64,7 +64,7 @@ function keyed<T>(values: readonly T[]): { key: string; value: T }[] {
   });
 }
 
-const HEADING_PREVIEW_SIZE = {
+export const HEADING_PREVIEW_SIZE = {
   1: 'text-xl',
   2: 'text-lg',
   3: 'text-base',
@@ -102,10 +102,10 @@ export function ParagraphPreview({ block }: BlockPreviewProps) {
 export function HeadingPreview({ block }: BlockPreviewProps) {
   if (block.type !== 'heading') return null;
   return (
-    <p
-      data-testid="composer-preview-body"
-      className={`line-clamp-3 font-black leading-tight ${HEADING_PREVIEW_SIZE[block.level]}`}
-    >
+    // Typography belongs to the preview container: it inherits the composer's
+    // font size and weight when those are set, and the container supplies the
+    // level-based fallback when they are not.
+    <p data-testid="composer-preview-body" className="line-clamp-3 leading-tight">
       {previewText(block.html) || 'Heading preview'}
     </p>
   );
@@ -207,7 +207,12 @@ export function ImagePreview({ block }: BlockPreviewProps) {
   const safeSrc = (() => {
     if (!block.src.trim()) return null;
     try {
-      const url = new URL(block.src, 'https://preview.invalid');
+      // Relative sources belong to the page being edited. Resolving them
+      // against a placeholder host requests a different origin than the
+      // saved block does, so the preview can fail exactly where the page works.
+      const base =
+        typeof window === 'undefined' ? 'https://preview.invalid' : window.location.origin;
+      const url = new URL(block.src, base);
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
       return url.href.replace(/["\\\n\r]/g, encodeURIComponent);
     } catch {
@@ -263,7 +268,9 @@ export function DividerPreview({ block }: BlockPreviewProps) {
 
 export function TablePreview({ block }: BlockPreviewProps) {
   if (block.type !== 'table') return null;
-  const head = block.head.map(previewText).filter(Boolean);
+  // Keep empty header cells: filtering them would shift every later heading
+  // one column left, while the saved table keeps the empty cell's place.
+  const head = block.head.map(previewText);
   const rows = block.rows.slice(0, 2);
   return (
     <table data-testid="composer-preview-body" className="w-full text-left text-[9px]">

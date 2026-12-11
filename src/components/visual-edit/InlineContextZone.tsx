@@ -7,6 +7,7 @@ import { INLINE_FORMAT_COMMANDS } from '@/components/editor/inline-commands';
 import { CivicGhostwriter } from './CivicGhostwriter';
 import type { InlineEditSession } from './VisualEditOverlay';
 import type { VisualEditorSidebarProps } from './VisualEditorSidebar';
+import { resolveInlineAnchor } from './visual-edit-overlay-helpers';
 
 export type { DocumentLoadState } from './DocumentReadBanner';
 
@@ -28,11 +29,9 @@ export function InlineContextZone(
    * anchor. "Remove link" stays available on any element: it acts on the
    * current selection, which may contain a link even when the element does not.
    */
-  const activeAnchor =
-    inlineSession.element.tagName === 'A'
-      ? (inlineSession.element as HTMLAnchorElement)
-      : inlineSession.element.querySelector('a');
-  const formatCommands = activeAnchor
+  const hasAnchor =
+    inlineSession.element.tagName === 'A' || inlineSession.element.querySelector('a') !== null;
+  const formatCommands = hasAnchor
     ? INLINE_FORMAT_COMMANDS
     : INLINE_FORMAT_COMMANDS.filter((command) => command !== 'editLink');
 
@@ -150,13 +149,17 @@ export function InlineContextZone(
           if (command === 'link') {
             props.onSetLinkModal({ url: '' });
           } else if (command === 'editLink') {
-            // `activeAnchor` is guaranteed non-null here: the command is only in
-            // `formatCommands` when the session element is or contains an <a>.
+            // Resolve the anchor at click time, not render time: a paragraph can
+            // contain several links, and the one under the caret is the one the
+            // operator meant to edit.
+            const activeAnchor = resolveInlineAnchor(inlineSession.element);
             if (activeAnchor) {
               props.onSetLinkModal({
                 url: activeAnchor.getAttribute('href') ?? activeAnchor.href,
                 editAnchor: activeAnchor,
               });
+            } else {
+              toast.error('Place the caret inside a link to edit it.');
             }
           } else {
             props.onApplyInlineCommand(command);

@@ -54,6 +54,21 @@ const DEFAULT_BLOCK_CLASS_TOKENS = new Set(
  * If a background image URL is configured, adds `background-image: url(...)` to
  * ensure reliable rendering across browsers without requiring Tailwind AOT compilation.
  */
+/**
+ * The classes a batch write may apply to every target.
+ *
+ * Batch styling is design-only. Hand-authored classes on the primary block
+ * belong to that block, and copying them to every target is a data change the
+ * operator cannot see: the Code tab is hidden in batch mode. The compiled
+ * design tokens still apply; only the per-block custom class is removed.
+ */
+export function compileBatchClassNames(
+  styles: VisualComposerStyles,
+  mode: VisualComposerMode
+): string {
+  return compileClassNames(mode, { ...styles, customClasses: '' });
+}
+
 export function compileEffectiveCustomStyle(
   styles: VisualComposerStyles,
   mode: VisualComposerMode
@@ -65,9 +80,7 @@ export function compileEffectiveCustomStyle(
   const bgImg =
     mode === 'section' ? styles.section?.bgImage?.trim() : styles.background?.image?.trim();
   if (bgImg && !parts.some((p) => p.includes('background-image:'))) {
-    const cleanUrl = bgImg.startsWith('url(')
-      ? bgImg
-      : `url('${bgImg.replace(/['"\s]/g, '')}')`;
+    const cleanUrl = bgImg.startsWith('url(') ? bgImg : `url('${bgImg.replace(/['"\s]/g, '')}')`;
     parts.push(`background-image: ${cleanUrl};`);
   }
   return parts.join(' ').trim();

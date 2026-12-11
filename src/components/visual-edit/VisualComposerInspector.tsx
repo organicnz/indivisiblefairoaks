@@ -32,6 +32,7 @@ import {
 } from './composer';
 import {
   cloneStyles,
+  compileBatchClassNames,
   compileEffectiveCustomStyle,
   composeDraftBlock,
   readComposerStylesFromBlock,
@@ -294,6 +295,12 @@ export function VisualComposerInspector({
     () => compileClassNames(inspectorMode, styles),
     [inspectorMode, styles]
   );
+  /** The primary block's own classes and CSS stay on that block in a batch. */
+  const batchClassNames = useMemo(
+    () => compileBatchClassNames(styles, inspectorMode),
+    [inspectorMode, styles]
+  );
+  const previewClassNames = isBatchMode ? batchClassNames : compiledClassNames;
 
   const { previewContentHtml, clearPreview } = useComposerDraftPreview({
     open,
@@ -305,7 +312,7 @@ export function VisualComposerInspector({
     isBatchMode,
     currentBlock,
     styles,
-    compiledClassNames,
+    compiledClassNames: previewClassNames,
     blockIndex,
     selectedBlockIndexes,
     onPreviewChange,
@@ -432,11 +439,14 @@ export function VisualComposerInspector({
         ? onSaveBlocks(
             finalBlock,
             selectedBlockIndexes,
-            compiledClassNames,
+            batchClassNames,
             // An anchor id identifies one element. Reusing it across a batch
             // would mint duplicate ids, so batch styling never writes one.
             undefined,
-            effectiveCustomStyle
+            // Hand-authored CSS belongs to the primary block. Design controls
+            // already travel as classes; copying this string would overwrite
+            // every target's own inline style.
+            undefined
           )
         : onSaveBlock(
             finalBlock,
@@ -793,7 +803,7 @@ export function VisualComposerInspector({
         setPreviewDevice={setPreviewDevice}
         previewTheme={previewTheme}
         setPreviewTheme={setPreviewTheme}
-        compiledClassNames={compiledClassNames}
+        compiledClassNames={previewClassNames}
         currentBlock={currentBlock}
         styles={styles}
       />

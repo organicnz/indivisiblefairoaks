@@ -248,10 +248,30 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(page.getByText(/Showing .* of .* constituents/i)).toHaveCount(1);
   });
 
-  test('content editor renders for an admin', async ({ page }) => {
+  test('blog and news post editor renders its shared block surface', async ({ page }) => {
     await page.goto('/admin/content');
     await expect(page).toHaveURL(/\/admin\/content/);
     await expect(page.locator('body')).not.toContainText('Sign in');
+
+    await page.goto('/admin/content/new?type=post');
+    await expect(page).toHaveURL(/\/admin\/content\/new/);
+    await expect(page.getByPlaceholder('Post title')).toBeVisible({ timeout: 20_000 });
+
+    const blocks = page.getByRole('list', { name: 'Page content blocks' });
+    await expect(blocks).toBeVisible();
+    const first = blocks.locator('li[data-block-type="paragraph"]').first();
+    const editable = first.locator('[contenteditable="true"]');
+    await expect(editable).toBeVisible({ timeout: 20_000 });
+
+    // The post editor uses the same generated block menu as pages and
+    // bulletins; the labels come from the shared definitions.
+    await editable.click();
+    await page.keyboard.type('/');
+    const menu = page.getByRole('dialog', { name: 'Insert block' });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('listbox', { name: 'Block types' })).toContainText('Table');
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
   });
 
   test('newsletter editor opens its full issue in the shared block editor', async ({ page }) => {
@@ -264,6 +284,19 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(issue).toBeVisible();
     await expect(issue).toHaveAttribute('aria-describedby', 'civic-news-body-help');
     await expect(dialog).toContainText('Same block editor as pages and news posts');
+
+    // The bulletin body has the shared slash menu and definition labels too,
+    // not a reduced newsletter-only editor.
+    const first = issue.locator('li[data-block-type="paragraph"]').first();
+    const editable = first.locator('[contenteditable="true"]');
+    await expect(editable).toBeVisible({ timeout: 20_000 });
+    await editable.click();
+    await page.keyboard.type('/');
+    const menu = page.getByRole('dialog', { name: 'Insert block' });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('listbox', { name: 'Block types' })).toContainText('Table');
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
   });
 
   test('bulletin Issue preview uses the public reader plate and typography', async ({ page }) => {

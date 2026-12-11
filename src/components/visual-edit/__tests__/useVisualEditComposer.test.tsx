@@ -186,6 +186,30 @@ describe('useVisualEditComposer', () => {
     expect(toast.success).toHaveBeenCalledWith('Block #1 customized');
   });
 
+  it('keeps each batch target’s own anchor id and inline style', () => {
+    const styled: Block = {
+      ...first,
+      shell: { anchorId: 'keep-me', style: 'letter-spacing: 0.2em;' },
+    };
+    scope.document.blocks = [styled, second];
+    scope.document.blocksRef = { current: [styled, second] };
+    render();
+    act(() => api.openComposer('block', 0));
+
+    act(() => {
+      api.saveBlocks(styled, [0, 1], 'p-4');
+    });
+
+    const written = vi.mocked(scope.document.setBlocks).mock.calls.at(-1)?.[0] as Block[];
+    expect(written[0].shell).toMatchObject({
+      anchorId: 'keep-me',
+      style: 'letter-spacing: 0.2em;',
+      className: 'p-4',
+    });
+    expect(written[1].shell?.style).toBeUndefined();
+    expect(written[1].shell?.anchorId).toBeUndefined();
+  });
+
   it('refuses a duplicate anchor id before writing', () => {
     const withAnchor: Block = { ...second, shell: { anchorId: 'used-anchor' } };
     scope.document.blocks = [first, withAnchor];

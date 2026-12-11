@@ -198,6 +198,82 @@ describe('DevicePreviewFrame', () => {
     expect(container.querySelector('hr')).not.toBeNull();
   });
 
+  it('lets composer typography win over the heading level fallback', async () => {
+    await act(async () => {
+      root.render(
+        <DevicePreviewFrame
+          inspectorMode="block"
+          previewDevice="desktop"
+          setPreviewDevice={vi.fn()}
+          previewTheme="system"
+          setPreviewTheme={vi.fn()}
+          compiledClassNames="text-2xl font-normal"
+          currentBlock={mockBlock}
+        />
+      );
+    });
+
+    const body = container.querySelector('[data-testid="composer-preview-body"]');
+    expect(body?.className).not.toContain('text-lg');
+    expect(body?.className).not.toContain('font-black');
+  });
+
+  it('keeps an empty table header in its column', async () => {
+    const table: Block = {
+      id: 't',
+      type: 'table',
+      head: ['', 'Role'],
+      rows: [['Ada', 'Organizer']],
+    };
+
+    await act(async () => {
+      root.render(
+        <DevicePreviewFrame
+          inspectorMode="block"
+          previewDevice="desktop"
+          setPreviewDevice={vi.fn()}
+          previewTheme="system"
+          setPreviewTheme={vi.fn()}
+          compiledClassNames="p-4"
+          currentBlock={table}
+        />
+      );
+    });
+
+    const headers = container.querySelectorAll('th');
+    expect(headers).toHaveLength(2);
+    expect(headers[0].textContent).toBe('');
+    expect(headers[1].textContent).toBe('Role');
+  });
+
+  it('resolves a relative image against the page origin', async () => {
+    await act(async () => {
+      root.render(
+        <DevicePreviewFrame
+          inspectorMode="block"
+          previewDevice="desktop"
+          setPreviewDevice={vi.fn()}
+          previewTheme="system"
+          setPreviewTheme={vi.fn()}
+          compiledClassNames="p-4"
+          currentBlock={{
+            id: 'img',
+            type: 'image',
+            src: '/media/photo.jpg',
+            alt: 'Photo',
+            caption: '',
+            width: null,
+            height: null,
+          }}
+        />
+      );
+    });
+
+    const image = container.querySelector<HTMLElement>('[role="img"]');
+    expect(image?.style.backgroundImage).toContain(`${window.location.origin}/media/photo.jpg`);
+    expect(image?.style.backgroundImage).not.toContain('preview.invalid');
+  });
+
   it('previews a row as columns, including a column with nothing in it yet', async () => {
     const row: Block = {
       id: 'r',

@@ -76,6 +76,49 @@ export function resolveBlockContentRoot(
 }
 
 /**
+ * The anchor the caret or selection is in, when there is one.
+ *
+ * A paragraph can contain several links. Choosing the first one would send an
+ * edit meant for the second link to the first, which is worse than refusing:
+ * the operator cannot see which destination was changed. The selection is
+ * therefore authoritative, then the session element itself, and a single
+ * unambiguous anchor is the only fallback.
+ */
+export function resolveInlineAnchor(root: HTMLElement): HTMLAnchorElement | null {
+  const selection = typeof window === 'undefined' ? null : window.getSelection();
+  const node = selection?.anchorNode ?? null;
+  const candidate =
+    node === null
+      ? null
+      : node.nodeType === Node.ELEMENT_NODE
+        ? (node as Element)
+        : node.parentElement;
+  const selected = candidate?.closest('a') ?? null;
+  if (selected && root.contains(selected)) return selected as HTMLAnchorElement;
+  if (root.tagName === 'A') return root as HTMLAnchorElement;
+  const anchors = root.querySelectorAll('a');
+  return anchors.length === 1 ? (anchors[0] as HTMLAnchorElement) : null;
+}
+
+/**
+ * Close an inline edit without leaving editor state in the document.
+ *
+ * `contenteditable` and `visual-inline-active` are editor state, not content.
+ * Leaving them on a child element means the next block read serializes them
+ * into the saved HTML, so the saved page contains `contenteditable="false"`
+ * forever.
+ */
+export function closeInlineEditElement(element: HTMLElement): void {
+  // jsdom records the property separately from the attribute; setting the
+  // property first keeps both views false, then the attribute is removed so
+  // the next block read cannot persist it.
+  element.contentEditable = 'false';
+  element.removeAttribute('contenteditable');
+  element.classList.remove('visual-inline-active');
+  if (element.getAttribute('class') === '') element.removeAttribute('class');
+}
+
+/**
  * Read the top-level items of a list block from the live DOM.
  *
  * An inline session can start on an `<li>`, whose `innerHTML` is only one item.

@@ -132,8 +132,11 @@ export function useComposerDraftPreview({
         ? {
             customClasses: compiledClassNames,
             // The apply path trims before it persists; the preview matches it,
-            // so a whitespace-only style is discarded in both places.
-            customStyle: compileEffectiveCustomStyle(styles, inspectorMode) || undefined,
+            // so a whitespace-only style is discarded in both places. Batch
+            // mode never carries inline CSS: it belongs to the primary block.
+            customStyle: isBatchMode
+              ? undefined
+              : compileEffectiveCustomStyle(styles, inspectorMode) || undefined,
           }
         : null,
       contentHtml: previewContentHtml,
@@ -145,6 +148,7 @@ export function useComposerDraftPreview({
     designDirty,
     inspectorMode,
     compiledClassNames,
+    isBatchMode,
     previewIndexKey,
     styles.customStyle,
     previewContentHtml,

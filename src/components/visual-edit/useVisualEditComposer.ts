@@ -2,7 +2,7 @@
 
 import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { applyBlockShell, type Block } from '@/lib/blocks';
+import { applyBlockShell, type Block, readBlockShell } from '@/lib/blocks';
 import { sectionLabelForBlock } from '@/lib/visual-sections';
 import type { ComposerDraftPreview } from './useComposerPagePreview';
 import { collectAnchorIds, findAnchorOwner } from './visual-edit-overlay-helpers';
@@ -284,8 +284,17 @@ export function useVisualEditComposer(scope: VisualEditComposerScope): VisualEdi
       for (const index of blockIndexes) {
         const block = nextBlocks[index];
         if (!block) continue;
-        if (customClasses || anchorId || customStyle) {
-          nextBlocks[index] = applyBlockShell(block, { customClasses, customStyle });
+        const existing = readBlockShell(block);
+        if (customClasses || anchorId || customStyle || existing) {
+          // A batch is design-only: the target keeps the anchor id and inline
+          // CSS it already owned. The primary block's custom CSS is never
+          // forwarded (the panel passes `undefined`), and an existing style is
+          // restored here instead of being removed by the new shell.
+          nextBlocks[index] = applyBlockShell(block, {
+            customClasses,
+            anchorId: existing?.anchorId || undefined,
+            customStyle: customStyle ?? (existing?.style || undefined),
+          });
         }
       }
 

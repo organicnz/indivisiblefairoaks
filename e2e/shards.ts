@@ -7,15 +7,15 @@
  * ran the 155-test delivery suite: 26 spec files, 154 spec tests (153 passed,
  * 1 intentionally skipped) plus the one `auth.setup.ts` test. That run measured
  * 264.4 s of spec test time and 10.3 s of setup. The one-decimal weights below
- * total 331.8 s: the CI seconds plus 5.2 s locally for the new account-entry
+ * total 346.5 s: the CI seconds plus 5.2 s locally for the new account-entry
  * tests, the repeated-send assertion, the sign-in tab keyboard test and the
  * login error-copy surface test, a 20.0 s allowance for the opt-in MFA
  * lifecycle spec (23.4 s locally including the setup project), and a 28.0 s
  * allowance for the account repeated-load spec, which now runs both roles by
  * default, and 10.0 s for the cookie-shape and bounce-recovery spec. The current
- * suite is 170 tests (169 spec tests: 167 passed and 2 skipped — the CRM write
- * test and the lifecycle test — plus setup); the next CI artifact should
- * replace the local allowance with its own measurement.
+ * suite is 172 tests (170 passed and 2 skipped — the CRM write test and the
+ * lifecycle test); the next CI artifact should replace the local allowance with
+ * its own measurement.
  *
  * The unit suite on this tree passed 487 files in 119.95 s with
  * `bun --bun vitest run`.
@@ -83,9 +83,9 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   // One wildcard navigation, one intercepted OTP request. Locally measured
   // within the 3–5 s band; 4.0 keeps the shard arithmetic conservative.
   'auth-redirect-origin.spec.ts': 4.0,
-  'admin-authenticated.spec.ts': 22.2,
+  'admin-authenticated.spec.ts': 26.2,
   'primary-nav-order.spec.ts': 0.5,
-  'visual-editor-shell.spec.ts': 9.3,
+  'visual-editor-shell.spec.ts': 20.0,
   'mfa-challenge.spec.ts': 11.5,
   // Disposable-account lifecycle. Skips without `E2E_ALLOW_DB_WRITES=1`, so
   // the CI cost is its worker startup only; 20.0 s is the measured enabled run
@@ -232,7 +232,7 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
   ],
   // 66.8 s — the two-route axe sweep paired with the structure sweep.
   2: ['a11y.spec.ts', 'structure.spec.ts'],
-  // 103.2 s plus 10.3 s of setup — the authenticated/admin surface together.
+  // 104.9 s plus 10.3 s of setup — the authenticated/admin surface together.
   // Both storage consumers live here: the config's `admin-session` project runs
   // them before this shard's MFA verifies, so the seeded session is still valid.
   3: [
@@ -241,10 +241,8 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
     'account-entry.spec.ts',
     'mfa-challenge.spec.ts',
     'account-load.spec.ts',
-    'theme-toggle.spec.ts',
-    'auth-session-cookie.spec.ts',
   ],
-  // 90.5 s — the remaining public-surface, header and API specs, plus the
+  // 103.5 s — the remaining public-surface, header and API specs, plus the
   // opt-in MFA lifecycle (which skips by default and then costs only startup).
   4: [
     'editability.spec.ts',
@@ -263,6 +261,8 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
     'link-integrity.spec.ts',
     'auth-redirect-origin.spec.ts',
     'mfa-lifecycle.spec.ts',
+    'theme-toggle.spec.ts',
+    'auth-session-cookie.spec.ts',
   ],
 };
 

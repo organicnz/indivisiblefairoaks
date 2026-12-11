@@ -12,7 +12,11 @@ import {
 import { dataPointGroup } from '@/lib/data-point-groups';
 import { saveDataPoint } from '@/lib/queries/civic-client';
 import type { WriteToBlockArgs, WriteToCopyRegionArgs } from './useBlockWriter';
-import { readInlineListItems, resolveBlockContentRoot } from './visual-edit-overlay-helpers';
+import {
+  closeInlineEditElement,
+  readInlineListItems,
+  resolveBlockContentRoot,
+} from './visual-edit-overlay-helpers';
 import type { InlineEditSession } from './visual-edit-types';
 
 export interface InlineEditCommitOptions {
@@ -58,8 +62,7 @@ export function useInlineEditCommit({
 }: InlineEditCommitOptions): InlineEditCommitApi {
   const cancelInlineEdit = useCallback(
     (session: InlineEditSession) => {
-      session.element.contentEditable = 'false';
-      session.element.classList.remove('visual-inline-active');
+      closeInlineEditElement(session.element);
       session.element.innerHTML = session.initialHtml;
       inlineSessionRef.current = null;
       setInlineSession(null);
@@ -78,16 +81,14 @@ export function useInlineEditCommit({
        */
       const refusal = documentReadRefusal();
       if (refusal) {
-        element.contentEditable = 'false';
-        element.classList.remove('visual-inline-active');
+        closeInlineEditElement(element);
         element.innerHTML = initialHtml;
         inlineSessionRef.current = null;
         setInlineSession(null);
         toast.error(refusal);
         return;
       }
-      element.contentEditable = 'false';
-      element.classList.remove('visual-inline-active');
+      closeInlineEditElement(element);
       // Clear the ref synchronously, not only on the next render: the save path
       // below reaches `handlePersistBlocks`, whose open-inline guard must not
       // mistake this commit for a still-open session.

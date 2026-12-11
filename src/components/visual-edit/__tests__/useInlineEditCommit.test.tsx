@@ -88,7 +88,7 @@ describe('useInlineEditCommit', () => {
       await api.commitInlineEdit(session);
     });
 
-    expect(element.contentEditable).toBe('false');
+    expect(element.hasAttribute('contenteditable')).toBe(false);
     expect(element.classList.contains('visual-inline-active')).toBe(false);
     expect(writeToBlock).toHaveBeenCalledTimes(1);
     const args = writeToBlock.mock.calls[0][0] as WriteToBlockArgs;
@@ -110,7 +110,7 @@ describe('useInlineEditCommit', () => {
     });
 
     expect(element.innerHTML).toBe('Original');
-    expect(element.contentEditable).toBe('false');
+    expect(element.hasAttribute('contenteditable')).toBe(false);
     expect(element.classList.contains('visual-inline-active')).toBe(false);
     expect(writeToBlock).not.toHaveBeenCalled();
     expect(options.setInlineSession).toHaveBeenCalledWith(null);

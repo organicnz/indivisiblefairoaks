@@ -3235,6 +3235,42 @@ describe('VisualComposerInspector batch styling and session history', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('never copies the primary block’s hand-authored classes or CSS to a batch', async () => {
+    const onSaveBlocks = vi.fn();
+    const customBlock: Block = {
+      ...blockA,
+      shell: { className: 'hand-written-class', style: 'letter-spacing: 0.2em;' },
+    };
+
+    await act(async () => {
+      root.render(
+        <VisualComposerInspector
+          open={true}
+          onClose={vi.fn()}
+          block={customBlock}
+          blockIndex={0}
+          onSaveBlock={vi.fn()}
+          onSaveBlocks={onSaveBlocks}
+          selectedBlockIndexes={[0, 1, 2]}
+        />
+      );
+    });
+
+    await act(async () => {
+      byText('Apply to 3 blocks')?.click();
+    });
+
+    const call = onSaveBlocks.mock.calls[0] as [
+      Block,
+      number[],
+      string,
+      string | undefined,
+      string | undefined,
+    ];
+    expect(call[2]).not.toContain('hand-written-class');
+    expect(call[4]).toBeUndefined();
+  });
+
   it('keeps the inspector open after applying when Keep editing is enabled', async () => {
     const onSaveBlock = vi.fn();
     const onClose = vi.fn();

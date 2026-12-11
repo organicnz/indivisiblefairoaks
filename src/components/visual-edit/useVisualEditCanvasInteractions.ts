@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import type { Block } from '@/lib/blocks';
 import { countEditorialWords } from '@/lib/editorial-metrics';
-import { INLINE_EDITABLE_BLOCK_TYPES } from './visual-edit-overlay-helpers';
+import { closeInlineEditElement, INLINE_EDITABLE_BLOCK_TYPES } from './visual-edit-overlay-helpers';
 import type { ImageEditSession, InlineEditSession } from './visual-edit-types';
 
 let imageEditSequence = 0;
@@ -353,8 +353,7 @@ function useVisualEditCanvasPointerHandlers(scope: CanvasInteractionScope): void
     if (!enabled || !isAdmin) {
       if (inlineSessionRef.current) {
         const { element, initialHtml } = inlineSessionRef.current;
-        element.contentEditable = 'false';
-        element.classList.remove('visual-inline-active');
+        closeInlineEditElement(element);
         element.innerHTML = initialHtml;
         setInlineSession(null);
       }

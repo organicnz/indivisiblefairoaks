@@ -2,6 +2,7 @@
 
 import { Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { HEADING_PREVIEW_SIZE } from '@/components/editor/blocks/block-previews';
 import type { Block } from '@/lib/blocks';
 import { resolveEffectiveTheme, type ThemeMode } from '@/lib/theme';
 import type {
@@ -57,6 +58,26 @@ export function DevicePreviewFrame({
     inspectorMode === 'section'
       ? styles?.section?.themeMode || styles?.themeMode
       : styles?.themeMode || styles?.section?.themeMode;
+
+  const heading = currentBlock.type === 'heading' ? currentBlock : null;
+  // A heading's level supplies the preview size only when the composer has not
+  // set one. Once it has, the container carries that size and the heading
+  // inherits it, instead of a hard-coded p class overriding the draft.
+  const composerHasFontSize = /(?:^|\s)text-(?:xs|sm|base|lg|xl|[2-9]xl|\[[^\]]+\])(?:\s|$)/.test(
+    compiledClassNames
+  );
+  const composerHasFontWeight =
+    /(?:^|\s)font-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black|\[[^\]]+\])(?:\s|$)/.test(
+      compiledClassNames
+    );
+  const typographyFallback = heading
+    ? [
+        composerHasFontSize ? '' : HEADING_PREVIEW_SIZE[heading.level],
+        composerHasFontWeight ? '' : 'font-black',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : '';
 
   const effectiveTheme = resolveEffectiveTheme(
     hasThemeOverride && themeOverrideTone
@@ -152,10 +173,8 @@ export function DevicePreviewFrame({
           <div
             className={`min-h-6 ${
               compiledClassNames ||
-              (effectiveTheme === 'light'
-                ? 'p-2 text-ink-strong text-xs'
-                : 'p-2 text-white text-xs')
-            }`}
+              (effectiveTheme === 'light' ? 'p-2 text-ink-strong' : 'p-2 text-white')
+            } ${typographyFallback || (heading ? '' : 'text-xs')}`}
           >
             <BlockPreview block={currentBlock} />
           </div>

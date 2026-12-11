@@ -53,7 +53,7 @@ test.describe('visual editor shell', () => {
                 id: 1,
                 slug: 'home',
                 title: 'Home',
-                body: '',
+                body: '<p>Mock intro block</p><h2>Mock heading block</h2><ul><li>One</li></ul>',
                 status: 'publish',
                 featured_image: null,
                 updated_at: new Date().toISOString(),
@@ -138,9 +138,51 @@ test.describe('visual editor shell', () => {
     await expect(inlineGroup).toBeVisible();
     await expect(inlineGroup.getByRole('toolbar', { name: 'Text formatting' })).toBeVisible();
 
+    // The slash menu is the inline block-insert surface. Its labels come from
+    // the shared definitions, so assert the rendered names rather than a
+    // component-only mapping.
+    await inlineGroup.getByRole('button', { name: 'Open Slash Commands' }).click();
+    const slashMenu = page.getByRole('listbox', { name: 'Slash commands' });
+    await expect(slashMenu).toBeVisible();
+    await expect(slashMenu).toContainText('Paragraph Text');
+    await expect(slashMenu).toContainText('Callout / Alert');
+    await expect(slashMenu).toContainText('Bullet List');
+    await expect(slashMenu).toContainText('Numbered Steps');
+    await expect(slashMenu).toContainText('Divider');
+    await page.keyboard.press('Escape');
+    await expect(slashMenu).toHaveCount(0);
+
+    // Leave the inline editor first: Ctrl/⌘ K belongs to the inline link
+    // editor while a block has focus, and to the command palette otherwise.
     await page.keyboard.press('Escape');
     await expect(inlineGroup).toHaveCount(0);
     await expect(missionParagraph).not.toHaveAttribute('contenteditable', 'true');
+
+    // The command palette's Add Block rows are generated from the same visual
+    // order and definitions as the composer's Add menu.
+    await page.keyboard.press('Control+k');
+    const palette = page.getByRole('dialog', { name: 'Visual Editor Command Palette' });
+    await expect(palette).toBeVisible();
+    await expect(palette).toContainText('Add Block');
+    await expect(palette).toContainText('Add Paragraph Text');
+    await expect(palette).toContainText('Add Heading');
+    await expect(palette).toContainText('Add Row / Columns');
+    await palette.getByPlaceholder(/Search blocks/).fill('divider');
+    await expect(palette).toContainText('Add Divider');
+    await page.keyboard.press('Escape');
+    await expect(palette).toHaveCount(0);
+
+    // The structure navigator renders definition labels, not raw type ids.
+    await page.keyboard.press('Control+7');
+    await expect(page.getByRole('heading', { name: 'Structure Navigator' })).toBeVisible();
+    const navigatorItems = page.getByTestId('page-navigator-item');
+    await expect(navigatorItems).toHaveCount(3);
+    await expect(navigatorItems.nth(0)).toContainText('Mock intro block');
+    await expect(navigatorItems.nth(0)).toContainText('Paragraph');
+    await expect(navigatorItems.nth(1)).toContainText('Mock heading block');
+    await expect(navigatorItems.nth(1)).toContainText('Heading');
+    await page.keyboard.press('Control+7');
+    await expect(page.getByRole('heading', { name: 'Structure Navigator' })).toHaveCount(0);
 
     const results = await new AxeBuilder({ page })
       .include('[data-testid="visual-edit-overlay"]')
