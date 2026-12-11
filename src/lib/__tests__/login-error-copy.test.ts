@@ -42,6 +42,15 @@ describe('describeLoginErrorCode', () => {
     expect(copy).toBe(describeLoginErrorCode('Token_expired_or_revoked'));
   });
 
+  it('does not read inherited object properties as codes', () => {
+    // `constructor` and `__proto__` are inherited by every plain object. They
+    // must reach the generic sentence, not render `function Object()` or
+    // `[object Object]` on the login page.
+    for (const code of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      expect(describeLoginErrorCode(code)).toBe(describeLoginErrorCode('unknown-code'));
+    }
+  });
+
   it('treats an absent or empty parameter as no message', () => {
     expect(describeLoginErrorCode(null)).toBeNull();
     expect(describeLoginErrorCode(undefined)).toBeNull();

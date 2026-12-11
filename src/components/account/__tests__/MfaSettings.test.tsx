@@ -296,6 +296,29 @@ describe('MfaSettings mutation safety', () => {
    * `verifying` prop has not rendered yet. Two challenges for one code: GoTrue
    * consumes the first, and the second failure is what the volunteer sees.
    */
+  it('enables Verify only for six digits and normalizes a spaced paste', async () => {
+    enroll.mockResolvedValue({ data: { id: 'factor-new', totp: {} }, error: null });
+
+    await renderPanel();
+    click(buttonByText('Enable 2FA'));
+    await act(async () => {
+      await sleep(30);
+    });
+
+    const submit = () =>
+      document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]');
+    expect(submit()?.disabled).toBe(true);
+
+    await setCode('123');
+    expect(submit()?.disabled).toBe(true);
+
+    // No native maxLength may truncate `123 456` to six characters first; the
+    // handler strips the space and keeps all six digits.
+    await setCode('123 456');
+    expect(document.querySelector<HTMLInputElement>('#mfa-code')?.value).toBe('123456');
+    expect(submit()?.disabled).toBe(false);
+  });
+
   it('issues one challenge when Verify is clicked twice in one task', async () => {
     enroll.mockResolvedValue({ data: { id: 'factor-new', totp: {} }, error: null });
     challenge.mockReturnValue(new Promise(() => {}));
@@ -1014,8 +1037,11 @@ describe('MfaSettings policy', () => {
 
     await renderPanel({ required: true, dataPoints: SEEDED_MFA_COPY });
 
-    expect(buttonByText('Remove Phone')).toBeUndefined();
-    expect(document.body.textContent).toContain('Required');
+    // `buttonByText` matches text content, but this control renders "Remove"
+    // and carries "Remove Phone" as its aria-label. Query the accessible name
+    // directly so the assertion fails if the last-factor restriction goes away.
+    expect(document.querySelector('button[aria-label="Remove Phone"]')).toBeNull();
+    expect(document.body.textContent).toContain('Required for administrators');
   });
 
   it('shows a visible error and retry when the factor read fails', async () => {

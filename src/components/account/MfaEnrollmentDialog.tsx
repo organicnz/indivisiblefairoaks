@@ -183,8 +183,10 @@ export function MfaEnrollmentDialog({
               onChange={(e) => onVerifyCodeChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
               inputMode="numeric"
               autoComplete="one-time-code"
-              pattern="[0-9]*"
-              maxLength={6}
+              // No native `maxLength`: it truncates a pasted `123 456` to six
+              // characters before `onChange` can strip the space, which left
+              // five digits. The handler normalises and then caps the value.
+              pattern="[0-9]{6}"
               required
               aria-busy={verifying}
               aria-invalid={error ? true : undefined}

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -295,7 +295,12 @@ describe('trusted schema workflow', () => {
     expect(blocking(copy), 'the copy must fail the job').toBe(true);
     expect(copy.env?.SUPABASE_ACCESS_TOKEN).toBeUndefined();
     expect(copy.run).toContain('DEST="$GITHUB_WORKSPACE/trusted/pr-migrations"');
-    expect(copy.run, 'the copy must reject a symlinked source').toContain('-L "$SOURCE"');
+    expect(copy.run, 'the copy must reject a symlinked source').toContain(
+      'for component in "$GITHUB_WORKSPACE/pr" "$GITHUB_WORKSPACE/pr/supabase" "$SOURCE"'
+    );
+    expect(copy.run, 'the copy must test each PR-controlled component').toContain(
+      'if [ -L "$component" ]'
+    );
     expect(copy.run, 'the copy must reject a symlinked destination').toContain('-L "$DEST"');
     expect(copy.run, 'the copy must reject symlinks and special files').toContain(
       '-mindepth 1 ! -type f'
@@ -334,6 +339,29 @@ describe('trusted schema workflow', () => {
       expect(await Bun.file(join(copied, '20260101000000_new.sql')).text()).toBe('select 1;\n');
       expect(await Bun.file(join(copied, '20250101000000_base.sql')).exists()).toBe(false);
       expect(await Bun.file(join(base, '20250101000000_base.sql')).text()).toBe('select 2;\n');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a PR that replaces supabase with a symlink to the base tree', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'schema-symlink-'));
+    const base = join(root, 'trusted', 'supabase');
+    const pr = join(root, 'pr');
+
+    try {
+      await mkdir(join(base, 'migrations'), { recursive: true });
+      await mkdir(pr, { recursive: true });
+      await Bun.write(join(base, 'migrations', '20250101000000_base.sql'), 'select 1;\n');
+      await symlink(base, join(pr, 'supabase'));
+
+      const result = run(['bash', '-e', '-c', migrationCopy().run ?? ''], {
+        env: { ...Bun.env, GITHUB_WORKSPACE: root },
+      });
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stdout).toContain('symbolic link');
+      expect(await Bun.file(join(root, 'trusted', 'pr-migrations')).exists()).toBe(false);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

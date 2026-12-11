@@ -55,13 +55,19 @@ export async function deleteDisposableUser(id: string): Promise<void> {
 /**
  * Remove users left by an interrupted run, but only ones old enough that they
  * cannot belong to a concurrent invocation of the same spec.
+ *
+ * Collect every page before deleting. Deleting during an offset-paginated scan
+ * shifts the next page backwards, so a stale account could be skipped and then
+ * skipped again on every later run. There is no page cap: a stale account is
+ * not allowed to hide behind a thousand newer ones.
  */
 export async function deleteStaleDisposableUsers(
   prefix: string,
   staleAfterMs: number
 ): Promise<number> {
-  let deleted = 0;
-  for (let page = 1; page <= 10; page += 1) {
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  for (let page = 1; ; page += 1) {
     const response = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?page=${page}&per_page=100`, {
       headers: serviceHeaders(),
     });
@@ -70,17 +76,27 @@ export async function deleteStaleDisposableUsers(
       users?: { id: string; email?: string; created_at?: string }[];
     } | null;
     const users = body?.users ?? [];
+    let unseen = 0;
     for (const user of users) {
+      if (seen.has(user.id)) continue;
+      seen.add(user.id);
+      unseen += 1;
       if (!user.email?.startsWith(prefix)) continue;
       const createdAt = user.created_at ? Date.parse(user.created_at) : Number.NaN;
       if (!Number.isFinite(createdAt) || Date.now() - createdAt < staleAfterMs) continue;
-      const remove = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${user.id}`, {
-        method: 'DELETE',
-        headers: serviceHeaders(),
-      });
-      if (remove.ok) deleted += 1;
+      candidates.push(user.id);
     }
-    if (users.length < 100) break;
+    // An API that ignores `page` would otherwise return the same page forever.
+    if (users.length < 100 || unseen === 0) break;
+  }
+
+  let deleted = 0;
+  for (const id of candidates) {
+    const remove = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${id}`, {
+      method: 'DELETE',
+      headers: serviceHeaders(),
+    });
+    if (remove.ok) deleted += 1;
   }
   return deleted;
 }

@@ -124,7 +124,9 @@ describe('parseMigrationSql', () => {
     const before = 'CREATE TABLE public.alpha (name text);\n';
     for (const sql of [
       'ALTER TABLE public.alpha DROP COLUMN name;',
+      'ALTER TABLE public.alpha DROP name;',
       'ALTER TABLE public.alpha RENAME COLUMN name TO title;',
+      'ALTER TABLE public.alpha RENAME name TO title;',
       'ALTER TABLE public.alpha RENAME TO beta;',
       'CREATE TABLE public.alpha AS SELECT 1;',
       'CREATE TABLE public."alpha" (name text);',

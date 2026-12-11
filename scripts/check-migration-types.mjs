@@ -190,7 +190,11 @@ function createTableColumns(body) {
 }
 
 function applyAlterAction(action, columns) {
-  if (/^(?:DROP|RENAME)\s+COLUMN\b/i.test(action)) {
+  // PostgreSQL makes `COLUMN` optional for both actions: `DROP name` and
+  // `RENAME name TO title` change the column just as `DROP COLUMN name` and
+  // `RENAME COLUMN name TO title` do. `DROP CONSTRAINT` and `RENAME CONSTRAINT`
+  // do not change the column set and stay allowed.
+  if (/^(?:DROP|RENAME)\s+(?!CONSTRAINT\b)/i.test(action)) {
     throw new Error(`Unsupported column-changing DDL: ${action.slice(0, 60)}`);
   }
 

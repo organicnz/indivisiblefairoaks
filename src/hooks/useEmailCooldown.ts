@@ -116,9 +116,14 @@ export function useEmailCooldown(): EmailCooldown {
     const safeSeconds = Math.min(AUTH_COOLDOWN_MAX_MS / 1000, Math.max(1, Math.floor(requested)));
     const next = Date.now() + safeSeconds * 1000;
     const persisted = writeAuthCooldown(next);
+    // `writeAuthCooldown` keeps a later active deadline another tab stored, so
+    // the component must show that effective deadline rather than its own
+    // shorter one. A failed write leaves the pause in memory at `next`.
+    const stored = readAuthCooldownState();
+    const effective = stored.storageAvailable ? Math.max(stored.until, next) : next;
     memoryOnlyRef.current = !persisted;
-    untilRef.current = next;
-    setUntil(next);
+    untilRef.current = effective;
+    setUntil(effective);
     setStorageAvailable(persisted);
     setMemoryOnly(!persisted);
     return persisted;

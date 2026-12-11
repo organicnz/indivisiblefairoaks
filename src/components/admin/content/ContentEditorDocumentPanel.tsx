@@ -8,7 +8,8 @@ import { type ContentType, contentTypeModule } from '@/lib/content-types';
 interface ContentEditorDocumentPanelProps {
   title: string;
   contentType: ContentType;
-  body: string;
+  /** The stored HTML, parsed once by the document instead of round-tripping. */
+  initialHtml: string;
   stats: { words: number; minutes: number };
   composeHref: string | null;
   documentRef: { current: EditorDocumentHandle | null };
@@ -24,7 +25,7 @@ interface ContentEditorDocumentPanelProps {
 export function ContentEditorDocumentPanel({
   title,
   contentType,
-  body,
+  initialHtml,
   stats,
   composeHref,
   documentRef,
@@ -85,7 +86,7 @@ export function ContentEditorDocumentPanel({
         </p>
         <BlockDocumentEditor
           documentRef={documentRef}
-          initialHtml={body}
+          initialHtml={initialHtml}
           onChange={onDocumentChange}
           composeHref={composeHref}
         />

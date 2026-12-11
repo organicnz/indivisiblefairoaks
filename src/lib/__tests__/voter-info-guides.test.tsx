@@ -130,7 +130,7 @@ describe('VoterInfoPage & archived 2026 voter guides', () => {
     const unhousedVoterLink = links.find(
       (a) =>
         a.href ===
-        'https://elections.cdn.sos.ca.gov/statewide-elections/2025-special/trusted-info-homelessness.pdf'
+        'https://elections.cdn.sos.ca.gov/pdfs/trusted-info/trusted-info-homelessness.pdf'
     );
     expect(unhousedVoterLink).toBeDefined();
   });

@@ -39,13 +39,13 @@ const PATCHED: PatchedPackage[] = [
     files: [
       {
         path: 'dist/src/install-node.js',
-        applied: 'input: res.body.pipe((0, node_zlib_1.createGunzip)())',
+        applied: 'input: res.body,',
         removed:
           '(0, promises_1.pipeline)(res.body, (0, node_zlib_1.createGunzip)(), (0, tar_1.extract)({ strip: 1, C: dest }))',
       },
       {
         path: 'dist/src/install-python.js',
-        applied: 'input: res.body.pipe((0, node_zlib_1.createGunzip)())',
+        applied: 'input: res.body,',
         removed:
           '(0, promises_1.pipeline)(res.body, (0, node_zlib_1.createGunzip)(), (0, tar_1.extract)({ strip: 1, C: dest }))',
       },

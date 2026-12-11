@@ -108,6 +108,23 @@ describe('check-migration-sql', () => {
     out.restore();
   });
 
+  it('flags a column drop that omits COLUMN, and leaves other DROP actions alone', async () => {
+    const out = captureOutput();
+    const sql = [
+      'ALTER TABLE gadgets DROP obsolete;',
+      'ALTER TABLE widgets ADD COLUMN drop text;',
+      'ALTER TABLE widgets DROP CONSTRAINT widgets_drop_key;',
+      'ALTER TABLE widgets ALTER COLUMN name DROP NOT NULL;',
+      'ALTER TABLE widgets ALTER COLUMN name DROP DEFAULT;',
+      '',
+    ].join('\n');
+
+    expect(await main(await trees({ [OLD]: 'select 1;\n' }, { [NEW]: sql }))).toBe(1);
+    expect(out.all().match(/DROP COLUMN destroys/g)).toHaveLength(1);
+    expect(out.all()).toContain(`${NEW}:1: DROP COLUMN destroys`);
+    out.restore();
+  });
+
   it('flags DELETE and UPDATE only when there is no WHERE', async () => {
     const out = captureOutput();
     const sql = [
@@ -115,6 +132,21 @@ describe('check-migration-sql', () => {
       'UPDATE widgets SET archived = true;',
       'DELETE FROM widgets WHERE id = 1;',
       'UPDATE widgets SET archived = true WHERE id = 2;',
+      '',
+    ].join('\n');
+
+    expect(await main(await trees({ [OLD]: 'select 1;\n' }, { [NEW]: sql }))).toBe(1);
+    expect(out.all().match(/DELETE without WHERE/g)).toHaveLength(1);
+    expect(out.all().match(/UPDATE without WHERE/g)).toHaveLength(1);
+    out.restore();
+  });
+
+  it('does not read a WHERE suffix inside an identifier as a filter', async () => {
+    const out = captureOutput();
+    const sql = [
+      'DELETE FROM public.somewhere;',
+      'UPDATE widgets SET somewhere = true;',
+      'DELETE FROM widgets WHERE id = 1;',
       '',
     ].join('\n');
 

@@ -46,5 +46,8 @@ export function describeLoginErrorCode(value: string | null | undefined): string
   if (!value) return null;
   const code = value.trim().toLowerCase();
   if (!code) return null;
-  return LOGIN_ERROR_COPY[code] ?? GENERIC_LOGIN_ERROR;
+  // A plain object inherits `constructor` and `__proto__`; indexing it with an
+  // attacker-chosen key would return a function or an object, which the form
+  // would then render as copy. Only the map's own entries count.
+  return Object.hasOwn(LOGIN_ERROR_COPY, code) ? LOGIN_ERROR_COPY[code] : GENERIC_LOGIN_ERROR;
 }

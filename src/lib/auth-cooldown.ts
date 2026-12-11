@@ -88,6 +88,9 @@ export function readAuthCooldownState(
 /**
  * Store a deadline. An invalid, already-expired or out-of-range value is
  * ignored rather than allowed to erase a deadline another tab just stored.
+ * A later active deadline written by another tab is preserved: a second tab
+ * that receives a shorter server window must not shorten the first tab's
+ * pause and let a reload skip it.
  *
  * @returns whether the deadline was persisted. A false result lets the form
  * keep the pause in memory when storage is full or disabled.
@@ -102,6 +105,8 @@ export function writeAuthCooldown(
     return false;
   }
   try {
+    const existing = Number(storage.getItem(AUTH_COOLDOWN_STORAGE_KEY));
+    if (Number.isFinite(existing) && existing > until && existing > now) return true;
     storage.setItem(AUTH_COOLDOWN_STORAGE_KEY, String(until));
     return true;
   } catch {

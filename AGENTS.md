@@ -1517,8 +1517,11 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   `pull_request_target` and `workflow_run` by default. Ordinary workflows
   trigger on `pull_request` and `push`; the one exception is
   `schema-check-trusted.yml`, which opts in with
-  `allow-unsafe-pr-checkout: true` because it checks out only the merge
-  ref's `supabase/migrations` as data and executes only base-branch scripts.
+  `allow-unsafe-pr-checkout: true` because it checks out the merge ref's
+  `supabase/migrations` as data and executes only base-branch scripts. Cone
+  mode also materialises root-level files and files directly under `supabase`;
+  they are PR-controlled data, and the copy step rejects a symlink in any of
+  those components before reading it.
   See [`docs/ci-separation-plan.md`](./docs/ci-separation-plan.md) §2.
 
   The deprecation warnings are gone from the job logs, and the last Node 20
@@ -1555,9 +1558,10 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
 - **The schema gate is split by what each half can answer.**
   `schema-check-trusted.yml` has two jobs. `Schema checks (PR, trusted)` runs
   on `pull_request_target` with **no credential**: it executes the base
-  branch's scripts, checks out only the merge ref's `supabase/migrations` as
-  data, and checks immutability and SQL, so a PR cannot go red because the
-  hosted project is behind. `Migration History` holds the read-only Supabase
+  branch's scripts, checks out the merge ref's `supabase/migrations` as data
+  (cone mode also materialises root-level files and files directly under
+  `supabase`, which stay PR-controlled data), and checks immutability and SQL,
+  so a PR cannot go red because the hosted project is behind. `Migration History` holds the read-only Supabase
   token and runs only when the `Supabase` workflow completes successfully on
   `main`, at the commit it migrated — never on `push`, so the two workflows
   cannot race. A missing token still fails the job rather than skipping it.

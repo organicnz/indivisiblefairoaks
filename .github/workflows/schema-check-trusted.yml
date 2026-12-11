@@ -93,10 +93,19 @@ jobs:
         run: |
           SOURCE="$GITHUB_WORKSPACE/pr/supabase/migrations"
           DEST="$GITHUB_WORKSPACE/trusted/pr-migrations"
-          # A symlink here could make a trusted checker read a file outside the
-          # migration set (for example, the process environment later in this
-          # job). Migrations are regular files; refuse anything else.
-          if [ -L "$SOURCE" ] || [ ! -d "$SOURCE" ]; then
+          # A symlink in any PR-controlled component could make a trusted
+          # checker read a tree other than the PR's migrations. Cone-mode
+          # sparse checkout still materialises root-level files and files
+          # directly under `supabase`, so `pr` and `pr/supabase` are
+          # PR-controlled and must be real directories too. Migrations are
+          # regular files; refuse anything else below as well.
+          for component in "$GITHUB_WORKSPACE/pr" "$GITHUB_WORKSPACE/pr/supabase" "$SOURCE"; do
+            if [ -L "$component" ]; then
+              echo "::error::PR migration path component is a symbolic link; refusing to read it."
+              exit 1
+            fi
+          done
+          if [ ! -d "$SOURCE" ]; then
             echo "::error::PR migrations are not a real directory; refusing to read them."
             exit 1
           fi

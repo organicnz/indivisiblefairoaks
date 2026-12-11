@@ -540,15 +540,25 @@ function MfaSettingsContent({
         // second removal also fails, the account is left with 2FA on while the
         // volunteer believes they cancelled: say so, and leave the verified row
         // visible so it can be removed by hand.
-        const { error: cleanupError } = await supabase.auth.mfa.unenroll({
-          factorId: attemptedFactorId,
-        });
-        if (cleanupError) {
-          setPanelError(
-            'The authenticator was enabled after you cancelled and could not be removed automatically. Remove it below.'
-          );
+        const cleanupGuidance =
+          required && !addingAdditionalFactor
+            ? 'The authenticator was enabled after you cancelled and could not be removed automatically. It is now your only authenticator, so add another one before removing it.'
+            : 'The authenticator was enabled after you cancelled and could not be removed automatically. Remove it below.';
+        try {
+          const { error: cleanupError } = await supabase.auth.mfa.unenroll({
+            factorId: attemptedFactorId,
+          });
+          if (cleanupError) setPanelError(cleanupGuidance);
+        } catch {
+          // A thrown network failure is the same outcome as a returned error:
+          // the factor may still be enabled. Do not let it fall into the outer
+          // catch, which deliberately stays silent for a cancelled attempt.
+          setPanelError(cleanupGuidance);
+        } finally {
+          // Reconcile in every outcome, so the visible list matches whatever
+          // the second removal actually did.
+          await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
         }
-        await queryClient.invalidateQueries({ queryKey: ['mfa-factors'] });
       } else {
         setSuccess('2FA enabled successfully!');
         setEnrolling(false);
@@ -754,7 +764,14 @@ function MfaSettingsContent({
     // restores to. The live region still announces it either way.
     if (announcedRemovalRef.current === success) return;
     announcedRemovalRef.current = success;
-    if (recoveryCodes.length === 0 && !enrolling) removalSuccessRef.current?.focus();
+    // Removal is slow enough that the volunteer can move to another control
+    // before it settles. Focus the status only when focus was lost with the
+    // removed row (`body`), not when it now sits on a control they chose.
+    const active = document.activeElement;
+    const focusWasLost = !active || active === document.body;
+    if (focusWasLost && recoveryCodes.length === 0 && !enrolling) {
+      removalSuccessRef.current?.focus();
+    }
   }, [success, recoveryCodes.length, enrolling]);
 
   if (isLoading) return <MfaPanelLoading required={required} />;
@@ -1151,7 +1168,7 @@ function MfaSettingsContent({
         verifyCode={verifyCode}
         verifying={verifying}
         error={enrollmentError}
-        canVerify={Boolean(factorId)}
+        canVerify={Boolean(factorId) && verifyCode.length === 6}
         onClose={closeDialog}
         onToggleManualEntry={() => setShowManualEntry((value) => !value)}
         onCopySecret={copyTotpSecret}

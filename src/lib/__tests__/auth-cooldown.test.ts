@@ -110,6 +110,20 @@ describe('auth email cooldown storage', () => {
     expect(readAuthCooldownState(NOW).until).toBe(0);
   });
 
+  it('does not replace a later active deadline with a shorter one', () => {
+    writeAuthCooldown(NOW + 60_000, NOW);
+
+    // A second tab receives a shorter server window one second later. Keeping
+    // the later deadline is what stops a reload from skipping the first tab's
+    // still-active pause.
+    expect(writeAuthCooldown(NOW + 3_000, NOW + 1_000)).toBe(true);
+    expect(readAuthCooldownState(NOW + 1_000).until).toBe(NOW + 60_000);
+
+    // Once the stored deadline has expired, a fresh one is allowed.
+    expect(writeAuthCooldown(NOW + 90_000, NOW + 61_000)).toBe(true);
+    expect(readAuthCooldownState(NOW + 61_000).until).toBe(NOW + 90_000);
+  });
+
   it('does nothing when there is no deadline to clear', () => {
     expect(() => clearAuthCooldown(NOW)).not.toThrow();
     expect(readAuthCooldownState(NOW).until).toBe(0);

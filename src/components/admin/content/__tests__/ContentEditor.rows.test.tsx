@@ -71,6 +71,26 @@ describe('ContentEditor keeps a row intact through a save', () => {
     el.dispatchEvent(new Event('input', { bubbles: true }));
   };
 
+  it('seeds the document from the stored HTML, not a second serialization', () => {
+    // Canonicalizing the body before the document parses it is lossy: an
+    // empty heading is dropped, so the author loses a block the stored row
+    // still has. The document must receive `initial.body` and parse it once.
+    act(() => {
+      root.render(
+        <ContentEditor
+          initial={{ ...initial, body: '<h2></h2><p>Body</p>' }}
+          siteHost="indivisiblefairoaks.org"
+        />
+      );
+    });
+
+    const blocks = [...container.querySelectorAll('[data-block-type]')];
+    expect(blocks.map((block) => block.getAttribute('data-block-type'))).toEqual([
+      'heading',
+      'paragraph',
+    ]);
+  });
+
   it('renders a non-convertible row card and writes the row back unchanged', async () => {
     act(() => {
       root.render(<ContentEditor initial={initial} siteHost="indivisiblefairoaks.org" />);

@@ -193,7 +193,10 @@ export function ContentEditor({ initial, siteHost }: Props) {
         <ContentEditorDocumentPanel
           title={fields.title}
           contentType={fields.type}
-          body={fields.body}
+          // Seed the document with the stored HTML, not its canonical
+          // serialization. Re-parsing the canonical form is lossy for an
+          // empty heading and duplicates rows in nested tables.
+          initialHtml={initial.body ?? ''}
           stats={stats}
           composeHref={composeHref}
           documentRef={documentRef}

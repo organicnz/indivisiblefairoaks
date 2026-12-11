@@ -111,8 +111,9 @@ const ALLOW_DESTRUCTIVE = /^[ \t]*\*?[ \t]*allow-destructive:[ \t]*(\S[^\n]*)/im
  */
 const DESTRUCTIVE_RULES = [
   { pattern: /^drop\s+table\b/i, message: 'DROP TABLE destroys a table and every row in it' },
-  // `DROP COLUMN` is only ever inside `ALTER TABLE`, so it is matched in place.
-  { pattern: /\bdrop\s+column\b/i, message: 'DROP COLUMN destroys a column and its values' },
+  // Column drops are parsed from `ALTER TABLE` actions instead of matched
+  // here, because PostgreSQL makes `COLUMN` optional: `DROP obsolete` is the
+  // same statement as `DROP COLUMN obsolete`. See `findColumnDrops`.
   { pattern: /^drop\s+schema\b/i, message: 'DROP SCHEMA destroys every object in the schema' },
   { pattern: /^drop\s+database\b/i, message: 'DROP DATABASE is not a migration step' },
   { pattern: /^truncate\b/i, message: 'TRUNCATE removes every row' },
@@ -329,6 +330,66 @@ export function splitStatements(sanitized) {
 }
 
 /**
+ * Whether `where` starts at `index` as a complete PostgreSQL identifier.
+ *
+ * The scan below visits every character, so `public.somewhere` used to satisfy
+ * `^where\b`: its suffix starts the keyword test. The character before the
+ * token is part of the same identifier, so it must not be an identifier
+ * character. The right boundary comes from `\b`; a following `_` or letter is
+ * part of a longer name and does not start a clause.
+ */
+function isWhereToken(statement, index) {
+  if (!/^where\b/i.test(statement.slice(index, index + 6))) return false;
+  return !IDENTIFIER_CHAR.test(statement[index - 1] ?? '');
+}
+
+/**
+ * Column drops in an `ALTER TABLE` statement, in either form.
+ *
+ * PostgreSQL accepts `DROP COLUMN name` and `DROP name`. The other `DROP`
+ * actions in `ALTER TABLE` (`DROP CONSTRAINT`, `ALTER COLUMN … DROP NOT NULL`,
+ * `DROP DEFAULT`, `DROP IDENTITY`, `DROP EXPRESSION`) are not column drops and
+ * must stay allowed. The table name is not parsed because the action verb is
+ * unambiguous: after `DROP`, anything other than those reserved forms names a
+ * column.
+ *
+ * @param {string} statement
+ * @returns {{ index: number, message: string }[]}
+ */
+function findColumnDrops(statement) {
+  const alter = /^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[^\s,]+\s+/i.exec(statement);
+  if (!alter) return [];
+
+  const actions = [];
+  let start = alter[0].length;
+  let depth = 0;
+  for (let i = start; i <= statement.length; i++) {
+    const ch = statement[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (i === statement.length || (ch === ',' && depth === 0)) {
+      actions.push({ text: statement.slice(start, i), offset: start });
+      start = i + 1;
+    }
+  }
+
+  const findings = [];
+  for (const action of actions) {
+    const match = /^\s*drop\s+(?:column\s+)?(?:if\s+exists\s+)?([A-Za-z_][A-Za-z0-9_$]*)/i.exec(
+      action.text
+    );
+    if (!match) continue;
+    const following = match[1].toLowerCase();
+    if (['constraint', 'not', 'default', 'identity', 'expression'].includes(following)) continue;
+    findings.push({
+      index: action.offset + match.index,
+      message: 'DROP COLUMN destroys a column and its values',
+    });
+  }
+  return findings;
+}
+
+/**
  * Whether the matched verb has a `WHERE` in its own scope.
  *
  * A `WHERE` inside a subquery filters that subquery, not the rows the outer
@@ -356,7 +417,7 @@ function hasFilteringWhere(statement, verbIndex) {
     } else if (ch === ')') {
       depth--;
       if (depth < scope) return false;
-    } else if (depth === scope && /^where\b/i.test(statement.slice(i, i + 6))) {
+    } else if (depth === scope && isWhereToken(statement, i)) {
       return true;
     }
   }
@@ -375,6 +436,8 @@ export function findDestructive(statement) {
   const trimmed = statement.replace(/^\s+/, '');
   const findings = [];
   const isWith = /^with\b/i.test(trimmed);
+
+  findings.push(...findColumnDrops(trimmed));
 
   for (const rule of DESTRUCTIVE_RULES) {
     const pattern = isWith && rule.ctePattern ? rule.ctePattern : rule.pattern;
