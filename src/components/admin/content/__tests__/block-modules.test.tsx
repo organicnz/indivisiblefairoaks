@@ -1,11 +1,11 @@
 // @vitest-environment jsdom-same-realm
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BlockBody } from '@/components/admin/content/BlockBody';
-import { INLINE_BLOCK_MODULES } from '@/components/admin/content/blocks/registry';
+import { BLOCK_MODULES } from '@/components/editor/blocks/block-modules';
 import { LeafContentStudio } from '@/components/visual-edit/composer/content/LeafContentStudio';
-import { LEAF_INSPECTOR_MODULES } from '@/components/visual-edit/composer/content/leaf-modules';
 import {
   type ContentBlock,
   createContentBlock,
@@ -35,17 +35,13 @@ const LEAF_TYPES: readonly LeafBlockType[] = [
 ];
 
 describe('content block module registries', () => {
-  it('registers an inline editor for every leaf type shared by pages, posts and bulletins', () => {
-    expect(Object.keys(INLINE_BLOCK_MODULES).sort()).toEqual([...LEAF_TYPES].sort());
+  it('registers the one definition, inline editor and visual inspector for every leaf type', () => {
+    expect(Object.keys(BLOCK_MODULES).sort()).toEqual([...LEAF_TYPES].sort());
     for (const type of LEAF_TYPES) {
-      expect(INLINE_BLOCK_MODULES[type]).toBeTypeOf('function');
-    }
-  });
-
-  it('registers a visual inspector for every leaf type', () => {
-    expect(Object.keys(LEAF_INSPECTOR_MODULES).sort()).toEqual([...LEAF_TYPES].sort());
-    for (const type of LEAF_TYPES) {
-      expect(LEAF_INSPECTOR_MODULES[type]).toBeTypeOf('function');
+      expect(BLOCK_MODULES[type].definition.type).toBe(type);
+      expect(BLOCK_MODULES[type].preview).toBeTypeOf('function');
+      expect(BLOCK_MODULES[type].inlineEditor).toBeTypeOf('function');
+      expect(BLOCK_MODULES[type].inspectorEditor).toBeTypeOf('function');
     }
   });
 });
@@ -72,6 +68,13 @@ const SAMPLE_BLOCKS: readonly ContentBlock[] = [
   { id: 'button', type: 'button', label: 'Button copy', href: '/contact' },
   { id: 'raw', type: 'unsupported', html: '<dl><dt>Raw copy</dt></dl>' },
 ];
+
+describe('shared preview renderers', () => {
+  it.each(SAMPLE_BLOCKS)('$type renders a miniature preview', (block) => {
+    const Preview = BLOCK_MODULES[block.type].preview;
+    expect(renderToStaticMarkup(<Preview block={block} />)).toContain('composer-preview-body');
+  });
+});
 
 /** Every module renders its block-type menu; a swapped entry shows the wrong label. */
 const INLINE_LABEL: Record<LeafBlockType, string> = {

@@ -1,31 +1,12 @@
-import { stripTags } from './serialize';
+import { leafBlockContentText } from './definitions';
+import { stripTags } from './text';
 import type { CalloutTone, ContentBlock, HeadingLevel, LeafBlockType } from './types';
 
 /**
  * Extract human-readable text or inner HTML from any block for preservation across conversions.
  */
 export function extractBlockContentText(block: ContentBlock): string {
-  switch (block.type) {
-    case 'paragraph':
-    case 'heading':
-    case 'quote':
-    case 'callout':
-    case 'unsupported':
-      return block.html;
-    case 'code':
-      return block.text;
-    case 'bulletList':
-    case 'orderedList':
-      return block.items.join('\n');
-    case 'button':
-      return block.label;
-    case 'image':
-      return block.caption || block.alt || '';
-    case 'table':
-      return [block.head.join(' | '), ...block.rows.map((r) => r.join(' | '))].join('\n');
-    case 'divider':
-      return '';
-  }
+  return leafBlockContentText(block);
 }
 
 /**

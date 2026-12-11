@@ -1,4 +1,5 @@
 import { MAX_ROW_COLUMNS } from './create';
+import { leafBlockText } from './definitions';
 import { mergeBlockShells } from './save-shape';
 import { isBlockEmpty, isCalloutTone, stripTags } from './serialize';
 import { isStructuralBlockClass } from './structural';
@@ -441,33 +442,13 @@ export function isTransient(block: Block): boolean {
 }
 
 export function blockText(block: Block): string {
-  switch (block.type) {
-    case 'paragraph':
-    case 'heading':
-    case 'quote':
-    case 'callout':
-      return stripTags(block.html);
-    case 'bulletList':
-    case 'orderedList':
-      return block.items.map(stripTags).join(' ');
-    case 'code':
-      return block.text;
-    case 'image':
-      return [block.alt, block.caption].filter(Boolean).join(' ');
-    case 'table':
-      return [...block.head, ...block.rows.flat()].map(stripTags).join(' ');
-    case 'button':
-      return block.label;
-    case 'row':
-      return block.columns
-        .flatMap((column) => column.blocks.map(blockText))
-        .filter(Boolean)
-        .join(' ');
-    case 'divider':
-      return '';
-    case 'unsupported':
-      return stripTags(block.html);
+  if (block.type === 'row') {
+    return block.columns
+      .flatMap((column) => column.blocks.map(blockText))
+      .filter(Boolean)
+      .join(' ');
   }
+  return leafBlockText(block);
 }
 
 /** Narrows to the blocks whose content is a run of inline HTML. */

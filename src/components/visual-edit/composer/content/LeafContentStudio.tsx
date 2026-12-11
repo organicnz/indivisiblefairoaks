@@ -1,12 +1,11 @@
 'use client';
 
 import { useId } from 'react';
-import { blockModuleFor } from '@/components/editor/blocks/block-module-registry';
+import { BLOCK_MODULES } from '@/components/editor/blocks/block-modules';
 import type { Block, ContentBlock } from '@/lib/blocks';
 import { StudioSection } from '../ui';
 import { BlockTypeConverter } from './BlockTypeConverter';
 import type { LeafEditorIds } from './leaf-module-props';
-import { LEAF_INSPECTOR_MODULES } from './leaf-modules';
 
 /**
  * The content editors for one leaf block.
@@ -54,7 +53,7 @@ export function LeafContentStudio({
   const autoTableRowsId = useId();
   const autoUnsupportedHtmlId = useId();
 
-  const LeafEditor = blockModuleFor(LEAF_INSPECTOR_MODULES, currentBlock.type);
+  const LeafEditor = BLOCK_MODULES[currentBlock.type].inspectorEditor;
 
   return (
     <div className="space-y-4">

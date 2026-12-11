@@ -1,7 +1,6 @@
 import type { FormEvent, KeyboardEvent } from 'react';
 import type { EditorInlineRegionHandle } from '@/components/editor';
-import type { Block, CalloutTone } from '@/lib/blocks';
-import type { BlockKind } from '../block-definitions';
+import type { Block, CalloutTone, InsertableBlockType } from '@/lib/blocks';
 
 /**
  * The one prop bag every inline block module receives.
@@ -33,5 +32,5 @@ export interface InlineBlockEditorProps {
   linkEditorHref: string;
   linkNotice?: string | null;
   onDismissLinkNotice?: () => void;
-  onPickBlock: (kind: BlockKind, tone: CalloutTone) => void;
+  onPickBlock: (kind: InsertableBlockType, tone: CalloutTone) => void;
 }

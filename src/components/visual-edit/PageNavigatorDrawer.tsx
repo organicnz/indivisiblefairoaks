@@ -3,31 +3,21 @@
 import {
   ArrowDown,
   ArrowUp,
-  Code,
   Copy,
   FolderTree,
   GripVertical,
-  Image as ImageIcon,
-  Layers,
   LayoutTemplate,
-  List,
   ListTree,
-  Megaphone,
-  Minus,
-  MousePointerClick,
-  Pilcrow,
   Plus,
-  Quote,
   Search,
   SlidersHorizontal,
-  Table,
   Trash2,
-  Type,
   X,
 } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
-import type { Block, ContentBlockType } from '@/lib/blocks';
+import { blockIconFor } from '@/components/editor/blocks/block-icons';
+import type { Block } from '@/lib/blocks';
 import type { VisualSection } from '@/lib/visual-sections';
 
 export interface PageNavigatorDrawerProps {
@@ -43,34 +33,6 @@ export interface PageNavigatorDrawerProps {
   onDeleteBlock: (index: number) => void;
   onOpenComposer: (index: number, mode?: 'block' | 'section') => void;
   onOpenLibrary: (targetIndex?: number) => void;
-}
-
-function getBlockIcon(blockType: ContentBlockType) {
-  switch (blockType) {
-    case 'heading':
-      return Type;
-    case 'paragraph':
-      return Pilcrow;
-    case 'image':
-      return ImageIcon;
-    case 'button':
-      return MousePointerClick;
-    case 'callout':
-      return Megaphone;
-    case 'quote':
-      return Quote;
-    case 'bulletList':
-    case 'orderedList':
-      return List;
-    case 'table':
-      return Table;
-    case 'divider':
-      return Minus;
-    case 'code':
-      return Code;
-    default:
-      return Layers;
-  }
 }
 
 export function PageNavigatorDrawer({
@@ -176,7 +138,7 @@ export function PageNavigatorDrawer({
           </li>
         ) : (
           filteredSections.map((sec) => {
-            const Icon = getBlockIcon(sec.blockType);
+            const Icon = blockIconFor(sec.blockType);
             const isActive = sec.blockIndex === activeBlockIndex;
             const canMoveUp = sec.blockIndex > 0;
             const canMoveDown = sec.blockIndex < blocks.length - 1;

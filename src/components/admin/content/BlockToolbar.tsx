@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp, Copy, GripVertical, Plus, Trash2 } from 'lucide
 import type { DragEvent } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import type { Block } from '@/lib/blocks';
-import { type BlockKind, definitionFor } from './block-definitions';
+import { definitionFor } from './block-definitions';
 
 export interface BlockToolbarProps {
   block: Block;
@@ -49,7 +49,7 @@ export function BlockToolbar({
   const isRow = block.type === 'row';
   const reorderLabel = isRow
     ? 'row'
-    : definitionFor((block.type === 'unsupported' ? 'paragraph' : block.type) as BlockKind).label;
+    : definitionFor(block.type === 'unsupported' ? 'paragraph' : block.type).label;
 
   return (
     <>

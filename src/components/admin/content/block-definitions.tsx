@@ -1,147 +1,71 @@
 'use client';
 
+import { AlertTriangle, Info, type LucideIcon, Megaphone } from 'lucide-react';
+import { BLOCK_ICONS } from '@/components/editor/blocks/block-icons';
 import {
-  AlertTriangle,
-  Code,
-  Heading2,
-  Image as ImageIcon,
-  Info,
-  List,
-  ListOrdered,
-  Megaphone,
-  Minus,
-  MousePointerClick,
-  Quote,
-  Table,
-  Type,
-} from 'lucide-react';
-import { CALLOUT_TONES, type CalloutTone, type HeadingLevel } from '@/lib/blocks/types';
+  blockDefinitionView,
+  CALLOUT_TONE_LABELS,
+  INSERTABLE_BLOCK_TYPES,
+  type InsertableBlockType,
+} from '@/lib/blocks';
+import type { CalloutTone, HeadingLevel } from '@/lib/blocks/types';
 
-export type BlockKind =
-  | 'paragraph'
-  | 'heading'
-  | 'bulletList'
-  | 'orderedList'
-  | 'quote'
-  | 'callout'
-  | 'code'
-  | 'image'
-  | 'divider'
-  | 'table'
-  | 'button';
+export type BlockKind = InsertableBlockType;
+
+const TONE_ICONS: Record<CalloutTone, LucideIcon> = {
+  info: Info,
+  action: Megaphone,
+  warning: AlertTriangle,
+};
 
 export interface BlockDefinition {
   kind: BlockKind;
   label: string;
   hint: string;
-  icon: typeof Type;
-  keywords: string[];
+  icon: LucideIcon;
+  keywords: readonly string[];
   /** Only callouts carry a variant selector. */
-  tones?: readonly { tone: CalloutTone; label: string; icon: typeof Info }[];
+  tones?: readonly { tone: CalloutTone; label: string; icon: LucideIcon }[];
   levels?: readonly HeadingLevel[];
 }
 
-const TONE_META: Record<CalloutTone, { label: string; icon: typeof Info }> = {
-  info: { label: 'Info', icon: Info },
-  action: { label: 'Action', icon: Megaphone },
-  warning: { label: 'Warning', icon: AlertTriangle },
-};
-
 /**
- * The slash menu's contents.
+ * The slash menu's contents, derived from the shared block definitions.
  *
- * Every entry here is a block the serializer can emit *and* the sanitizer will
- * return intact — the pair is asserted by `blocks.test.ts`. There is deliberately
- * no "embed", "video" or "divider-with-HTML" entry: `<iframe>` is stripped by
- * `sanitizeWPContent`, so such a button would produce a block that vanishes on
- * publish. A control that cannot survive its own pipeline is a fake control.
+ * There is deliberately no "embed", "video" or "divider-with-HTML" entry:
+ * `<iframe>` is stripped by `sanitizeWPContent`, so such a button would produce
+ * a block that vanishes on publish. The core registry owns the block list; this
+ * file owns only the slash-menu labels, while `block-icons.ts` owns the icons.
  */
-export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
-  {
-    kind: 'paragraph',
-    label: 'Text',
-    hint: 'Plain body copy',
-    icon: Type,
-    keywords: ['paragraph', 'text', 'body', 'copy', 'p'],
-  },
-  {
-    kind: 'heading',
-    label: 'Heading',
-    hint: 'A section title',
-    icon: Heading2,
-    keywords: ['heading', 'title', 'h2', 'h3', 'h4', 'subhead'],
-    levels: [2, 3, 4],
-  },
-  {
-    kind: 'bulletList',
-    label: 'Bulleted list',
-    hint: 'Unordered items',
-    icon: List,
-    keywords: ['list', 'bullet', 'ul', 'unordered', 'points'],
-  },
-  {
-    kind: 'orderedList',
-    label: 'Numbered list',
-    hint: 'Steps in order',
-    icon: ListOrdered,
-    keywords: ['list', 'number', 'ordered', 'ol', 'steps'],
-  },
-  {
-    kind: 'quote',
-    label: 'Quote',
-    hint: 'Pulled-out statement',
-    icon: Quote,
-    keywords: ['quote', 'blockquote', 'pull'],
-  },
-  {
-    kind: 'callout',
-    label: 'Callout',
-    hint: 'Highlighted box',
-    icon: Info,
-    keywords: ['callout', 'box', 'note', 'aside', 'alert', 'panel'],
-    tones: CALLOUT_TONES.map((tone) => ({ tone, ...TONE_META[tone] })),
-  },
-  {
-    kind: 'button',
-    label: 'Call to action',
-    hint: 'A single prominent link',
-    icon: MousePointerClick,
-    keywords: ['button', 'cta', 'link', 'action', 'signup', 'rsvp'],
-  },
-  {
-    kind: 'image',
-    label: 'Image',
-    hint: 'Photo with optional caption',
-    icon: ImageIcon,
-    keywords: ['image', 'photo', 'picture', 'img', 'media', 'figure'],
-  },
-  {
-    kind: 'table',
-    label: 'Table',
-    hint: 'Rows and columns of data',
-    icon: Table,
-    keywords: ['table', 'grid', 'rows', 'columns', 'data'],
-  },
-  {
-    kind: 'code',
-    label: 'Code',
-    hint: 'Preformatted text',
-    icon: Code,
-    keywords: ['code', 'pre', 'snippet', 'mono'],
-  },
-  {
-    kind: 'divider',
-    label: 'Divider',
-    hint: 'A horizontal rule',
-    icon: Minus,
-    keywords: ['divider', 'hr', 'rule', 'separator', 'line'],
-  },
-] as const;
+export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = INSERTABLE_BLOCK_TYPES.map((kind) => {
+  const definition = blockDefinitionView(kind);
+  return {
+    kind,
+    label: definition.label,
+    hint: definition.hint,
+    icon: BLOCK_ICONS[kind],
+    keywords: definition.keywords,
+    ...(definition.calloutTones
+      ? {
+          tones: definition.calloutTones.map((tone) => ({
+            tone,
+            label: CALLOUT_TONE_LABELS[tone],
+            icon: TONE_ICONS[tone],
+          })),
+        }
+      : {}),
+    ...(definition.headingLevels
+      ? { levels: definition.headingLevels as readonly HeadingLevel[] }
+      : {}),
+  };
+});
 
-const BY_KIND = new Map(BLOCK_DEFINITIONS.map((def) => [def.kind, def]));
+const BY_KIND = new Map<BlockKind, BlockDefinition>(
+  BLOCK_DEFINITIONS.map((definition) => [definition.kind, definition])
+);
 
-export function definitionFor(kind: BlockKind): BlockDefinition {
-  return BY_KIND.get(kind) ?? BLOCK_DEFINITIONS[0];
+export function definitionFor(kind: string): BlockDefinition {
+  return BY_KIND.get(kind as BlockKind) ?? BLOCK_DEFINITIONS[0];
 }
 
 /**

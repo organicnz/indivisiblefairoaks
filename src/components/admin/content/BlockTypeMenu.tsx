@@ -13,7 +13,7 @@ export function BlockTypeMenu({
   onPick: (kind: BlockKind, tone: CalloutTone) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const def = definitionFor((block.type === 'unsupported' ? 'paragraph' : block.type) as BlockKind);
+  const def = definitionFor(block.type === 'unsupported' ? 'paragraph' : block.type);
   const Icon = def.icon;
   return (
     <div className="relative">

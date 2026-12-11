@@ -21,7 +21,13 @@
  * pure function is one a test can find.
  */
 
-import { type Block, blockText, type ContentBlockType, ROW_CLASS } from '@/lib/blocks';
+import {
+  type Block,
+  blockDefinitionView,
+  blockText,
+  type ContentBlockType,
+  ROW_CLASS,
+} from '@/lib/blocks';
 import { collectPageSections } from '@/lib/visual-edit-mode';
 
 /** One editable section: a block, plus the element that renders it, if any. */
@@ -49,23 +55,6 @@ export interface VisualSection {
 }
 
 const MAX_LABEL = 80;
-
-/** A section's fallback name when its block carries no readable text. */
-const TYPE_LABELS: Record<ContentBlockType, string> = {
-  paragraph: 'Paragraph',
-  heading: 'Heading',
-  bulletList: 'Bullet list',
-  orderedList: 'Numbered list',
-  quote: 'Quote',
-  callout: 'Callout',
-  code: 'Code',
-  image: 'Image',
-  divider: 'Divider',
-  table: 'Table',
-  button: 'Button',
-  row: 'Row',
-  unsupported: 'Preserved markup',
-};
 
 function collapse(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
@@ -109,7 +98,7 @@ export function sectionLabelForBlock(block: Block): string {
   const text = collapse(blockText(block));
   if (text) return text.slice(0, MAX_LABEL);
   // An image with no alt, a divider, a table with no cells: name the thing.
-  return TYPE_LABELS[block.type] ?? 'Section';
+  return blockDefinitionView(block.type).sectionLabel;
 }
 
 /**

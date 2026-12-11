@@ -1,8 +1,8 @@
+import { type BlockCreateSeed, createLeafBlock, type InsertableBlockType } from './definitions';
 import {
   type Block,
   type CalloutTone,
   type ContentBlock,
-  type LeafBlockType,
   nextBlockId,
   type RowBlock,
   type RowColumn,
@@ -13,7 +13,7 @@ export const MAX_ROW_COLUMNS = 3;
 export const MIN_ROW_COLUMNS = 1;
 
 /** Block types an author can add. `unsupported` is a parse fallback, not a choice. */
-export type InsertableBlockType = Exclude<LeafBlockType, 'unsupported'>;
+export type { InsertableBlockType } from './definitions';
 
 /**
  * An empty column.
@@ -91,7 +91,7 @@ export function rowColumnRemovalTarget(
  * copy must not have to replace a placeholder. They differ in content only;
  * the type, its fields and its serializer are the same block.
  */
-export type ContentBlockSeed = 'sample' | 'blank';
+export type ContentBlockSeed = BlockCreateSeed;
 
 export interface CreateContentBlockOptions {
   /** Defaults to a fresh session id. */
@@ -114,64 +114,7 @@ export function createContentBlock(
   type: InsertableBlockType,
   { id = nextBlockId(), seed = 'sample', tone = 'info' }: CreateContentBlockOptions = {}
 ): ContentBlock {
-  const blank = seed === 'blank';
-  switch (type) {
-    case 'paragraph':
-      return { id, type: 'paragraph', html: blank ? '' : 'Add section copy here...' };
-    case 'heading':
-      return { id, type: 'heading', level: 2, html: blank ? '' : 'New Section Heading' };
-    case 'bulletList':
-      return {
-        id,
-        type: 'bulletList',
-        items: blank ? [''] : ['Action item 1', 'Action item 2'],
-      };
-    case 'orderedList':
-      return {
-        id,
-        type: 'orderedList',
-        items: blank ? [''] : ['Step 1', 'Step 2'],
-      };
-    case 'table':
-      return {
-        id,
-        type: 'table',
-        head: blank ? ['Column 1', 'Column 2'] : ['Column A', 'Column B'],
-        rows: blank
-          ? [['', '']]
-          : [
-              ['Row 1', 'Row 1'],
-              ['Row 2', 'Row 2'],
-            ],
-      };
-    case 'callout':
-      return {
-        id,
-        type: 'callout',
-        tone,
-        html: blank ? '' : 'Important civic action note.',
-      };
-    case 'image':
-      return {
-        id,
-        type: 'image',
-        src: '',
-        alt: blank ? '' : 'Image description',
-        caption: '',
-        width: null,
-        height: null,
-      };
-    case 'button':
-      return blank
-        ? { id, type: 'button', label: 'Learn more', href: '/contact' }
-        : { id, type: 'button', label: 'Take Action', href: '/take-action' };
-    case 'quote':
-      return { id, type: 'quote', html: blank ? '' : 'Inspiring constituent quote.' };
-    case 'divider':
-      return { id, type: 'divider' };
-    case 'code':
-      return { id, type: 'code', text: blank ? '' : '// inline code block' };
-  }
+  return createLeafBlock(type, { id, seed, tone });
 }
 
 /**

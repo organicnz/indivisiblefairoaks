@@ -24,6 +24,7 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Piece | File | Job |
 |---|---|---|
 | Model + parser | `src/lib/blocks/` | `Block[]` ↔ HTML. The only source of truth. |
+| Block definitions | `src/lib/blocks/definitions.ts` | One entry per leaf type: schema shape, metadata, starter content, validation, persisted renderer and text forms. The factory, serializer, parser text, slash menu and both editor registries read it. |
 | Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
 | Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return and inline command application for block text, list items and the in-page overlay. |
 | Editor shell | `src/components/admin/content/ContentEditor.tsx` | Composition only: fields, session, save, history, actions and the panels below. |
@@ -42,8 +43,10 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Draft recovery | `src/components/admin/editorial/useDraftRecovery.ts` | Local copy read/write/offer. A pending offer keeps the stored copy until the author accepts or discards it. |
 | Shared block document | `src/components/admin/editorial/BlockDocumentEditor.tsx` | `Editor.Document` plus `BlockEditor`, with an optional ref and accessible name; used by pages, posts and newsletter issues. |
 | Block-module contract | `src/components/editor/blocks/block-module-registry.ts` | The shared, exhaustive `LeafBlockType` registry. A missing module is a type error, so a block cannot appear on one authoring surface and nowhere else. |
-| Inline block modules | `src/components/admin/content/blocks/` | One registered editor per leaf type, split out of the old `BlockBody` chain: text blocks, lists, image, code, button, table, divider and preserved markup. |
-| Visual block modules | `src/components/visual-edit/composer/content/leaf-modules.tsx` | The composer's registered inspector per leaf type; `LeafContentStudio` now only selects the module. |
+| Block UI modules | `src/components/editor/blocks/block-modules.tsx` | One registry per leaf type. Each entry attaches the miniature preview, the inline editor used by pages, posts and bulletins, and the visual composer's inspector to that type's definition. |
+| Block icons | `src/components/editor/blocks/block-icons.ts` | One icon map shared by the slash menu and the visual navigator. |
+| Inline block editors | `src/components/admin/content/blocks/` | The markup for each inline presentation. They are selected only through `BLOCK_MODULES`; a surface does not keep its own type list. |
+| Visual block inspectors | `src/components/visual-edit/composer/content/` | The visual composer's inspector presentations, selected through the same `BLOCK_MODULES` entry as the inline editor. |
 | Mini-preview | `src/components/visual-edit/composer/content/BlockPreview.tsx` | The block-shape renderer used by `DevicePreviewFrame`; the device chrome no longer owns every preview branch. |
 | Shared reader | `src/components/editorial/EditorialBody.tsx` | One public/preview body renderer: sanitized block HTML or legacy plain-text paragraphs. |
 | Bulletin issue body | `src/components/newsletters/NewsletterIssueBody.tsx` | The article panel shared by the public bulletin page and the editor's Issue preview: the full-issue label, summary fallback and summary-only note live here. |
@@ -61,8 +64,8 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Block row controls | `.../BlockToolbar.tsx` | The insert, drag, move, duplicate and delete controls, with their touch and keyboard reveal rule. |
 | Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer and overlay; the block wrapper keeps the Ctrl-key titles and compact link popover. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
-| Block inventory | `.../block-definitions.tsx` | The 11 insertable block types: labels, hints, search keywords. |
-| Block factory | `src/lib/blocks/create.ts` | One starting-content factory for the inline and visual surfaces; `blank` seeds the inline caret, `sample` seeds the visual composer. |
+| Block inventory | `.../block-definitions.tsx` | The slash-menu view derived from the shared definitions: icons, labels, hints and search keywords. It does not keep a second block list. |
+| Block factory | `src/lib/blocks/create.ts` | Thin dispatch to each definition's `create`; `blank` seeds the inline caret, `sample` seeds the visual composer. |
 | Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/admin/content/useBlockLinkEditor.ts`, `src/components/editor/EditorLinkDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's link editor prefills, updates and removes the anchor under the selection. Its hook owns the popover state, while the block's `Editor.InlineRegion` owns the captured range and focus return. |
 | Links — **the rule** | `src/lib/trusted-links.ts` | `TRUSTED_DOMAINS`, `isTrustedHost`, `isTrustedLinkHref`, `untrustedLinkReason`. One source of truth. |
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
@@ -159,6 +162,29 @@ surface adds its compact link popover, and the overlay adds its selection-aware
 link dialog. The overlay's block-level slash transforms (quote/divider/callout)
 still use its block wrapper; the region owns the selection they restore, not
 their block semantics.
+
+### One definition per block
+
+A block type is defined once in `src/lib/blocks/definitions.ts`. That entry owns
+its insertable metadata, starter content, structural validation, persisted HTML
+renderer, plain text and conversion text. `serializeBlocks`, `createContentBlock`, `blockText` and `extractBlockContentText`
+use it, and the inline editor shows its validation result; none of them keeps a
+second per-type switch or factory list.
+
+`src/components/editor/blocks/block-modules.tsx` is the matching UI registry. It
+attaches the miniature preview, the inline editor used by pages, posts and
+bulletins, and the visual composer's inspector to the same definition. `BlockBody`,
+`LeafContentStudio` and `BlockPreview` select from that one registry, and the
+slash menu gets its labels and icons from the same metadata. A block type cannot
+exist in one surface and be missing from another without a type error.
+
+The three authoring surfaces differ only in configuration: the content editor
+serves page and post rows, the bulletin editor serves newsletter rows, and the
+legacy plain-text body is converted before the shared document opens. The reader
+is one path for all of them: `EditorialBody` renders the sanitized HTML that the
+definition's renderer produced, and `NewsletterIssueBody` wraps the same reader
+for a bulletin. The surface round-trip test covers all three names, including the
+fact that the blog and the news feed deliberately share the `post` type.
 
 ### Content-type modules
 
@@ -1045,7 +1071,8 @@ handle used to be a decorative `<span>`.
 - `__tests__/useBlockDraftBridge.test.tsx` — a burst across two blocks is one change with one sorted intent, a structural operation folds the pending words without a second change, `liveBlocks()` sees what the model has not, and unmount never commits a flush
 - `src/components/admin/editorial/__tests__/useAutoSlug.test.tsx` — derives until the author touches the field, a stored row starts touched, and a new document derives again
 - `src/components/admin/editorial/__tests__/DocumentSaveStatus.test.tsx` — failure wins over saving and unsaved, saving wins over unsaved, and each surface supplies only its clean wording
-- `src/components/admin/editorial/__tests__/authoring-round-trip.test.tsx` — one document built from every leaf module round-trips through the post/news save, the bulletin schema, the email reduction and `EditorialBody`, with the button link and image dimensions intact
+- `src/components/editorial/__tests__/block-surface-round-trip.test.tsx` — one document built from every leaf module round-trips through the blog/news save, the bulletin schema, the email reduction and both public readers, with the button link and image dimensions intact
+- `src/lib/__tests__/block-definitions.test.ts` — every definition validates its own sample, rejects a malformed one, creates blank and sample content, renders its persisted HTML, and round-trips through parse/serialize
 - `__tests__/BlockEditor.list.test.tsx` — stored list items render, the toolbar targets the selected item, link insert/update/remove changes only that item, Enter splits and focuses the new item, empty-item Backspace and exit remove the bullet, a foreign caret is refused, and cancel restores its selection
 - `__tests__/BlockEditor.debounce.test.tsx` — **needs two blocks inside one window to fail**; keeps both edits, Enter's new paragraph survives, conversion carries just-typed words, one intent per burst, and the key is order-independent
 - `__tests__/ContentImageInput.probe.test.tsx` — a typed URL is measured and re-emitted atomically; no probe for our own uploads, a half-typed URL, or a repeat; a failed probe changes nothing
