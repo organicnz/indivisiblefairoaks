@@ -26,6 +26,19 @@ describe('NewsletterReaderFields', () => {
     container.remove();
   });
 
+  const fieldRoot = (field: 'pdf' | 'archive') =>
+    container.querySelector<HTMLElement>(
+      `[data-testid="newsletter-link-field"][data-field="${field}"]`
+    );
+
+  const setInputValue = (input: HTMLInputElement, value: string) => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+    act(() => {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
   it('opens the full issue in the shared block editor', async () => {
     await act(async () => {
       root.render(
@@ -68,6 +81,90 @@ describe('NewsletterReaderFields', () => {
     expect(paragraphs).toHaveLength(2);
     expect(paragraphs[0]?.textContent).toContain('First paragraph.');
     expect(paragraphs[1]?.textContent).toContain('Second paragraph.');
+  });
+
+  it('renders both optional links through the shared field', async () => {
+    await act(async () => {
+      root.render(
+        <NewsletterReaderFields
+          body=""
+          pdfUrl="https://example.org/bulletin.pdf"
+          archiveUrl="https://example.org/archive/issue"
+          onBodyChange={vi.fn()}
+          onPdfUrlChange={vi.fn()}
+          onArchiveUrlChange={vi.fn()}
+        />
+      );
+    });
+
+    const fields = container.querySelectorAll<HTMLElement>('[data-testid="newsletter-link-field"]');
+    expect(fields).toHaveLength(2);
+
+    const pdf = fieldRoot('pdf');
+    const archive = fieldRoot('archive');
+    const pdfInput = pdf?.querySelector<HTMLInputElement>('input');
+    const archiveInput = archive?.querySelector<HTMLInputElement>('input');
+
+    expect(pdf?.querySelector('label')?.textContent).toBe('PDF link');
+    expect(pdfInput?.value).toBe('https://example.org/bulletin.pdf');
+    expect(pdfInput?.type).toBe('url');
+    expect(pdfInput?.getAttribute('inputmode')).toBe('url');
+    expect(pdfInput?.maxLength).toBe(NEWSLETTER_LIMITS.url);
+    expect(pdfInput?.placeholder).toBe('https://…/bulletin.pdf');
+    expect(pdfInput?.getAttribute('aria-describedby')).toBe('civic-news-pdf-url-help');
+    expect(pdf?.querySelector('p')?.textContent).toBe('Optional. A direct, durable PDF address.');
+
+    expect(archive?.querySelector('label')?.textContent).toBe('Archive link');
+    expect(archiveInput?.value).toBe('https://example.org/archive/issue');
+    expect(archiveInput?.type).toBe('url');
+    expect(archiveInput?.getAttribute('inputmode')).toBe('url');
+    expect(archiveInput?.maxLength).toBe(NEWSLETTER_LIMITS.url);
+    expect(archiveInput?.placeholder).toBe('https://…/archive/issue');
+    expect(archiveInput?.getAttribute('aria-describedby')).toBe('civic-news-archive-url-help');
+    expect(archive?.querySelector('p')?.textContent).toBe(
+      'Optional. An existing campaign or email archive page.'
+    );
+
+    // A second unshared copy beside either field would duplicate these.
+    expect(container.querySelectorAll('#civic-news-pdf-url')).toHaveLength(1);
+    expect(container.querySelectorAll('#civic-news-archive-url')).toHaveLength(1);
+    expect(container.textContent?.split('PDF link')).toHaveLength(2);
+    expect(container.textContent?.split('Archive link')).toHaveLength(2);
+    expect(container.textContent?.split('Optional. A direct, durable PDF address.')).toHaveLength(
+      2
+    );
+    expect(
+      container.textContent?.split('Optional. An existing campaign or email archive page.')
+    ).toHaveLength(2);
+  });
+
+  it('sends each link edit to its own callback', async () => {
+    const onPdfUrlChange = vi.fn();
+    const onArchiveUrlChange = vi.fn();
+    await act(async () => {
+      root.render(
+        <NewsletterReaderFields
+          body=""
+          pdfUrl=""
+          archiveUrl=""
+          onBodyChange={vi.fn()}
+          onPdfUrlChange={onPdfUrlChange}
+          onArchiveUrlChange={onArchiveUrlChange}
+        />
+      );
+    });
+
+    const pdfInput = container.querySelector<HTMLInputElement>('#civic-news-pdf-url');
+    const archiveInput = container.querySelector<HTMLInputElement>('#civic-news-archive-url');
+    if (!pdfInput || !archiveInput) throw new Error('link fields did not render');
+
+    setInputValue(pdfInput, 'https://example.org/new.pdf');
+    setInputValue(archiveInput, 'https://example.org/new-archive');
+
+    expect(onPdfUrlChange).toHaveBeenCalledTimes(1);
+    expect(onPdfUrlChange).toHaveBeenCalledWith('https://example.org/new.pdf');
+    expect(onArchiveUrlChange).toHaveBeenCalledTimes(1);
+    expect(onArchiveUrlChange).toHaveBeenCalledWith('https://example.org/new-archive');
   });
 
   it('warns before a save that would exceed the server limit', async () => {

@@ -1,6 +1,7 @@
-import { Archive, FileText } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { BlockDocumentEditor } from '@/components/admin/editorial/BlockDocumentEditor';
 import { NewsFieldHeader } from '@/components/admin/news/NewsFieldHeader';
+import { NewsletterLinkField } from '@/components/admin/news/NewsletterLinkField';
 import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { editorialBodyToEditorHtml, isBlockHtml } from '@/lib/editorial-body';
 import {
@@ -96,61 +97,8 @@ export function NewsletterReaderFields({
       </div>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <div>
-          <NewsFieldHeader label="PDF link" htmlFor="civic-news-pdf-url" />
-          <div className="relative">
-            <FileText
-              size={14}
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              id="civic-news-pdf-url"
-              type="url"
-              inputMode="url"
-              value={pdfUrl}
-              onChange={(event) => onPdfUrlChange(event.target.value)}
-              maxLength={NEWSLETTER_LIMITS.url}
-              placeholder="https://…/bulletin.pdf"
-              aria-describedby="civic-news-pdf-url-help"
-              className="min-h-10 w-full rounded-sm border border-border bg-background py-2 pl-9 pr-3 text-xs font-medium transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-            />
-          </div>
-          <p
-            id="civic-news-pdf-url-help"
-            className="mt-1 text-[10px] leading-relaxed text-muted-foreground"
-          >
-            Optional. A direct, durable PDF address.
-          </p>
-        </div>
-
-        <div>
-          <NewsFieldHeader label="Archive link" htmlFor="civic-news-archive-url" />
-          <div className="relative">
-            <Archive
-              size={14}
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              id="civic-news-archive-url"
-              type="url"
-              inputMode="url"
-              value={archiveUrl}
-              onChange={(event) => onArchiveUrlChange(event.target.value)}
-              maxLength={NEWSLETTER_LIMITS.url}
-              placeholder="https://…/archive/issue"
-              aria-describedby="civic-news-archive-url-help"
-              className="min-h-10 w-full rounded-sm border border-border bg-background py-2 pl-9 pr-3 text-xs font-medium transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-            />
-          </div>
-          <p
-            id="civic-news-archive-url-help"
-            className="mt-1 text-[10px] leading-relaxed text-muted-foreground"
-          >
-            Optional. An existing campaign or email archive page.
-          </p>
-        </div>
+        <NewsletterLinkField field="pdf" value={pdfUrl} onChange={onPdfUrlChange} />
+        <NewsletterLinkField field="archive" value={archiveUrl} onChange={onArchiveUrlChange} />
       </div>
     </div>
   );
