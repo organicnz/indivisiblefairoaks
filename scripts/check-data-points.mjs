@@ -61,7 +61,7 @@
  *   bun scripts/check-data-points.mjs --update-baseline
  * (new entries are written with a TODO reason that must be replaced by hand).
  */
-import { join } from 'node:path';
+import { dirname, join, normalize } from 'node:path';
 
 const MIGRATIONS_DIR = 'supabase/migrations';
 const SRC_DIR = 'src';
@@ -121,15 +121,30 @@ const DOTTED_KEY_RE = /^[a-z0-9][a-z0-9_]*(\.[a-z0-9_]+)+$/;
 
 const MIGRATION_NAME_RE = /^\d{14}.*\.sql$/;
 
-/** A `<DataPoint>` whose whole child is `{CONSTANT.property}`. */
-const CONSTANT_CHILD_RE =
-  /<DataPoint\b([^>]*)>\s*\{\s*([A-Za-z_$][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)\s*\}\s*<\s*\/\s*DataPoint>/g;
+/** A whole DataPoint element; the child form decides how it is resolved. */
+const DATA_POINT_BLOCK_RE = /<DataPoint\b([^>]*)>([\s\S]*?)<\s*\/\s*DataPoint>/g;
 
-/** The three literal `name=` shapes a constant fallback can sit beside. */
+/** A named import whose source can resolve to a repository module. */
+const NAMED_IMPORT_RE = /import\s+\{([^}]*)\}\s+from\s+['"]([^'"]+)['"]/g;
+
+/** `const label = COPY.tag` or `const label = COPY['tag']`. */
+const COPY_ALIAS_RE =
+  /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$]*)\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])\s*;/g;
+
+/** `const { tag, readFullIssue: read } = COPY`. */
+const COPY_DESTRUCTURE_RE =
+  /\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*([A-Za-z_$][\w$]*)\s*;/g;
+
+/** A fallback child that is exactly one identifier or member reference. */
+const DIRECT_CHILD_RE =
+  /^\{\s*([A-Za-z_$][\w$]*)\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])?\s*\}$/;
+
+/** The literal `name=` shapes; a computed name is not a static read. */
 const JSX_NAME_RES = [
   /\bname=\s*"([a-z0-9][a-z0-9_.]*)"/,
   /\bname=\s*'([a-z0-9][a-z0-9_.]*)'/,
   /\bname=\{\s*'([a-z0-9][a-z0-9_.]*)'\s*\}/,
+  /\bname=\{\s*"([a-z0-9][a-z0-9_.]*)"\s*\}/,
 ];
 
 /** The three fallback shapes the equality check reads. */
@@ -189,13 +204,22 @@ async function listMigrations() {
 }
 
 /**
- * seed key -> Set(migration files that write it), plus the string literals of
- * the key's rows. Only data_points rows count, and only a row that owns its
- * line contributes literals — a mid-line `('key',` inside some other statement
- * would otherwise collect the wrong strings. (Rows are single-line; a wrapped
- * row contributes no literals, and a reviewer adjudicates the finding it
- * raises.)
+ * seed key -> Set(migration files that write it), plus the string literals
+ * written for the key. Only data_points rows count, and only a row that owns
+ * its line contributes literals — a mid-line `('key',` inside some other
+ * statement would otherwise collect the wrong strings. (Rows are single-line;
+ * a wrapped row contributes no literals, and a reviewer adjudicates the
+ * finding it raises.) A single-key `UPDATE ... SET value` adds its literal
+ * too, because it changes the current wording without writing a row.
  */
+/** True when SQL text at `index` sits inside a `--` or block comment. */
+function isSqlCommented(text, index) {
+  const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+  if (text.slice(lineStart, index).includes('--')) return true;
+  const before = text.slice(0, index);
+  return before.lastIndexOf('/*') > before.lastIndexOf('*/');
+}
+
 async function readSeeds() {
   const seeds = new Map();
   const seedLiterals = new Map();
@@ -203,6 +227,7 @@ async function readSeeds() {
   for (const file of (await listMigrations()).filter((f) => MIGRATION_NAME_RE.test(f)).sort()) {
     const text = await Bun.file(join(MIGRATIONS_DIR, file)).text();
     for (const m of text.matchAll(SEED_UPDATE_RE)) {
+      if (isSqlCommented(text, m.index)) continue;
       updates.push({ key: m[2], literal: m[1].replaceAll("''", "'") });
     }
     let inDataPoints = false;
@@ -278,8 +303,65 @@ function jsxLiteralName(attributes) {
   return null;
 }
 
+/** Remove adjacent `{' '}` joiners from a captured JSX child. */
+function stripJoinerExpressions(raw) {
+  return raw
+    .trim()
+    .replace(/^\{\s*' '\s*\}/, '')
+    .replace(/\{\s*' '\s*\}$/, '')
+    .trim();
+}
+
+/** Resolve an import source to a `src/` path, or null for a package. */
+function resolveImportPath(file, source) {
+  if (source.startsWith('@/')) return `src/${source.slice(2)}`;
+  if (source.startsWith('.')) return normalize(join(dirname(file), source));
+  return null;
+}
+
+/** True when `resolved` names the same module as a registry path. */
+function sameModule(resolved, modulePath) {
+  const clean = modulePath.replace(/\.(ts|tsx)$/, '');
+  return resolved === clean || resolved === `${clean}/index`;
+}
+
+/** The named imports of a file that resolve into `src/`, keyed by local name. */
+function readNamedImports(text, file) {
+  const imports = new Map();
+  for (const m of text.matchAll(NAMED_IMPORT_RE)) {
+    const module = resolveImportPath(file, m[2]);
+    if (!module) continue;
+    for (const part of m[1].split(',')) {
+      const spec = part.trim().replace(/^type\s+/, '');
+      if (!spec) continue;
+      const [imported, local = imported] = spec.split(/\s+as\s+/);
+      imports.set(local.trim(), { module, imported: imported.trim() });
+    }
+  }
+  return imports;
+}
+
+/** A direct member access of `property` on `local`, dot or bracket form. */
+function memberAccessRe(local, property) {
+  const name = escapeRegExp(local);
+  const prop = escapeRegExp(property);
+  return new RegExp(
+    `\\b${name}\\s*\\.\\s*${prop}\\b|\\b${name}\\s*\\[\\s*['"]${prop}['"]\\s*\\]`,
+  );
+}
+
+/** The binding for a module, exported constant and property, if registered. */
+function bindingFor(module, constant, property) {
+  return SHARED_COPY_BINDINGS.find(
+    (binding) =>
+      binding.constant === constant &&
+      binding.property === property &&
+      sameModule(module, binding.module),
+  );
+}
+
 /**
- * src/ readers, four ways:
+ * src/ readers, five ways:
  *   - literal: any quoted key-shaped string. A wired key is always written
  *     somewhere, even when it travels through an array or a prop.
  *   - prefix:  template literals (`donate.calc.tier.${amt}.label`) and string
@@ -291,6 +373,9 @@ function jsxLiteralName(attributes) {
  *     is skipped: its right-hand side is another key, not a value. A JSX child
  *     holding an expression, or a mis-captured arrow-function prop, is carried
  *     with `skipped: true` — counted, never compared.
+ *   - shared constants: a `<DataPoint name="literal">` child that resolves to
+ *     a registered module constant through the file's imports or an alias.
+ *     These are carried separately because the literal lives in the module.
  */
 async function readReaders() {
   const files = [];
@@ -300,8 +385,57 @@ async function readReaders() {
   const explicit = new Map();
   const fallbacks = [];
   const constantUses = [];
+  const sharedCopyMentions = new Set();
   for (const file of files) {
     const text = await Bun.file(file).text();
+    // Named imports, so a constant use resolves to the module it came from
+    // rather than to a same-named constant in another file.
+    const imports = readNamedImports(text, file);
+    const sharedLocals = new Map();
+    for (const [local, spec] of imports) {
+      if (
+        SHARED_COPY_BINDINGS.some(
+          (binding) =>
+            binding.constant === spec.imported && sameModule(spec.module, binding.module),
+        )
+      ) {
+        sharedLocals.set(local, spec);
+      }
+    }
+    // A destructured property or a local alias is still the same module value.
+    // Resolve it to the binding so `{tag}` and `{readLabel}` cannot hide.
+    const aliases = new Map();
+    for (const [local, spec] of sharedLocals) {
+      for (const binding of SHARED_COPY_BINDINGS) {
+        if (binding.constant !== spec.imported || !sameModule(spec.module, binding.module)) {
+          continue;
+        }
+        for (const m of text.matchAll(COPY_ALIAS_RE)) {
+          if (m[2] !== local) continue;
+          if ((m[3] ?? m[4]) === binding.property) aliases.set(m[1], binding);
+        }
+        for (const m of text.matchAll(COPY_DESTRUCTURE_RE)) {
+          if (m[2] !== local) continue;
+          for (const part of m[1].split(',')) {
+            const [property, alias] = part.trim().split(/\s*:\s*/);
+            if (property === binding.property) aliases.set(alias ?? property, binding);
+          }
+        }
+      }
+    }
+    // A binding stays checked while any surface reads the constant, not just
+    // a DataPoint child: the detail page paints the same tag fallback.
+    for (const [local, spec] of sharedLocals) {
+      for (const binding of SHARED_COPY_BINDINGS) {
+        if (binding.constant === spec.imported && sameModule(spec.module, binding.module)) {
+          if (memberAccessRe(local, binding.property).test(text)) {
+            sharedCopyMentions.add(binding.key);
+          }
+        }
+      }
+    }
+    for (const binding of aliases.values()) sharedCopyMentions.add(binding.key);
+
     for (const m of text.matchAll(/'([a-z0-9][a-z0-9_.]*)'/g)) put(literal, m[1], file);
     for (const m of text.matchAll(/"([a-z0-9][a-z0-9_.]*)"/g)) put(literal, m[1], file);
     for (const m of text.matchAll(/`([a-z0-9][a-z0-9_.]*)\$\{/g)) {
@@ -325,12 +459,48 @@ async function readReaders() {
     for (const m of text.matchAll(/\bdataPoints\[\s*"([a-z0-9][a-z0-9_.]*)"\s*\]/g)) {
       put(explicit, m[1], file);
     }
-    for (const m of text.matchAll(CONSTANT_CHILD_RE)) {
+    for (const m of text.matchAll(DATA_POINT_BLOCK_RE)) {
       const key = jsxLiteralName(m[1]);
       // A computed name (`{step.titleKey}`) is not a static key, and its
       // fallback comes from the same untyped data — nothing to bind.
       if (!key) continue;
-      constantUses.push({ key, file, constant: m[2], property: m[3] });
+      const child = stripJoinerExpressions(m[2]);
+      if (!child.startsWith('{')) continue;
+      const direct = child.match(DIRECT_CHILD_RE);
+      if (direct) {
+        const ident = direct[1];
+        const property = direct[2] ?? direct[3];
+        const aliasBinding = aliases.get(ident);
+        if (aliasBinding) {
+          constantUses.push({ key, file, binding: aliasBinding });
+          continue;
+        }
+        const spec = imports.get(ident);
+        if (spec) {
+          const binding = property ? bindingFor(spec.module, spec.imported, property) : null;
+          if (binding) {
+            constantUses.push({ key, file, binding });
+          } else {
+            constantUses.push({
+              key,
+              file,
+              unresolved:
+                `{${ident}${property ? `.${property}` : ''}} comes from ${spec.module} ` +
+                'but matches no SHARED_COPY_BINDINGS entry',
+            });
+          }
+        }
+        // A prop or local member is dynamic data, not a module fallback.
+        continue;
+      }
+      const names = [...sharedLocals.keys(), ...aliases.keys()];
+      if (names.some((name) => new RegExp(`\\b${escapeRegExp(name)}\\b`).test(child))) {
+        constantUses.push({
+          key,
+          file,
+          unresolved: `the child ${JSON.stringify(child)} is not one direct constant property`,
+        });
+      }
     }
 
     for (const m of text.matchAll(INLINE_SINGLE_RE)) {
@@ -358,7 +528,7 @@ async function readReaders() {
       fallbacks.push({ key: m[1], file, shape: 'map', text: m[2].replaceAll("\\'", "'") });
     }
   }
-  return { literal, prefix, explicit, fallbacks, constantUses };
+  return { literal, prefix, explicit, fallbacks, constantUses, sharedCopyMentions };
 }
 
 /** Escape a literal for use inside a RegExp. */
@@ -409,15 +579,49 @@ function readExportedObjectBody(text, constant) {
   return null;
 }
 
-/** A string property of an object literal, single- or double-quoted. */
+/** Object depth at `index`, ignoring strings and comments. */
+function objectDepthAt(text, index) {
+  let depth = 0;
+  let quote = null;
+  for (let i = 0; i < index; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '/') {
+      const newline = text.indexOf('\n', i);
+      i = newline === -1 ? index : newline;
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end === -1 ? index : end + 1;
+      continue;
+    }
+    if (ch === '{' || ch === '[') depth++;
+    else if (ch === '}' || ch === ']') depth--;
+  }
+  return depth;
+}
+
+/** A string property of the object's top level, single- or double-quoted. */
 function readObjectString(body, property) {
   const name = escapeRegExp(property);
   const re = new RegExp(
-    `(?:^|[\\n,{])\\s*(?:'${name}'|"${name}"|${name})\\s*:\\s*(?:'((?:[^'\\\\]|\\\\.)*)'|"((?:[^"\\\\]|\\\\.)*)")`,
+    `(?:^|[\\n,])\\s*(?:'${name}'|"${name}"|${name})\\s*:\\s*(?:'((?:[^'\\\\]|\\\\.)*)'|"((?:[^"\\\\]|\\\\.)*)")`,
+    'g',
   );
-  const m = body.match(re);
-  if (!m) return null;
-  return (m[1] ?? m[2]).replaceAll("\\'", "'").replaceAll('\\"', '"');
+  for (const m of body.matchAll(re)) {
+    if (objectDepthAt(body, m.index) !== 0) continue;
+    return (m[1] ?? m[2]).replaceAll("\\'", "'").replaceAll('\\"', '"');
+  }
+  return null;
 }
 
 /**
@@ -530,7 +734,8 @@ async function writeBaseline(unread, unseeded, mismatches, previous) {
 // ── Main ─────────────────────────────────────────────────────────────────────
 
 const { seeds, seedLiterals } = await readSeeds();
-const { literal, prefix, explicit, fallbacks, constantUses } = await readReaders();
+const { literal, prefix, explicit, fallbacks, constantUses, sharedCopyMentions } =
+  await readReaders();
 const { values: sharedConstants, errors: sharedConstantErrors } = await readSharedCopyBindings();
 
 const isDerived = (key) => DERIVED_KEY_FAMILIES.some((f) => f.pattern.test(key));
@@ -541,34 +746,33 @@ const isRead = (key) => {
   return false;
 };
 
-const sharedConstantByKey = new Map(sharedConstants.map((value) => [value.key, value]));
-const usedSharedConstants = new Set();
+const usedSharedConstants = new Set(sharedCopyMentions);
 for (const use of constantUses) {
-  const binding = sharedConstantByKey.get(use.key);
-  if (!binding) {
+  if (use.unresolved) {
     sharedConstantErrors.push(
-      `shared copy fallback is not bound: ${use.key} @ ${use.file} (constant)\n` +
-        `    {${use.constant}.${use.property}} is a fallback the literal scan cannot\n` +
-        `    see. Add { key, module, constant, property } to SHARED_COPY_BINDINGS.`,
+      `shared copy fallback cannot be checked: ${use.key} @ ${use.file}\n` +
+        `    ${use.unresolved}. Use one direct property reference, or a const\n` +
+        `    alias, so the guard can compare the module value with the seed.`,
     );
     continue;
   }
-  usedSharedConstants.add(use.key);
-  if (binding.constant !== use.constant || binding.property !== use.property) {
+  usedSharedConstants.add(use.binding.key);
+  if (use.binding.key !== use.key) {
     sharedConstantErrors.push(
-      `shared copy fallback disagrees with its binding: ${use.key} @ ${use.file}\n` +
-        `    use:     {${use.constant}.${use.property}}\n` +
-        `    binding: {${binding.constant}.${binding.property}} in ${binding.module}\n` +
-        `    align the use and SHARED_COPY_BINDINGS.`,
+      `shared copy fallback is bound to a different key: ${use.key} @ ${use.file}\n` +
+        `    {${use.binding.constant}.${use.binding.property}} is bound to ` +
+        `${use.binding.key}\n` +
+        `    align the DataPoint name and SHARED_COPY_BINDINGS.`,
     );
   }
 }
 for (const binding of sharedConstants) {
   if (!usedSharedConstants.has(binding.key)) {
     sharedConstantErrors.push(
-      `shared copy binding is unused: ${binding.key} -> ${binding.constant}.${binding.property}\n` +
-        `    no <DataPoint name="${binding.key}"> child reads it. Remove the binding,\n` +
-        `    or point it at the surface that carries the constant.`,
+      `shared copy binding is unused: ${binding.key} -> ` +
+        `${binding.constant}.${binding.property}\n` +
+        `    no DataPoint child or direct property read uses it. Remove the\n` +
+        `    binding, or point it at the surface that carries the constant.`,
     );
   }
 }
