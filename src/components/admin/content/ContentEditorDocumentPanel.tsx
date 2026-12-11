@@ -8,7 +8,7 @@ import { type ContentType, contentTypeModule } from '@/lib/content-types';
 interface ContentEditorDocumentPanelProps {
   title: string;
   contentType: ContentType;
-  /** The stored HTML, parsed once by the document instead of round-tripping. */
+  /** The parent's persisted body, parsed once and never round-tripped on mount. */
   initialHtml: string;
   stats: { words: number; minutes: number };
   composeHref: string | null;

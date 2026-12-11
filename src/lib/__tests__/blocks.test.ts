@@ -483,6 +483,25 @@ describe('parser edge cases', () => {
     ).toMatchObject({ head: ['A', 'B'], rows: [['1', '2']] });
   });
 
+  it('keeps a nested table inside its cell instead of adding its rows to the outer table', () => {
+    const html =
+      '<table><thead><tr><th>Outer</th></tr></thead><tbody><tr><td>' +
+      '<table><tbody><tr><td>Nested cell</td></tr></tbody></table>' +
+      '</td></tr></tbody></table>';
+    const first = parseHtml(html)[0];
+    expect(first.type).toBe('table');
+    if (first.type !== 'table') return;
+    expect(first.rows).toHaveLength(1);
+    expect(first.rows[0][0]).toContain('<table>');
+    expect(first.rows[0][0]).toContain('Nested cell');
+
+    const second = parseHtml(serializeBlocks([first]))[0];
+    expect(second.type).toBe('table');
+    if (second.type !== 'table') return;
+    expect(second.rows).toHaveLength(1);
+    expect(second.rows[0][0]).toContain('Nested cell');
+  });
+
   it('reads a pre with no <code> child', () => {
     expect(parseHtml('<pre class="cw-code">plain &amp; simple</pre>')[0]).toMatchObject({
       type: 'code',

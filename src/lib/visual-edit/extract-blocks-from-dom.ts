@@ -14,6 +14,7 @@
  */
 
 import { type Block, type HeadingLevel, nextBlockId, parseHtml, ROW_CLASS } from '@/lib/blocks';
+import { tableBodyRows, tableHeadRows } from '@/lib/blocks/table-dom';
 
 export function extractBlocksFromDOM(root: HTMLElement): Block[] {
   const extracted: Block[] = [];
@@ -72,11 +73,17 @@ export function extractBlocksFromDOM(root: HTMLElement): Block[] {
       ? (child as HTMLTableElement)
       : child.querySelector('table');
     if (table) {
-      const head = Array.from(table.querySelectorAll('thead th')).map(
-        (th) => th.textContent?.trim() || ''
+      // Read this table's own sections and rows. Descendant selectors also
+      // return a nested table's rows, so the outer table would gain rows that
+      // belong to the cell content. The shared helper keeps that boundary the
+      // same as the block parser's.
+      const head = tableHeadRows(table).flatMap((row) =>
+        Array.from(row.cells)
+          .filter((cell) => cell.tagName.toLowerCase() === 'th')
+          .map((cell) => cell.textContent?.trim() || '')
       );
-      const rows = Array.from(table.querySelectorAll('tbody tr')).map((row) =>
-        Array.from(row.querySelectorAll('td')).map((td) => td.textContent?.trim() || '')
+      const rows = tableBodyRows(table).map((row) =>
+        Array.from(row.cells).map((cell) => cell.textContent?.trim() || '')
       );
       extracted.push({
         id: blockId,

@@ -74,7 +74,8 @@ describe('ContentEditor keeps a row intact through a save', () => {
   it('seeds the document from the stored HTML, not a second serialization', () => {
     // Canonicalizing the body before the document parses it is lossy: an
     // empty heading is dropped, so the author loses a block the stored row
-    // still has. The document must receive `initial.body` and parse it once.
+    // still has. The editor must seed the document from its one body value and
+    // parse it once.
     act(() => {
       root.render(
         <ContentEditor
@@ -91,8 +92,12 @@ describe('ContentEditor keeps a row intact through a save', () => {
     ]);
   });
 
-  it('does not rewrite the stored body when only the title changes', async () => {
-    const stored = '<h2></h2><p>Body</p>';
+  it('persists an empty heading and a nested table row through a title-only save', async () => {
+    const stored =
+      '<h2></h2><p>Body</p>' +
+      '<table><thead><tr><th>Outer</th></tr></thead><tbody><tr><td>' +
+      '<table><tbody><tr><td>Nested cell</td></tr></tbody></table>' +
+      '</td></tr></tbody></table>';
     act(() => {
       root.render(
         <ContentEditor initial={{ ...initial, body: stored }} siteHost="indivisiblefairoaks.org" />
@@ -107,7 +112,11 @@ describe('ContentEditor keeps a row intact through a save', () => {
     });
 
     expect(saveContent).toHaveBeenCalledTimes(1);
-    expect(saveContent.mock.calls[0][0].body).toBe(stored);
+    const payload = saveContent.mock.calls[0][0];
+    expect(payload.title).toBe('Meeting notes revised');
+    expect(payload.body).toBe(stored);
+    expect(payload.body).toContain('<h2></h2>');
+    expect(payload.body).toContain('<td>Nested cell</td>');
   });
 
   it('renders a non-convertible row card and writes the row back unchanged', async () => {

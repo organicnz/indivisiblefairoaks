@@ -6,6 +6,7 @@ import {
   serializeList,
   serializeTable,
 } from './render-utils';
+import { tableBodyRows, tableHeadRows } from './table-dom';
 import { stripTags } from './text';
 import {
   BLOCK_CLASS,
@@ -715,15 +716,21 @@ export const BLOCK_DEFINITIONS = {
     structuralClasses: () => TABLE_CLASS,
     parse: (el, ctx) => {
       if (el.tagName.toLowerCase() !== 'table') return null;
-      const headCells = [...el.querySelectorAll('thead th')].map((th) => th.innerHTML);
+      const table = el as HTMLTableElement;
+      // Direct rows and cells only. A nested table inside a cell is authored
+      // content in that cell; selecting descendants made its rows look like
+      // extra outer rows, so every save duplicated them.
+      const rows = tableBodyRows(table);
+      const headCells = tableHeadRows(table).flatMap((row) =>
+        [...row.cells]
+          .filter((cell) => cell.tagName.toLowerCase() === 'th')
+          .map((cell) => cell.innerHTML)
+      );
       const firstRowIsHeader =
         headCells.length > 0 ||
-        el.querySelector('thead tr th') !== null ||
-        el.querySelector('tr th') !== null;
+        (rows[0] ? [...rows[0].cells].some((cell) => cell.tagName.toLowerCase() === 'th') : false);
       const head = firstRowIsHeader ? headCells : [];
-      const bodyRows = [...el.querySelectorAll('tbody tr')].map((tr) =>
-        [...tr.querySelectorAll('td, th')].map((cell) => cell.innerHTML)
-      );
+      const bodyRows = rows.map((row) => [...row.cells].map((cell) => cell.innerHTML));
       if (head.length === 0 && bodyRows.length > 0) {
         head.push(...(bodyRows.shift() as string[]));
       }

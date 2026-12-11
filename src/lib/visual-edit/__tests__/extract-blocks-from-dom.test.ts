@@ -73,6 +73,22 @@ describe('extractBlocksFromDOM', () => {
     }
   });
 
+  it('keeps a nested table inside its cell instead of adding a second row', () => {
+    const root = makeRoot(`
+      <table>
+        <thead><tr><th>Outer</th></tr></thead>
+        <tbody><tr><td>Outer cell<table><tbody><tr><td>Nested cell</td></tr></tbody></table></td></tr></tbody>
+      </table>
+    `);
+    const blocks = extractBlocksFromDOM(root);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].type).toBe('table');
+    if (blocks[0].type !== 'table') return;
+    expect(blocks[0].rows).toHaveLength(1);
+    expect(blocks[0].rows[0]).toHaveLength(1);
+    expect(blocks[0].rows[0][0]).toContain('Nested cell');
+  });
+
   it('extracts blockquotes', () => {
     const root = makeRoot('<blockquote><p>Power to the people.</p></blockquote>');
     const blocks = extractBlocksFromDOM(root);
