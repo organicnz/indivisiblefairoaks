@@ -10,6 +10,13 @@ name: Schema checks (trusted)
 # PR. It is deliberately not named "Migration History": it never speaks for the
 # hosted catalogue.
 #
+# GitHub blocks `pull_request_target` by default in public repositories since
+# 2 December 2026. This file is the one exception in this repository: a scoped
+# Actions event policy allows `pull_request_target` and `workflow_run` for it.
+# The policy is repository configuration, not a file, and it is an allowlist:
+# a new trigger added here is blocked until the policy is updated. Without the
+# policy every PR run is a `startup_failure` with zero jobs and no check-run
+# annotation; only the run page says why. See `docs/ci-separation-plan.md` §2.
 # The **hosted** half describes the live catalogue, so it cannot run before the
 # migrations are applied. It is triggered by the `Supabase` workflow completing
 # on `main` instead of by `push`, so the two workflows cannot race: the check
