@@ -9,7 +9,6 @@ interface PublishLinkWarningProps {
   /** The write that was stopped, which names it back to the author. */
   intent: LinkCheckIntent | null;
   onConfirm: () => void;
-  onDismiss: () => void;
 }
 
 /**
@@ -24,13 +23,14 @@ interface PublishLinkWarningProps {
  * "Publish anyway" is not a mistake hatch for a rushed author. A link to a page
  * a colleague is still writing is a legitimate state, and the alternative — a
  * hard block — would make this feature something to work around.
+ *
+ * There is deliberately no Dismiss. The banner holds autosave, so hiding it
+ * would resume the idle timer and write the body it just refused, seconds later
+ * and with nothing on screen. That is the same argument as the stale-version
+ * banner's missing dismiss: a control that only re-arms the write it stopped.
+ * The author's ways forward are the link, or the override.
  */
-export function PublishLinkWarning({
-  links,
-  intent,
-  onConfirm,
-  onDismiss,
-}: PublishLinkWarningProps) {
+export function PublishLinkWarning({ links, intent, onConfirm }: PublishLinkWarningProps) {
   if (links.length === 0 || intent === null) return null;
 
   const verb = intent === 'publish' ? 'published' : 'saved';
@@ -66,13 +66,6 @@ export function PublishLinkWarning({
           </ul>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="rounded-lg border border-amber-400 px-3 py-1.5 text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100 focus-visible:ring-2 focus-visible:ring-amber-600 dark:border-amber-500/50 dark:text-amber-100 dark:hover:bg-amber-900/40"
-          >
-            Dismiss
-          </button>
           <button
             type="button"
             onClick={onConfirm}

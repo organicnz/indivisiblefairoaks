@@ -147,8 +147,13 @@ export function collectInternalLinks(html: string, siteHosts: readonly string[])
   const links: InternalLink[] = [];
   const seen = new Set<string>();
 
-  for (const anchor of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi)) {
-    const hrefMatch = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(anchor[1] ?? '');
+  // A commented-out anchor is not a link, and an attribute named `href` is not
+  // `data-href`: the whitespace before the name is what tells them apart.
+  const source = html.replace(/<!--[\s\S]*?-->/g, '');
+  for (const anchor of source.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi)) {
+    const hrefMatch = /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(
+      anchor[1] ?? ''
+    );
     if (!hrefMatch) continue;
     const href = decodeEntities((hrefMatch[1] ?? hrefMatch[2] ?? hrefMatch[3] ?? '').trim());
     if (!href) continue;

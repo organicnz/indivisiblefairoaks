@@ -122,6 +122,19 @@ describe('Publishing checks internal links first', () => {
     });
   };
 
+  const titleInput = () => container.querySelector('input[type="text"]') as HTMLInputElement;
+
+  const typeTitle = (value: string) => {
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(titleInput(), value);
+      titleInput().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
   it('stops a publish and names the page that is missing', async () => {
     render();
 
@@ -140,6 +153,8 @@ describe('Publishing checks internal links first', () => {
     expect(warning?.textContent).toContain('/not-a-page');
     expect(warning?.textContent).toContain('the plan');
     expect(warning?.getAttribute('role')).toBe('alert');
+    // No dismiss: it would resume autosave and write what the banner refused.
+    expect(button('Dismiss')).toBeUndefined();
   });
 
   it('publishes when the author chooses Publish anyway', async () => {
@@ -225,6 +240,65 @@ describe('Publishing checks internal links first', () => {
     });
 
     expect(checkContentLinks).not.toHaveBeenCalled();
+  });
+
+  it('holds autosave while the banner is up, so it cannot write behind it', async () => {
+    render({ status: 'publish' });
+
+    // A dirty document schedules the idle write. The Save gate stops the
+    // manual write; the idle timer must not then store the same body while the
+    // banner says "Not saved".
+    typeTitle('Meeting notes — revised');
+    await act(async () => {
+      const save = button('Save');
+      if (save) click(save);
+    });
+    expect(saveContent).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+
+    expect(saveContent).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="publish-link-warning"]')).not.toBeNull();
+  });
+
+  it('gates Cmd/Ctrl+S, not only the Save button', async () => {
+    render({ status: 'publish' });
+    typeTitle('Meeting notes — revised');
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true })
+      );
+    });
+
+    expect(checkContentLinks).toHaveBeenCalledTimes(1);
+    expect(saveContent).not.toHaveBeenCalled();
+  });
+
+  it('runs one check and one write when Publish is pressed twice', async () => {
+    let resolveCheck: (value: unknown) => void = () => {};
+    checkContentLinks.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCheck = resolve;
+        })
+    );
+    render();
+
+    const publish = button('Publish');
+    await act(async () => {
+      if (publish) click(publish);
+    });
+    await act(async () => {
+      if (publish) click(publish);
+    });
+    expect(checkContentLinks).toHaveBeenCalledTimes(1);
+
+    resolveCheck({ success: true, data: { broken: [], checked: 1 } });
+    await act(async () => {});
+    expect(setContentStatus).toHaveBeenCalledTimes(1);
   });
 
   it('never checks links when taking a page down', async () => {

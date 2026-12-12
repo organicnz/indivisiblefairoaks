@@ -24,6 +24,12 @@ interface Params {
   publish: (next: 'publish' | 'draft') => void;
   /** The guarded manual save path, with no status change. */
   save: () => void;
+  /**
+   * Whether a write is waiting on the author. The save session holds autosave
+   * while this is true: a stopped save leaves the document dirty, and the idle
+   * timer would otherwise write the same body seconds later behind the banner.
+   */
+  onPendingChange: (pending: boolean) => void;
 }
 
 /**
@@ -47,7 +53,15 @@ interface Params {
  * calling the pre-await closure would write the document as it was before those
  * keystrokes.
  */
-export function usePublishLinkCheck({ body, slug, enabled, live, publish, save }: Params) {
+export function usePublishLinkCheck({
+  body,
+  slug,
+  enabled,
+  live,
+  publish,
+  save,
+  onPendingChange,
+}: Params) {
   const [broken, setBroken] = useState<InternalLink[]>([]);
   const [intent, setIntent] = useState<LinkCheckIntent | null>(null);
   const [checking, setChecking] = useState(false);
@@ -62,8 +76,20 @@ export function usePublishLinkCheck({ body, slug, enabled, live, publish, save }
   /** The write the author asked for, held while the banner is up. */
   const pendingRef = useRef<(() => void) | null>(null);
 
+  /** One check at a time: a second press while it runs must not write twice. */
+  const checkingRef = useRef(false);
+
+  const pending = broken.length > 0 && intent !== null;
+  useEffect(() => {
+    onPendingChange(pending);
+  }, [onPendingChange, pending]);
+
   const gate = useCallback(
     async (next: LinkCheckIntent, write: () => void) => {
+      // A double press, or a status change while the first check is in flight,
+      // would otherwise run two checks and two writes for one intent.
+      if (checkingRef.current) return;
+      checkingRef.current = true;
       setChecking(true);
       try {
         const result = await checkContentLinks(body, slug);
@@ -85,6 +111,7 @@ export function usePublishLinkCheck({ body, slug, enabled, live, publish, save }
         toast.error('Could not check this page for links to missing pages. Writing anyway.');
         write();
       } finally {
+        checkingRef.current = false;
         setChecking(false);
       }
     },
@@ -98,6 +125,7 @@ export function usePublishLinkCheck({ body, slug, enabled, live, publish, save }
    */
   const requestStatus = useCallback(
     (next: 'publish' | 'draft') => {
+      if (checkingRef.current) return;
       if (!enabled || next !== 'publish') {
         setBroken([]);
         setIntent(null);
@@ -110,6 +138,7 @@ export function usePublishLinkCheck({ body, slug, enabled, live, publish, save }
   );
 
   const requestSave = useCallback(() => {
+    if (checkingRef.current) return;
     if (!enabled || !live) {
       saveRef.current();
       return;
@@ -117,7 +146,13 @@ export function usePublishLinkCheck({ body, slug, enabled, live, publish, save }
     void gate('save', () => saveRef.current());
   }, [enabled, gate, live]);
 
-  /** The banner's escape hatch: run the write the author already asked for. */
+  /**
+   * The banner's escape hatch: run the write the author already asked for.
+   *
+   * There is no dismiss, on purpose. The banner also holds autosave, so
+   * clearing it without writing would resume the idle timer and store the body
+   * it just refused. The author either fixes the link and writes, or overrides.
+   */
   const confirm = useCallback(() => {
     const write = pendingRef.current;
     pendingRef.current = null;
@@ -126,11 +161,5 @@ export function usePublishLinkCheck({ body, slug, enabled, live, publish, save }
     write?.();
   }, []);
 
-  const dismiss = useCallback(() => {
-    pendingRef.current = null;
-    setBroken([]);
-    setIntent(null);
-  }, []);
-
-  return { broken, intent, checking, requestStatus, requestSave, confirm, dismiss };
+  return { broken, intent, checking, requestStatus, requestSave, confirm };
 }

@@ -425,11 +425,22 @@ path alone does not say which sentence is wrong in a long document. The author
 fixes the link, or chooses **Publish anyway** / **Save anyway** — the label
 answers the control they pressed. A link to a page a colleague is still writing
 is a legitimate state, and a hard block would be a feature people work around.
+There is no dismiss: the banner also holds autosave, so hiding it would resume
+the idle timer and write the body it just refused. That is the same argument as
+the stale-version banner's missing dismiss — a control that only re-arms the
+write it stopped.
 
-Autosave is deliberately outside the gate. It exists to be uneventful, and a
-check that can stop it would turn every idle pause into a question; the manual
-save and the publish controls carry the decision instead. Taking a page down
-never checks anything.
+Autosave is deliberately outside the gate — it exists to be uneventful, and a
+check that can stop it would turn every idle pause into a question. But it is
+**held** while a banner is up: a stopped save leaves the document dirty, so the
+idle timer would otherwise write the same body two seconds later behind a banner
+that says "Not saved". `useContentEditorSave` takes that pending flag and drops
+out of `useAutosave`'s `enabled`, which also cancels a timer already scheduled.
+
+The Save button, Cmd/Ctrl+S and both publish controls all reach the gate. No
+control can be the one that skips it — that is the same rule the Status dropdown
+learned. Taking a page down never checks anything, and a revision restore writes
+directly: recovering an older version must not depend on the links inside it.
 
 The rule (`src/lib/content-links.ts`) is pure and separate from the action:
 
@@ -1325,7 +1336,8 @@ handle used to be a decorative `<span>`.
 - `__tests__/ContentEditor.preview.test.tsx` — modal opens with sanitized body, close button works
 - `__tests__/ContentEditor.seo.test.tsx` — inputs render, preview shows them, save persists them
 - `__tests__/ContentList.publish-state.test.tsx` — View only when live, no draft URL, Preview says why
-- `src/lib/__tests__/content-links.test.ts` — `validateLinkTarget`'s author-facing rule
+- `src/lib/__tests__/content-links.test.ts` — the publish link rule: what counts as a site link, what is left alone, and what is reported
+- `__tests__/ContentEditor.links.test.tsx` — the gate stops the write, names the page, resumes on **Publish anyway**, holds autosave, gates Cmd/Ctrl+S, and runs once for a double press
 - `src/lib/__tests__/image-size.test.ts` — header parsing against **real encodings** (fixtures produced with `sips` / `cwebp`, expected values taken from the OS decoder, so a hand-written header cannot agree with a mistaken idea of the format), plus the marker walk and the WebP container's rejection paths
 - `src/lib/__tests__/blocks.test.ts` — the sanitizer-parity property, and that an image's measured dimensions survive sanitize and parse back
 - `src/lib/__tests__/content-concurrency.test.ts` — the `updated_at` precondition: refuses without writing, returns the version the trigger wrote, three consecutive saves all succeed, and a null claim uses `.is()`
