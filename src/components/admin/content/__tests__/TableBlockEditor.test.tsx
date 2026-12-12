@@ -1,0 +1,189 @@
+// @vitest-environment jsdom-same-realm
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TableBlockEditor } from '@/components/admin/content/blocks/TableBlockEditor';
+import type { Block } from '@/lib/blocks';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const TABLE: Block = {
+  id: 'table-1',
+  type: 'table',
+  head: ['Name', 'Role', 'Notes'],
+  rows: [
+    ['Erin', 'Lead', 'first'],
+    ['Ada', 'Organizer', 'second'],
+    ['Sam', 'Volunteer', 'third'],
+  ],
+};
+
+describe('inline table editor actions', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const render = (block: Block, onUpdate = vi.fn()) => {
+    act(() => {
+      root.render(
+        <TableBlockEditor
+          block={block}
+          index={0}
+          registerRef={() => () => undefined}
+          onInput={vi.fn()}
+          onKeyDown={vi.fn()}
+          onPaste={vi.fn()}
+          onUpdate={onUpdate}
+          registerRegion={vi.fn()}
+          onOpenLinkEditor={vi.fn()}
+          onCloseLinkEditor={vi.fn()}
+          onApplyLink={() => null}
+          onRemoveLink={vi.fn()}
+          linkEditorOpen={false}
+          linkEditorHref=""
+          onPickBlock={vi.fn()}
+        />
+      );
+    });
+    return onUpdate;
+  };
+
+  const button = (label: string) => {
+    const found = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    if (!found) throw new Error(`No button labelled ${label}`);
+    return found;
+  };
+
+  const select = (label: string, value: number) => {
+    const found = container.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
+    if (!found) throw new Error(`No select labelled ${label}`);
+    act(() => {
+      found.value = String(value);
+      found.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+
+  /** Press the two-step control's idle button, then its confirm button. */
+  const confirm = (label: string, confirmLabel = 'Delete') => {
+    act(() => button(label).click());
+    const confirmButton = [...container.querySelectorAll('fieldset button')].find(
+      (candidate) => candidate.textContent === confirmLabel
+    );
+    if (!confirmButton) throw new Error(`No confirm button for ${label}`);
+    act(() => (confirmButton as HTMLButtonElement).click());
+  };
+
+  const clickText = (text: string) => {
+    const found = [...container.querySelectorAll('button')].find((candidate) =>
+      candidate.textContent?.includes(text)
+    );
+    if (!found) throw new Error(`No button containing ${text}`);
+    act(() => found.click());
+  };
+
+  it('deletes the named column from the header and every row', () => {
+    const onUpdate = render(TABLE);
+
+    select('Column to delete', 1);
+    confirm('Delete column 2');
+
+    expect(onUpdate).toHaveBeenCalledWith(
+      'table-1',
+      {
+        head: ['Name', 'Notes'],
+        rows: [
+          ['Erin', 'first'],
+          ['Ada', 'second'],
+          ['Sam', 'third'],
+        ],
+      },
+      null
+    );
+  });
+
+  it('offers deletes only while the table has a column or row left to remove', () => {
+    render(TABLE);
+    // 24px minimum target (WCAG 2.2 AA 2.5.8); jsdom cannot measure layout.
+    expect(button('Delete column 1').className).toContain('h-6');
+    expect(container.querySelector('select[aria-label="Column to delete"]')?.className).toContain(
+      'h-6'
+    );
+    expect(button('Delete row 1').className).toContain('h-6');
+    expect(container.querySelector('select[aria-label="Row to delete"]')?.className).toContain(
+      'h-6'
+    );
+
+    const oneColumn = { ...TABLE, head: ['Name'], rows: [['Erin']] };
+    act(() => root.unmount());
+    root = createRoot(container);
+    render(oneColumn);
+
+    expect(container.querySelector('select[aria-label="Column to delete"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Delete column 1"]')).toBeNull();
+  });
+
+  it('deletes the row a writer names, not only the last row', () => {
+    const onUpdate = render(TABLE);
+
+    select('Row to delete', 1);
+    confirm('Delete row 2');
+
+    expect(onUpdate).toHaveBeenCalledWith(
+      'table-1',
+      {
+        head: ['Name', 'Role', 'Notes'],
+        rows: [
+          ['Erin', 'Lead', 'first'],
+          ['Sam', 'Volunteer', 'third'],
+        ],
+      },
+      null
+    );
+  });
+
+  it('adds a column to the header and every row', () => {
+    const onUpdate = render(TABLE);
+
+    clickText('Add column');
+
+    expect(onUpdate).toHaveBeenCalledWith(
+      'table-1',
+      {
+        head: ['Name', 'Role', 'Notes', 'Column 4'],
+        rows: [
+          ['Erin', 'Lead', 'first', ''],
+          ['Ada', 'Organizer', 'second', ''],
+          ['Sam', 'Volunteer', 'third', ''],
+        ],
+      },
+      null
+    );
+  });
+
+  it('shows and deletes a column that a short header used to hide', () => {
+    const onUpdate = render({ id: 'ragged', type: 'table', head: ['A'], rows: [['1', '2']] });
+
+    // The second cell is real data. The editor must render a heading and a
+    // cell for it, or the writer cannot see or remove it.
+    expect(container.querySelectorAll('th input')).toHaveLength(2);
+    expect(container.querySelectorAll('tbody input')).toHaveLength(2);
+    expect(
+      container.querySelector<HTMLInputElement>('input[aria-label="Column 2 heading"]')?.value
+    ).toBe('');
+
+    select('Column to delete', 1);
+    confirm('Delete column 2');
+
+    expect(onUpdate).toHaveBeenCalledWith('ragged', { head: ['A'], rows: [['1']] }, null);
+  });
+});

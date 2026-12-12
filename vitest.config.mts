@@ -110,6 +110,7 @@ export default defineConfig({
         'src/lib/blocks/serialize.ts',
         'src/lib/blocks/types.ts',
         'src/lib/blocks/convert.ts',
+        'src/lib/blocks/table-ops.ts',
         // Drag-to-reorder arithmetic. The pointer names a gap, the list needs an
         // index, and the two differ by one for every gap below the dragged
         // block — the off-by-one that makes "move down" a no-op.

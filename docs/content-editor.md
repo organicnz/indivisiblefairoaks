@@ -248,6 +248,15 @@ bulletins, and the visual composer's inspector to the same definition. `BlockBod
 slash menu gets its labels and icons from the same metadata. A block type cannot
 exist in one surface and be missing from another without a type error.
 
+Table rows and columns are edited through one module too.
+`src/lib/blocks/table-ops.ts` owns add, delete and move for both axes, including
+the ragged-row padding the serializer applies. The inline table editor and the
+composer's table studio call it for every structural edit; both surfaces can
+delete any column but the last, and any row, so a writer never has to blank a row
+or rebuild a table to remove one cell. The inline editor renders the normalized
+table, so a short header cannot hide a real cell from its controls. The composer
+adds reorder on top of the same operations.
+
 The three authoring surfaces differ only in configuration: the content editor
 serves page and post rows, the bulletin editor serves newsletter rows, and the
 legacy plain-text body is converted before the shared document opens. The reader

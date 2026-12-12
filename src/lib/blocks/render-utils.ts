@@ -1,4 +1,5 @@
 import { isStructuralBlockClass } from './structural-classes';
+import { tableColumnCount } from './table-ops';
 import { themeAttributesFor, themeModeFromClassList } from './theme';
 import type { Block } from './types';
 
@@ -79,8 +80,9 @@ export function serializeTable(head: string[], rows: string[][], attrs: string):
   // Column count is driven by the widest row, not by the header. Sizing rows
   // from `head.length` silently dropped every cell past the header width, which
   // is unrecoverable — the editor would quietly shorten the author's table on
-  // the first save.
-  const columns = Math.max(head.length, ...rows.map((row) => row.length), 0);
+  // the first save. `table-ops` owns the rule; this function and both table
+  // editors read it from there.
+  const columns = tableColumnCount({ head, rows });
   const headRow = Array.from({ length: columns }, (_, i) => `<th>${head[i] ?? ''}</th>`).join('');
   const bodyRows = rows
     .map(

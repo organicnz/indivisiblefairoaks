@@ -13,7 +13,18 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
-import type { Block } from '@/lib/blocks';
+import {
+  addTableColumn,
+  addTableRow,
+  type Block,
+  moveTableColumn,
+  moveTableRow,
+  removeTableColumn,
+  removeTableRow,
+  type TableData,
+  updateTableCell,
+  updateTableHeader,
+} from '@/lib/blocks';
 import { StudioInput, StudioSection } from '../ui';
 
 export interface TableBlockEditorProps {
@@ -36,35 +47,27 @@ export function TableBlockEditor({
   const head = currentBlock.head ?? [];
   const rows = currentBlock.rows ?? [];
 
+  /**
+   * Every structural edit runs through `src/lib/blocks/table-ops.ts`, the same
+   * module the inline post/newsletter table editor uses. This wrapper only
+   * skips a model write when the operation refuses (for example, deleting the
+   * last column) so a no-op never reaches the dirty state.
+   */
+  const apply = (next: TableData) => {
+    if (next.head === head && next.rows === rows) return;
+    setCurrentBlock({ ...currentBlock, ...next });
+  };
+
   // --- Atomic Column Operations ---
-  const handleAddColumn = () => {
-    const nextHead = [...head, `Column ${head.length + 1}`];
-    const nextRows = rows.map((r) => [...r, '']);
-    setCurrentBlock({
-      ...currentBlock,
-      head: nextHead,
-      rows: nextRows,
-    });
-  };
+  const handleAddColumn = () => apply(addTableColumn(currentBlock, `Column ${head.length + 1}`));
 
-  const handleUpdateColumnHeader = (colIndex: number, text: string) => {
-    const nextHead = head.map((h, i) => (i === colIndex ? text : h));
-    setCurrentBlock({
-      ...currentBlock,
-      head: nextHead,
-    });
-  };
+  const handleUpdateColumnHeader = (colIndex: number, text: string) =>
+    apply(updateTableHeader(currentBlock, colIndex, text));
 
-  const handleDeleteColumn = (colIndex: number) => {
-    if (head.length <= 1) return;
-    const nextHead = head.filter((_, i) => i !== colIndex);
-    const nextRows = rows.map((r) => r.filter((_, i) => i !== colIndex));
-    setCurrentBlock({
-      ...currentBlock,
-      head: nextHead,
-      rows: nextRows,
-    });
-  };
+  const handleDeleteColumn = (colIndex: number) => apply(removeTableColumn(currentBlock, colIndex));
+
+  const handleReorderColumn = (fromIndex: number, toIndex: number) =>
+    apply(moveTableColumn(currentBlock, fromIndex, toIndex));
 
   const handleMoveColumn = (fromIndex: number, direction: 'left' | 'right') => {
     const targetIndex = direction === 'left' ? fromIndex - 1 : fromIndex + 1;
@@ -72,84 +75,21 @@ export function TableBlockEditor({
     handleReorderColumn(fromIndex, targetIndex);
   };
 
-  const handleReorderColumn = (fromIndex: number, toIndex: number) => {
-    if (fromIndex === toIndex) return;
-    if (fromIndex < 0 || toIndex < 0 || fromIndex >= head.length || toIndex >= head.length) return;
-    const nextHead = [...head];
-    const [movedCol] = nextHead.splice(fromIndex, 1);
-    if (!movedCol) return;
-    nextHead.splice(toIndex, 0, movedCol);
-
-    const nextRows = rows.map((r) => {
-      const nextR = [...r];
-      while (nextR.length < head.length) nextR.push('');
-      const [movedCell] = nextR.splice(fromIndex, 1);
-      nextR.splice(toIndex, 0, movedCell ?? '');
-      return nextR;
-    });
-
-    setCurrentBlock({
-      ...currentBlock,
-      head: nextHead,
-      rows: nextRows,
-    });
-  };
-
   // --- Atomic Row Operations ---
-  const handleAddRow = () => {
-    const newRow = Array.from({ length: Math.max(1, head.length) }, () => '');
-    setCurrentBlock({
-      ...currentBlock,
-      rows: [...rows, newRow],
-    });
-  };
+  const handleAddRow = () => apply(addTableRow(currentBlock));
 
-  const handleUpdateCell = (rowIndex: number, colIndex: number, value: string) => {
-    const nextRows = rows.map((row, rIdx) => {
-      if (rIdx !== rowIndex) return row;
-      const nextRow = [...row];
-      while (nextRow.length <= colIndex) nextRow.push('');
-      nextRow[colIndex] = value;
-      return nextRow;
-    });
-    setCurrentBlock({
-      ...currentBlock,
-      rows: nextRows,
-    });
-  };
+  const handleUpdateCell = (rowIndex: number, colIndex: number, value: string) =>
+    apply(updateTableCell(currentBlock, rowIndex, colIndex, value));
 
-  const handleDeleteRow = (rowIndex: number) => {
-    const nextRows = rows.filter((_, i) => i !== rowIndex);
-    setCurrentBlock({
-      ...currentBlock,
-      rows: nextRows,
-    });
-  };
+  const handleDeleteRow = (rowIndex: number) => apply(removeTableRow(currentBlock, rowIndex));
+
+  const handleReorderRow = (fromIndex: number, toIndex: number) =>
+    apply(moveTableRow(currentBlock, fromIndex, toIndex));
 
   const handleMoveRow = (fromIndex: number, direction: 'up' | 'down') => {
     const targetIndex = direction === 'up' ? fromIndex - 1 : fromIndex + 1;
     if (targetIndex < 0 || targetIndex >= rows.length) return;
-    const nextRows = [...rows];
-    const temp = nextRows[fromIndex];
-    nextRows[fromIndex] = nextRows[targetIndex];
-    nextRows[targetIndex] = temp;
-    setCurrentBlock({
-      ...currentBlock,
-      rows: nextRows,
-    });
-  };
-
-  const handleReorderRow = (fromIndex: number, toIndex: number) => {
-    if (fromIndex === toIndex) return;
-    if (fromIndex < 0 || toIndex < 0 || fromIndex >= rows.length || toIndex >= rows.length) return;
-    const nextRows = [...rows];
-    const [moved] = nextRows.splice(fromIndex, 1);
-    if (!moved) return;
-    nextRows.splice(toIndex, 0, moved);
-    setCurrentBlock({
-      ...currentBlock,
-      rows: nextRows,
-    });
+    handleReorderRow(fromIndex, targetIndex);
   };
 
   const columnItems = head.map((colName, colIdx) => ({

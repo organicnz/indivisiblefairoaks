@@ -6,5 +6,6 @@ export * from './paste';
 export * from './save-shape';
 export * from './serialize';
 export * from './structural';
+export * from './table-ops';
 export * from './theme';
 export * from './types';
