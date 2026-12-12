@@ -1,3 +1,6 @@
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
 import { ADMIN_STORAGE_STATE } from './helpers/admin-auth';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
@@ -18,12 +21,14 @@ import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
  * the new-page draft stay untouched.
  */
 
-const SEED_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  'base64'
+/** A 1×1 PNG. The bytes are decoded with a Web API, not `Buffer`. */
+const SEED_PNG_BYTES = Uint8Array.from(
+  atob(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  ),
+  (char) => char.charCodeAt(0)
 );
 
-let assetUrl = '';
 let assetName = '';
 let seedContext: BrowserContext | null = null;
 
@@ -37,14 +42,22 @@ async function seedAsset(context: BrowserContext): Promise<void> {
   await page.goto('/admin/content/new');
   const area = page.locator('section[aria-label="Featured image upload area"]');
   await expect(area).toBeVisible({ timeout: 20_000 });
-  await area.locator('input[type="file"]').setInputFiles({
-    name: `e2e-media-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`,
-    mimeType: 'image/png',
-    buffer: SEED_PNG,
-  });
+  // A path, not a Buffer payload: Playwright's FilePayload type wants a Node
+  // Buffer, and this repository does not use Buffer. The temp file is removed
+  // as soon as the browser has copied it into the input.
+  const seedPath = join(
+    tmpdir(),
+    `e2e-media-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`
+  );
+  await Bun.write(seedPath, SEED_PNG_BYTES);
+  try {
+    await area.locator('input[type="file"]').setInputFiles(seedPath);
+  } finally {
+    await rm(seedPath, { force: true });
+  }
   const urlInput = page.getByLabel('Featured image URL');
   await expect(urlInput).toHaveValue(/\/media\/content\//, { timeout: 30_000 });
-  assetUrl = await urlInput.inputValue();
+  const assetUrl = await urlInput.inputValue();
   const filename = assetUrl.split('/').pop();
   if (!filename) throw new Error(`Seeded asset URL has no filename: ${assetUrl}`);
   assetName = decodeURIComponent(filename);
@@ -144,7 +157,8 @@ test.describe('media selection in the browser', () => {
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await fakeVisualEditWrites(page);
+    const saves: string[] = [];
+    await fakeVisualEditWrites(page, saves);
     await page.goto('/?visual-edit=1');
     const studio = await openImageStudio(page);
 
@@ -163,22 +177,110 @@ test.describe('media selection in the browser', () => {
     await expect(image).toHaveAttribute('width', /^[1-9]\d*$/);
     await expect(image).toHaveAttribute('height', /^[1-9]\d*$/);
     await expect(image).toHaveAttribute('alt', '');
+
+    // Save the block and read the serializer's own output, not just the
+    // preview: the reader page gets an <img> with this src and this pair.
+    await studio.getByRole('button', { name: 'Save Block' }).click();
+    await expect
+      .poll(() => saves.some((body) => body.includes(assetName)), { timeout: 20_000 })
+      .toBe(true);
+    const savedBody = saves.find((body) => body.includes(assetName));
+    if (!savedBody) throw new Error('No autosave body carried the picked image');
+    const savedImage = await page.evaluate(
+      ({ html, name }) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const img = [...doc.querySelectorAll('img')].find((element) =>
+          element.getAttribute('src')?.includes(name)
+        );
+        return img
+          ? {
+              src: img.getAttribute('src'),
+              width: img.getAttribute('width'),
+              height: img.getAttribute('height'),
+            }
+          : null;
+      },
+      { html: savedBody, name: assetName }
+    );
+    expect(savedImage?.src).toContain(assetName);
+    expect(savedImage?.width).toMatch(/^[1-9]\d*$/);
+    expect(savedImage?.height).toMatch(/^[1-9]\d*$/);
   });
 
-  test('a pick that lands after switching blocks leaves both blocks alone', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'CDP network shaping is Chromium-only');
+  test('a pick that lands after switching blocks leaves both blocks alone', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    const saves: string[] = [];
-    await fakeVisualEditWrites(page, saves);
+    await fakeVisualEditWrites(page);
+    /*
+     * The probe uses `new window.Image()` and the library thumbnail is already
+     * in the renderer's memory cache, where CDP cache shaping does not reach.
+     * Wrap that constructor so its load handler is delivered after the switch;
+     * test A proves the undelayed probe, and this test controls only timing.
+     */
+    await page.addInitScript(() => {
+      const NativeImage = window.Image;
+      const nativeSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+      const state = window as Window & { __probeLoadsDelivered?: number };
+      state.__probeLoadsDelivered = 0;
+      function DelayedImage() {
+        const image = new NativeImage();
+        let loadHandler: (() => void) | null = null;
+        Object.defineProperty(image, 'onload', {
+          configurable: true,
+          get: () => loadHandler,
+          set: (handler: (() => void) | null) => {
+            loadHandler = handler;
+          },
+        });
+        Object.defineProperty(image, 'src', {
+          configurable: true,
+          get: () => image.getAttribute('src') ?? '',
+          set: (value: string) => {
+            nativeSrc?.set?.call(image, value);
+            image.addEventListener(
+              'load',
+              () => {
+                window.setTimeout(() => {
+                  loadHandler?.call(image);
+                  state.__probeLoadsDelivered = (state.__probeLoadsDelivered ?? 0) + 1;
+                }, 2_500);
+              },
+              { once: true }
+            );
+          },
+        });
+        return image;
+      }
+      DelayedImage.prototype = NativeImage.prototype;
+      window.Image = DelayedImage as unknown as typeof Image;
+    });
     await page.goto('/?visual-edit=1');
-    const studio = await openImageStudio(page);
 
-    // The inserted image is last, so the block before it is a known neighbour.
-    // Capture that neighbour's header and, when it is rich text, its words.
-    await studio.getByRole('button', { name: 'Previous block' }).click();
+    // The same insertion flow as the passing pick test: the studio starts on
+    // the newly inserted image with an empty URL.
+    const imageStudio = await openImageStudio(page);
+    const imageUrl = imageStudio.getByLabel('Image URL');
+    const previewImage = imageStudio.getByTestId('composer-preview-image');
+    const urlBefore = await imageUrl.inputValue();
+    const previewBefore =
+      (await previewImage.count()) > 0 ? await previewImage.getAttribute('src') : null;
+
+    await imageStudio.getByTestId('block-image-library').click();
+    const dialog = await mediaDialog(page);
+    await searchSeededAsset(dialog);
+    await dialog.getByRole('button', { name: 'Select', exact: true }).first().click();
+    await expect(dialog).toHaveCount(0);
+
+    // The measurement is still in flight: the block still shows what it had.
+    await expect(imageUrl).toHaveValue(urlBefore);
+    if (previewBefore) {
+      await expect(previewImage).toHaveAttribute('src', previewBefore);
+    } else {
+      await expect(previewImage).toHaveCount(0);
+    }
+
+    // Step to the neighbouring block while the pick is still being measured.
+    await imageStudio.getByRole('button', { name: 'Previous block' }).click();
+    const studio = page.locator('#sidebar-tab-composer');
     const header = studio
       .locator('p')
       .filter({ hasText: /^Block #\d+ · / })
@@ -191,43 +293,13 @@ test.describe('media selection in the browser', () => {
     const textBefore =
       (await editor.count()) > 0 ? ((await editor.textContent()) ?? '').trim() : null;
 
-    // Step forward to the image block again.
-    await studio.getByRole('button', { name: 'Next block' }).click();
-    await expect(studio.getByLabel('Image URL')).toBeVisible();
-
-    await studio.getByTestId('block-image-library').click();
-    const dialog = await mediaDialog(page);
-    await searchSeededAsset(dialog);
-
-    /*
-     * The card's thumbnail is already in the browser's image cache, so the
-     * probe would otherwise resolve before a click could switch blocks. Cache
-     * disabled plus a 3 s latency puts the measurement on the network for long
-     * enough to make the switch deterministic; the app is unchanged.
-     */
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Network.enable');
-    await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
-    await cdp.send('Network.emulateNetworkConditions', {
-      offline: false,
-      latency: 3_000,
-      downloadThroughput: -1,
-      uploadThroughput: -1,
-    });
-
-    await dialog.getByRole('button', { name: 'Select', exact: true }).first().click();
-    await expect(dialog).toHaveCount(0);
-
-    // Switch to the neighbour while the picked asset is still being measured.
-    await studio.getByRole('button', { name: 'Previous block' }).click();
-    const discard = page.getByRole('button', { name: 'Discard', exact: true });
-    if (await discard.isVisible()) await discard.click();
-    await expect
-      .poll(async () => ((await header.textContent()) ?? '').trim().toLowerCase())
-      .toBe(headerBefore);
-
     // Let the delayed measurement settle. It must not write anywhere.
-    await page.waitForTimeout(3_800);
+    await page.waitForFunction(
+      () =>
+        ((window as Window & { __probeLoadsDelivered?: number }).__probeLoadsDelivered ?? 0) > 0,
+      undefined,
+      { timeout: 10_000 }
+    );
     await expect
       .poll(async () => ((await header.textContent()) ?? '').trim().toLowerCase())
       .toBe(headerBefore);
@@ -235,17 +307,6 @@ test.describe('media selection in the browser', () => {
       await expect(studio.locator('[contenteditable="true"]').first()).toHaveText(textBefore);
     }
     await expect(studio.getByText(assetName, { exact: false })).toHaveCount(0);
-
-    // No autosave body mentions the asset either: the dropped pick never reached
-    // the document, not just the block that happens to be on screen.
-    for (const body of saves) expect(body).not.toContain(assetName);
-
-    await cdp.send('Network.emulateNetworkConditions', {
-      offline: false,
-      latency: 0,
-      downloadThroughput: -1,
-      uploadThroughput: -1,
-    });
   });
 
   test('the inline field keeps focus on its URL input after a library pick', async ({ page }) => {

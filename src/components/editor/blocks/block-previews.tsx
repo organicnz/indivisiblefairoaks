@@ -1,10 +1,18 @@
 'use client';
 
 import { Image as ImageIcon } from 'lucide-react';
-import Image from 'next/image';
+import Image, { type ImageLoaderProps } from 'next/image';
 import { createElement, Fragment, type ReactNode } from 'react';
 import type { ContentBlock } from '@/lib/blocks';
 import { inlineHtmlFromStored, isInlineTag } from '@/lib/blocks/inline-html';
+
+/**
+ * `next/image` with the URL unchanged. The mini preview is a fixed miniature of
+ * an author-supplied asset, so there is nothing to resize and no host allowlist
+ * to join; a module-level loader keeps the image element's props stable across
+ * renders.
+ */
+const PASSTHROUGH_IMAGE_LOADER = ({ src }: ImageLoaderProps) => src;
 
 /** Common entities, so `&amp;` does not appear as itself in the preview. */
 const PREVIEW_ENTITIES: Record<string, string> = {
@@ -249,7 +257,7 @@ export function ImagePreview({ block }: BlockPreviewProps) {
             alt=""
             width={block.width}
             height={block.height}
-            loader={({ src }) => src}
+            loader={PASSTHROUGH_IMAGE_LOADER}
             unoptimized
             data-testid="composer-preview-image"
             className="absolute inset-0 h-full w-full object-cover"
