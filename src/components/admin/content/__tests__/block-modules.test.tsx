@@ -281,6 +281,53 @@ describe('content block module wiring', () => {
     expect(onUpdate.mock.calls[0]?.[1]).toEqual({ label: 'New label' });
   });
 
+  it('applies the shared link rule in both button editors', () => {
+    const unsafe: ContentBlock = {
+      id: 'button-warning',
+      type: 'button',
+      label: 'Join us',
+      href: 'https://example.com/join',
+    };
+
+    renderBlock(unsafe);
+    const inlineWarning = container.querySelector('[data-testid="block-link-warning"]');
+    expect(inlineWarning?.textContent).toContain('removed when the page is published');
+
+    act(() => {
+      root.render(<LeafContentStudio currentBlock={unsafe} setCurrentBlock={vi.fn()} />);
+    });
+    const inspectorWarning = container.querySelector('[data-testid="block-link-warning"]');
+    expect(inspectorWarning?.textContent).toBe(inlineWarning?.textContent);
+
+    renderBlock({ ...unsafe, href: '/contact' });
+    expect(container.querySelector('[data-testid="block-link-warning"]')).toBeNull();
+  });
+
+  it('applies the shared alt-text rule in both image editors', () => {
+    const missingAlt: ContentBlock = {
+      id: 'image-warning',
+      type: 'image',
+      src: '/rally.jpg',
+      alt: '',
+      caption: '',
+      width: null,
+      height: null,
+    };
+
+    renderBlock(missingAlt);
+    const inlineWarning = container.querySelector('[data-testid="block-image-alt-warning"]');
+    expect(inlineWarning?.textContent).toContain('Add alt text');
+
+    act(() => {
+      root.render(<LeafContentStudio currentBlock={missingAlt} setCurrentBlock={vi.fn()} />);
+    });
+    const inspectorWarning = container.querySelector('[data-testid="block-image-alt-warning"]');
+    expect(inspectorWarning?.textContent).toBe(inlineWarning?.textContent);
+
+    renderBlock({ ...missingAlt, alt: 'Rally at the park' });
+    expect(container.querySelector('[data-testid="block-image-alt-warning"]')).toBeNull();
+  });
+
   it('sends each image text edit to its own block field', () => {
     const onUpdate = renderBlock({
       id: 'image-text',

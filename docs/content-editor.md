@@ -498,9 +498,13 @@ the shift is still there and the image is now distorted too.
 
 Every route that carries a `File` is measured, because they all reach the same
 `upload()`: the picker, the drop target, and the clipboard paste. A hand-typed
-or pasted *URL* has no bytes, so `ContentImageInput` probes it with a detached
-`window.Image` after a 600 ms settle and re-emits the URL with the measurement
-attached. Three properties of that probe are load-bearing:
+or pasted *URL* has no bytes, so `ContentImageInput` and the visual composer's
+image inspector share `useImageDimensionsProbe`
+(`src/components/editor/blocks/use-image-dimensions-probe.ts`). It probes the
+URL with a detached `window.Image` after a 600 ms settle and emits the
+measurement once; the inline field re-emits the same `src` with `width` /
+`height` attached, and the inspector writes both onto the block. Three
+properties of that probe are load-bearing:
 
 - **It re-emits the same `src` rather than setting the size alone.** The consumer
   replaces the whole image block, so a dimensions-only update would be a second,
@@ -579,6 +583,14 @@ inline modules in `src/components/admin/content/blocks/`; the visual composer
 renders its own modules from `leaf-modules.tsx`. Both registries are exhaustive
 records, so adding a leaf type without an editor fails typecheck instead of
 falling through to a silent `unsupported` or blank panel on one surface.
+
+The two presentations are not two implementations of the block rules.
+`src/components/editor/blocks/block-field-specs.ts` owns the field labels,
+placeholders and the validation both surfaces apply: `buttonHrefWarning` is the
+one publish-time link check, built on `untrustedLinkReason`, and
+`imageAltWarning` is the one alt-text nudge. A per-surface difference is a
+label or a control, not a rule. `useImageDimensionsProbe` is shared the same
+way, so a URL typed in either editor produces the same intrinsic size.
 
 `createContentBlock` in `src/lib/blocks/create.ts` is the one starting-content
 factory. The inline editor asks for a `blank` seed because the caret lands in
@@ -1001,9 +1013,10 @@ situation it reports.
 
 `src/lib/trusted-links.ts` owns `TRUSTED_DOMAINS`, `isTrustedHost`,
 `isTrustedLinkHref` and `untrustedLinkReason`. `sanitize.ts` re-exports
-`TRUSTED_DOMAINS` from it; the editor calls `validateLinkTarget` directly and
-`BlockEditor.isSafeHref` is a one-line wrapper. **Nothing else may hold its own
-list.**
+`TRUSTED_DOMAINS` from it; the editor calls `validateLinkTarget` directly,
+`BlockEditor.isSafeHref` is a one-line wrapper, and the inline and visual button
+editors both call `buttonHrefWarning` from `block-field-specs`. **Nothing else
+may hold its own list.**
 
 It was three lists, and they had already drifted. The sanitizer allowed twelve
 domains, `LinkPopover` allowed one, and `isSafeHref` carried a hardcoded second

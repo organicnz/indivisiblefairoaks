@@ -1,5 +1,9 @@
 'use client';
 
+import {
+  BLOCK_IMAGE_FIELD_COPY,
+  imageAltWarning,
+} from '@/components/editor/blocks/block-field-specs';
 import type { Block } from '@/lib/blocks';
 import { BlockTypeMenu } from '../BlockTypeMenu';
 import { ContentImageInput } from '../ContentImageInput';
@@ -9,13 +13,15 @@ import type { InlineBlockEditorProps } from './editor-props';
 export function ImageBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockEditorProps) {
   if (block.type !== 'image') return null;
 
+  const altWarning = imageAltWarning(block.src, block.alt);
+
   return (
     <div className="rounded-xl border border-border bg-surface-muted p-3">
       <BlockTypeMenu block={block} onPick={onPickBlock} />
       <div className="mb-3">
         <ContentImageInput
-          label="Image"
-          hint="JPEG, PNG, WebP or GIF, up to 5MB"
+          label={BLOCK_IMAGE_FIELD_COPY.label}
+          hint={BLOCK_IMAGE_FIELD_COPY.hint}
           value={block.src}
           onChange={(src, dimensions) => {
             /*
@@ -61,9 +67,13 @@ export function ImageBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockEd
         a filename by every screen reader. Nudge rather than block, because the
         serializer is shared with content the editor did not author.
       */}
-      {block.src && !block.alt.trim() && (
-        <p className="mt-2 text-[11px] font-medium text-accent-gold">
-          Add alt text so this image is described to screen reader users.
+      {altWarning && (
+        <p
+          role="status"
+          data-testid="block-image-alt-warning"
+          className="mt-2 text-[11px] font-medium text-accent-gold"
+        >
+          {altWarning}
         </p>
       )}
     </div>

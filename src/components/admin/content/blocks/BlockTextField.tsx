@@ -1,11 +1,7 @@
-const BLOCK_TEXT_FIELDS = {
-  'button-label': { label: 'Label', placeholder: undefined },
-  'button-destination': { label: 'Destination', placeholder: '/contact' },
-  'image-alt': { label: 'Alt text', placeholder: 'Describe the image for screen readers' },
-  'image-caption': { label: 'Caption', placeholder: 'Optional' },
-} as const;
-
-type BlockTextFieldName = keyof typeof BLOCK_TEXT_FIELDS;
+import {
+  BLOCK_TEXT_FIELD_SPECS,
+  type BlockTextFieldName,
+} from '@/components/editor/blocks/block-field-specs';
 
 type BlockTextFieldProps = {
   field: BlockTextFieldName;
@@ -18,12 +14,12 @@ type BlockTextFieldProps = {
  *
  * The button label, button destination, image alt text and image caption each
  * carried the same label-wrapped text input and classes. This component owns
- * that shell and each field's label and placeholder, so a field cannot be
- * paired with another field's copy. The block editor keeps the patch and undo
- * intent for each field; the marker keeps each instance distinct in tests.
+ * that shell; `block-field-specs` owns each field's label, placeholder and
+ * validation, so a field cannot be paired with another field's copy and the
+ * visual inspector cannot drift from the inline rule.
  */
 export function BlockTextField({ field, value, onChange }: BlockTextFieldProps) {
-  const config = BLOCK_TEXT_FIELDS[field];
+  const config = BLOCK_TEXT_FIELD_SPECS[field];
   return (
     <label
       data-testid="block-text-field"

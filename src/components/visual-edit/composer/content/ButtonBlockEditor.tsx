@@ -1,5 +1,9 @@
 'use client';
 
+import {
+  BLOCK_TEXT_FIELD_SPECS,
+  buttonHrefWarning,
+} from '@/components/editor/blocks/block-field-specs';
 import type { Block } from '@/lib/blocks';
 import { StudioInput } from '../ui';
 
@@ -19,26 +23,44 @@ const QUICK_CIVIC_ROUTES = [
   { label: 'News & Updates', href: '/news' },
 ] as const;
 
+const labelSpec = BLOCK_TEXT_FIELD_SPECS['button-label'];
+const hrefSpec = BLOCK_TEXT_FIELD_SPECS['button-destination'];
+
 export function ButtonBlockEditor({
   currentBlock,
   setCurrentBlock,
   buttonLabelId = 'button-label-input',
   buttonHrefId = 'button-href-input',
 }: ButtonBlockEditorProps) {
+  const hrefWarning = buttonHrefWarning(currentBlock.href);
+
   return (
     <div className="space-y-3">
       <StudioInput
         id={buttonLabelId}
-        label="Button Label"
+        label={labelSpec.inspectorLabel}
         value={currentBlock.label}
         onChange={(val) => setCurrentBlock({ ...currentBlock, label: val })}
       />
       <StudioInput
         id={buttonHrefId}
-        label="Destination URL"
+        label={hrefSpec.inspectorLabel}
         value={currentBlock.href}
         onChange={(val) => setCurrentBlock({ ...currentBlock, href: val })}
+        placeholder={hrefSpec.inspectorPlaceholder}
       />
+
+      {/* The same publish-time link rule as the inline editor. Without this the
+          composer happily kept a destination the sanitizer removes on publish. */}
+      {hrefWarning && (
+        <p
+          role="alert"
+          data-testid="block-link-warning"
+          className="text-[11px] font-medium text-accent-red"
+        >
+          {hrefWarning}
+        </p>
+      )}
 
       {/* 1-Click Civic Destination Shortcuts */}
       <div className="space-y-1.5 pt-1">
