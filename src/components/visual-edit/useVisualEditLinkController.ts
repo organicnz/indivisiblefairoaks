@@ -2,11 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import {
-  type LinkEntryConfirmResult,
-  type LinkEntryTarget,
-  useLinkEntryDialog,
-} from '@/components/editor';
+import { type LinkEntryTarget, useLinkEntryDialog } from '@/components/editor';
 import { focusEditorFallback } from '@/components/ui/focusable';
 import { ROUTES } from '@/config/routes';
 import { cancelVisualEditLink, confirmVisualEditLink } from './visual-edit-link-actions';

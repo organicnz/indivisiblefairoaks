@@ -1,6 +1,6 @@
 # Self-hosted backend instance (Podman)
 
-The app runs on the owner's `omarchy-intel` Tailscale node as **rootless
+The app runs on the owner's `macbook-omarchy-intel` Tailscale node as **rootless
 Podman** containers. The Docker CLI is present and `docker.socket` is active,
 but the Docker engine is inactive and no Docker container exists. Podman owns
 every Indivisible container. The public host is
@@ -16,7 +16,7 @@ staging copy.
 - Public `https://test.indivisiblefairoaks.org/` — HTTP 200 through Cloudflare.
 - `/api/health` — `ok`, database up, the deployed commit, crawl `stale` (the
   known ICE watchdog quota failure, issue #235; it is not caused by this host).
-- Private `https://omarchy-intel.tailnet-7aa4.ts.net:2222/` — HTTP 200, tailnet
+- Private `https://macbook-omarchy-intel.tailnet-7aa4.ts.net:2222/` — HTTP 200, tailnet
   only.
 - `indivisible-web` — healthy, 127.0.0.1:3001 → 3000, read-only, uid 1001, zero
   effective capabilities, `PidsLimit=100`.
@@ -30,7 +30,7 @@ staging copy.
 
 | Item | Value |
 |---|---|
-| Tailscale node | `omarchy-intel` (`100.93.127.25`) |
+| Tailscale node | `macbook-omarchy-intel` (`100.93.127.25`) |
 | Host | Apple MacBook Pro 14,1, Omarchy Linux, x86_64, 4 vCPU, 7.6 GiB RAM |
 | Container runtime | Rootless Podman 6.2.1; Docker engine inactive, CLI present |
 | Checkout / build context | `/home/organic/dev/indivisiblefairoaks` |
@@ -105,12 +105,12 @@ tailscale serve --bg --https=2222 3001
 ```
 
 The working private URL is
-<https://omarchy-intel.tailnet-7aa4.ts.net:2222>.
+<https://macbook-omarchy-intel.tailnet-7aa4.ts.net:2222>.
 
 The tailnet policy allows inbound TCP **22 and 2222** to this host and denies
 443. The host keeps a 443 Serve configuration, but it is unreachable until the
 policy adds 443. To use the short URL, add an ACL rule for
-`omarchy-intel:443` (or `tag:server:443`) under `acls` in the tailnet policy.
+`macbook-omarchy-intel:443` (or `tag:server:443`) under `acls` in the tailnet policy.
 Until then, use 2222.
 
 UFW is active. It allows 443 and 2222 only on `tailscale0`; it does not open
@@ -130,11 +130,11 @@ curl -sSI https://test.indivisiblefairoaks.org/ | grep -iE '^HTTP/|^server:'
 curl -sS https://test.indivisiblefairoaks.org/api/health
 # status ok, database up, deployment.commit <deployed SHA>, crawl state
 
-ssh organic@omarchy-intel 'podman ps --format "{{.Names}}\t{{.Status}}" | grep indivisible'
-ssh organic@omarchy-intel 'podman logs --tail 30 indivisible-cloudflared'
+ssh organic@macbook-omarchy-intel 'podman ps --format "{{.Names}}\t{{.Status}}" | grep indivisible'
+ssh organic@macbook-omarchy-intel 'podman logs --tail 30 indivisible-cloudflared'
 # four "Registered tunnel connection" lines and the indivisible-web:3000 ingress
 
-curl -sS https://omarchy-intel.tailnet-7aa4.ts.net:2222/api/health
+curl -sS https://macbook-omarchy-intel.tailnet-7aa4.ts.net:2222/api/health
 # status ok, the same commit, database up
 ```
 
@@ -144,13 +144,13 @@ does not need ICMP for HTTP ingress.
 ## Operate
 
 ```bash
-ssh organic@omarchy-intel 'systemctl --user status indivisible-web.service indivisible-cloudflared.service'
-ssh organic@omarchy-intel 'podman ps --format "{{.Names}}\t{{.Status}}\t{{.Ports}}" | grep indivisible'
-ssh organic@omarchy-intel 'podman logs --tail 50 indivisible-web'
-ssh organic@omarchy-intel 'journalctl --user -u indivisible-web.service -n 50 --no-pager'
+ssh organic@macbook-omarchy-intel 'systemctl --user status indivisible-web.service indivisible-cloudflared.service'
+ssh organic@macbook-omarchy-intel 'podman ps --format "{{.Names}}\t{{.Status}}\t{{.Ports}}" | grep indivisible'
+ssh organic@macbook-omarchy-intel 'podman logs --tail 50 indivisible-web'
+ssh organic@macbook-omarchy-intel 'journalctl --user -u indivisible-web.service -n 50 --no-pager'
 
 # Restart one container. cloudflared reconnects through the same tunnel.
-ssh organic@omarchy-intel 'systemctl --user restart indivisible-web.service'
+ssh organic@macbook-omarchy-intel 'systemctl --user restart indivisible-web.service'
 ```
 
 Do not `enable` the Quadlet units directly; they are generated. The
@@ -192,10 +192,10 @@ the app env, and an image. To rebuild a fresh host:
 1. Create the directories and copy the Quadlets:
 
    ```bash
-   ssh organic@omarchy-intel 'mkdir -p ~/.config/containers/systemd ~/.config/indivisible'
+   ssh organic@macbook-omarchy-intel 'mkdir -p ~/.config/containers/systemd ~/.config/indivisible'
    scp deploy/indivisible.network deploy/indivisible-web.container \
      deploy/indivisible-cloudflared.container \
-     organic@omarchy-intel:/home/organic/.config/containers/systemd/
+     organic@macbook-omarchy-intel:/home/organic/.config/containers/systemd/
    ```
 
 2. Restore the tunnel token. It is not in git. Read it from the Cloudflare Zero
@@ -203,7 +203,7 @@ the app env, and an image. To rebuild a fresh host:
    without echoing it:
 
    ```bash
-   ssh -t organic@omarchy-intel 'umask 077; read -rsp "Tunnel token: " T; printf "TUNNEL_TOKEN=%s\n" "$T" > ~/.config/indivisible/cloudflared.env'
+   ssh -t organic@macbook-omarchy-intel 'umask 077; read -rsp "Tunnel token: " T; printf "TUNNEL_TOKEN=%s\n" "$T" > ~/.config/indivisible/cloudflared.env'
    ```
 
 3. Restore the app env before the first build. Render it on the workstation and
@@ -215,7 +215,7 @@ the app env, and an image. To rebuild a fresh host:
 5. Enable linger and start the units:
 
    ```bash
-   ssh organic@omarchy-intel 'loginctl enable-linger organic
+   ssh organic@macbook-omarchy-intel 'loginctl enable-linger organic
      systemctl --user daemon-reload
      systemctl --user start indivisible-network.service indivisible-web.service
      for _ in $(seq 1 30); do curl -fsS --max-time 3 http://127.0.0.1:3001/api/health && break; sleep 2; done
@@ -239,15 +239,15 @@ SHA=$(git rev-parse HEAD)
 
 # Keep the image the current container is using for rollback. A fresh host has
 # no container yet; the first deploy has no rollback image.
-if ssh organic@omarchy-intel 'podman container exists indivisible-web'; then
-  ssh organic@omarchy-intel 'podman tag "$(podman inspect indivisible-web --format "{{.Image}}")" localhost/indivisible-web:rollback'
+if ssh organic@macbook-omarchy-intel 'podman container exists indivisible-web'; then
+  ssh organic@macbook-omarchy-intel 'podman tag "$(podman inspect indivisible-web --format "{{.Image}}")" localhost/indivisible-web:rollback'
 fi
 
 rsync -a --delete \
   --exclude node_modules --exclude .next --exclude .git --exclude .vercel \
   --exclude coverage --exclude test-results --exclude playwright-report \
   --exclude '.env*' \
-  ./ organic@omarchy-intel:/home/organic/dev/indivisiblefairoaks/
+  ./ organic@macbook-omarchy-intel:/home/organic/dev/indivisiblefairoaks/
 
 ENV_TMP=$(mktemp)
 HEALTH_TMP=$(mktemp)
@@ -255,14 +255,14 @@ trap 'rm -f "$ENV_TMP" "$HEALTH_TMP"' EXIT
 umask 077
 bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org > "$ENV_TMP"
 test -s "$ENV_TMP"
-scp "$ENV_TMP" organic@omarchy-intel:/home/organic/dev/indivisiblefairoaks/.env.local.tmp
-ssh organic@omarchy-intel 'chmod 600 /home/organic/dev/indivisiblefairoaks/.env.local.tmp && mv /home/organic/dev/indivisiblefairoaks/.env.local.tmp /home/organic/dev/indivisiblefairoaks/.env.local'
+scp "$ENV_TMP" organic@macbook-omarchy-intel:/home/organic/dev/indivisiblefairoaks/.env.local.tmp
+ssh organic@macbook-omarchy-intel 'chmod 600 /home/organic/dev/indivisiblefairoaks/.env.local.tmp && mv /home/organic/dev/indivisiblefairoaks/.env.local.tmp /home/organic/dev/indivisiblefairoaks/.env.local'
 
 scp deploy/indivisible.network deploy/indivisible-web.container \
   deploy/indivisible-cloudflared.container \
-  organic@omarchy-intel:/home/organic/.config/containers/systemd/
+  organic@macbook-omarchy-intel:/home/organic/.config/containers/systemd/
 
-ssh organic@omarchy-intel "SHA=$SHA bash -s" <<'EOF'
+ssh organic@macbook-omarchy-intel "SHA=$SHA bash -s" <<'EOF'
 set -e
 cd /home/organic/dev/indivisiblefairoaks
 podman build --secret id=env,src=.env.local \
@@ -280,7 +280,7 @@ systemctl --user restart indivisible-cloudflared.service
 EOF
 
 for _ in $(seq 1 20); do
-  if ssh organic@omarchy-intel 'curl -fsS --max-time 5 http://127.0.0.1:3001/api/health' > "$HEALTH_TMP" \
+  if ssh organic@macbook-omarchy-intel 'curl -fsS --max-time 5 http://127.0.0.1:3001/api/health' > "$HEALTH_TMP" \
     && grep -q '"status":"ok"' "$HEALTH_TMP" \
     && grep -q "\"commit\":\"$SHA\"" "$HEALTH_TMP"; then
     break
@@ -383,7 +383,7 @@ investigate it as its own failure.
 
 ## Tailnet policy
 
-The current policy allows only TCP 22 and 2222 to `omarchy-intel` from the
+The current policy allows only TCP 22 and 2222 to `macbook-omarchy-intel` from the
 owner's Macs and the ghrunner nodes. That is why the 443 Serve endpoint is not
 reachable. To use the short URL, add an ACL rule under `acls` in the Tailscale
 admin console:
@@ -392,7 +392,7 @@ admin console:
 {
   "action": "accept",
   "src": ["autogroup:member"],
-  "dst": ["omarchy-intel:443"]
+  "dst": ["macbook-omarchy-intel:443"]
 }
 ```
 
@@ -421,7 +421,7 @@ On the MacBook, the deploy tags the running image `:rollback` before it builds.
 The first deploy on a fresh host has no such tag. If the new image is bad:
 
 ```bash
-ssh organic@omarchy-intel 'DIGEST=$(podman image inspect localhost/indivisible-web:rollback --format "{{.Digest}}")
+ssh organic@macbook-omarchy-intel 'DIGEST=$(podman image inspect localhost/indivisible-web:rollback --format "{{.Digest}}")
   printf "[Container]\nImage=localhost/indivisible-web@%s\n" "$DIGEST" \
     > ~/.config/containers/systemd/indivisible-web.container.d/50-image.conf
   systemctl --user daemon-reload
@@ -440,7 +440,7 @@ lifted.
 - [ ] `systemctl --user status indivisible-web.service indivisible-cloudflared.service`
 - [ ] `podman ps` shows both containers healthy/active
 - [ ] `curl -sS http://127.0.0.1:3001/api/health` → `ok` and the expected commit
-- [ ] `curl -sS https://omarchy-intel.tailnet-7aa4.ts.net:2222/api/health` → `ok`
+- [ ] `curl -sS https://macbook-omarchy-intel.tailnet-7aa4.ts.net:2222/api/health` → `ok`
 - [ ] `curl -sSI https://test.indivisiblefairoaks.org/` → 200 from the host
 - [ ] `podman logs indivisible-cloudflared` shows four connections and the
       `indivisible-web:3000` ingress
