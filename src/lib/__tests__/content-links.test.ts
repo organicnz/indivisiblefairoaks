@@ -78,6 +78,11 @@ describe('collectInternalLinks', () => {
     const links = collectInternalLinks('<a href="/about?a=1&amp;b=2">About</a>', hosts);
     expect(links.map((link) => link.path)).toEqual(['/about']);
   });
+
+  it('ignores a commented-out anchor and an attribute that only ends in href', () => {
+    const html = '<!-- <a href="/missing">Old</a> --><a data-href="/also-missing">Not a link</a>';
+    expect(collectInternalLinks(html, hosts)).toEqual([]);
+  });
 });
 
 describe('brokenInternalLinks', () => {

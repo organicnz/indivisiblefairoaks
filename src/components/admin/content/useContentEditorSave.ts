@@ -22,6 +22,16 @@ interface Params {
   session: DocumentSession<EditorFields>;
   setStatus: (status: 'publish' | 'draft') => void;
   router: ContentEditorRouter;
+  /**
+   * A write is waiting on the author's link decision.
+   *
+   * The gate stops a save, but stopping the save does not make the document
+   * clean — so without this the idle timer would write the same body a couple of
+   * seconds later and the banner would claim "Not saved" about a page it had just
+   * saved. Autosave is the one write with no one to ask, so it must be held, not
+   * re-armed.
+   */
+  autosaveBlocked?: boolean;
 }
 
 /**
@@ -58,6 +68,7 @@ export function useContentEditorSave({
   session,
   setStatus,
   router,
+  autosaveBlocked = false,
 }: Params) {
   const { dirty, saving, activeSaveFailure, markSaved, runSave } = session;
   // A document that is still just the placeholder block has no content. Read
@@ -214,7 +225,8 @@ export function useContentEditorSave({
       Boolean(fields.title.trim()) &&
       !isTransient &&
       dirty &&
-      !activeSaveFailure,
+      !activeSaveFailure &&
+      !autosaveBlocked,
     delayMs: EDITOR_AUTOSAVE_DELAY_MS,
     snapshot: session.snapshot,
     revision: documentRevision,

@@ -124,10 +124,17 @@ export function ContentEditorHeader({
         />
         {initialId && (
           <>
+            {/*
+              Disabled while a save or a link check is running. The second press
+              of a double-click used to start a second check against the same
+              body; the gate also guards itself, and this makes the control say
+              so before the press.
+            */}
             <button
               type="button"
               onClick={() => onSetStatus(status === 'publish' ? 'draft' : 'publish')}
-              className="rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground transition-colors hover:border-border focus-visible:ring-2 focus-visible:ring-primary"
+              disabled={saving}
+              className="rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground transition-colors hover:border-border focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
             >
               {status === 'publish' ? 'Move to draft' : 'Publish'}
             </button>

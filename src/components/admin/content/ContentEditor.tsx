@@ -53,6 +53,8 @@ export function ContentEditor({ initial, siteHost }: Props) {
   const router = useRouter();
   const [showRevisions, setShowRevisions] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  /** A link banner is holding a write, so autosave must not go behind it. */
+  const [linkGatePending, setLinkGatePending] = useState(false);
 
   const {
     fields,
@@ -85,21 +87,17 @@ export function ContentEditor({ initial, siteHost }: Props) {
     session,
     setStatus,
     router,
-  });
-
-  useContentEditorShortcuts({
-    onSave: () => void save.handleSave(),
-    onUndo: undo,
-    onRedo: redo,
+    autosaveBlocked: linkGatePending,
   });
 
   /**
    * Every write that can reach a live page goes through this: the publish
-   * controls, and a manual save of a document that is already published. A
-   * draft is not checked — its links may point at pages that are still being
-   * written, and nothing is live until the publish happens. Autosave is not
-   * checked either: it must stay uneventful, and a gate that can stop it would
-   * turn every idle pause into a question.
+   * controls, Cmd/Ctrl+S, the Save button, and a manual save of a document that
+   * is already published. A draft is not checked — its links may point at pages
+   * that are still being written, and nothing is live until the publish happens.
+   * Autosave is not checked, and is *held* while a banner is up: a stopped save
+   * leaves the document dirty, so the idle timer would otherwise write the same
+   * body seconds later behind a banner that says "Not saved".
    */
   const linkCheck = usePublishLinkCheck({
     body: fields.body,
@@ -108,6 +106,13 @@ export function ContentEditor({ initial, siteHost }: Props) {
     live: fields.status === 'publish',
     publish: (next) => void save.handleSetStatus(next),
     save: () => void save.handleSave(),
+    onPendingChange: setLinkGatePending,
+  });
+
+  useContentEditorShortcuts({
+    onSave: () => void linkCheck.requestSave(),
+    onUndo: undo,
+    onRedo: redo,
   });
 
   const actions = useContentEditorActions({
@@ -190,7 +195,6 @@ export function ContentEditor({ initial, siteHost }: Props) {
         links={linkCheck.broken}
         intent={linkCheck.intent}
         onConfirm={linkCheck.confirm}
-        onDismiss={linkCheck.dismiss}
       />
 
       {showRevisions && initial.id && (
