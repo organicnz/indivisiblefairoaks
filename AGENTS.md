@@ -937,6 +937,13 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
 - `app/page.tsx` shares its segment with the root layout, and Next does not
   apply a segment's own `title.template` to itself — the homepage must pass an
   absolute title.
+- **The news feed is one document built from the news and bulletin reads, not a
+  second content type.** `/news/feed.xml` (RSS 2.0) and `/news/feed.json` (JSON
+  Feed 1.1) are built by `src/lib/news-feed.ts` from the same cached
+  `getPublishedPosts()` and `getNewsletters()` calls that render `/news` and
+  `/newsletters`, so publishing or editing a post or bulletin updates both
+  documents with no second write. A new syndicated content type belongs in
+  `buildNewsFeedItems`, not in a third feed route.
 
 ### Navigation and legacy URLs
 - `src/config/routes.ts` is the single source of truth for primary navigation.

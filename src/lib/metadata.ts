@@ -44,6 +44,14 @@ type PageMetadataInput = {
   publishedTime?: string;
   modifiedTime?: string;
   authors?: string[];
+  /**
+   * Feed documents this page advertises for reader autodiscovery.
+   *
+   * A reader app finds a feed from the page URL, not from a guessed path. The
+   * values are absolute URLs for the same reason `og:url` is: a relative one
+   * would resolve against whatever host rendered the page.
+   */
+  feeds?: { rss: string; json?: string };
 };
 
 /**
@@ -82,6 +90,7 @@ export function pageMetadata({
   publishedTime,
   modifiedTime,
   authors,
+  feeds,
 }: PageMetadataInput): Metadata {
   // A canonical and an og:url are mandatory here — that is the whole point.
   const url = siteUrl(path);
@@ -110,7 +119,17 @@ export function pageMetadata({
   return {
     title,
     description,
-    alternates: { canonical: path },
+    alternates: {
+      canonical: path,
+      ...(feeds
+        ? {
+            types: {
+              'application/rss+xml': feeds.rss,
+              ...(feeds.json ? { 'application/feed+json': feeds.json } : {}),
+            },
+          }
+        : {}),
+    },
     openGraph,
     twitter: {
       card: 'summary_large_image',

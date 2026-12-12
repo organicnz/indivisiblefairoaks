@@ -39,6 +39,26 @@ Only contacts with explicit chapter email consent **and** a completed newsletter
 
 Bulletins are chapter-owned issues. The summary is the archive-card excerpt; the full issue is the block content or durable PDF/archive link on the bulletin page, and the email copy is reduced to plain text automatically. They are not the same as an external chapter's newsletter.
 
+## Feed readers
+
+`/news` publishes one combined feed of published posts and bulletins:
+
+| Format | URL | Use it for |
+|---|---|---|
+| RSS 2.0 | `/news/feed.xml` | Most reader apps, news aggregators and feed widgets. |
+| JSON Feed 1.1 | `/news/feed.json` | Modern clients and scripts that prefer JSON. |
+
+Both documents carry the same items: title, link, publication date and the
+authored excerpt or bulletin description, newest first. The 50 newest items are
+included; the rest stay in the archive on the site. The feed is not full text —
+a reader follows the link to the story or issue page, which is where images,
+reading controls and the rest of the page live.
+
+There is nothing to regenerate or upload. A post or bulletin appears in both
+feeds when it is published, and an edit changes its entry on the next fetch.
+`/news` and `/newsletters` both advertise the feed, so a reader app can discover
+it from either page URL.
+
 ## Ongoing submissions
 
 There is no separate submission queue. A chapter editor can publish directly whenever news is ready:
@@ -67,6 +87,7 @@ Do not create a new account or share an admin login to route around access. Ask 
 - [ ] The item is the right format (post vs bulletin vs meeting material).
 - [ ] Preview looks correct at a narrow width as well as desktop.
 - [ ] After publishing, `/news` leads with the item and its link works.
+- [ ] The new post or bulletin appears in `/news/feed.xml` and `/news/feed.json`.
 
 ## Failure handling
 

@@ -130,6 +130,47 @@ describe('pageMetadata', () => {
     expect(result.twitter).toMatchObject({ title: 'About', card: 'summary_large_image' });
   });
 
+  it('advertises feed documents for reader autodiscovery', async () => {
+    const { metadata } = await loadSite(PRODUCTION);
+    const result = metadata.pageMetadata({
+      title: 'News',
+      description: 'Chapter news.',
+      path: '/news',
+      feeds: {
+        rss: `${PRODUCTION}/news/feed.xml`,
+        json: `${PRODUCTION}/news/feed.json`,
+      },
+    });
+
+    // A reader app finds the feed from the page URL. The values are absolute
+    // for the same reason `og:url` is: a relative one would resolve against
+    // whatever host rendered the page.
+    expect(result.alternates).toEqual({
+      canonical: '/news',
+      types: {
+        'application/rss+xml': `${PRODUCTION}/news/feed.xml`,
+        'application/feed+json': `${PRODUCTION}/news/feed.json`,
+      },
+    });
+  });
+
+  it('advertises only the feed it was given, and none when it has none', async () => {
+    const { metadata } = await loadSite(PRODUCTION);
+    const rssOnly = metadata.pageMetadata({
+      title: 'News',
+      description: 'Chapter news.',
+      path: '/news',
+      feeds: { rss: `${PRODUCTION}/news/feed.xml` },
+    });
+    expect(rssOnly.alternates).toEqual({
+      canonical: '/news',
+      types: { 'application/rss+xml': `${PRODUCTION}/news/feed.xml` },
+    });
+
+    const none = metadata.pageMetadata({ title: 'About', description: 'x', path: '/about' });
+    expect(none.alternates).toEqual({ canonical: '/about' });
+  });
+
   it('returns a bare title so the root template can append the brand', async () => {
     const { metadata } = await loadSite(PRODUCTION);
     const result = metadata.pageMetadata({

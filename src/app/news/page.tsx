@@ -5,6 +5,7 @@ import { NewsMasthead } from '@/components/news/NewsMasthead';
 import { ActionAlertsSubscription } from '@/components/ui/ActionAlertsSubscription';
 import { InteractivePostsList } from '@/components/ui/InteractivePostsList';
 import { MeetingMaterials } from '@/components/ui/MeetingMaterials';
+import { siteUrl } from '@/config/site';
 import { pageMetadata } from '@/lib/metadata';
 import { getDataPoints } from '@/lib/queries/civic';
 import { getPublishedPosts } from '@/lib/queries/content';
@@ -14,6 +15,7 @@ export const metadata: Metadata = pageMetadata({
   description:
     'Read the latest chapter news, reports, and dispatches, then find meeting materials, bulletins, and ways to stay involved across Sacramento County.',
   path: '/news',
+  feeds: { rss: siteUrl('/news/feed.xml'), json: siteUrl('/news/feed.json') },
 });
 
 export default async function NewsPage() {

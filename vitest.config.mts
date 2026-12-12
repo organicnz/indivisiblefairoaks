@@ -164,6 +164,14 @@ export default defineConfig({
         // per component.
         'src/lib/rich-text-dom.ts',
         'src/lib/own-media.ts',
+        // The public RSS/JSON feed. Its escaping is the boundary between a
+        // stored title and a document a parser must accept, and the two formats
+        // share one item list — so it is measured rather than only exercised by
+        // a curl against a running server. The response builder is measured
+        // through the route test too: it is the one place the query, headers and
+        // format choice meet.
+        'src/lib/news-feed.ts',
+        'src/lib/news-feed-response.ts',
         'src/lib/utils.ts',
         // Shared news and newsletter text processing. Ranking is split across
         // `match.ts` (prepared-field scoring) and `search.ts` (filter + rank)

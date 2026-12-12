@@ -4,6 +4,7 @@ import { NeighboringChaptersSection } from '@/components/newsletters/Neighboring
 import { NewsletterArchiveSection } from '@/components/newsletters/NewsletterArchiveSection';
 import { NewslettersMasthead } from '@/components/newsletters/NewslettersMasthead';
 import { ActionAlertsSubscription } from '@/components/ui/ActionAlertsSubscription';
+import { siteUrl } from '@/config/site';
 import { pageMetadata } from '@/lib/metadata';
 import { getDataPoints, getNewsletters } from '@/lib/queries/civic';
 import { getLegacyDocuments } from '@/lib/queries/legacy';
@@ -13,6 +14,9 @@ export const metadata: Metadata = pageMetadata({
   description:
     'Browse current and past Indivisible Fair Oaks-Carmichael bulletins, monthly newsletters, and the legacy newsletter PDF archive.',
   path: '/newsletters',
+  // The combined feed carries posts and bulletins, so this archive advertises
+  // the same documents as `/news`.
+  feeds: { rss: siteUrl('/news/feed.xml'), json: siteUrl('/news/feed.json') },
 });
 
 export default async function NewslettersPage() {
