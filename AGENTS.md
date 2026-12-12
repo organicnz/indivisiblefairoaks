@@ -1574,6 +1574,20 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   cannot race. A missing token still fails the job rather than skipping it.
   The token-free checks that inspect PR source also stay in `ci.yml` under
   `Schema checks (PR)`. See [`docs/ci-separation-plan.md`](./docs/ci-separation-plan.md) §2.
+- **A public repository blocks `pull_request_target` by default.** GitHub
+  enforced its default Actions event policy on 2 December 2026. Without an
+  applicable policy, a `pull_request_target` run ends as `startup_failure`
+  before any job exists: zero jobs, no check-run annotation, no logs, and
+  `gh run view` blames the workflow file. The message is only on the run page.
+  The repository has one scoped policy, "Allow trusted schema workflow
+  triggers", which allows `pull_request_target` **and** `workflow_run` for
+  `schema-check-trusted.yml` only. It is an allowlist for that file, so a new
+  trigger on the workflow needs the policy updated in the same change; the
+  exact body and recreate command are in
+  [`docs/ci-separation-plan.md`](./docs/ci-separation-plan.md) §2. Do not
+  delete the trusted job to make the red X go away: `Schema checks (PR)` runs
+  the PR's own workflow file, so it cannot replace a gate that runs base-branch
+  code.
 - **Delivery runs on GitHub-hosted runners; `Lint & Types` is ARM64.** The
   self-hosted ghrunner fleet has zero registered runners, so every job that
   targeted it queued indefinitely. The repository is public, so standard

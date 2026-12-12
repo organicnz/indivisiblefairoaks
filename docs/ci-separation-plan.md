@@ -152,6 +152,56 @@ answer:
   or partial migration copy cannot run them against stale data. The job still
   fails if either side fails.
 
+### The public-repository policy that lets this job start
+
+GitHub enforced a default Actions event policy on 2 December 2026: in a public
+repository that has no applicable policy, a `pull_request_target` run ends as
+`startup_failure` before any job exists. The signature is easy to misread —
+the run has zero jobs, no check-run annotation and no logs, and `gh run view`
+says it "likely failed because of a workflow file issue". The message is only
+on the run page. Before this policy existed, every PR run of this workflow
+from 8 December 2026 onward failed that way; the YAML was fine.
+
+The repository therefore has one scoped event policy, **"Allow trusted schema
+workflow triggers"**. It targets `.github/workflows/schema-check-trusted.yml`
+and allows exactly the two events the workflow uses: `pull_request_target`
+and `workflow_run` (the hosted half). Recreate it in **Settings → Actions →
+Policies**, or with the REST API and a token that has repository
+Administration write:
+
+```bash
+gh api -X POST -H "X-GitHub-Api-Version: 2026-03-10" \
+  repos/OWNER/REPO/actions/policies --input policy.json
+```
+
+```json
+{
+  "name": "Allow trusted schema workflow triggers",
+  "enforcement": "active",
+  "conditions": {
+    "workflow_path": {
+      "include": [".github/workflows/schema-check-trusted.yml"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "restrict_action_events",
+      "parameters": {
+        "allowed_events": ["pull_request_target", "workflow_run"]
+      }
+    }
+  ]
+}
+```
+
+The policy is an allowlist for that one file, not a repository-wide grant: no
+other workflow can receive `pull_request_target` from it, and a new trigger
+added to this workflow is blocked until the policy is updated in the same
+change. `workflow_run` must stay in the list or the hosted half stops starting.
+This is repository configuration, so it does not appear in a diff; the body
+above is the reviewable source of truth.
+
 Catches: an applied version with no local file, a new migration numbered
 *below* the highest applied version (non-monotonic ordering, which `db push`
 reports as an opaque version error), duplicate versions, malformed filenames,
