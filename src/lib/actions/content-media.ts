@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { type AdminAuditEntry, type AdminAuditOutcome, recordAdminAudit } from '@/lib/admin-audit';
 import { type AdminSession, requireAdmin } from '@/lib/admin-auth';
+import { contentImageExtension, contentImageFileError } from '@/lib/content-image';
 import { getStorageUrl } from '@/lib/supabase';
 import type {
   ContentMediaDeleteResult,
@@ -36,9 +37,6 @@ const CONTENT_MEDIA_PATCH_SCHEMA = z.object({
 });
 
 const PATCH_PARTIAL = CONTENT_MEDIA_PATCH_SCHEMA.partial();
-
-const MAX_CONTENT_IMAGE_BYTES = 5 * 1024 * 1024;
-const CONTENT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const;
 
 type ContentMediaDeleteState = { storage_deleted: boolean; row_deleted: boolean };
 
@@ -381,12 +379,8 @@ export async function uploadAndCreateContentMedia(
 
   const file = formData.get('file') as File | null;
   if (!file) return { success: false, error: 'No file provided' };
-  if (!CONTENT_IMAGE_TYPES.includes(file.type as (typeof CONTENT_IMAGE_TYPES)[number])) {
-    return { success: false, error: 'Only JPEG, PNG, WebP, GIF are allowed' };
-  }
-  if (file.size > MAX_CONTENT_IMAGE_BYTES) {
-    return { success: false, error: 'File exceeds 5 MB limit' };
-  }
+  const invalid = contentImageFileError(file);
+  if (invalid) return { success: false, error: invalid };
 
   // Measure dimensions from the first 64 KiB
   const head = await file.slice(0, 65536).arrayBuffer();
@@ -394,7 +388,9 @@ export async function uploadAndCreateContentMedia(
   const dims = measureImageSize(new Uint8Array(head), file.type);
 
   // Upload to media bucket under content/
-  const ext = file.name.split('.').pop() ?? 'bin';
+  // From the MIME type, not the file name: a PNG called `photo.svg` must not be
+  // stored under an extension the bucket policy exists to refuse.
+  const ext = contentImageExtension(file.type);
   const random = crypto.getRandomValues(new Uint8Array(4));
   const hex = Array.from(random)
     .map((b) => b.toString(16).padStart(2, '0'))

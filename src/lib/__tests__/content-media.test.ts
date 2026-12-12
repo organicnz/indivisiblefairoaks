@@ -852,7 +852,7 @@ describe('content-media actions', () => {
 
       const result = await uploadAndCreateContentMedia(formData, 42);
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Only JPEG, PNG, WebP, GIF');
+      expect(result.error).toContain('Image must be JPEG, PNG, WebP or GIF');
       expect(storageMocks.upload).not.toHaveBeenCalled();
     });
 
@@ -868,7 +868,7 @@ describe('content-media actions', () => {
 
       const result = await uploadAndCreateContentMedia(formData, 42);
       expect(result.success).toBe(false);
-      expect(result.error).toContain('5 MB');
+      expect(result.error).toContain('5MB or smaller');
     });
 
     it('refuses a draft content row', async () => {

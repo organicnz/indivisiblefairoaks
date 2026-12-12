@@ -61,6 +61,10 @@ export function LeafContentStudio({
 
       <StudioSection title="Element Content & Copy" badge="Content">
         <LeafEditor
+          // One instance per block. Without this, switching from an image whose
+          // upload failed to a freshly selected image keeps the old refusal on
+          // screen, because React reuses the component for the same slot.
+          key={currentBlock.id}
           currentBlock={currentBlock}
           setCurrentBlock={setCurrentBlock}
           headingTextId={explicitHeadingTextId || autoHeadingId}

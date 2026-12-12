@@ -14,6 +14,7 @@ import {
   MAX_BODY_BYTES,
   unreachableContentSlugs,
 } from '@/lib/content';
+import { contentImageExtension, contentImageFileError } from '@/lib/content-image';
 import { contentTypeModule } from '@/lib/content-types';
 import { isCopyRegionSlug } from '@/lib/copy-regions';
 import { isWithinGraphemeLimit } from '@/lib/editor/graphemes';
@@ -765,23 +766,6 @@ export async function restoreContentRevision(
 }
 
 /**
- * Raster allowlist for uploaded media assets.
- *
- * SVG is excluded deliberately: it is active content that executes on the
- * storage origin under the site's own CSP, so an uploaded SVG is stored XSS
- * against every page that references it. There is no sanitiser here that would
- * make an SVG safe to serve from the site's own domain.
- */
-const CONTENT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const;
-const CONTENT_IMAGE_EXT: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'image/gif': 'gif',
-};
-const MAX_CONTENT_IMAGE_BYTES = 5 * 1024 * 1024;
-
-/**
  * How much of an uploaded file to read for its dimensions.
  *
  * 30 bytes covers a PNG's IHDR (24), a GIF's screen descriptor (10), and a
@@ -828,17 +812,18 @@ export async function uploadContentImage(formData: FormData): Promise<{
 }> {
   const file = formData.get('file');
   if (!(file instanceof File)) throw new Error('No file provided');
-  if (!CONTENT_IMAGE_TYPES.includes(file.type as (typeof CONTENT_IMAGE_TYPES)[number])) {
-    throw new Error('Image must be JPEG, PNG, WebP or GIF. SVG is not allowed.');
-  }
-  if (file.size > MAX_CONTENT_IMAGE_BYTES) throw new Error('Image must be 5MB or smaller');
+  // The allowlist, the limit and these words live in `@/lib/content-image`, so
+  // the client that validates before the round trip and this action that
+  // validates again cannot disagree.
+  const invalid = contentImageFileError(file);
+  if (invalid) throw new Error(invalid);
 
   const { adminClient } = await requireAdmin();
 
   // A random component, not a timestamp: two organizers uploading
   // "rally.jpg" in the same second must not collide, and a content-hash-free
   // timestamp path is exactly how that happens.
-  const ext = CONTENT_IMAGE_EXT[file.type] ?? 'png';
+  const ext = contentImageExtension(file.type);
   const base =
     (file.name.replace(/\.[^.]+$/, '') || 'image')
       .toLowerCase()

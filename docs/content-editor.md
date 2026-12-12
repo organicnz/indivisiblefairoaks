@@ -64,7 +64,7 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Slash menu | `.../useBlockSlashMenu.ts` | Where `/` opens, what it lists, and convert-versus-insert when a row is picked. |
 | Block row controls | `.../BlockToolbar.tsx` | The insert, drag, move, duplicate and delete controls, with their touch and keyboard reveal rule. |
 | Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer and overlay; the block wrapper keeps the Ctrl-key titles and compact link popover. |
-| Media | `.../ContentImageInput.tsx` | Picker, drop, paste, alt text. |
+| Media | `.../ContentImageInput.tsx` | Picker, drop, paste and upload. The rule and the upload transaction are shared with the composer through `src/lib/content-image.ts` and `use-image-upload.ts`. |
 | Block inventory | `.../block-definitions.tsx` | The slash-menu view derived from the shared definitions: icons, labels, hints and search keywords. It does not keep a second block list. |
 | Block factory | `src/lib/blocks/create.ts` | Thin dispatch to each definition's `create`; `blank` seeds the inline caret, `sample` seeds the visual composer. |
 | Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/admin/content/useBlockLinkEditor.ts`, `src/components/editor/EditorLinkDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's link editor prefills, updates and removes the anchor under the selection. Its hook owns the popover state, while the block's `Editor.InlineRegion` owns the captured range and focus return. |
@@ -478,6 +478,16 @@ per-surface literals.
 once it is served from the bucket it executes in the site's origin. Paths are
 `content/<slug>-<8 hex>.<ext>`: random rather than timestamped, so two organizers
 uploading `rally.jpg` in the same second cannot collide.
+
+The allowlist, the 5 MB limit, the stored extension and both refusal messages
+live in `src/lib/content-image.ts`. The inline image field, the visual composer's
+image inspector and the overlay media panel read it; the two editor surfaces
+also share `useImageUpload`, so the composer has the same allowlist, the same
+limit, the same refusal messages and the same server-measured dimensions as the
+block editor. The inline field adds drop, paste and the media-library modal; the
+composer adds a file button, because the library modal is refused while the
+composer is open. The stored extension comes from the MIME type, never the file name: a
+PNG called `photo.svg` is written as `.png`.
 
 ### An image is measured, or the frame is fixed — never neither
 

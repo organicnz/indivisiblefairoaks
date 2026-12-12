@@ -12,6 +12,23 @@ import {
   type LeafBlockType,
   resetBlockIds,
 } from '@/lib/blocks';
+import { CONTENT_IMAGE_ACCEPT } from '@/lib/content-image';
+
+const uploadContentImage = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
+
+vi.mock('next/image', () => ({
+  // A marker, not an image. This suite asserts which controls a module offers,
+  // not how `next/image` draws a preview.
+  default: ({ src, alt }: { src: string; alt: string }) => (
+    <span data-testid="image-preview" data-src={src} data-alt={alt} />
+  ),
+}));
+vi.mock('@/lib/actions/content', () => ({
+  uploadContentImage,
+  deleteContentImage: vi.fn(),
+}));
+vi.mock('sonner', () => ({ toast }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -326,6 +343,161 @@ describe('content block module wiring', () => {
 
     renderBlock({ ...missingAlt, alt: 'Rally at the park' });
     expect(container.querySelector('[data-testid="block-image-alt-warning"]')).toBeNull();
+  });
+
+  it('offers the shared upload rule in both image editors', () => {
+    const image: ContentBlock = {
+      id: 'image-upload',
+      type: 'image',
+      src: '/rally.jpg',
+      alt: 'Rally at the park',
+      caption: '',
+      width: 1200,
+      height: 800,
+    };
+
+    // The composer is the primary authoring path: it must be able to upload an
+    // image, not only reference one that already exists at a URL.
+    renderBlock(image);
+    expect(container.querySelector('[data-testid="block-image-upload"]')).not.toBeNull();
+    expect(container.querySelector('input[type="file"]')?.getAttribute('accept')).toBe(
+      CONTENT_IMAGE_ACCEPT
+    );
+
+    act(() => {
+      root.render(<LeafContentStudio currentBlock={image} setCurrentBlock={vi.fn()} />);
+    });
+    expect(container.querySelector('[data-testid="block-image-upload"]')).not.toBeNull();
+    expect(container.querySelector('input[type="file"]')?.getAttribute('accept')).toBe(
+      CONTENT_IMAGE_ACCEPT
+    );
+  });
+
+  /** Choose a file in a file input the way the browser does. */
+  const chooseFile = async (input: HTMLInputElement, file: File) => {
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+
+  const imageBlock: ContentBlock = {
+    id: 'image-upload-action',
+    type: 'image',
+    src: '',
+    alt: '',
+    caption: '',
+    width: null,
+    height: null,
+  };
+
+  it('uploads through the shared transaction in the inline editor', async () => {
+    uploadContentImage.mockReset();
+    uploadContentImage.mockResolvedValueOnce({
+      url: 'https://cdn.example/rally.png',
+      width: 640,
+      height: 480,
+    });
+
+    const onUpdate = renderBlock(imageBlock);
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error('the inline image editor has no file input');
+
+    await chooseFile(input, new File(['bytes'], 'rally.png', { type: 'image/png' }));
+
+    expect(uploadContentImage).toHaveBeenCalledTimes(1);
+    const formData = uploadContentImage.mock.calls[0]?.[0] as FormData;
+    expect((formData.get('file') as File).name).toBe('rally.png');
+    // The URL and the server-measured size land as one block update, so undo
+    // treats them as one step and the image cannot arrive without its box.
+    expect(onUpdate).toHaveBeenCalledWith(
+      imageBlock.id,
+      { src: 'https://cdn.example/rally.png', width: 640, height: 480 },
+      `type:src:${imageBlock.id}`
+    );
+  });
+
+  it('uploads through the same transaction in the visual inspector', async () => {
+    uploadContentImage.mockReset();
+    uploadContentImage.mockResolvedValueOnce({
+      url: 'https://cdn.example/rally.png',
+      width: 1024,
+      height: 768,
+    });
+
+    const setCurrentBlock = vi.fn();
+    act(() => {
+      root.render(
+        <LeafContentStudio currentBlock={imageBlock} setCurrentBlock={setCurrentBlock} />
+      );
+    });
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error('the visual image inspector has no file input');
+
+    await chooseFile(input, new File(['bytes'], 'rally.png', { type: 'image/png' }));
+
+    expect(uploadContentImage).toHaveBeenCalledTimes(1);
+    expect(setCurrentBlock).toHaveBeenCalledWith({
+      ...imageBlock,
+      src: 'https://cdn.example/rally.png',
+      width: 1024,
+      height: 768,
+    });
+  });
+
+  it('refuses an SVG in the inspector with the shared message and no upload', async () => {
+    uploadContentImage.mockReset();
+    const setCurrentBlock = vi.fn();
+    act(() => {
+      root.render(
+        <LeafContentStudio currentBlock={imageBlock} setCurrentBlock={setCurrentBlock} />
+      );
+    });
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error('the visual image inspector has no file input');
+
+    await chooseFile(input, new File(['<svg/>'], 'icon.svg', { type: 'image/svg+xml' }));
+
+    expect(uploadContentImage).not.toHaveBeenCalled();
+    expect(setCurrentBlock).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('SVG is not allowed');
+  });
+
+  it('does not write a finished upload onto the block selected after it started', async () => {
+    uploadContentImage.mockReset();
+    let finishUpload: ((value: { url: string; width: number; height: number }) => void) | undefined;
+    uploadContentImage.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishUpload = resolve;
+      })
+    );
+
+    const setCurrentBlock = vi.fn();
+    act(() => {
+      root.render(
+        <LeafContentStudio currentBlock={imageBlock} setCurrentBlock={setCurrentBlock} />
+      );
+    });
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error('the visual image inspector has no file input');
+    await chooseFile(input, new File(['bytes'], 'slow.png', { type: 'image/png' }));
+
+    // The author switches to a different image block while the bytes are still
+    // in flight. The inspector is keyed per block, so the old one unmounts.
+    act(() => {
+      root.render(
+        <LeafContentStudio
+          currentBlock={{ ...imageBlock, id: 'other-image' }}
+          setCurrentBlock={setCurrentBlock}
+        />
+      );
+    });
+    await act(async () => {
+      finishUpload?.({ url: 'https://cdn.example/slow.png', width: 10, height: 10 });
+      await Promise.resolve();
+    });
+
+    expect(setCurrentBlock).not.toHaveBeenCalled();
   });
 
   it('sends each image text edit to its own block field', () => {
