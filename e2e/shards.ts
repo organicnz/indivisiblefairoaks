@@ -12,10 +12,13 @@
  * login error-copy surface test, a 20.0 s allowance for the opt-in MFA
  * lifecycle spec (23.4 s locally including the setup project), and a 28.0 s
  * allowance for the account repeated-load spec, which now runs both roles by
- * default, and 10.0 s for the cookie-shape and bounce-recovery spec. The current
- * suite is 172 tests (170 passed and 2 skipped — the CRM write test and the
- * lifecycle test); the next CI artifact should replace the local allowance with
- * its own measurement.
+ * default, and 10.0 s for the cookie-shape and bounce-recovery spec. The media
+ * spec's 30.0 s covers one real upload seed, three page loads, the real storage
+ * listing, a 3 s network-shaped guard window and the delete cleanup; it is an
+ * allowance from the local run, not a pinned-host measurement. The current
+ * suite is 181 tests (178 passed, one flaky on retry, and 2 skipped — the CRM
+ * write test and the lifecycle test); the next CI artifact should replace the
+ * local allowance with its own measurement.
  *
  * The unit suite on this tree passed 487 files in 119.95 s with
  * `bun --bun vitest run`.
@@ -97,6 +100,10 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   // times. Both halves run by default; the 28.0 s is the measured local time
   // including the setup project, rounded up for a slower CI runner.
   'account-load.spec.ts': 28.0,
+  // Real upload seed, composer pick, stale-selection guard and inline focus.
+  // The guard deliberately shapes the network for 3 s, so this is not a cheap
+  // spec; the next timing artifact should replace this allowance.
+  'media-selection.spec.ts': 30.0,
   // Two cookie-shape tests and one forced bounce recovery. The recovery test
   // signs in at AAL1 and stays on the public site; it never runs an MFA verify,
   // so it does not participate in the session-revocation rule.
@@ -112,6 +119,7 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
 export const ADMIN_SESSION_SPECS = [
   'admin-authenticated.spec.ts',
   'visual-editor-shell.spec.ts',
+  'media-selection.spec.ts',
 ] as const;
 
 /**
@@ -222,25 +230,27 @@ export function assertAdminSessionSpecs(specSources: ReadonlyMap<string, string>
  * config checks coverage on load and throws instead of silently dropping it.
  */
 export const SHARD_SPECS: Record<number, readonly string[]> = {
-  // 71.3 s — the expensive ICE sweep plus four cheap navigation/link checks.
+  // 90.5 s — the expensive ICE sweep, four cheap navigation/link checks and
+  // the account-entry flow (which signs in itself and needs no setup project).
   1: [
     'ice-alerts.spec.ts',
     'primary-nav-order.spec.ts',
     'api-health.spec.ts',
     'header-content.spec.ts',
     'newsletter-filter.spec.ts',
+    'account-entry.spec.ts',
   ],
-  // 66.8 s — the two-route axe sweep paired with the structure sweep.
-  2: ['a11y.spec.ts', 'structure.spec.ts'],
-  // 104.9 s plus 10.3 s of setup — the authenticated/admin surface together.
-  // Both storage consumers live here: the config's `admin-session` project runs
+  // 94.8 s — the two-route axe sweep, the structure sweep and the account
+  // load spec (also self-signing).
+  2: ['a11y.spec.ts', 'structure.spec.ts', 'account-load.spec.ts'],
+  // 87.7 s plus 10.3 s of setup — the authenticated/admin surface together.
+  // All storage consumers live here: the config's `admin-session` project runs
   // them before this shard's MFA verifies, so the seeded session is still valid.
   3: [
     'admin-authenticated.spec.ts',
     'visual-editor-shell.spec.ts',
-    'account-entry.spec.ts',
+    'media-selection.spec.ts',
     'mfa-challenge.spec.ts',
-    'account-load.spec.ts',
   ],
   // 103.5 s — the remaining public-surface, header and API specs, plus the
   // opt-in MFA lifecycle (which skips by default and then costs only startup).

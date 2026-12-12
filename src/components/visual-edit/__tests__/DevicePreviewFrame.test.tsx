@@ -386,16 +386,21 @@ describe('DevicePreviewFrame', () => {
             src: '/media/photo.jpg',
             alt: 'Photo',
             caption: '',
-            width: null,
-            height: null,
+            width: 640,
+            height: 480,
           }}
         />
       );
     });
 
-    const image = container.querySelector<HTMLElement>('[role="img"]');
-    expect(image?.style.backgroundImage).toContain(`${window.location.origin}/media/photo.jpg`);
-    expect(image?.style.backgroundImage).not.toContain('preview.invalid');
+    const image = container.querySelector<HTMLImageElement>(
+      'img[data-testid="composer-preview-image"]'
+    );
+    expect(image?.src).toContain(`${window.location.origin}/media/photo.jpg`);
+    expect(image?.src).not.toContain('preview.invalid');
+    // The preview carries the same intrinsic pair the saved renderer emits.
+    expect(image?.getAttribute('width')).toBe('640');
+    expect(image?.getAttribute('height')).toBe('480');
   });
 
   it('previews a row as columns, including a column with nothing in it yet', async () => {

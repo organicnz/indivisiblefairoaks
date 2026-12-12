@@ -2,7 +2,7 @@
 
 import { AlertCircle } from 'lucide-react';
 import Image from 'next/image';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useImageDimensionsProbe } from '@/components/editor/blocks/use-image-dimensions-probe';
 import { useImageUpload } from '@/components/editor/blocks/use-image-upload';
@@ -46,16 +46,42 @@ interface Props {
  */
 export function ContentImageInput({ value, onChange, label, hint, aspect = 'thumb' }: Props) {
   const [dragging, setDragging] = useState(false);
+  const urlInputRef = useRef<HTMLInputElement>(null);
+
+  // A pick into an empty field happens after the wide trigger unmounts. The
+  // click that started it lived on that trigger, so without moving focus the
+  // browser drops it to `body` — a keyboard user loses their place exactly when
+  // the image arrives. The URL input is the field's stable continuation, so it
+  // takes focus once the value is committed. A replacement of an existing image
+  // does not move focus: the author is already where they meant to be.
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const focusAfterSelectRef = useRef(false);
+
+  const selectImage = useCallback(
+    (url: string, dimensions?: { width: number | null; height: number | null }) => {
+      if (!valueRef.current) focusAfterSelectRef.current = true;
+      onChange(url, dimensions);
+    },
+    [onChange]
+  );
+
+  useEffect(() => {
+    if (!focusAfterSelectRef.current || !value) return;
+    focusAfterSelectRef.current = false;
+    urlInputRef.current?.focus();
+  }, [value]);
 
   // The dimensions ride along with the URL, so the block gets them in the same
   // update that sets `src` and undo treats the pair as one step.
   const { busy, error, upload } = useImageUpload(({ url, width, height }) =>
-    onChange(url, { width, height })
+    selectImage(url, { width, height })
   );
 
   const applyLibraryAsset = useCallback(
-    (asset: MediaLibraryAsset) => onChange(asset.url, { width: asset.width, height: asset.height }),
-    [onChange]
+    (asset: MediaLibraryAsset) =>
+      selectImage(asset.url, { width: asset.width, height: asset.height }),
+    [selectImage]
   );
 
   // One prop set for the control's two placements; only the layout differs.
@@ -163,6 +189,7 @@ export function ContentImageInput({ value, onChange, label, hint, aspect = 'thum
           same control sits here to replace it or pick another library asset. */}
       <div className="flex items-center gap-2">
         <input
+          ref={urlInputRef}
           type="url"
           value={value}
           onChange={(e) => onChange(e.target.value)}

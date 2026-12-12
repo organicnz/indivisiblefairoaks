@@ -1,9 +1,18 @@
 'use client';
 
 import { Image as ImageIcon } from 'lucide-react';
+import Image, { type ImageLoaderProps } from 'next/image';
 import { createElement, Fragment, type ReactNode } from 'react';
 import type { ContentBlock } from '@/lib/blocks';
 import { inlineHtmlFromStored, isInlineTag } from '@/lib/blocks/inline-html';
+
+/**
+ * `next/image` with the URL unchanged. The mini preview is a fixed miniature of
+ * an author-supplied asset, so there is nothing to resize and no host allowlist
+ * to join; a module-level loader keeps the image element's props stable across
+ * renders.
+ */
+const PASSTHROUGH_IMAGE_LOADER = ({ src }: ImageLoaderProps) => src;
 
 /** Common entities, so `&amp;` does not appear as itself in the preview. */
 const PREVIEW_ENTITIES: Record<string, string> = {
@@ -231,23 +240,38 @@ export function ImagePreview({ block }: BlockPreviewProps) {
   const dimensions = block.width && block.height ? `${block.width}×${block.height}` : '';
   return (
     <div data-testid="composer-preview-body" className="space-y-1">
-      <div
-        role="img"
-        aria-label={block.alt || 'Image preview'}
-        className="relative flex h-16 items-end overflow-hidden rounded-lg border border-current/20 bg-current/5 p-1.5"
-        style={
-          safeSrc
-            ? {
-                backgroundImage: `url("${safeSrc}")`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-              }
-            : undefined
-        }
-      >
+      <div className="relative flex h-16 items-end overflow-hidden rounded-lg border border-current/20 bg-current/5 p-1.5">
+        {/*
+          A real image element with the block's own width/height, not a
+          background image: the size attributes are what the saved renderer
+          emits, so the mini preview is the one place an author can see the
+          measured pair before publishing. `next/image` with a pass-through
+          loader serves arbitrary author URLs without adding this preview's
+          hosts to the optimizer's allowlist; the measured branch is the one
+          that carries the attributes, while an unmeasured URL keeps the
+          background placeholder. Tailwind's sizing keeps the box fixed.
+        */}
+        {safeSrc && block.width && block.height ? (
+          <Image
+            src={safeSrc}
+            alt=""
+            width={block.width}
+            height={block.height}
+            loader={PASSTHROUGH_IMAGE_LOADER}
+            unoptimized
+            data-testid="composer-preview-image"
+            className="absolute inset-0 h-full w-full object-cover"
+            draggable={false}
+          />
+        ) : (
+          <div
+            className="absolute inset-0 bg-cover bg-center"
+            style={safeSrc ? { backgroundImage: `url("${safeSrc}")` } : undefined}
+          />
+        )}
         {/* The label stays visible over a real image too: a broken URL
             should leave a placeholder, not an empty box. */}
-        <span className="flex items-center gap-1 rounded bg-slate-950/65 px-1 py-0.5 text-[9px] font-bold text-white">
+        <span className="relative flex items-center gap-1 rounded bg-slate-950/65 px-1 py-0.5 text-[9px] font-bold text-white">
           <ImageIcon size={11} />
           <span className="line-clamp-1">{block.alt || 'Image without alt text'}</span>
         </span>
