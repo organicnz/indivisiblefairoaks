@@ -275,6 +275,132 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(menu).toHaveCount(0);
   });
 
+  test('a table cell keeps bold, italic and a link through a browser edit', async ({ page }) => {
+    await page.goto('/admin/content/new?type=post');
+    const blocks = page.getByRole('list', { name: 'Page content blocks' });
+    const paragraph = blocks
+      .locator('li[data-block-type="paragraph"]')
+      .first()
+      .locator('[contenteditable="true"]');
+    await expect(paragraph).toBeVisible({ timeout: 20_000 });
+    await paragraph.click();
+
+    // Paste a table through the real clipboard path, so the block model holds a
+    // table and nothing is written to the server.
+    expect(
+      await pasteClipboard(
+        paragraph,
+        '<table><tr><th>Name</th><th>Notes</th></tr>' +
+          '<tr><td>Erin</td><td>first</td></tr></table>',
+        'Name Notes\nErin first'
+      )
+    ).toBe(true);
+
+    const tableBlock = blocks.locator('li[data-block-type="table"]').first();
+    await expect(tableBlock).toBeVisible();
+    const cell = tableBlock.locator('[contenteditable="true"][aria-label="Row 1 column 1"]');
+    const neighbour = tableBlock.locator('[contenteditable="true"][aria-label="Row 1 column 2"]');
+    await expect(cell).toHaveText('Erin');
+
+    // The real keyboard path: select the word, then bold and italic.
+    await selectEditableText(cell, 'Erin');
+    await page.keyboard.press('Control+B');
+    await page.keyboard.press('Control+I');
+    await expect(cell.locator('strong')).toHaveText('Erin');
+    await expect(cell.locator('em')).toHaveText('Erin');
+
+    // The reported bug was typing in a cell that already had formatting. Put
+    // the caret inside the bold run, type, and check the mark is still there.
+    await cell.evaluate((element) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node && !node.textContent?.includes('Erin')) node = walker.nextNode();
+      if (!node) throw new Error('No Erin text in the cell');
+      const offset = (node.textContent?.indexOf('Erin') ?? 0) + 'Erin'.length;
+      const range = document.createRange();
+      range.setStart(node, offset);
+      range.collapse(true);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    });
+    await page.keyboard.type(' B.');
+    await expect(cell.locator('strong')).toHaveText('Erin B.');
+    await expect(cell.locator('em')).toHaveText('Erin B.');
+
+    // The cell's own toolbar opens the shared, validated link dialog.
+    await selectEditableText(cell, 'Erin B.');
+    await tableBlock.getByRole('button', { name: 'Insert link' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Cell link' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('URL').fill('/news');
+    await dialog.getByRole('button', { name: 'Add link' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // All three marks live in the one cell, in any nesting order.
+    await expect(cell.locator('strong')).toHaveText('Erin B.');
+    await expect(cell.locator('em')).toHaveText('Erin B.');
+    await expect(cell.locator('a[href="/news"]')).toHaveText('Erin B.');
+    // The neighbouring cell is still its own value.
+    await expect(neighbour).toHaveText('first');
+
+    // Leaving the cell keeps the formatted value, which is what autosave reads.
+    await cell.press('Escape');
+    await expect(cell.locator('strong')).toHaveText('Erin B.');
+    await expect(cell.locator('a[href="/news"]')).toHaveText('Erin B.');
+  });
+
+  test('a bulletin issue preview keeps a formatted table cell from the live draft', async ({
+    page,
+  }) => {
+    await page.goto('/admin/news');
+    await page.getByRole('button', { name: /new bulletin/i }).click();
+
+    const dialog = page.getByRole('dialog');
+    const issue = dialog.getByRole('list', { name: 'Full issue content blocks' });
+    const paragraph = issue
+      .locator('li[data-block-type="paragraph"]')
+      .first()
+      .locator('[contenteditable="true"]');
+    await expect(paragraph).toBeVisible({ timeout: 20_000 });
+    await paragraph.click();
+
+    expect(
+      await pasteClipboard(
+        paragraph,
+        '<table><tr><th>Name</th><th>Notes</th></tr>' +
+          '<tr><td>Erin</td><td>first</td></tr></table>',
+        'Name Notes\nErin first'
+      )
+    ).toBe(true);
+
+    const tableBlock = issue.locator('li[data-block-type="table"]').first();
+    const cell = tableBlock.locator('[contenteditable="true"][aria-label="Row 1 column 1"]');
+    await expect(cell).toHaveText('Erin');
+
+    await selectEditableText(cell, 'Erin');
+    await page.keyboard.press('Control+B');
+    await page.keyboard.press('Control+I');
+    await selectEditableText(cell, 'Erin');
+    await tableBlock.getByRole('button', { name: 'Insert link' }).click();
+    const linkDialog = page.getByRole('dialog', { name: 'Cell link' });
+    await linkDialog.getByLabel('URL').fill('/news');
+    await linkDialog.getByRole('button', { name: 'Add link' }).click();
+    await expect(linkDialog).toHaveCount(0);
+
+    // The issue preview renders the same serialized body the reader gets, so
+    // this proves the marks survive the block model, not only the edit DOM.
+    await dialog.getByTestId('newsletter-preview-issue').click();
+    const panel = dialog.getByTestId('newsletter-issue-body');
+    await expect(panel).toBeVisible();
+    const savedTable = panel.locator('table').first();
+    await expect(savedTable).toBeVisible();
+    await expect(savedTable.locator('strong')).toHaveText('Erin');
+    await expect(savedTable.locator('em')).toHaveText('Erin');
+    await expect(savedTable.locator('a[href="/news"]')).toHaveText('Erin');
+    await expect(savedTable.locator('td').nth(1)).toHaveText('first');
+  });
+
   test('newsletter editor opens its full issue in the shared block editor', async ({ page }) => {
     await page.goto('/admin/news');
     await page.getByRole('button', { name: /new bulletin/i }).click();
