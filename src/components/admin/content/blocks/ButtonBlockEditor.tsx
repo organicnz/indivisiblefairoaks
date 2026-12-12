@@ -1,13 +1,15 @@
 'use client';
 
+import { buttonHrefWarning } from '@/components/editor/blocks/block-field-specs';
 import type { Block } from '@/lib/blocks';
 import { BlockTypeMenu } from '../BlockTypeMenu';
-import { isSafeHref } from '../is-safe-href';
 import { BlockTextField } from './BlockTextField';
 import type { InlineBlockEditorProps } from './editor-props';
 
 export function ButtonBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockEditorProps) {
   if (block.type !== 'button') return null;
+
+  const hrefWarning = buttonHrefWarning(block.href);
 
   return (
     <div className="rounded-xl border border-border bg-surface-muted p-3">
@@ -31,12 +33,17 @@ export function ButtonBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockE
       {/*
         Links are limited to this site's own domains. `sanitizeWPContent` already
         drops untrusted hrefs, so an out-of-domain URL here would appear to work
-        in the editor and then silently vanish on publish.
+        in the editor and then silently vanish on publish. The rule and its
+        wording come from `block-field-specs`, the same module the visual
+        composer's inspector uses.
       */}
-      {block.href && !isSafeHref(block.href) && (
-        <p role="alert" className="mt-2 text-xs font-medium text-accent-red">
-          This link will be removed on publish — use a path like /contact, or a link to
-          indivisiblefairoaks.org.
+      {hrefWarning && (
+        <p
+          role="alert"
+          data-testid="block-link-warning"
+          className="mt-2 text-xs font-medium text-accent-red"
+        >
+          {hrefWarning}
         </p>
       )}
     </div>
