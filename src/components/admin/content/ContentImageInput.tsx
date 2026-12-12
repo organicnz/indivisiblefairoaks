@@ -6,7 +6,9 @@ import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CRMMediaLibraryModal } from '@/components/admin/crm/composer/CRMMediaLibraryModal';
 import { useImageDimensionsProbe } from '@/components/editor/blocks/use-image-dimensions-probe';
-import { deleteContentImage, uploadContentImage } from '@/lib/actions/content';
+import { useImageUpload } from '@/components/editor/blocks/use-image-upload';
+import { deleteContentImage } from '@/lib/actions/content';
+import { CONTENT_IMAGE_ACCEPT } from '@/lib/content-image';
 
 interface Props {
   value: string;
@@ -34,54 +36,22 @@ interface Props {
  * host — the single biggest reason a "visual" editor feels like a text box.
  *
  * Uploads land in the site's public `media` bucket and come back as an
- * absolute URL. The type allowlist is enforced server-side; this component
- * mirrors it only so the author gets an immediate message rather than a
- * round-trip failure.
+ * absolute URL with their server-measured size. The rule and the transaction
+ * live in `@/lib/content-image` and `useImageUpload`, shared with the visual
+ * composer's image inspector, so the two cannot accept different files or
+ * describe a refusal differently.
  */
-const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
-const MAX_BYTES = 5 * 1024 * 1024;
-const OK_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-
 export function ContentImageInput({ value, onChange, label, hint, aspect = 'thumb' }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [mediaModalOpen, setMediaModalOpen] = useState(false);
 
-  const upload = useCallback(
-    async (file: File) => {
-      if (!OK_TYPES.includes(file.type)) {
-        setError('Use a JPEG, PNG, WebP or GIF. SVG is not allowed.');
-        return;
-      }
-      if (file.size > MAX_BYTES) {
-        setError('Image must be 5MB or smaller.');
-        return;
-      }
-      setError(null);
-      setBusy(true);
-      try {
-        const formData = new FormData();
-        formData.append('file', file);
-        // The server measures the image from the bytes it just wrote, so the
-        // dimensions arrive with the URL rather than being reported by the
-        // browser afterwards. Both of the paths that carry a `File` — picker,
-        // drop and paste — land here, and this is the one that cannot be wrong:
-        // the browser's own report does not exist until the image has already
-        // loaded, by which point the shift it would have prevented has happened.
-        const { url, width, height } = await uploadContentImage(formData);
-        onChange(url, { width, height });
-        toast.success('Image uploaded');
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Upload failed';
-        setError(message);
-        toast.error(message);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [onChange]
+  // The dimensions ride along with the URL, so the block gets them in the same
+  // update that sets `src` and undo treats the pair as one step. Every path
+  // that carries a `File` — picker, drop and paste — goes through this one
+  // controller.
+  const { busy, error, upload } = useImageUpload(({ url, width, height }) =>
+    onChange(url, { width, height })
   );
 
   // Paste-to-upload. An author who screenshots something and hits Cmd+V
@@ -162,6 +132,8 @@ export function ContentImageInput({ value, onChange, label, hint, aspect = 'thum
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  data-testid="block-image-upload"
+                  aria-busy={busy}
                   onClick={() => inputRef.current?.click()}
                   disabled={busy}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-card px-2.5 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-border focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
@@ -187,6 +159,8 @@ export function ContentImageInput({ value, onChange, label, hint, aspect = 'thum
         ) : (
           <button
             type="button"
+            data-testid="block-image-upload"
+            aria-busy={busy}
             onClick={() => inputRef.current?.click()}
             disabled={busy}
             className="flex w-full flex-col items-center gap-1.5 rounded-lg py-5 text-center focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
@@ -253,7 +227,7 @@ export function ContentImageInput({ value, onChange, label, hint, aspect = 'thum
       <input
         ref={inputRef}
         type="file"
-        accept={ACCEPT}
+        accept={CONTENT_IMAGE_ACCEPT}
         className="sr-only"
         aria-hidden="true"
         tabIndex={-1}

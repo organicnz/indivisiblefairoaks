@@ -1,5 +1,6 @@
 'use client';
 
+import { Loader2, Upload } from 'lucide-react';
 import { useRef } from 'react';
 import {
   BLOCK_IMAGE_FIELD_COPY,
@@ -7,7 +8,9 @@ import {
   imageAltWarning,
 } from '@/components/editor/blocks/block-field-specs';
 import { useImageDimensionsProbe } from '@/components/editor/blocks/use-image-dimensions-probe';
+import { useImageUpload } from '@/components/editor/blocks/use-image-upload';
 import type { Block } from '@/lib/blocks';
+import { CONTENT_IMAGE_ACCEPT } from '@/lib/content-image';
 import { StudioInput } from '../ui';
 
 export interface ImageBlockEditorProps {
@@ -33,6 +36,18 @@ export function ImageBlockEditor({
   // the only reader runs after the timer, never during this render.
   const latestBlock = useRef(currentBlock);
   latestBlock.current = currentBlock;
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // The composer is the primary authoring path, so it uploads the same way the
+  // inline editor does: one shared rule set, one shared transaction, and the
+  // server's measured dimensions written together with the URL.
+  const {
+    busy: uploading,
+    error: uploadError,
+    upload,
+  } = useImageUpload(({ url, width, height }) => {
+    setCurrentBlock({ ...latestBlock.current, src: url, width, height });
+  });
 
   useImageDimensionsProbe(currentBlock.src, (_url, dimensions) => {
     setCurrentBlock({
@@ -64,6 +79,46 @@ export function ImageBlockEditor({
         }
         placeholder={BLOCK_IMAGE_FIELD_COPY.urlPlaceholder}
       />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          data-testid="block-image-upload"
+          aria-busy={uploading}
+          onClick={() => fileRef.current?.click()}
+          disabled={uploading}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 transition-colors hover:border-accent-gold/40 hover:text-white focus-visible:ring-2 focus-visible:ring-accent-gold disabled:opacity-60"
+        >
+          {uploading ? (
+            <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Upload size={12} aria-hidden="true" />
+          )}
+          {uploading ? 'Uploading…' : 'Upload'}
+        </button>
+        <span className="text-[10px] text-slate-400">{BLOCK_IMAGE_FIELD_COPY.hint}</span>
+        <input
+          ref={fileRef}
+          type="file"
+          accept={CONTENT_IMAGE_ACCEPT}
+          className="sr-only"
+          aria-hidden="true"
+          tabIndex={-1}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void upload(file);
+            // Reset so re-picking the same file fires onChange again.
+            event.target.value = '';
+          }}
+        />
+      </div>
+
+      {uploadError && (
+        <p role="alert" className="text-[11px] font-medium text-accent-red">
+          {uploadError}
+        </p>
+      )}
+
       <StudioInput
         id={imageAltId}
         label={altSpec.inspectorLabel}
