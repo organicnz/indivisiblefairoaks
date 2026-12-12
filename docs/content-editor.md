@@ -542,6 +542,25 @@ sanitizer's `img` allowlist (`src, alt, width, height, loading`) is what carries
 them to the reader, so it is load-bearing: narrowing it fails the round-trip
 property test at the boundary rather than as a slow, invisible regression.
 
+The mini preview in the composer is a real `<img>` carrying the block's own
+`width` / `height`, not a background image: the pair the author sees before
+saving is the pair the saved renderer emits. A library pick starts with no
+catalogue size (storage's listing does not report dimensions), so the browser
+probe supplies it and the preview is the visible proof that the measurement
+landed.
+
+**The media-bucket migration's comment is frozen with its old pointer.**
+`supabase/migrations/20261101050000_media_bucket_rejects_svg.sql` names
+`src/lib/actions/content-media.ts` as the home of `CONTENT_IMAGE_TYPES`. The
+allowlist has since moved to `src/lib/content-image.ts`, which
+`content-media.ts` re-uses; its docblock answers the historical pointer. The
+file cannot be corrected: `scripts/check-migration-immutability.mjs` compares
+every merged migration byte-for-byte against the trusted base and has no
+allowlist, cutoff or hash-update mode — by design, because `schema_migrations`
+records a version, not a file. A comment-only edit would fail the schema gate,
+so the migration stays byte-identical and the resolution lives in the code it
+points at.
+
 **Not done: backfilling existing content.** The CMS was migrated from Google
 Sites, so legacy `content.body` images sit on external hosts that are largely
 dead. A backfill would rewrite every content row — and mint a revision per row —
