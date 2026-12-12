@@ -1,6 +1,7 @@
 'use client';
 
 import { Image as ImageIcon } from 'lucide-react';
+import { createElement, Fragment, type ReactNode } from 'react';
 import type { ContentBlock } from '@/lib/blocks';
 import { inlineHtmlFromStored } from '@/lib/blocks/inline-html';
 
@@ -267,6 +268,47 @@ export function DividerPreview({ block }: BlockPreviewProps) {
   );
 }
 
+/** Inline tags a cell can store, after the allowlist has normalized it. */
+const CELL_INLINE_TAGS = new Set(['strong', 'em', 'u', 's', 'code', 'sub', 'sup']);
+
+/** One sanitized inline node as React output, with no raw HTML. */
+function cellInlineNode(node: ChildNode, key: number): ReactNode {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+  if (node.nodeType !== Node.ELEMENT_NODE) return null;
+  const element = node as Element;
+  const tag = element.tagName.toLowerCase();
+  const children = [...element.childNodes].map((child, index) => cellInlineNode(child, index));
+  if (tag === 'br') return <br key={key} />;
+  if (tag === 'a') {
+    const href = element.getAttribute('href');
+    return href ? (
+      <a key={key} href={href}>
+        {children}
+      </a>
+    ) : (
+      <Fragment key={key}>{children}</Fragment>
+    );
+  }
+  if (CELL_INLINE_TAGS.has(tag)) return createElement(tag, { key }, children);
+  return <Fragment key={key}>{children}</Fragment>;
+}
+
+/**
+ * A stored cell as the marks a reader sees.
+ *
+ * The shared inline allowlist normalizes the HTML first, so this walk sees only
+ * text, `<br>`, a trusted link and the editor's inline tags. Building React
+ * nodes, rather than setting HTML, keeps the preview off the raw-HTML path and
+ * cannot carry an attribute the allowlist dropped.
+ */
+function CellInlineHtml({ html }: { html: string }) {
+  const safe = inlineHtmlFromStored(html);
+  if (!safe || typeof document === 'undefined') return null;
+  const template = document.createElement('template');
+  template.innerHTML = safe;
+  return <>{[...template.content.childNodes].map((node, index) => cellInlineNode(node, index))}</>;
+}
+
 export function TablePreview({ block }: BlockPreviewProps) {
   if (block.type !== 'table') return null;
   // Keep empty header cells: filtering them would shift every later heading
@@ -276,9 +318,9 @@ export function TablePreview({ block }: BlockPreviewProps) {
   /*
    * A cell's bold, italic and link are its content, not decoration. Strip them
    * and the preview disagrees with both the editor and the saved body. The
-   * shared inline allowlist re-emits only the tags, trusted hrefs and escaped
-   * text a cell can store, and it lives in its own lean module so this preview
-   * does not pull the full publish sanitizer into the client bundle.
+   * shared inline allowlist keeps only tags, trusted hrefs and escaped text,
+   * and it lives in its own lean module so this preview does not pull the full
+   * publish sanitizer into the client bundle.
    */
   return (
     <table data-testid="composer-preview-body" className="w-full text-left text-[9px]">
@@ -287,8 +329,7 @@ export function TablePreview({ block }: BlockPreviewProps) {
           <tr className="border-b border-current/30">
             {keyed(head).map(({ key, value }) => (
               <th key={key} className="py-0.5 pr-2 font-black">
-                {/* biome-ignore lint/security/noDangerouslySetInnerHtml: inlineHtmlFromStored emits the allowlist only */}
-                <span dangerouslySetInnerHTML={{ __html: inlineHtmlFromStored(value) }} />
+                <CellInlineHtml html={value} />
               </th>
             ))}
           </tr>
@@ -299,8 +340,7 @@ export function TablePreview({ block }: BlockPreviewProps) {
           <tr key={rowKey} className="border-b border-current/10">
             {keyed(row).map(({ key: cellKey, value: cell }) => (
               <td key={cellKey} className="py-0.5 pr-2 opacity-80">
-                {/* biome-ignore lint/security/noDangerouslySetInnerHtml: inlineHtmlFromStored emits the allowlist only */}
-                <span dangerouslySetInnerHTML={{ __html: inlineHtmlFromStored(cell) }} />
+                <CellInlineHtml html={cell} />
               </td>
             ))}
           </tr>
