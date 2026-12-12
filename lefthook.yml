@@ -567,6 +567,13 @@ pre-push:
     suppress-count:
       priority: 30
       run: |
+        # The one spare slot under baseline 31 went to `useSemanticElements` on
+        # EditorTableCell.tsx: a table cell is a contentEditable rich-text
+        # control; role="textbox" is what gives it an accessible role, and the
+        # rule's <textarea> cannot hold inline marks or sit inside <td>. Its
+        # toolbar is the only pointer path to a link inside a cell, so the
+        # control has to stay.
+        #
         # Baseline 30 → 31. One `useSemanticElements` on RichTextEditor.tsx:
         # contentEditable has no form-element equivalent, and role="textbox"
         # is what gives the visual writing surface an accessible role. The
@@ -655,7 +662,7 @@ pre-push:
         #
         #   4x noArrayIndexKey — table cells and list items. The rule exists to
         #      catch state being mis-associated when the order changes, and it
-        #      does not model these: the table inputs are fully controlled
+        #      does not model these: the table cell editors are fully controlled
         #      (value and onChange both come from the block model, so React holds
         #      no per-cell state), and the list items' content is owned by the
         #      DOM by design, since React never renders it. The index is the

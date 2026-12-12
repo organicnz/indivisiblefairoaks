@@ -257,6 +257,25 @@ or rebuild a table to remove one cell. The inline editor renders the normalized
 table, so a short header cannot hide a real cell from its controls. The composer
 adds reorder on top of the same operations.
 
+Cell text is edited as rich text in both surfaces through
+`src/components/editor/EditorTableCell.tsx`. A cell stores the same inline HTML
+the parser and serializer use, so bold, italic and a trusted link survive
+opening, editing and saving; the old plain-text input flattened them to text on
+the first keystroke. Column headings are cells too and take the same editor. The
+cell value is normalized by `inlineHtmlFromStored` and the edited DOM by
+`inlineHtmlFromElement` in `src/lib/blocks/paste.ts`, so a cell cannot keep a
+tag, attribute or untrusted destination the publish sanitizer would remove. The
+cell's link command updates the anchor under the caret in place; a paste inside
+an existing link keeps its words and drops the destination, because a cell
+cannot hold nested anchors. A pasted block boundary becomes one space, because
+a cell is one inline run.
+
+Column names and confirmations outside the cell go through `tableColumnLabel`
+in `src/lib/blocks/table-ops.ts`, so a bold heading never leaks its tags into a
+row label or an accessible name. The composer's Raw CSV mode is the plain-text
+escape hatch: it shows and saves cell words without inline marks, and says so
+on the field.
+
 The three authoring surfaces differ only in configuration: the content editor
 serves page and post rows, the bulletin editor serves newsletter rows, and the
 legacy plain-text body is converted before the shared document opens. The reader

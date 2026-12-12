@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TableBlockEditor } from '@/components/admin/content/blocks/TableBlockEditor';
-import type { Block } from '@/lib/blocks';
+import { type Block, serializeBlocks } from '@/lib/blocks';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -91,6 +91,30 @@ describe('inline table editor actions', () => {
     act(() => found.click());
   };
 
+  const richCell = (label: string) => {
+    const found = container.querySelector<HTMLElement>(
+      `[contenteditable="true"][aria-label="${label}"]`
+    );
+    if (!found) throw new Error(`No rich-text cell labelled ${label}`);
+    return found;
+  };
+
+  const selectCellContents = (cell: HTMLElement) => {
+    act(() => cell.focus());
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    const selection = window.getSelection();
+    if (!selection) throw new Error('No selection');
+    selection.removeAllRanges();
+    selection.addRange(range);
+    act(() => cell.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
+  };
+
+  const lastPatch = (onUpdate: ReturnType<typeof vi.fn>) => {
+    const call = onUpdate.mock.calls.at(-1) as [string, { rows: string[][] }, string | null];
+    return call[1];
+  };
+
   it('deletes the named column from the header and every row', () => {
     const onUpdate = render(TABLE);
 
@@ -170,15 +194,120 @@ describe('inline table editor actions', () => {
     );
   });
 
+  it('keeps bold, italic and a link in a cell through render, edit and save', () => {
+    const onUpdate = render({
+      id: 'formatted',
+      type: 'table',
+      head: ['<strong>Name</strong>', 'Notes'],
+      rows: [
+        ['<strong>Erin</strong> and <em>ready</em>', '<em>first</em>'],
+        ['Ada', '<a href="/news">second</a>'],
+      ],
+    });
+
+    expect(richCell('Column 1 heading').innerHTML).toBe('<strong>Name</strong>');
+    const cell = richCell('Row 1 column 1');
+    expect(cell.innerHTML).toBe('<strong>Erin</strong> and <em>ready</em>');
+
+    act(() => {
+      cell.innerHTML = '<strong>Erin B.</strong> and <em>ready</em> with <a href="/news">news</a>';
+      cell.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const patch = lastPatch(onUpdate);
+    expect(patch.rows[0][0]).toBe(
+      '<strong>Erin B.</strong> and <em>ready</em> with <a href="/news">news</a>'
+    );
+    expect(patch.rows[0][1]).toBe('<em>first</em>');
+    expect(patch.rows[1][1]).toBe('<a href="/news">second</a>');
+
+    // The save is the promise: the edited marks must be in the serialized HTML.
+    const saved = serializeBlocks([
+      { id: 'formatted', type: 'table', head: ['<strong>Name</strong>', 'Notes'], ...patch },
+    ]);
+    expect(saved).toContain('<th><strong>Name</strong></th>');
+    expect(saved).toContain(
+      '<td><strong>Erin B.</strong> and <em>ready</em> with <a href="/news">news</a></td>'
+    );
+  });
+
+  it('keeps the cell toolbar when focus moves to a format button', async () => {
+    const onUpdate = render({ id: 'keys', type: 'table', head: ['Name'], rows: [['Erin']] });
+
+    const cell = richCell('Row 1 column 1');
+    selectCellContents(cell);
+
+    const bold = container.querySelector<HTMLButtonElement>('button[aria-label="Bold"]');
+    if (!bold) throw new Error('No Bold control');
+    // Tabbing to the control must not unmount the control.
+    await act(async () => bold.focus());
+    expect(container.querySelector('button[aria-label="Bold"]')).not.toBeNull();
+
+    await act(async () => {
+      bold.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
+    });
+
+    expect(lastPatch(onUpdate).rows[0][0]).toBe('<strong>Erin</strong>');
+  });
+
+  it('hides the cell toolbar when focus leaves the cell', async () => {
+    render({ id: 'leave', type: 'table', head: ['Name', 'Role'], rows: [['Erin', 'Lead']] });
+
+    const cell = richCell('Row 1 column 1');
+    await act(async () => cell.focus());
+    expect(container.querySelector('button[aria-label="Bold"]')).not.toBeNull();
+
+    // The cell delete control is outside this cell, so focus has left it.
+    await act(async () => button('Delete column 1').focus());
+    expect(container.querySelector('button[aria-label="Bold"]')).toBeNull();
+  });
+
+  it('adds a link inside a cell from the cell toolbar', () => {
+    const onUpdate = render({ id: 'linked', type: 'table', head: ['Name'], rows: [['Erin']] });
+
+    const cell = richCell('Row 1 column 1');
+    selectCellContents(cell);
+
+    const linkButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Insert link"]'
+    );
+    if (!linkButton) throw new Error('No cell link control');
+    act(() =>
+      linkButton.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    );
+
+    const input = document.querySelector<HTMLInputElement>('#link-url');
+    if (!input) throw new Error('No link dialog');
+    act(() => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setValue?.call(input, '/news');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const confirm = document.querySelector<HTMLButtonElement>('button[data-confirm]');
+    if (!confirm) throw new Error('No link confirm control');
+    act(() => confirm.click());
+
+    const patch = lastPatch(onUpdate);
+    expect(patch.rows[0][0]).toBe('<a href="/news">Erin</a>');
+    expect(serializeBlocks([{ id: 'linked', type: 'table', head: ['Name'], ...patch }])).toContain(
+      '<td><a href="/news">Erin</a></td>'
+    );
+  });
+
   it('shows and deletes a column that a short header used to hide', () => {
     const onUpdate = render({ id: 'ragged', type: 'table', head: ['A'], rows: [['1', '2']] });
 
     // The second cell is real data. The editor must render a heading and a
     // cell for it, or the writer cannot see or remove it.
-    expect(container.querySelectorAll('th input')).toHaveLength(2);
-    expect(container.querySelectorAll('tbody input')).toHaveLength(2);
+    expect(container.querySelectorAll('th [contenteditable="true"]')).toHaveLength(2);
+    expect(container.querySelectorAll('tbody [contenteditable="true"]')).toHaveLength(2);
     expect(
-      container.querySelector<HTMLInputElement>('input[aria-label="Column 2 heading"]')?.value
+      container.querySelector<HTMLElement>(
+        '[contenteditable="true"][aria-label="Column 2 heading"]'
+      )?.innerHTML
     ).toBe('');
 
     select('Column to delete', 1);

@@ -6,6 +6,7 @@ import { EditorInlineToolbar } from './EditorInlineToolbar';
 import { LinkEntryDialog as EditorLinkDialog, useLinkEntryDialog } from './EditorLinkDialog';
 import { EditorConsumer, EditorContent, EditorRoot } from './EditorRoot';
 import { EditorCount } from './EditorStatus';
+import { EditorTableCell } from './EditorTableCell';
 import { EditorToolbar } from './EditorToolbar';
 import { RovingToolbar } from './RovingToolbar';
 
@@ -25,6 +26,7 @@ export type {
   LinkEntryController,
   LinkEntryTarget,
 } from './EditorLinkDialog';
+export type { EditorTableCellProps } from './EditorTableCell';
 export type { EditorFeature, EditorVariant } from './editor-context';
 export {
   EditorConsumer,
@@ -37,6 +39,7 @@ export {
   EditorInlineToolbar,
   EditorLinkDialog,
   EditorRoot,
+  EditorTableCell,
   EditorToolbar,
   RovingToolbar,
   useInlineRegion,
@@ -58,6 +61,7 @@ export const Editor = {
   InlineRegion: EditorInlineRegion,
   InlineToolbar: EditorInlineToolbar,
   LinkDialog: EditorLinkDialog,
+  TableCell: EditorTableCell,
   Root: EditorRoot,
   Content: EditorContent,
   Consumer: EditorConsumer,

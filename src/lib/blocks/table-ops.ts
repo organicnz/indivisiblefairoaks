@@ -1,3 +1,4 @@
+import { stripTags } from './text';
 import type { ContentBlock } from './types';
 
 /** The table block's editable data. `head` is one label per column, `rows` is cell HTML. */
@@ -9,6 +10,16 @@ export type TableData = Pick<Extract<ContentBlock, { type: 'table' }>, 'head' | 
  */
 export function tableColumnCount(table: TableData): number {
   return Math.max(table.head.length, ...table.rows.map((row) => row.length), 0);
+}
+
+/**
+ * The plain-text name of a column, for labels outside the cell.
+ *
+ * A heading is cell HTML now, so a label, `title` or confirmation that printed
+ * it raw would show `<strong>Name</strong>` to the writer.
+ */
+export function tableColumnLabel(table: TableData, column: number): string {
+  return stripTags(table.head[column] ?? '').trim() || `Column ${column + 1}`;
 }
 
 /**

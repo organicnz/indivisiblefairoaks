@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type Block,
   inlineHtmlFromClipboard,
+  inlineHtmlFromElement,
+  inlineHtmlFromStored,
   MAX_PASTED_BLOCKS,
   pasteBlocksFromClipboard,
   resetBlockIds,
@@ -258,6 +260,36 @@ describe('inlineHtmlFromClipboard', () => {
         ''
       )
     ).toBe('A<br><br>B<br><br>C<br><br>D');
+  });
+
+  it('normalizes a stored table cell for the cell editor without losing its marks', () => {
+    // The inline table editor shows this value in a contentEditable. A cell that
+    // held formatting used to be flattened to text before the writer could see
+    // it, so the save wrote the flattened version back.
+    expect(inlineHtmlFromStored('<b>Bold</b> <i>italic</i> <a href="/news">news</a>')).toBe(
+      '<strong>Bold</strong> <em>italic</em> <a href="/news">news</a>'
+    );
+  });
+
+  it('drops attributes and untrusted destinations from a stored cell', () => {
+    expect(inlineHtmlFromStored('<span style="color:red" onclick="x()">red</span>')).toBe('red');
+    expect(inlineHtmlFromStored('<a href="https://example.org">Other</a>')).toBe('Other');
+    expect(inlineHtmlFromStored('<a href="/events" target="_blank">Local</a>')).toBe(
+      '<a href="/events">Local</a>'
+    );
+  });
+
+  it('escapes stored cell text once and treats empty copy as empty', () => {
+    expect(inlineHtmlFromStored('&lt;b&gt;')).toBe('&lt;b&gt;');
+    expect(inlineHtmlFromStored('Erin &amp; Ada')).toBe('Erin &amp; Ada');
+    expect(inlineHtmlFromStored('')).toBe('');
+    expect(inlineHtmlFromStored('<br>')).toBe('');
+  });
+
+  it('reads an edited cell through the same allowlist', () => {
+    const cell = document.createElement('div');
+    cell.innerHTML = '<strong>Erin</strong> and <a href="/news">news</a>';
+    expect(inlineHtmlFromElement(cell)).toBe('<strong>Erin</strong> and <a href="/news">news</a>');
   });
 
   it('keeps the words of every link when links are not allowed', () => {

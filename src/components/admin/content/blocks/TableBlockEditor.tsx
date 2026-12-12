@@ -3,6 +3,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
+import { EditorTableCell } from '@/components/editor';
 import {
   addTableColumn,
   addTableRow,
@@ -10,7 +11,6 @@ import {
   normalizeTable,
   removeTableColumn,
   removeTableRow,
-  stripTags,
   type TableData,
   updateTableCell,
   updateTableHeader,
@@ -133,24 +133,25 @@ export function TableBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockEd
         <table className="cw-table">
           <thead>
             <tr>
-              {/* A table cell is a fully controlled <input>: it holds no
+              {/* A heading is a fully controlled cell editor: it holds no
                   internal state, so the column index is a correct and stable
                   key. The lint flags any index key, hence the suppression. */}
               {table.head.map((cell, colIndex) => (
                 /* biome-ignore lint/suspicious/noArrayIndexKey: controlled input, no internal state */
                 <th key={`h-${colIndex}`} className="align-top">
-                  <input
-                    type="text"
-                    value={stripTags(cell)}
-                    aria-label={`Column ${colIndex + 1} heading`}
-                    onChange={(event) => {
+                  <EditorTableCell
+                    value={cell}
+                    ariaLabel={`Column ${colIndex + 1} heading`}
+                    placeholder={`Column ${colIndex + 1}`}
+                    placeholderClassName="text-muted-foreground"
+                    onChange={(html) =>
                       // The intent is what makes undo coalesce. Keyed by cell,
                       // so two columns type as two steps.
                       apply(
-                        updateTableHeader(table, colIndex, event.target.value),
+                        updateTableHeader(table, colIndex, html),
                         `type:head:${block.id}:${colIndex}`
-                      );
-                    }}
+                      )
+                    }
                     className="w-full min-w-24 rounded border border-border bg-surface-card px-2 py-1 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-primary"
                   />
                 </th>
@@ -158,24 +159,23 @@ export function TableBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockEd
             </tr>
           </thead>
           <tbody>
-            {/* Rows hold controlled inputs only — see the header above. */}
+            {/* Rows hold controlled cell editors only — see the header above. */}
             {table.rows.map((row, rowIndex) => (
               /* biome-ignore lint/suspicious/noArrayIndexKey: controlled inputs, no internal state */
               <tr key={`r-${rowIndex}`}>
                 {table.head.map((_, colIndex) => (
                   /* biome-ignore lint/suspicious/noArrayIndexKey: controlled input, no internal state */
                   <td key={`c-${colIndex}`} className="align-top">
-                    <input
-                      type="text"
-                      value={stripTags(row[colIndex] ?? '')}
-                      aria-label={`Row ${rowIndex + 1} column ${colIndex + 1}`}
-                      onChange={(event) => {
+                    <EditorTableCell
+                      value={row[colIndex] ?? ''}
+                      ariaLabel={`Row ${rowIndex + 1} column ${colIndex + 1}`}
+                      onChange={(html) =>
                         // Keyed by cell — see the header row's note.
                         apply(
-                          updateTableCell(table, rowIndex, colIndex, event.target.value),
+                          updateTableCell(table, rowIndex, colIndex, html),
                           `type:cell:${block.id}:${rowIndex}:${colIndex}`
-                        );
-                      }}
+                        )
+                      }
                       className="w-full min-w-24 rounded border border-border bg-surface-card px-2 py-1 text-sm focus-visible:ring-2 focus-visible:ring-primary"
                     />
                   </td>

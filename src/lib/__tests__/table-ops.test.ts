@@ -9,6 +9,7 @@ import {
   removeTableColumn,
   removeTableRow,
   tableColumnCount,
+  tableColumnLabel,
   updateTableCell,
   updateTableHeader,
 } from '@/lib/blocks/table-ops';
@@ -112,6 +113,12 @@ describe('table row and column operations', () => {
       head: ['A', 'B'],
       rows: [['1', '2']],
     });
+  });
+
+  it('names a column in plain text for labels outside the cell', () => {
+    expect(tableColumnLabel({ head: ['<strong>Name</strong>', ''], rows: [] }, 0)).toBe('Name');
+    expect(tableColumnLabel({ head: [''], rows: [] }, 0)).toBe('Column 1');
+    expect(tableColumnLabel({ head: [], rows: [] }, 0)).toBe('Column 1');
   });
 
   it('writes a header label without touching the rows', () => {

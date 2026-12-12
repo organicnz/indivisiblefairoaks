@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
+import { EditorTableCell } from '@/components/editor';
 import {
   addTableColumn,
   addTableRow,
@@ -21,7 +22,9 @@ import {
   moveTableRow,
   removeTableColumn,
   removeTableRow,
+  stripTags,
   type TableData,
+  tableColumnLabel,
   updateTableCell,
   updateTableHeader,
 } from '@/lib/blocks';
@@ -95,6 +98,7 @@ export function TableBlockEditor({
   const columnItems = head.map((colName, colIdx) => ({
     key: `col-head-pos-${colIdx}`,
     colName,
+    label: tableColumnLabel(currentBlock, colIdx),
     colIdx,
   }));
 
@@ -102,9 +106,10 @@ export function TableBlockEditor({
     key: `table-row-pos-${rowIdx}`,
     row,
     rowIdx,
-    cellFields: head.map((colHeader, colIdx) => ({
+    cellFields: head.map((_, colIdx) => ({
       key: `table-cell-pos-${rowIdx}-${colIdx}`,
-      colHeader,
+      // The heading is cell HTML; a row label must show its words, not its tags.
+      colHeader: tableColumnLabel(currentBlock, colIdx),
       colIdx,
       value: row[colIdx] ?? '',
     })),
@@ -212,13 +217,14 @@ export function TableBlockEditor({
                   <span className="min-w-6 text-center font-mono text-[10px] text-accent-gold font-bold">
                     C{col.colIdx + 1}
                   </span>
-                  <input
-                    type="text"
+                  <EditorTableCell
                     value={col.colName}
-                    onChange={(e) => handleUpdateColumnHeader(col.colIdx, e.target.value)}
+                    onChange={(html) => handleUpdateColumnHeader(col.colIdx, html)}
                     placeholder={`Column ${col.colIdx + 1}`}
-                    aria-label={`Column ${col.colIdx + 1} header`}
-                    className="min-w-0 flex-1 rounded border border-white/10 bg-white/5 px-2 py-1 text-xs text-white placeholder:text-white/30 focus:border-accent-gold/50 focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-gold font-medium"
+                    placeholderClassName="text-white/30"
+                    ariaLabel={`Column ${col.colIdx + 1} header`}
+                    wrapperClassName="min-w-0 flex-1"
+                    className="w-full rounded border border-white/10 bg-white/5 px-2 py-1 text-xs text-white focus:border-accent-gold/50 focus-visible:ring-1 focus-visible:ring-accent-gold font-medium"
                   />
                   <div className="flex items-center gap-0.5">
                     <button
@@ -241,7 +247,7 @@ export function TableBlockEditor({
                     </button>
                     <ConfirmAction
                       label={`Delete column ${col.colIdx + 1}`}
-                      message={`Delete "${col.colName || `Column ${col.colIdx + 1}`}" and its data across all rows?`}
+                      message={`Delete "${col.label}" and its data across all rows?`}
                       confirmLabel="Delete"
                       cancelLabel="Cancel"
                       danger
@@ -367,15 +373,12 @@ export function TableBlockEditor({
                           >
                             {cell.colHeader}:
                           </span>
-                          <input
-                            type="text"
+                          <EditorTableCell
                             value={cell.value}
-                            onChange={(e) =>
-                              handleUpdateCell(rowItem.rowIdx, cell.colIdx, e.target.value)
-                            }
-                            placeholder={cell.colHeader}
-                            aria-label={`Row ${rowItem.rowIdx + 1} ${cell.colHeader}`}
-                            className="min-w-0 flex-1 rounded border border-white/10 bg-white/5 px-2 py-1 text-xs text-white placeholder:text-white/20 focus:border-accent-gold/50 focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-gold"
+                            onChange={(html) => handleUpdateCell(rowItem.rowIdx, cell.colIdx, html)}
+                            ariaLabel={`Row ${rowItem.rowIdx + 1} ${cell.colHeader}`}
+                            wrapperClassName="min-w-0 flex-1"
+                            className="w-full rounded border border-white/10 bg-white/5 px-2 py-1 text-xs text-white focus:border-accent-gold/50 focus-visible:ring-1 focus-visible:ring-accent-gold"
                           />
                         </div>
                       ))}
@@ -389,10 +392,14 @@ export function TableBlockEditor({
       ) : (
         /* Raw CSV/TSV Mode */
         <div className="space-y-3">
+          <p className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-[10px] text-slate-400">
+            Raw mode stores plain text. Saving from here removes bold, italic and links from every
+            cell.
+          </p>
           <StudioInput
             id={tableHeadId}
-            label="Table Columns (comma-separated headers)"
-            value={head.join(', ')}
+            label="Table Columns (plain text, comma-separated)"
+            value={head.map(stripTags).join(', ')}
             onChange={(val) =>
               setCurrentBlock({
                 ...currentBlock,
@@ -406,12 +413,12 @@ export function TableBlockEditor({
           />
           <div>
             <label htmlFor={tableRowsId} className="block text-slate-300 font-bold mb-1 text-xs">
-              Table Data Rows (one row per line, comma-separated cells)
+              Table Data Rows (plain text, one row per line, comma-separated cells)
             </label>
             <textarea
               id={tableRowsId}
               rows={6}
-              value={rows.map((r) => r.join(', ')).join('\n')}
+              value={rows.map((r) => r.map(stripTags).join(', ')).join('\n')}
               onChange={(e) =>
                 setCurrentBlock({
                   ...currentBlock,

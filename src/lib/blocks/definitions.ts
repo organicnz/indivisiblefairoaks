@@ -747,7 +747,7 @@ export const BLOCK_DEFINITIONS = {
       ...ctx.carried,
     }),
     text: (block) => [...block.head, ...block.rows.flat()].map(stripTags).join(' '),
-    summary: (block) => block.head.filter(Boolean).join(' · ') || 'Table',
+    summary: (block) => block.head.map(stripTags).filter(Boolean).join(' · ') || 'Table',
     contentText: (block) =>
       [block.head.join(' | '), ...block.rows.map((row) => row.join(' | '))].join('\n'),
     isPopulated: (block) => block.head.length > 0 || block.rows.length > 0,

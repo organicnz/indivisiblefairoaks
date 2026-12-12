@@ -26,6 +26,11 @@ import { type Block, type HeadingLevel, nextBlockId } from './types';
  *     is editing, because that session commits one block root and cannot hold
  *     nested block markup.
  *
+ * The same inline vocabulary is the table cell editor's boundary. A cell is one
+ * inline run, so `inlineHtmlFromElement` and `inlineHtmlFromStored` normalize
+ * what the cell editor reads and writes with exactly this allowlist, rather
+ * than teaching a second surface what a cell may contain.
+ *
  * The rules are deliberately narrow. Text and the inline marks the editor can
  * serialize survive; links keep only a trusted destination (the same predicate
  * the publish sanitizer uses); images become image blocks when the source can
@@ -201,7 +206,7 @@ function inlineHtml(node: Node, links = true): string {
  * a list or wrapper inside it keeps a separator between its own items. The one
  * exception is an image, whose only inline form is its alt text.
  */
-function flattenInline(element: Element, links = true): string {
+function flattenInline(element: ParentNode, links = true): string {
   const parts: string[] = [];
   let run = '';
 
@@ -222,6 +227,29 @@ function flattenInline(element: Element, links = true): string {
   flush();
 
   return parts.join('<br><br>');
+}
+
+/**
+ * The inline HTML of an authored container, through the same allowlist a paste
+ * uses. A table cell is one inline run, so its editor and the parser read it
+ * with this rule rather than inventing a second tag vocabulary.
+ */
+export function inlineHtmlFromElement(container: ParentNode, { links = true } = {}): string {
+  return flattenInline(container, links);
+}
+
+/**
+ * A stored cell value as safe inline HTML for a contentEditable.
+ *
+ * The value can come from an older row, a paste or hand-edited markup, so it is
+ * parsed and re-emitted through the inline allowlist instead of being trusted
+ * as HTML. A `<template>` is inert: scripts and event handlers never run while
+ * the value is normalized.
+ */
+export function inlineHtmlFromStored(stored: string): string {
+  const template = document.createElement('template');
+  template.innerHTML = stored;
+  return flattenInline(template.content);
 }
 
 function pushImageBlock(image: Element, caption: string, blocks: Block[]): void {

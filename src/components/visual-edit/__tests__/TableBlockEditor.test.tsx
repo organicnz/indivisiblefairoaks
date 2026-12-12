@@ -5,7 +5,7 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TableBlockEditor } from '@/components/visual-edit/composer/content/TableBlockEditor';
-import type { Block } from '@/lib/blocks';
+import { type Block, serializeBlocks } from '@/lib/blocks';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -64,8 +64,9 @@ describe('TableBlockEditor Atomic Operations', () => {
     expect(container.textContent).toContain('3 cols');
     expect(container.textContent).toContain('2 rows');
 
-    const inputs = container.querySelectorAll<HTMLInputElement>('input[type="text"]');
-    expect(inputs.length).toBeGreaterThanOrEqual(3);
+    // Column headings and body cells are rich-text surfaces, not text inputs.
+    const cells = container.querySelectorAll('[contenteditable="true"]');
+    expect(cells.length).toBeGreaterThanOrEqual(9);
   });
 
   it('atomically adds a column and appends blank cells to every row', async () => {
@@ -214,6 +215,45 @@ describe('TableBlockEditor Atomic Operations', () => {
     expect(committed.at(-1)?.rows[0]).toEqual(['', '']);
   });
 
+  it('keeps inline formatting in a cell and leaves its neighbours alone', async () => {
+    const committed: Extract<Block, { type: 'table' }>[] = [];
+    const tableBlock: Extract<Block, { type: 'table' }> = {
+      id: 'tbl-1',
+      type: 'table',
+      head: ['<strong>Name</strong>', 'Role'],
+      rows: [['<strong>Alice</strong> and <em>ready</em>', '<em>Organizer</em>']],
+    };
+
+    await act(async () => {
+      root.render(<TableHarness initial={tableBlock} onChange={(b) => committed.push(b)} />);
+    });
+
+    const cell = container.querySelector<HTMLElement>(
+      '[contenteditable="true"][aria-label="Row 1 Name"]'
+    );
+    if (!cell) throw new Error('No rich-text cell');
+    expect(cell.innerHTML).toBe('<strong>Alice</strong> and <em>ready</em>');
+    // A rich heading is a cell, not markup in a row label or accessible name.
+    expect(container.textContent).not.toContain('<strong>Name</strong>');
+    expect(container.textContent).toContain('Name:');
+
+    await act(async () => {
+      cell.innerHTML = '<strong>Alice B.</strong> and <em>ready</em> with <a href="/news">news</a>';
+      cell.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    expect(committed.at(-1)?.rows[0]).toEqual([
+      '<strong>Alice B.</strong> and <em>ready</em> with <a href="/news">news</a>',
+      '<em>Organizer</em>',
+    ]);
+
+    const last = committed.at(-1);
+    if (!last) throw new Error('No committed table');
+    expect(serializeBlocks([last])).toContain(
+      '<td><strong>Alice B.</strong> and <em>ready</em> with <a href="/news">news</a></td>'
+    );
+  });
+
   it('reorders rows up and down correctly', async () => {
     const committed: Extract<Block, { type: 'table' }>[] = [];
     const tableBlock: Extract<Block, { type: 'table' }> = {
@@ -263,7 +303,7 @@ describe('TableBlockEditor Atomic Operations', () => {
       rawModeBtn?.click();
     });
 
-    expect(container.textContent).toContain('Table Columns (comma-separated headers)');
+    expect(container.textContent).toContain('Table Columns (plain text, comma-separated)');
 
     // Edit CSV rows
     const textareas = container.querySelectorAll<HTMLTextAreaElement>('textarea');
