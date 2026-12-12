@@ -323,6 +323,10 @@ export function CRMMediaLibraryModal({
                             url: item.url,
                             name: item.name,
                             alt: item.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '),
+                            // The size the catalogue already knows, so a picked
+                            // asset reserves its box exactly like an upload.
+                            width: item.width,
+                            height: item.height,
                           });
                           onClose();
                         }}

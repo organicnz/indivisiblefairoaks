@@ -1,14 +1,16 @@
 'use client';
 
-import { AlertCircle, FolderOpen, ImagePlus, Loader2, Upload } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import Image from 'next/image';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
-import { CRMMediaLibraryModal } from '@/components/admin/crm/composer/CRMMediaLibraryModal';
 import { useImageDimensionsProbe } from '@/components/editor/blocks/use-image-dimensions-probe';
 import { useImageUpload } from '@/components/editor/blocks/use-image-upload';
+import {
+  type MediaLibraryAsset,
+  MediaSelectionControl,
+} from '@/components/media/MediaSelectionControl';
 import { deleteContentImage } from '@/lib/actions/content';
-import { CONTENT_IMAGE_ACCEPT } from '@/lib/content-image';
 
 interface Props {
   value: string;
@@ -29,7 +31,7 @@ interface Props {
 }
 
 /**
- * Image input for the content editor: drop, paste, or pick a file.
+ * Image input for the content editor: drop, paste, upload or pick from storage.
  *
  * The editor previously accepted a URL only, which made adding a photo of
  * something that happened yesterday a three-step detour through an external
@@ -37,22 +39,27 @@ interface Props {
  *
  * Uploads land in the site's public `media` bucket and come back as an
  * absolute URL with their server-measured size. The rule and the transaction
- * live in `@/lib/content-image` and `useImageUpload`, shared with the visual
- * composer's image inspector, so the two cannot accept different files or
- * describe a refusal differently.
+ * live in `@/lib/content-image` and `useImageUpload`; the trigger markup and
+ * the library come from `MediaSelectionControl`, shared with the visual
+ * composer's image inspector, so the two cannot accept different files, offer
+ * different sources or describe a refusal differently.
  */
 export function ContentImageInput({ value, onChange, label, hint, aspect = 'thumb' }: Props) {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [mediaModalOpen, setMediaModalOpen] = useState(false);
 
   // The dimensions ride along with the URL, so the block gets them in the same
-  // update that sets `src` and undo treats the pair as one step. Every path
-  // that carries a `File` — picker, drop and paste — goes through this one
-  // controller.
+  // update that sets `src` and undo treats the pair as one step.
   const { busy, error, upload } = useImageUpload(({ url, width, height }) =>
     onChange(url, { width, height })
   );
+
+  const applyLibraryAsset = useCallback(
+    (asset: MediaLibraryAsset) => onChange(asset.url, { width: asset.width, height: asset.height }),
+    [onChange]
+  );
+
+  // One prop set for the control's two placements; only the layout differs.
+  const selection = { busy, onFile: upload, onAsset: applyLibraryAsset };
 
   // Paste-to-upload. An author who screenshots something and hits Cmd+V
   // expects the image to appear, not to be inserted as a filename.
@@ -68,8 +75,8 @@ export function ContentImageInput({ value, onChange, label, hint, aspect = 'thum
 
   // Typed URLs are measured by the same hook the visual composer's image
   // inspector uses, so both presentations write the same `width` / `height`
-  // metadata from the same rule. Uploaded files skip it: the server already
-  // measured those from the bytes it wrote.
+  // metadata from the same rule. Uploaded and library files skip it: the
+  // server already measured those from the bytes it wrote.
   useImageDimensionsProbe(value, onChange);
 
   const remove = useCallback(async () => {
@@ -129,62 +136,31 @@ export function ContentImageInput({ value, onChange, label, hint, aspect = 'thum
             />
             <div className="min-w-0 flex-1 space-y-2">
               <p className="truncate text-xs text-muted-foreground">{value}</p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  data-testid="block-image-upload"
-                  aria-busy={busy}
-                  onClick={() => inputRef.current?.click()}
-                  disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-card px-2.5 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-border focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-                >
-                  {busy ? (
-                    <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Upload size={13} aria-hidden="true" />
-                  )}
-                  Replace
-                </button>
-                <button
-                  type="button"
-                  onClick={remove}
-                  disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-card px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-rose-50 hover:text-accent-red focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-                >
-                  Remove
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={remove}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-card px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-rose-50 hover:text-accent-red focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+              >
+                Remove
+              </button>
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            data-testid="block-image-upload"
-            aria-busy={busy}
-            onClick={() => inputRef.current?.click()}
-            disabled={busy}
-            className="flex w-full flex-col items-center gap-1.5 rounded-lg py-5 text-center focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-          >
-            {busy ? (
-              <Loader2
-                size={20}
-                className="animate-spin text-primary dark:text-primary-on-dark"
-                aria-hidden="true"
-              />
-            ) : (
-              <ImagePlus size={20} className="text-muted-foreground" aria-hidden="true" />
-            )}
-            <span className="text-xs font-semibold text-muted-foreground">
-              {busy ? 'Uploading…' : 'Drop an image, paste, or click to choose'}
-            </span>
-            {hint && <span className="text-[11px] text-muted-foreground">{hint}</span>}
-          </button>
+          <MediaSelectionControl
+            {...selection}
+            variant="inline-wide"
+            uploadLabel="Drop an image, paste, or click to choose"
+            libraryLabel="Storage"
+            hint={hint}
+          />
         )}
       </section>
 
       {/* A URL is still valid input — plenty of the chapter's photography
           already lives somewhere else — so this is a real alternative, not a
-          fallback hidden behind a disclosure. */}
+          fallback hidden behind a disclosure. When an image is already set the
+          same control sits here to replace it or pick another library asset. */}
       <div className="flex items-center gap-2">
         <input
           type="url"
@@ -194,28 +170,15 @@ export function ContentImageInput({ value, onChange, label, hint, aspect = 'thum
           aria-label={`${label} URL`}
           className="flex-1 rounded-lg border border-border px-3 py-2 text-xs focus-visible:ring-2 focus-visible:ring-primary"
         />
-        <button
-          type="button"
-          onClick={() => setMediaModalOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-surface-card hover:bg-surface-muted text-xs font-bold text-foreground transition-colors shadow-2xs shrink-0"
-          title="Browse Supabase S3 Media Library"
-        >
-          <FolderOpen size={13} className="text-primary dark:text-primary-on-dark" />
-          <span>Storage</span>
-        </button>
+        {value && (
+          <MediaSelectionControl
+            {...selection}
+            variant="inline"
+            uploadLabel="Replace"
+            libraryLabel="Storage"
+          />
+        )}
       </div>
-
-      {mediaModalOpen && (
-        <CRMMediaLibraryModal
-          isOpen={mediaModalOpen}
-          onClose={() => setMediaModalOpen(false)}
-          onSelectMedia={(item) => {
-            onChange(item.url, { width: item.width ?? null, height: item.height ?? null });
-            setMediaModalOpen(false);
-          }}
-          initialFolder="content"
-        />
-      )}
 
       {error && (
         <p role="alert" className="flex items-start gap-1.5 text-xs font-medium text-accent-red">
@@ -223,21 +186,6 @@ export function ContentImageInput({ value, onChange, label, hint, aspect = 'thum
           {error}
         </p>
       )}
-
-      <input
-        ref={inputRef}
-        type="file"
-        accept={CONTENT_IMAGE_ACCEPT}
-        className="sr-only"
-        aria-hidden="true"
-        tabIndex={-1}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void upload(file);
-          // Reset so re-picking the same file fires onChange again.
-          e.target.value = '';
-        }}
-      />
     </div>
   );
 }

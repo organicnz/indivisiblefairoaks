@@ -287,7 +287,12 @@ function useVisualEditShellAuthoringC(shell: Shell8) {
         return;
       }
       if (composer.isOpen()) {
-        toast.info('Close the composer before changing media.');
+        // The composer's image inspector now owns both an upload and a library
+        // pick, scoped to its own block. This path stays refused because it
+        // would write the page image behind the open draft.
+        toast.info(
+          "Close the composer to change the page image. Use the image inspector's Library button for a block."
+        );
         return;
       }
       setMediaTarget(nextTarget);
