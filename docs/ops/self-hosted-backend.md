@@ -1,222 +1,156 @@
 # Self-hosted backend instance (Podman)
 
-The app runs on the owner's `backend` Tailscale node as **rootless Podman**
-containers. Docker is not installed and is not used. The public host is
+The app runs on the owner's `omarchy-intel` Tailscale node as **rootless
+Podman** containers. The Docker CLI is present and `docker.socket` is active,
+but the Docker engine is inactive and no Docker container exists. Podman owns
+every Indivisible container. The public host is
 <https://test.indivisiblefairoaks.org>, served through the dedicated Cloudflare
 Tunnel; the apex and `www` still 302 to Google Sites and are deliberately
 untouched.
 
-The Vercel team is still under its fair-use block
-([`vercel-deployment-blocked.md`](./vercel-deployment-blocked.md)); the tunnel
-is now the serving path for `test`. The app uses the same hosted Supabase
-project as before, so this is real data, not a staging copy.
+The hosted Supabase project is unchanged. This is the real database, not a
+staging copy.
 
-## Status (2026-12-02)
+## Status (2026-12-12)
 
-- Public `https://test.indivisiblefairoaks.org/` — HTTP 200, Cloudflare edge.
-- `/api/health` — `ok`, database up, the deployed commit reported there, crawl `ok`,
-  no alerts.
-- `indivisible-web` container — healthy, 127.0.0.1:3001 → 3000.
-- `indivisible-cloudflared` container — active, four registered tunnel
-  connections, ingress `http://indivisible-web:3000` (config version 2).
-- Apex and `www` — 302 to Google Sites, unchanged.
-- Podman vs Docker — all Indivisible runtime and all host containers run on
-  Podman; no Docker engine. See "Podman vs Docker verification" below.
+- Public `https://test.indivisiblefairoaks.org/` — HTTP 200 through Cloudflare.
+- `/api/health` — `ok`, database up, commit `57800c9e`, crawl `stale` (the
+  known ICE watchdog quota failure, issue #235; it is not caused by this host).
+- Private `https://omarchy-intel.tailnet-7aa4.ts.net:2222/` — HTTP 200, tailnet
+  only.
+- `indivisible-web` — healthy, 127.0.0.1:3001 → 3000, read-only, uid 1001, zero
+  effective capabilities, `PidsLimit=100`.
+- `indivisible-cloudflared` — active, four registered tunnel connections,
+  ingress `http://indivisible-web:3000`.
+- The Oracle `backend` app stack was removed on 2026-12-12. Foodshare,
+  Supabase, and the ghrunner fleet were not touched.
+- Apex and `www` still 302 to Google Sites.
 
 ## Instance
 
 | Item | Value |
 |---|---|
-| Tailscale node | `backend` (private address and MagicDNS name intentionally elided) |
-| Host | Oracle Cloud ARM, Ubuntu 26.10, 4 vCPU, 23 GiB RAM |
-| Container runtime | Rootless Podman 5.8.6; Docker absent |
+| Tailscale node | `omarchy-intel` (`100.93.127.25`) |
+| Host | Apple MacBook Pro 14,1, Omarchy Linux, x86_64, 4 vCPU, 7.6 GiB RAM |
+| Container runtime | Rootless Podman 6.2.1; Docker engine inactive, CLI present |
 | Checkout / build context | `/home/organic/dev/indivisiblefairoaks` |
-| Runtime | Bun 1.4.5 in images built from this commit (the previous live image used 1.4.4) |
-| Build | Next.js 16.4.6 standalone; `/api/health` reports the commit and build time |
-| Image | `localhost/indivisible-web:<deployed SHA>` / digest and size from `podman image inspect` |
+| Runtime | Bun 1.4.5 in images built from the checkout commit |
+| Build | Next.js 16 standalone; `/api/health` reports the commit and build time |
+| Image | `localhost/indivisible-web:57800c9e0690113fcd6b7809752c1e4403b7eb03` |
+| Image digest | `sha256:45430692c6299e6914c2dc812143d884a70e1679ca3f667c5f146ee7f6c1d33b` |
+| Env | `/home/organic/dev/indivisiblefairoaks/.env.local`, mode `600` |
+| Tunnel token env | `/home/organic/.config/indivisible/cloudflared.env`, mode `600` |
 | Network | `indivisible.network` / `indivisible-network.service` |
 | Web container | `indivisible-web` / `indivisible-web.service` |
 | Tunnel container | `indivisible-cloudflared` / `indivisible-cloudflared.service` |
-| Env | `/home/organic/dev/indivisiblefairoaks/.env.local`, mode `600` |
-| Tunnel token env | `/home/organic/.config/indivisible/cloudflared.env`, mode `600` |
-| Tunnel | `indivisible-fairoaks` / `<tunnel-uuid>` |
-| Tunnel image | `docker.io/cloudflare/cloudflared@sha256:e2fa661d…` |
+| Linger | `Linger=yes` for `organic` |
+
+The host is a laptop. It stays awake on external power:
+`/etc/systemd/logind.conf.d/99-indivisible.conf` sets
+`HandleLidSwitchExternalPower=ignore` and `HandleLidSwitchDocked=ignore`.
+On battery, the normal lid behaviour still applies. The public site is down
+while the laptop is asleep or powered off. The lid setting is configured but
+has not been tested by physically closing the lid.
 
 ## Container layout
 
 `deploy/indivisible.network`, `deploy/indivisible-web.container` and
 `deploy/indivisible-cloudflared.container` are the canonical Quadlet files.
-The live web digest is pinned in the host's
+They live on the host at `~/.config/containers/systemd/`; the systemd Quadlet
+generator creates the services, and its `default.target.wants` links start them
+at boot. The live image is pinned by digest in
 `~/.config/containers/systemd/indivisible-web.container.d/50-image.conf`,
-written after each build; the unit's fixed historical tag is the fallback.
-They live on the backend at `~/.config/containers/systemd/`; systemd's
-Quadlet generator creates the services, and its `default.target.wants` links
-make them start at boot. `Linger=yes` is set for `organic`. `systemctl is-enabled` reports
-`generated` for these units; that is normal and does not mean they are missing
-from boot.
+written after each build. The unit's fixed tag `953f86b1` is a historical
+placeholder, not a tag built on this host; the digest drop-in is mandatory.
 
 The web container:
 
 - listens on 3000 inside the container; the host publishes only
-  `127.0.0.1:3001`, used for local health checks and debugging;
-- runs as uid **1001**, with a read-only root filesystem, tmpfs for
-  `/tmp`, `.next/cache` and the route cache, all capabilities dropped
-  (`CapEff`, `CapPrm` and `CapBnd` are all zero) and `PidsLimit=100`;
-- reads the runtime env from `.env.local` via systemd's `EnvironmentFile=`;
-- has a lane-aware `bun -e` healthcheck against `/api/health` and the official-free `/api/ice-rapid`; it is currently healthy.
+  `127.0.0.1:3001`, used for local health checks, debugging, and the Tailscale
+  Serve proxy;
+- runs as uid **1001**, with a read-only root filesystem, tmpfs for `/tmp`,
+  `.next/cache` and the route cache, all capabilities dropped (`CapEff`,
+  `CapPrm` and `CapBnd` are all zero), and `PidsLimit=100`;
+- reads the runtime env from `.env.local` through systemd's `EnvironmentFile=`;
+- has a lane-aware `bun -e` healthcheck against `/api/health` and the
+  official-free `/api/ice-rapid`.
 
 The tunnel container:
 
-- uses `docker.io/cloudflare/cloudflared@sha256:e2fa661d…` on the same Podman network;
-- reads only `TUNNEL_TOKEN` from `/home/organic/.config/indivisible/cloudflared.env`;
-- uses `http://indivisible-web:3000` as its origin, so no host-network access
-  is needed;
+- uses the pinned `docker.io/cloudflare/cloudflared` digest on the same Podman
+  network;
+- reads only `TUNNEL_TOKEN` from `~/.config/indivisible/cloudflared.env`;
+- uses `http://indivisible-web:3000` as its origin;
 - publishes metrics on `127.0.0.1:20241` and runs read-only.
-
-The former host-Bun units are in
-`~/.config/systemd/user/indivisible-legacy/` for rollback only. They are not
-loaded by the current unit names; the live `indivisible-web.service` and
-`indivisible-cloudflared.service` are the Quadlet-generated services.
 
 ## Public hostname
 
-The tunnel is remotely managed (`config_src: cloudflare`):
-
-```json
-{
-  "ingress": [
-    {
-      "hostname": "test.indivisiblefairoaks.org",
-      "service": "http://indivisible-web:3000"
-    },
-    { "service": "http_status:404" }
-  ]
-}
-```
-
-The DNS record is a **proxied** CNAME:
-
-| Field | Value |
-|---|---|
-| Record ID | `<cloudflare-record-id>` |
-| Name | `test.indivisiblefairoaks.org` |
-| Type | CNAME |
-| Content | `<tunnel-uuid>.cfargotunnel.com` |
-| Proxied | yes |
+The tunnel is remotely managed (`config_src: cloudflare`) and its ingress is
+unchanged: `test.indivisiblefairoaks.org` → `http://indivisible-web:3000`.
+The DNS record is a proxied CNAME to `<tunnel-uuid>.cfargotunnel.com`.
 
 The apex and `www` are proxied `AAAA 100::` placeholders that 302 to Google
 Sites. Do not move them as part of a backend operation; the apex cutover is a
 separate decision.
 
-### Exposure and indexing
+`test` is public and noindex (`robots.txt` is `Disallow: /`). It has no
+Cloudflare Access policy. `/admin` and `/account` redirect to `/login`.
 
-`test` is intentionally **public**, replacing the public Vercel test URL; there
-is no Cloudflare Access policy on it. The origin serves `robots.txt` with
-`Disallow: /`, so the host is noindex. If an identity gate is wanted, add a
-Cloudflare Access application for `test.indivisiblefairoaks.org`; that is a
-separate policy decision, not part of the tunnel.
+## Private Tailscale host
 
-`/admin` and `/account` return `307` to `/login`; `/login` returns `200`. A
-full sign-in was not exercised, so do not claim the session flow is verified.
-
-### Verify
+`tailscale serve` proxies the loopback web port to the tailnet:
 
 ```bash
-curl -sSI https://test.indivisiblefairoaks.org/ \
-  | grep -iE '^HTTP/|^server:'
+tailscale serve --bg --https=2222 3001
+```
+
+The working private URL is
+<https://omarchy-intel.tailnet-7aa4.ts.net:2222>.
+
+The tailnet policy allows inbound TCP **22 and 2222** to this host and denies
+443. The host keeps a 443 Serve configuration, but it is unreachable until the
+policy adds 443. To use the short URL, add an ACL rule for
+`omarchy-intel:443` (or `tag:server:443`) under `acls` in the tailnet policy.
+Until then, use 2222.
+
+UFW is active. It allows 443 and 2222 only on `tailscale0`; it does not open
+either port on the LAN or the public internet:
+
+```bash
+sudo ufw allow in on tailscale0 to any port 443 proto tcp
+sudo ufw allow in on tailscale0 to any port 2222 proto tcp
+```
+
+## Verify
+
+```bash
+curl -sSI https://test.indivisiblefairoaks.org/ | grep -iE '^HTTP/|^server:'
 # HTTP/2 200, server: cloudflare
 
 curl -sS https://test.indivisiblefairoaks.org/api/health
-# status ok, database up, deployment.commit <deployed SHA>, crawl ok, alerts []
+# status ok, database up, deployment.commit <deployed SHA>, crawl state
 
-ssh backend 'podman ps --format "{{.Names}}\t{{.Status}}" | grep indivisible'
-ssh backend 'podman logs --tail 30 indivisible-cloudflared'
-# "Updated to new configuration ... http://indivisible-web:3000" and four
-# "Registered tunnel connection" lines.
+ssh organic@omarchy-intel 'podman ps --format "{{.Names}}\t{{.Status}}" | grep indivisible'
+ssh organic@omarchy-intel 'podman logs --tail 30 indivisible-cloudflared'
+# four "Registered tunnel connection" lines and the indivisible-web:3000 ingress
+
+curl -sS https://omarchy-intel.tailnet-7aa4.ts.net:2222/api/health
+# status ok, the same commit, database up
 ```
 
 The cloudflared ICMP-proxy warning (`ping_group_range`) is benign; the tunnel
 does not need ICMP for HTTP ingress.
 
-### Podman vs Docker verification
-
-Run this on `backend` for a host-wide check. It prints no secret values.
-
-```bash
-podman info --format 'rootless={{.Host.Security.Rootless}}'
-systemctl --user is-active indivisible-web.service indivisible-cloudflared.service
-systemctl --user cat indivisible-web.service | grep '^ExecStart='
-for c in indivisible-web indivisible-cloudflared; do
-  pid=$(podman inspect "$c" --format '{{.State.Pid}}')
-  grep -m1 libpod /proc/"$pid"/cgroup
-done
-ss -ltnp | grep -E ':(3001|20241)\b'
-command -v docker || echo 'docker: absent'
-systemctl is-active docker containerd 2>&1
-ls -l /run/docker.sock /var/run/docker.sock
-ls -ld /run/podman
-systemctl is-active podman.service
-podman ps --format '{{.Names}}'
-ps -eo comm=,args= | awk '$1 == "conmon" && /-n supabase-/ { for (i = 1; i <= NF; i++) if ($i == "-n") print $(i + 1) }' | sort -u
-for pid in $(pgrep -x bun); do
-  printf '%s %s ' "$pid" "$(tr '\0' ' ' < /proc/$pid/cmdline | cut -c1-80)"
-  grep -q libpod /proc/$pid/cgroup && echo '[podman]' || echo '[host]'
-done
-ls -l ~/.config/systemd/user/indivisible-legacy/
-systemctl --user cat indivisible-web.service indivisible-cloudflared.service | grep '^ExecStart='
-ps -eo comm=,args= | awk '($1 == "bun" && /next start/) || ($1 == "cloudflared" && /--token-file/)'
-```
-
-Expected: `rootless=true`; both Indivisible units active; their `ExecStart` is
-`/usr/bin/podman run`; both cgroups contain `libpod`; 3001 and 20241 show
-`rootlessport`; `docker: absent`; `docker` and `containerd` inactive;
-`ls -l` shows `/run/docker.sock` and `/var/run/docker.sock` pointing at
-`/run/podman/podman.sock`; `ls -ld /run/podman` is `700 root:root`; the
-rootful `podman.service` is active for the Supabase stack; the rootless
-`podman ps` names and the process-based Supabase conmon names are Podman; the
-Bun/cgroup loop labels container Bun as `[podman]` and any host Bun (the
-Foodshare backup, or a host test/script) as `[host]`; the legacy files are
-present and the old-process check is empty.
-
-All Indivisible runtime and all host containers are Podman. The rootful
-Supabase stack is Podman but not rootless. The Docker-named sockets are the
-rootful Podman API, not Docker, and `organic` cannot traverse `/run/podman`
-because it is `700 root:root`. Host Bun processes are outside the Indivisible
-runtime; they are not Docker.
-
 ## Operate
 
 ```bash
-ssh backend 'systemctl --user status indivisible-web.service indivisible-cloudflared.service'
-ssh backend 'podman ps --format "{{.Names}}\t{{.Status}}\t{{.Ports}}" | grep indivisible'
-ssh backend 'podman logs --tail 50 indivisible-web'
-ssh backend 'podman logs --tail 50 indivisible-cloudflared'
-ssh backend 'journalctl --user -u indivisible-web.service -n 50 --no-pager'
+ssh organic@omarchy-intel 'systemctl --user status indivisible-web.service indivisible-cloudflared.service'
+ssh organic@omarchy-intel 'podman ps --format "{{.Names}}\t{{.Status}}\t{{.Ports}}" | grep indivisible'
+ssh organic@omarchy-intel 'podman logs --tail 50 indivisible-web'
+ssh organic@omarchy-intel 'journalctl --user -u indivisible-web.service -n 50 --no-pager'
 
 # Restart one container. cloudflared reconnects through the same tunnel.
-ssh backend 'systemctl --user restart indivisible-web.service'
-```
-
-Install the Quadlets on a fresh checkout (the token command prints nothing):
-
-```bash
-# The web image must exist first; build it with the next section.
-ssh backend 'mkdir -p ~/.config/containers/systemd'
-scp deploy/indivisible.network deploy/indivisible-web.container \
-  deploy/indivisible-cloudflared.container \
-  backend:~/.config/containers/systemd/
-
-ssh backend 'podman image exists localhost/indivisible-web:"$(git rev-parse HEAD)" \
-  || { echo "build the image first (see Build the image)"; exit 1; }'
-
-ssh backend 'mkdir -p ~/.config/indivisible
-  umask 077
-  printf "TUNNEL_TOKEN=%s\n" "$(cat ~/.cloudflared/indivisible.token)" \
-    > ~/.config/indivisible/cloudflared.env
-  chmod 600 ~/.config/indivisible/cloudflared.env
-  loginctl enable-linger organic
-  systemctl --user daemon-reload
-  systemctl --user start indivisible-network.service indivisible-web.service indivisible-cloudflared.service'
+ssh organic@omarchy-intel 'systemctl --user restart indivisible-web.service'
 ```
 
 Do not `enable` the Quadlet units directly; they are generated. The
@@ -227,13 +161,11 @@ starts them at boot.
 
 The image is multi-stage (`Containerfile`): Bun installs and builds Next in the
 builder, then only the standalone server, static assets and public directory
-are copied into the runtime image. The build sets `NEXT_STANDALONE=1`, so the
-normal Vercel/e2e build and `bun run start` keep Next's supported `next start`
-path while this image opts into standalone output. The runtime `.env.local` is **not** in the
-image; `.containerignore` excludes it, and the build receives it as a
-BuildKit secret for the single build step.
+are copied into the runtime image. The build sets `NEXT_STANDALONE=1`. The
+runtime `.env.local` is **not** in the image; `.containerignore` excludes it,
+and the build receives it as a BuildKit secret for the single build step.
 
-From the backend checkout:
+From the checkout on the host:
 
 ```bash
 SHA=$(git rev-parse HEAD)
@@ -247,40 +179,48 @@ podman build \
 podman image inspect localhost/indivisible-web:"$SHA" --format '{{.Digest}}'
 ```
 
-To reproduce the standalone runtime outside Podman, build with the same flag,
-stage the assets Next does not copy, and run the generated server:
-
-```bash
-NEXT_STANDALONE=1 bun run build
-rm -rf .next/standalone/public .next/standalone/.next/static
-cp -R public .next/standalone/public
-cp -R .next/static .next/standalone/.next/static
-PORT=3031 HOSTNAME=127.0.0.1 bun run start:standalone
-```
-
-A normal `bun run build && bun run start` is still the supported non-container
-path. The build needs the full `.env.local` because Next prerenders pages that read
+The build needs the full `.env.local` because Next prerenders pages that read
 Supabase. The secret is mounted at `/app/.env.local` for the build RUN only; it
-is not in the image. `.containerignore` excludes `.env*` except the
-non-secret `.env.example`, so a future `.env.production` cannot be copied
-into the image by `COPY . .`.
+is not in the image. A normal `bun run build && bun run start` remains the
+supported non-container path.
 
-The image carries `org.opencontainers.image.source`, `.revision` and
-`.version` labels. The revision label is the build SHA; the digest is what the
-Quadlet drop-in pins:
+## First-time install
 
-```bash
-DIGEST=$(podman image inspect localhost/indivisible-web:"$SHA" --format '{{.Digest}}')
-mkdir -p ~/.config/containers/systemd/indivisible-web.container.d
-printf '[Container]\nImage=localhost/indivisible-web@%s\n' "$DIGEST" \
-  > ~/.config/containers/systemd/indivisible-web.container.d/50-image.conf
-systemctl --user daemon-reload
-systemctl --user restart indivisible-web.service
-```
+The deploy section assumes the host already has the Quadlets, the tunnel token,
+the app env, and an image. To rebuild a fresh host:
 
-The first Podman cutover image was built from commit `953f86b1` plus the
-uncommitted Podman/standalone changes; the next deploy must be from a clean
-commit, so the health SHA identifies the exact source.
+1. Create the directories and copy the Quadlets:
+
+   ```bash
+   ssh organic@omarchy-intel 'mkdir -p ~/.config/containers/systemd ~/.config/indivisible'
+   scp deploy/indivisible.network deploy/indivisible-web.container \
+     deploy/indivisible-cloudflared.container \
+     organic@omarchy-intel:/home/organic/.config/containers/systemd/
+   ```
+
+2. Restore the tunnel token. It is not in git. Read it from the Cloudflare Zero
+   Trust dashboard (Networks → Tunnels → the tunnel → Configure) and write it
+   without echoing it:
+
+   ```bash
+   ssh -t organic@omarchy-intel 'umask 077; read -rsp "Tunnel token: " T; printf "TUNNEL_TOKEN=%s\n" "$T" > ~/.config/indivisible/cloudflared.env'
+   ```
+
+3. Restore the app env before the first build. Render it on the workstation and
+   copy it at mode `600`; the deploy section has the exact commands.
+
+4. Build the image and pin the digest (`Build the image`, then the drop-in in
+   `Deploy an update`).
+
+5. Enable linger and start the units:
+
+   ```bash
+   ssh organic@omarchy-intel 'loginctl enable-linger organic
+     systemctl --user daemon-reload
+     systemctl --user start indivisible-network.service indivisible-web.service
+     for _ in $(seq 1 30); do curl -fsS --max-time 3 http://127.0.0.1:3001/api/health && break; sleep 2; done
+     systemctl --user start indivisible-cloudflared.service'
+   ```
 
 ## Deploy an update
 
@@ -297,14 +237,17 @@ bun run typecheck
 bun vitest run scripts/__tests__/render-backend-env.test.mjs
 SHA=$(git rev-parse HEAD)
 
-# Keep the image the current container is using for rollback.
-ssh backend 'podman tag "$(podman inspect indivisible-web --format "{{.Image}}")" localhost/indivisible-web:rollback'
+# Keep the image the current container is using for rollback. A fresh host has
+# no container yet; the first deploy has no rollback image.
+if ssh organic@omarchy-intel 'podman container exists indivisible-web'; then
+  ssh organic@omarchy-intel 'podman tag "$(podman inspect indivisible-web --format "{{.Image}}")" localhost/indivisible-web:rollback'
+fi
 
 rsync -a --delete \
   --exclude node_modules --exclude .next --exclude .git --exclude .vercel \
   --exclude coverage --exclude test-results --exclude playwright-report \
   --exclude '.env*' \
-  ./ backend:/home/organic/dev/indivisiblefairoaks/
+  ./ organic@omarchy-intel:/home/organic/dev/indivisiblefairoaks/
 
 ENV_TMP=$(mktemp)
 HEALTH_TMP=$(mktemp)
@@ -312,16 +255,14 @@ trap 'rm -f "$ENV_TMP" "$HEALTH_TMP"' EXIT
 umask 077
 bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org > "$ENV_TMP"
 test -s "$ENV_TMP"
-scp "$ENV_TMP" backend:/home/organic/dev/indivisiblefairoaks/.env.local.tmp
-ssh backend 'chmod 600 /home/organic/dev/indivisiblefairoaks/.env.local.tmp && mv /home/organic/dev/indivisiblefairoaks/.env.local.tmp /home/organic/dev/indivisiblefairoaks/.env.local'
+scp "$ENV_TMP" organic@omarchy-intel:/home/organic/dev/indivisiblefairoaks/.env.local.tmp
+ssh organic@omarchy-intel 'chmod 600 /home/organic/dev/indivisiblefairoaks/.env.local.tmp && mv /home/organic/dev/indivisiblefairoaks/.env.local.tmp /home/organic/dev/indivisiblefairoaks/.env.local'
 
-# Sync changed Quadlets before daemon-reload; the install does this once, and
-# the deploy must keep the running config in step with the repo.
 scp deploy/indivisible.network deploy/indivisible-web.container \
   deploy/indivisible-cloudflared.container \
-  backend:~/.config/containers/systemd/
+  organic@omarchy-intel:/home/organic/.config/containers/systemd/
 
-ssh backend "SHA=$SHA bash -s" <<'EOF'
+ssh organic@omarchy-intel "SHA=$SHA bash -s" <<'EOF'
 set -e
 cd /home/organic/dev/indivisiblefairoaks
 podman build --secret id=env,src=.env.local \
@@ -339,7 +280,7 @@ systemctl --user restart indivisible-cloudflared.service
 EOF
 
 for _ in $(seq 1 20); do
-  if ssh backend 'curl -fsS --max-time 5 http://127.0.0.1:3001/api/health' > "$HEALTH_TMP" \
+  if ssh organic@omarchy-intel 'curl -fsS --max-time 5 http://127.0.0.1:3001/api/health' > "$HEALTH_TMP" \
     && grep -q '"status":"ok"' "$HEALTH_TMP" \
     && grep -q "\"commit\":\"$SHA\"" "$HEALTH_TMP"; then
     break
@@ -349,7 +290,9 @@ done
 grep -q '"status":"ok"' "$HEALTH_TMP" && grep -q "\"commit\":\"$SHA\"" "$HEALTH_TMP" \
   || { echo 'post-deploy health check failed'; exit 1; }
 
-ssh backend "cd /home/organic/dev/indivisiblefairoaks && PATH=/home/organic/.bun/bin:\$PATH bun scripts/smoke-archive-2026.mjs --site-url=https://test.indivisiblefairoaks.org --expect-sha=$SHA"
+# The host runs the app in a container; it has no host Bun. Run the smoke from
+# the workstation checkout.
+bun scripts/smoke-archive-2026.mjs --site-url=https://test.indivisiblefairoaks.org --expect-sha="$SHA"
 
 # The same invariant gate the Supabase workflow runs. It is a hard gate, not a
 # cleanup step: if a rollback or old image is serving the retired official lane,
@@ -358,64 +301,18 @@ bun scripts/check-ice-invariant.mjs --site-url=https://test.indivisiblefairoaks.
 ```
 
 The image build replaces no host files; the old container keeps serving until
-the restart. The deploy copies the three Quadlets into
-`~/.config/containers/systemd/` before `daemon-reload`, so a unit change
-reaches the generated service; both containers are restarted. The env is
-rendered to a private local temp, checked non-empty,
-copied to a remote temp, and moved into place at mode `600`; a failed render
-cannot truncate the live file. The renderer refuses a TTY, treats empty and
-quoted-empty values as absent, and refuses a source missing any required
-backend key (`NEXT_PUBLIC_SUPABASE_URL`,
-`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`,
-`CRON_SECRET`). Optional integrations (Resend, Sentry, PostHog, VAPID) may be
-absent.
+the restart. Both containers are restarted. The env is rendered to a private
+local temp, checked non-empty, copied to a remote temp, and moved into place at
+mode `600`; a failed render cannot truncate the live file. The renderer refuses
+a TTY, treats empty and quoted-empty values as absent, and refuses a source
+missing any required backend key
+(`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`,
+`SUPABASE_SECRET_KEY`, `CRON_SECRET`). Optional integrations (Resend, Sentry,
+PostHog, VAPID) may be absent.
 
 When the deploy is green, warm the ICE feed once:
-`gh workflow run warm-ice-feed.yml`. The workflow is dispatch-only — the hosting
-platform that used to emit a deployment event no longer serves the app — and
-the first request after a restart would otherwise pay the cold render.
-
-### Federal-lane invariant
-
-The deploy is not complete until this passes against the public host:
-
-```bash
-bun scripts/check-ice-invariant.mjs --site-url=https://test.indivisiblefairoaks.org
-```
-
-It is the same gate the Supabase workflow runs after every migration/Edge
-rollout (`Verify federal-lane invariant`). The Quadlet healthcheck also checks
-the public payload for `official`/`officialReleases` keys on every interval,
-so a host-only rollback goes unhealthy even if no Supabase workflow runs. The
-gate checks the public
-`/api/ice-rapid` response for any official lane, the persisted
-`ice_rapid_feed_cache` payload for official release-shaped items, zero enabled
-federal sources/reports/pages, and the preservation identities: every report
-ID in `src/lib/ice-invariant-baseline.json` must still exist in the expected
-published/discovery state, and every Fox News and Newsweek baseline report must
-still carry its outlet. The disabled `Nationwide web discovery` sentinel is
-checked separately. Missing IDs are named in the failure (capped for
-readability), so replacing baseline rows with the same count cannot pass.
-
-The baseline is deliberate data. To accept an intentional identity change,
-regenerate it, review every diff, and commit the result:
-
-```bash
-bun scripts/capture-ice-invariant-baseline.mjs          # dry run: counts only
-bun scripts/capture-ice-invariant-baseline.mjs --write  # replace the baseline
-```
-
-The three compact negative fixtures extend the checked-in baseline without
-writing to the live database:
-
-```bash
-bun scripts/check-ice-invariant.mjs --fixture scripts/fixtures/ice-invariant-official.json
-# exit 1: public lane + nested official.items
-bun scripts/check-ice-invariant.mjs --fixture scripts/fixtures/ice-invariant-missing-baseline.json
-# exit 1: names the deleted published/Fox News baseline IDs
-bun scripts/check-ice-invariant.mjs --fixture scripts/fixtures/ice-invariant-errors-only.json
-# exit 0: official.errors is not an official release item
-```
+`gh workflow run warm-ice-feed.yml`. The workflow is dispatch-only; the first
+request after a restart would otherwise pay the cold render.
 
 ## Environment
 
@@ -458,78 +355,73 @@ destination through an expired-link redirect.
 ## Health and the crawl
 
 `/api/health` reports the database, the deployed commit and the crawl state.
-Observed on 2026-12-02 at 18:37 local, after the Podman cutover: `status: ok`,
-`database: up`, the deployed commit, **crawl: ok**, a fresh source, and no alerts.
-The container healthcheck is green. Re-check rather than trusting the snapshot:
-
-```bash
-curl -sS https://test.indivisiblefairoaks.org/api/health \
-  | bun -e 'const j = await Bun.stdin.json(); console.log(j.status, j.crawl?.status, j.crawl?.sourceCrawl?.lastSuccessAt, j.crawl?.alerts)'
-```
-
-Do not relax the freshness window or insert a synthetic tick. If it goes stale,
+Observed on 2026-12-12 after the move: `status: ok`, `database: up`, commit
+`57800c9e`, **crawl: stale**, with the source crawl's last attempt failed and
+the discovery pass fresh. The stale crawl is the known AI-provider quota
+failure tracked in issue #235, not a host failure. Do not relax the freshness
+window or insert a synthetic tick. If it goes stale for a different reason,
 investigate it as its own failure.
 
 ## Security and coexistence
 
-- Rootless Podman; Docker is absent. `organic` is still in the legacy `docker`
-  group, but nothing uses Docker and Podman does not require that group. The
-  host's Docker-named socket symlinks (`/run/docker.sock` and
-  `/var/run/docker.sock`) point at the rootful Podman API
-  `/run/podman/podman.sock`; that is Podman, not Docker, and `/run/podman` is
-  mode `700 root:root`, so `organic` cannot access it.
-- The web container runs as uid 1001, read-only, with capabilities dropped,
-  `no-new-privileges`, and bounded tmpfs mounts. The image contains no env file
-  or tunnel token. The cloudflared container is separate and sees only
-  `TUNNEL_TOKEN`; it does not receive the Supabase service key.
+- Rootless Podman; the Docker engine is inactive, though its CLI and socket are
+  present and no Docker container is used. The web container runs as uid 1001,
+  read-only, with all capabilities dropped, `no-new-privileges`, and bounded
+  tmpfs mounts. The image contains no env file or tunnel token. The cloudflared
+  container is separate and sees only `TUNNEL_TOKEN`; it does not receive the
+  Supabase service key.
 - `organic` owns the rootless Podman user and can read the app env and the
   tunnel token. A container escape or a compromise of the Podman user can still
-  reach the host user's privileges; the app no longer runs directly as
-  `organic`, but do not describe this as full host isolation. Isolating the
-  Podman user from the host account remains the next hardening step before
-  adding more hostnames or admin surface.
+  reach the host user's privileges. Isolating the Podman user from the host
+  account remains the next hardening step.
 - The tunnel token env file and `.env.local` are mode `600`; the image build
   secret is not persisted.
-- The app binds loopback only; the host still accepts SSH and Tailscale.
-- Foodshare web (`127.0.0.1:3000`) and its containers were not modified. The
-  `indivisible.network` Podman network is separate. Disk was 80% used with
-  about 40 GB free after the image build; the image is 369 MB.
-- The Vercel analytics beacons were removed from the root layout on 2026-12-07:
-  their endpoints answered 404 on this host and no pageview data was collected.
+- The app binds loopback only. The host accepts SSH over Tailscale. UFW allows
+  443 and 2222 only on `tailscale0`.
+- The laptop must stay awake to serve the public host. The logind drop-in keeps
+  it awake with the lid closed on external power; on battery it can sleep.
+
+## Tailnet policy
+
+The current policy allows only TCP 22 and 2222 to `omarchy-intel` from the
+owner's Macs and the ghrunner nodes. That is why the 443 Serve endpoint is not
+reachable. To use the short URL, add an ACL rule under `acls` in the Tailscale
+admin console:
+
+```json
+{
+  "action": "accept",
+  "src": ["autogroup:member"],
+  "dst": ["omarchy-intel:443"]
+}
+```
+
+Changing the policy is a separate access decision, not part of a deploy.
+
+## Oracle cleanup (2026-12-12)
+
+The app was removed from the Oracle `backend` host after the MacBook passed
+local health, the private URL, public health, archive smoke, and the federal
+lane invariant:
+
+- `indivisible-web` and `indivisible-cloudflared` units and containers;
+- the three Quadlets and the digest drop-in;
+- every `localhost/indivisible-web` image and the `systemd-indivisible` network;
+- the tunnel-token env file and `~/.cloudflared/indivisible.token`;
+- the legacy units and the 2.1 GB checkout, including its `.env.local`.
+
+Foodshare, the rootful Supabase stack, and the ghrunner fleet were not touched.
+`backend` no longer listens on 3001 or 20241 and has no `indivisible` unit,
+container, image, or network.
 
 ## Rollback
 
-### Back to the host Bun units
-
-The old units and the old `.next` build are still present. They are not loaded
-while the Quadlet services exist, because the names collide.
-
-```bash
-ssh backend 'systemctl --user stop indivisible-cloudflared.service indivisible-web.service
-  mkdir -p ~/.config/containers/systemd/legacy
-  mv ~/.config/containers/systemd/indivisible-web.container \
-     ~/.config/containers/systemd/indivisible-cloudflared.container \
-     ~/.config/containers/systemd/indivisible-web.container.d \
-     ~/.config/containers/systemd/legacy/
-  systemctl --user daemon-reload
-  cp ~/.config/systemd/user/indivisible-legacy/*.service ~/.config/systemd/user/
-  systemctl --user daemon-reload
-  systemctl --user enable --now indivisible-web.service indivisible-cloudflared.service'
-```
-
-Then point the tunnel back at the host port with the config helper
-(`http://127.0.0.1:3001`) before relying on the old connector. The old
-connector uses `~/.cloudflared/indivisible.token`; the old web service binds
-`127.0.0.1:3001`. Verify local 200, then public 200.
-
-### Back to the previous image
-
-If only the new image is bad, point the drop-in at the previous image's
-digest; the Quadlet is digest-pinned, so moving `:latest` alone would not
-change the service:
+The Oracle images were deleted, so a rollback is a rebuild, not a tag switch.
+On the MacBook, the deploy tags the running image `:rollback` before it builds.
+The first deploy on a fresh host has no such tag. If the new image is bad:
 
 ```bash
-ssh backend 'DIGEST=$(podman image inspect localhost/indivisible-web:rollback --format "{{.Digest}}")
+ssh organic@omarchy-intel 'DIGEST=$(podman image inspect localhost/indivisible-web:rollback --format "{{.Digest}}")
   printf "[Container]\nImage=localhost/indivisible-web@%s\n" "$DIGEST" \
     > ~/.config/containers/systemd/indivisible-web.container.d/50-image.conf
   systemctl --user daemon-reload
@@ -541,22 +433,29 @@ keeps serving until the restart.
 
 There is no Vercel rollback. The deployment lane, `vercel.json` and both manual
 Vercel workflows were removed on 2026-12-07, and the team block was never
-lifted; the previous image in the section above is the rollback.
+lifted.
 
 ## Checklist
 
 - [ ] `systemctl --user status indivisible-web.service indivisible-cloudflared.service`
 - [ ] `podman ps` shows both containers healthy/active
 - [ ] `curl -sS http://127.0.0.1:3001/api/health` → `ok` and the expected commit
+- [ ] `curl -sS https://omarchy-intel.tailnet-7aa4.ts.net:2222/api/health` → `ok`
 - [ ] `curl -sSI https://test.indivisiblefairoaks.org/` → 200 from the host
 - [ ] `podman logs indivisible-cloudflared` shows four connections and the
       `indivisible-web:3000` ingress
 - [ ] apex and `www` still 302 to Google Sites
 - [ ] archive smoke passes with the deployed SHA
 - [ ] `bun scripts/check-ice-invariant.mjs --site-url=https://test.indivisiblefairoaks.org` passes
-- [ ] `command -v docker` is empty; `docker` and `containerd` are inactive
-- [ ] `ls -l` shows `/run/docker.sock` and `/var/run/docker.sock` pointing
-      at `/run/podman/podman.sock`; `/run/podman` is `700 root:root`
-- [ ] the Bun/cgroup loop labels every container Bun `[podman]`; any `[host]`
-      Bun is outside the Indivisible runtime
-- [ ] the legacy files exist and the old-process check is empty
+- [ ] `systemctl is-active docker` says `inactive`; no Docker container is used
+- [ ] the web container's `CapEff`, `CapPrm` and `CapBnd` are zero
+- [ ] `loginctl show-user organic -p Linger` says `yes`
+- [ ] `systemd-analyze cat-config systemd/logind.conf` includes the lid drop-in
+
+## History: Oracle backend (removed 2026-12-12)
+
+Before the move the app ran on the owner's `backend` Tailscale node: Oracle
+Cloud ARM, Ubuntu 26.10, 4 vCPU, 23 GiB RAM, rootless Podman. That host still
+runs Foodshare and the rootful Supabase development stack; it no longer serves
+Indivisible. The app's checkout, images, units, tunnel token, and env were
+removed from it on 2026-12-12.
