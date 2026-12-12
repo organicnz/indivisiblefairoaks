@@ -19,11 +19,13 @@ import { ContentEditorDocumentPanel } from './ContentEditorDocumentPanel';
 import { ContentEditorHeader } from './ContentEditorHeader';
 import { ContentEditorSettingsPanel } from './ContentEditorSettingsPanel';
 import type { ContentEditorInitial } from './content-editor-model';
+import { PublishLinkWarning } from './PublishLinkWarning';
 import { RevisionsPanel } from './RevisionsPanel';
 import { useContentEditorActions } from './useContentEditorActions';
 import { useContentEditorFields } from './useContentEditorFields';
 import { useContentEditorSave } from './useContentEditorSave';
 import { useContentEditorShortcuts } from './useContentEditorShortcuts';
+import { usePublishLinkCheck } from './usePublishLinkCheck';
 
 interface Props {
   initial: ContentEditorInitial;
@@ -91,6 +93,23 @@ export function ContentEditor({ initial, siteHost }: Props) {
     onRedo: redo,
   });
 
+  /**
+   * Every write that can reach a live page goes through this: the publish
+   * controls, and a manual save of a document that is already published. A
+   * draft is not checked — its links may point at pages that are still being
+   * written, and nothing is live until the publish happens. Autosave is not
+   * checked either: it must stay uneventful, and a gate that can stop it would
+   * turn every idle pause into a question.
+   */
+  const linkCheck = usePublishLinkCheck({
+    body: fields.body,
+    slug: fields.slug,
+    enabled: Boolean(initial.id),
+    live: fields.status === 'publish',
+    publish: (next) => void save.handleSetStatus(next),
+    save: () => void save.handleSave(),
+  });
+
   const actions = useContentEditorActions({
     contentId: initial.id,
     session,
@@ -147,14 +166,14 @@ export function ContentEditor({ initial, siteHost }: Props) {
         canRedo={canRedo}
         onUndo={undo}
         onRedo={redo}
-        onSetStatus={(next) => void save.handleSetStatus(next)}
+        onSetStatus={(next) => void linkCheck.requestStatus(next)}
         onDuplicate={() => void actions.duplicatePage()}
         showRevisions={showRevisions}
         onToggleRevisions={() => setShowRevisions((visible) => !visible)}
         onPreview={() => setShowPreview(true)}
         onDelete={() => void actions.deletePage()}
-        onSave={() => void save.handleSave()}
-        saving={saving}
+        onSave={linkCheck.requestSave}
+        saving={saving || linkCheck.checking}
       />
 
       <ContentEditorAlerts
@@ -165,6 +184,13 @@ export function ContentEditor({ initial, siteHost }: Props) {
         onDiscardRecovery={discardRecovery}
         onAcceptRecovery={acceptRecovery}
         onRetrySave={() => void save.handleSave()}
+      />
+
+      <PublishLinkWarning
+        links={linkCheck.broken}
+        intent={linkCheck.intent}
+        onConfirm={linkCheck.confirm}
+        onDismiss={linkCheck.dismiss}
       />
 
       {showRevisions && initial.id && (
@@ -207,7 +233,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
         <ContentEditorSettingsPanel
           title={fields.title}
           status={fields.status}
-          onStatusChange={(next) => void save.handleSetStatus(next)}
+          onStatusChange={(next) => void linkCheck.requestStatus(next)}
           type={fields.type}
           onTypeChange={handleTypeChange}
           slug={fields.slug}
