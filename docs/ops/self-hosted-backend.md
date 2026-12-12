@@ -189,9 +189,11 @@ supported non-container path.
 The deploy section assumes the host already has the Quadlets, the tunnel token,
 the app env, and an image. To rebuild a fresh host:
 
-1. Create the directories and copy the Quadlets:
+1. Clone the checkout and create the directories:
 
    ```bash
+   ssh organic@macbook-omarchy-intel 'git clone https://github.com/organicnz/indivisiblefairoaks.git /home/organic/dev/indivisiblefairoaks'
+   ssh organic@macbook-omarchy-intel 'cd /home/organic/dev/indivisiblefairoaks && git checkout main'
    ssh organic@macbook-omarchy-intel 'mkdir -p ~/.config/containers/systemd ~/.config/indivisible'
    scp deploy/indivisible.network deploy/indivisible-web.container \
      deploy/indivisible-cloudflared.container \
@@ -222,11 +224,21 @@ the app env, and an image. To rebuild a fresh host:
      systemctl --user start indivisible-cloudflared.service'
    ```
 
+   Then expose the private Tailscale URL. The tailnet policy must allow TCP
+   2222 to this node; port 443 stays blocked until the ACL rule from `Private
+   URL` is added.
+
+   ```bash
+   ssh organic@macbook-omarchy-intel 'tailscale serve --bg --https=2222 http://127.0.0.1:3001'
+   ssh organic@macbook-omarchy-intel 'tailscale serve status'
+   ```
+
 ## Deploy an update
 
 The clean-tree gate is load-bearing: the image build inlines `GITHUB_SHA`, so
 deploying uncommitted app code under a commit's SHA would make `/api/health`
-lie. `git status --porcelain` catches untracked files too.
+lie. `git status --porcelain` catches untracked files too. Push the commit
+first: the host fetches that SHA, and its checkout and its health report agree.
 
 ```bash
 set -euo pipefail
@@ -235,6 +247,7 @@ test -z "$(git status --porcelain)" || { echo "commit or remove local changes fi
 bun run lint:check
 bun run typecheck
 bun vitest run scripts/__tests__/render-backend-env.test.mjs
+git push origin main
 SHA=$(git rev-parse HEAD)
 
 # Keep the image the current container is using for rollback. A fresh host has
@@ -243,11 +256,7 @@ if ssh organic@macbook-omarchy-intel 'podman container exists indivisible-web'; 
   ssh organic@macbook-omarchy-intel 'podman tag "$(podman inspect indivisible-web --format "{{.Image}}")" localhost/indivisible-web:rollback'
 fi
 
-rsync -a --delete \
-  --exclude node_modules --exclude .next --exclude .git --exclude .vercel \
-  --exclude coverage --exclude test-results --exclude playwright-report \
-  --exclude '.env*' \
-  ./ organic@macbook-omarchy-intel:/home/organic/dev/indivisiblefairoaks/
+ssh organic@macbook-omarchy-intel "cd /home/organic/dev/indivisiblefairoaks && git fetch origin && git checkout --detach $SHA"
 
 ENV_TMP=$(mktemp)
 HEALTH_TMP=$(mktemp)

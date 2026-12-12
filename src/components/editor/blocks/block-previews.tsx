@@ -3,7 +3,7 @@
 import { Image as ImageIcon } from 'lucide-react';
 import { createElement, Fragment, type ReactNode } from 'react';
 import type { ContentBlock } from '@/lib/blocks';
-import { inlineHtmlFromStored } from '@/lib/blocks/inline-html';
+import { inlineHtmlFromStored, isInlineTag } from '@/lib/blocks/inline-html';
 
 /** Common entities, so `&amp;` does not appear as itself in the preview. */
 const PREVIEW_ENTITIES: Record<string, string> = {
@@ -275,9 +275,6 @@ export function DividerPreview({ block }: BlockPreviewProps) {
   );
 }
 
-/** Inline tags a rich-text block can store, after the allowlist normalized it. */
-const INLINE_TAGS = new Set(['strong', 'em', 'u', 's', 'code', 'sub', 'sup']);
-
 /** One sanitized inline node as React output, with no raw HTML. */
 function inlineNode(node: ChildNode, key: number): ReactNode {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent;
@@ -296,7 +293,7 @@ function inlineNode(node: ChildNode, key: number): ReactNode {
       <Fragment key={key}>{children}</Fragment>
     );
   }
-  if (INLINE_TAGS.has(tag)) return createElement(tag, { key }, children);
+  if (isInlineTag(tag)) return createElement(tag, { key }, children);
   return <Fragment key={key}>{children}</Fragment>;
 }
 
@@ -310,7 +307,9 @@ function inlineNode(node: ChildNode, key: number): ReactNode {
  */
 function InlineText({ html }: { html: string }) {
   const safe = inlineHtmlFromStored(html);
-  if (!safe || typeof document === 'undefined') return null;
+  if (!safe) return null;
+  // The overlay is client-only today; a server render still shows the words.
+  if (typeof document === 'undefined') return previewText(html);
   const template = document.createElement('template');
   template.innerHTML = safe;
   // `createElement`, not a JSX fragment: JSX keeps the spaces around an

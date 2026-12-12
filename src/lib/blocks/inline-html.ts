@@ -53,6 +53,11 @@ const INLINE_MAP: Record<string, string> = {
 
 const INLINE_TAGS = new Set(['strong', 'em', 'u', 's', 'code', 'sub', 'sup']);
 
+/** True for a tag the inline allowlist keeps and the block model can write. */
+export function isInlineTag(tag: string): boolean {
+  return INLINE_TAGS.has(tag);
+}
+
 /** Elements that start a new block when they appear at a block boundary. */
 export const BLOCK_TAGS = new Set([
   'p',
