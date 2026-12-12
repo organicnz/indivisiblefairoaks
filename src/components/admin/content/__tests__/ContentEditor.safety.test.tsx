@@ -60,6 +60,12 @@ vi.mock('@/lib/actions/content', () => ({
   uploadContentImage,
   deleteContentImage,
 }));
+// These tests are about a save that fails, not about links. A live page now
+// asks the link rule before it writes, so the rule answers "nothing broken" and
+// the save-failure path is exercised on its own.
+vi.mock('@/lib/actions/content-links', () => ({
+  checkContentLinks: vi.fn(async () => ({ success: true, data: { broken: [], checked: 0 } })),
+}));
 vi.mock('sonner', () => ({ toast }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), push: vi.fn() }),

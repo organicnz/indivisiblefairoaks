@@ -71,6 +71,10 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Links — **the rule** | `src/lib/trusted-links.ts` | `TRUSTED_DOMAINS`, `isTrustedHost`, `isTrustedLinkHref`, `untrustedLinkReason`. One source of truth. |
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
+| Link rule | `src/lib/content-links.ts` | Which site links in a body point at a path that does not resolve. Pure, no imports. |
+| Link check action | `src/lib/actions/content-links.ts` | The published slug set plus every coded route and legacy path, and the report. |
+| Publish link gate | `.../usePublishLinkCheck.ts` | The check before a publish, the escape hatch, and the fail-open rule. |
+| Publish link banner | `.../PublishLinkWarning.tsx` | The destinations that stopped the publish, with **Publish anyway**. |
 
 ### In-page visual editor modules
 
@@ -402,6 +406,70 @@ it. **The rule for the next control that names a publish state: it goes through
 immediate feedback reads as a broken control even when it is merely late.
 
 Pinned by `__tests__/ContentEditor.safety.test.tsx`.
+
+### Publishing checks that its links go somewhere
+
+A root-relative `href` is kept by the sanitizer whatever it says, and the
+`[slug]` route renders whatever the row holds. So a page could ship with a link
+to a page that was renamed, deleted or never published, and nothing in the editor
+noticed: every reader who followed it got the soft 404 and the author never saw
+it.
+
+Every write that can reach a live page now asks `checkContentLinks` first:
+**Publish** (the header button and the Status dropdown, because they are the same
+state change), and a **manual save of a document that is already published** —
+editing a live post is a publish, not a private edit. A site link in the body
+that points at no published row, no coded route and no legacy redirect stops the
+write, and the banner names each destination with the words the reader clicks. A
+path alone does not say which sentence is wrong in a long document. The author
+fixes the link, or chooses **Publish anyway** / **Save anyway** — the label
+answers the control they pressed. A link to a page a colleague is still writing
+is a legitimate state, and a hard block would be a feature people work around.
+
+Autosave is deliberately outside the gate. It exists to be uneventful, and a
+check that can stop it would turn every idle pause into a question; the manual
+save and the publish controls carry the decision instead. Taking a page down
+never checks anything.
+
+The rule (`src/lib/content-links.ts`) is pure and separate from the action:
+
+- **Only one segment counts.** `/<slug>` is the CMS surface. A deeper path
+  belongs to a coded route with its own rules, so it is left alone rather than
+  guessed at.
+- **The case must match.** The public route compares `content.slug` with an
+  equality filter, so `/About` is the soft 404 even when `about` exists, and it
+  is reported.
+- **Only this site counts.** An absolute URL is parsed with `URL` and compared
+  by host, with `www.` and a trailing dot normalized. An external host is a
+  different question and is not answered here. A relative path that does not
+  start with `/` resolves against the current page, so it is left alone too.
+- **One destination is one line to fix.** Duplicate links collapse to their
+  first occurrence.
+- **`knownSlugs` is supplied, not inferred.** The action combines the published
+  rows with `unreachableContentSlugs()`, so every real route and legacy path is
+  known. Rows are read regardless of their publication date: a link to a
+  scheduled post is not called broken.
+- **The document's own slug is known.** The check runs before the write, so a
+  page that links to itself would otherwise be reported against the slug it is
+  about to take. The form's slug is added to the set; every other draft slug
+  stays missing, because a link to a page with no live URL is broken.
+
+The gate fails open, and says which happened. If the read fails or the action
+throws, the publish goes ahead and a toast says the check did not run. Refusing
+to publish because a *check* failed would block the author for a reason that has
+nothing to do with their document, and an empty report would claim the links are
+fine when nothing was compared. The write itself is unchanged: a clean document
+still takes the status-only path, and an edited one still goes out whole through
+`handleSave`.
+
+The write the author asked for is held while the banner is up, and both write
+callbacks are reached through refs, not the closures the hook was created in.
+The author can type while the check is in flight, and calling the pre-await
+closure would write the document as it was before those keystrokes. Pinned by
+`ContentEditor.links.test.tsx` and `content-links.test.ts`.
+
+Scope: the gate is on the content editor, where pages and posts are published.
+The in-page overlay publishes through its own path and does not run it.
 
 ### A rejected save must not strand the editor
 
