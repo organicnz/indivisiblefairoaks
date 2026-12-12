@@ -2,6 +2,7 @@
 
 import { Image as ImageIcon } from 'lucide-react';
 import type { ContentBlock } from '@/lib/blocks';
+import { inlineHtmlFromStored } from '@/lib/blocks/inline-html';
 
 /** Common entities, so `&amp;` does not appear as itself in the preview. */
 const PREVIEW_ENTITIES: Record<string, string> = {
@@ -20,10 +21,10 @@ const PREVIEW_ENTITIES: Record<string, string> = {
  * The text a reader would see, from the HTML an editor holds.
  *
  * The preview used to render `html` as a text node, so a heading containing
- * `<strong>` showed the tag rather than the emphasis. Stripping the markup is
- * not a rendering of the design, but it is an honest reading of the copy — and
- * it is the only safe one here: the mini-preview sits in the client bundle and
- * must not pull the sanitizer (and its parser) in just to draw two lines.
+ * `<strong>` showed the tag rather than the emphasis. For copy-only previews,
+ * stripping the markup is an honest reading of the words and keeps the full
+ * publish sanitizer out of the client bundle. Table cells are different: their
+ * marks are content, so they render through the lean inline allowlist below.
  */
 export function previewText(html: string): string {
   return html
@@ -270,8 +271,15 @@ export function TablePreview({ block }: BlockPreviewProps) {
   if (block.type !== 'table') return null;
   // Keep empty header cells: filtering them would shift every later heading
   // one column left, while the saved table keeps the empty cell's place.
-  const head = block.head.map(previewText);
+  const head = block.head;
   const rows = block.rows.slice(0, 2);
+  /*
+   * A cell's bold, italic and link are its content, not decoration. Strip them
+   * and the preview disagrees with both the editor and the saved body. The
+   * shared inline allowlist re-emits only the tags, trusted hrefs and escaped
+   * text a cell can store, and it lives in its own lean module so this preview
+   * does not pull the full publish sanitizer into the client bundle.
+   */
   return (
     <table data-testid="composer-preview-body" className="w-full text-left text-[9px]">
       {head.length > 0 ? (
@@ -279,7 +287,8 @@ export function TablePreview({ block }: BlockPreviewProps) {
           <tr className="border-b border-current/30">
             {keyed(head).map(({ key, value }) => (
               <th key={key} className="py-0.5 pr-2 font-black">
-                {value}
+                {/* biome-ignore lint/security/noDangerouslySetInnerHtml: inlineHtmlFromStored emits the allowlist only */}
+                <span dangerouslySetInnerHTML={{ __html: inlineHtmlFromStored(value) }} />
               </th>
             ))}
           </tr>
@@ -290,7 +299,8 @@ export function TablePreview({ block }: BlockPreviewProps) {
           <tr key={rowKey} className="border-b border-current/10">
             {keyed(row).map(({ key: cellKey, value: cell }) => (
               <td key={cellKey} className="py-0.5 pr-2 opacity-80">
-                {previewText(cell)}
+                {/* biome-ignore lint/security/noDangerouslySetInnerHtml: inlineHtmlFromStored emits the allowlist only */}
+                <span dangerouslySetInnerHTML={{ __html: inlineHtmlFromStored(cell) }} />
               </td>
             ))}
           </tr>

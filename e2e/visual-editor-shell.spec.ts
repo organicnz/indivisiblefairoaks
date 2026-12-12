@@ -513,6 +513,15 @@ test.describe('visual editor shell', () => {
     await expect(cell.locator(`a[href="${linkHref}"]`)).toHaveText(typedText);
     await expect(neighbour).toHaveText(neighbourText);
 
+    // The mini preview is a rendered view of the composed table, not the edit
+    // fields. Its marks and the neighbour must agree with the draft.
+    const previewTable = studio.getByTestId('composer-preview-body');
+    await expect(previewTable).toBeVisible();
+    await expect(previewTable.locator('strong')).toHaveText(typedText);
+    await expect(previewTable.locator('em')).toHaveText(typedText);
+    await expect(previewTable.locator(`a[href="${linkHref}"]`)).toHaveText(typedText);
+    await expect(previewTable.locator('td').nth(1)).toHaveText(neighbourText);
+
     // Commit the draft. This surface has no issue preview: the composer edits
     // the page document, so the autosave body is the saved view a reader gets.
     await studio.getByRole('button', { name: 'Save Block' }).click();

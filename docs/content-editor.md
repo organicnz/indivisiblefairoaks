@@ -263,12 +263,16 @@ the parser and serializer use, so bold, italic and a trusted link survive
 opening, editing and saving; the old plain-text input flattened them to text on
 the first keystroke. Column headings are cells too and take the same editor. The
 cell value is normalized by `inlineHtmlFromStored` and the edited DOM by
-`inlineHtmlFromElement` in `src/lib/blocks/paste.ts`, so a cell cannot keep a
-tag, attribute or untrusted destination the publish sanitizer would remove. The
-cell's link command updates the anchor under the caret in place; a paste inside
-an existing link keeps its words and drops the destination, because a cell
-cannot hold nested anchors. A pasted block boundary becomes one space, because
-a cell is one inline run.
+`inlineHtmlFromElement` in `src/lib/blocks/inline-html.ts` (re-exported from
+`paste.ts`), so a cell cannot keep a tag, attribute or untrusted destination the
+publish sanitizer would remove. The cell's link command updates the anchor under
+the caret in place; a paste inside an existing link keeps its words and drops
+the destination, because a cell cannot hold nested anchors. A pasted block
+boundary becomes one space, because a cell is one inline run. The composer's
+mini preview renders each stored cell through the same allowlist, so bold,
+italic and a trusted link appear in the preview pane instead of being stripped
+to text. The allowlist lives in its own module so the preview does not pull the
+clipboard pipeline or the full publish sanitizer into the client bundle.
 
 Column names and confirmations outside the cell go through `tableColumnLabel`
 in `src/lib/blocks/table-ops.ts`, so a bold heading never leaks its tags into a
@@ -1178,7 +1182,7 @@ handle used to be a decorative `<span>`.
 - `src/components/admin/editorial/__tests__/DocumentSaveStatus.test.tsx` — failure wins over saving and unsaved, saving wins over unsaved, and each surface supplies only its clean wording
 - `src/components/editorial/__tests__/block-surface-round-trip.test.tsx` — one document built from every leaf module round-trips through the blog/news save, the bulletin schema, the email reduction and both public readers, with the button link and image dimensions intact
 - `e2e/admin-authenticated.spec.ts` — a real browser paste creates a table; typing inside a bold/italic cell keeps both marks and the neighbouring cell unchanged, the cell toolbar adds a validated link, and the bulletin's live issue preview renders all three marks from the serialized body
-- `e2e/visual-editor-shell.spec.ts` — a table inserted from the library into the composer studio keeps bold, italic and a link through typing and a tab remount, and the autosave body parsed from the wire carries the same marks with the neighbouring cell unchanged
+- `e2e/visual-editor-shell.spec.ts` — a table inserted from the library into the composer studio keeps bold, italic and a link through typing and two tab remounts, the mini preview renders all three with the neighbouring cell unchanged, and the latest autosave body parsed from the wire carries the same marks in the edited cell
 - `src/lib/__tests__/block-definitions.test.ts` — every definition validates its own sample, rejects a malformed one, creates blank and sample content, renders its persisted HTML, and round-trips through parse/serialize
 - `__tests__/BlockEditor.list.test.tsx` — stored list items render, the toolbar targets the selected item, link insert/update/remove changes only that item, Enter splits and focuses the new item, empty-item Backspace and exit remove the bullet, a foreign caret is refused, and cancel restores its selection
 - `__tests__/BlockEditor.debounce.test.tsx` — **needs two blocks inside one window to fail**; keeps both edits, Enter's new paragraph survives, conversion carries just-typed words, one intent per burst, and the key is order-independent

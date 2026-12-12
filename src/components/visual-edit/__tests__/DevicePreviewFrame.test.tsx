@@ -143,6 +143,76 @@ describe('DevicePreviewFrame', () => {
     expect(body?.textContent).not.toContain('<strong>');
   });
 
+  it('previews table cell marks instead of stripping them', async () => {
+    const table: Block = {
+      id: 'table-rich',
+      type: 'table',
+      head: ['<strong>Event</strong>'],
+      rows: [
+        ['<strong><em><a href="/news">Community Rally today</a></em></strong>', 'Nov 2, 10:00 AM'],
+      ],
+    };
+
+    await act(async () => {
+      root.render(
+        <DevicePreviewFrame
+          inspectorMode="block"
+          previewDevice="desktop"
+          setPreviewDevice={vi.fn()}
+          previewTheme="system"
+          setPreviewTheme={vi.fn()}
+          compiledClassNames="p-4"
+          currentBlock={table}
+        />
+      );
+    });
+
+    const preview = container.querySelector('[data-testid="composer-preview-body"]');
+    const cell = preview?.querySelector('tbody td');
+    expect(cell?.querySelector('strong')?.textContent).toBe('Community Rally today');
+    expect(cell?.querySelector('em')?.textContent).toBe('Community Rally today');
+    expect(cell?.querySelector('a')?.getAttribute('href')).toBe('/news');
+    expect(cell?.querySelector('a')?.textContent).toBe('Community Rally today');
+    expect(preview?.querySelector('thead strong')?.textContent).toBe('Event');
+    expect(preview?.querySelectorAll('td')[1]?.textContent).toBe('Nov 2, 10:00 AM');
+  });
+
+  it('drops hostile stored table markup in the preview', async () => {
+    const table: Block = {
+      id: 'table-hostile',
+      type: 'table',
+      head: ['Name'],
+      rows: [
+        [
+          '<span onclick="steal()">Safe</span><script>alert(1)</script> ' +
+            '<a href="javascript:alert(1)">bad</a>',
+          'neighbour',
+        ],
+      ],
+    };
+
+    await act(async () => {
+      root.render(
+        <DevicePreviewFrame
+          inspectorMode="block"
+          previewDevice="desktop"
+          setPreviewDevice={vi.fn()}
+          previewTheme="system"
+          setPreviewTheme={vi.fn()}
+          compiledClassNames="p-4"
+          currentBlock={table}
+        />
+      );
+    });
+
+    const cell = container.querySelector('[data-testid="composer-preview-body"] tbody td');
+    expect(cell?.textContent).toContain('Safe');
+    expect(cell?.textContent).toContain('bad');
+    expect(cell?.querySelector('script')).toBeNull();
+    expect(cell?.querySelector('[onclick]')).toBeNull();
+    expect(cell?.querySelector('a')).toBeNull();
+  });
+
   it('previews the shape of a button, a list and a divider', async () => {
     const button: Block = { id: 'b', type: 'button', label: 'Join the chapter', href: '/join' };
     await act(async () => {
