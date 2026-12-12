@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BlockBody } from '@/components/admin/content/BlockBody';
 import { BLOCK_MODULES } from '@/components/editor/blocks/block-modules';
+import { ImageBlockEditor } from '@/components/visual-edit/composer/content/ImageBlockEditor';
 import { LeafContentStudio } from '@/components/visual-edit/composer/content/LeafContentStudio';
 import {
   type ContentBlock,
@@ -16,6 +17,11 @@ import { CONTENT_IMAGE_ACCEPT } from '@/lib/content-image';
 
 const uploadContentImage = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
+/** What the stand-in library listing reports for the chosen asset. */
+const libraryDims = vi.hoisted(() => ({
+  width: 1600 as number | null,
+  height: 900 as number | null,
+}));
 
 vi.mock('next/image', () => ({
   // A marker, not an image. This suite asserts which controls a module offers,
@@ -29,8 +35,60 @@ vi.mock('@/lib/actions/content', () => ({
   deleteContentImage: vi.fn(),
 }));
 vi.mock('sonner', () => ({ toast }));
+vi.mock('@/components/admin/crm/composer/CRMMediaLibraryModal', () => ({
+  // The library itself is another surface's tested concern. This stand-in
+  // renders one asset so a test can choose it and assert what the block gets.
+  CRMMediaLibraryModal: (props: {
+    isOpen: boolean;
+    onClose: () => void;
+    onSelectMedia: (media: {
+      url: string;
+      name: string;
+      alt?: string;
+      width?: number | null;
+      height?: number | null;
+    }) => void;
+  }) =>
+    props.isOpen ? (
+      <button
+        type="button"
+        data-testid="media-library-asset"
+        onClick={() =>
+          props.onSelectMedia({
+            url: 'https://cdn.example/library.png',
+            name: 'library.png',
+            width: libraryDims.width,
+            height: libraryDims.height,
+          })
+        }
+      >
+        Select library asset
+      </button>
+    ) : null,
+}));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/**
+ * A stand-in for the DOM `Image` constructor, so a test decides when a probe
+ * finishes instead of racing a real network load.
+ */
+class FakeImage {
+  static instances: FakeImage[] = [];
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  naturalWidth = 0;
+  naturalHeight = 0;
+  src = '';
+  constructor() {
+    FakeImage.instances.push(this);
+  }
+  resolve(width: number, height: number) {
+    this.naturalWidth = width;
+    this.naturalHeight = height;
+    this.onload?.();
+  }
+}
 
 const FIELD_LABEL_CLASS = 'block text-xs font-medium text-muted-foreground';
 const FIELD_INPUT_CLASS =
@@ -132,6 +190,8 @@ describe('content block module wiring', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
+    libraryDims.width = 1600;
+    libraryDims.height = 900;
   });
 
   afterEach(() => {
@@ -364,10 +424,13 @@ describe('content block module wiring', () => {
       CONTENT_IMAGE_ACCEPT
     );
 
+    expect(container.querySelector('[data-testid="block-image-library"]')).not.toBeNull();
+
     act(() => {
       root.render(<LeafContentStudio currentBlock={image} setCurrentBlock={vi.fn()} />);
     });
     expect(container.querySelector('[data-testid="block-image-upload"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="block-image-library"]')).not.toBeNull();
     expect(container.querySelector('input[type="file"]')?.getAttribute('accept')).toBe(
       CONTENT_IMAGE_ACCEPT
     );
@@ -381,7 +444,7 @@ describe('content block module wiring', () => {
     });
   };
 
-  const imageBlock: ContentBlock = {
+  const imageBlock = {
     id: 'image-upload-action',
     type: 'image',
     src: '',
@@ -389,6 +452,12 @@ describe('content block module wiring', () => {
     caption: '',
     width: null,
     height: null,
+  } satisfies ContentBlock;
+
+  const click = (selector: string) => {
+    const element = container.querySelector<HTMLButtonElement>(selector);
+    if (!element) throw new Error(`no element for ${selector}`);
+    act(() => element.click());
   };
 
   it('uploads through the shared transaction in the inline editor', async () => {
@@ -443,6 +512,187 @@ describe('content block module wiring', () => {
       width: 1024,
       height: 768,
     });
+  });
+
+  it('selects an existing library asset in the inline editor', () => {
+    const onUpdate = renderBlock(imageBlock);
+
+    click('[data-testid="block-image-library"]');
+    click('[data-testid="media-library-asset"]');
+
+    // The URL and the catalogue's own width/height land as one block update,
+    // exactly like an upload's server-measured pair.
+    expect(onUpdate).toHaveBeenCalledWith(
+      imageBlock.id,
+      { src: 'https://cdn.example/library.png', width: 1600, height: 900 },
+      `type:src:${imageBlock.id}`
+    );
+  });
+
+  it('selects an existing library asset in the visual inspector', () => {
+    const setCurrentBlock = vi.fn();
+    act(() => {
+      root.render(
+        <LeafContentStudio currentBlock={imageBlock} setCurrentBlock={setCurrentBlock} />
+      );
+    });
+
+    click('[data-testid="block-image-library"]');
+    click('[data-testid="media-library-asset"]');
+
+    expect(setCurrentBlock).toHaveBeenCalledWith({
+      ...imageBlock,
+      src: 'https://cdn.example/library.png',
+      width: 1600,
+      height: 900,
+    });
+  });
+
+  it('measures a library asset the catalogue has no size for', async () => {
+    libraryDims.width = null;
+    libraryDims.height = null;
+    const originalImage = window.Image;
+    FakeImage.instances = [];
+    window.Image = FakeImage as unknown as typeof window.Image;
+
+    try {
+      const setCurrentBlock = vi.fn();
+      act(() => {
+        root.render(
+          <LeafContentStudio currentBlock={imageBlock} setCurrentBlock={setCurrentBlock} />
+        );
+      });
+      click('[data-testid="block-image-library"]');
+      const asset = container.querySelector<HTMLButtonElement>(
+        '[data-testid="media-library-asset"]'
+      );
+      if (!asset) throw new Error('the library stand-in did not render');
+      await act(async () => {
+        asset.click();
+      });
+
+      const probe = FakeImage.instances.at(-1);
+      expect(probe?.src).toBe('https://cdn.example/library.png');
+
+      await act(async () => {
+        probe?.resolve(1200, 800);
+        await Promise.resolve();
+      });
+
+      expect(setCurrentBlock).toHaveBeenCalledWith({
+        ...imageBlock,
+        src: 'https://cdn.example/library.png',
+        width: 1200,
+        height: 800,
+      });
+    } finally {
+      window.Image = originalImage;
+      libraryDims.width = 1600;
+      libraryDims.height = 900;
+    }
+  });
+
+  it('ignores a measured library pick that lands after the inspector unmounted', async () => {
+    libraryDims.width = null;
+    libraryDims.height = null;
+    const originalImage = window.Image;
+    FakeImage.instances = [];
+    window.Image = FakeImage as unknown as typeof window.Image;
+
+    try {
+      const setCurrentBlock = vi.fn();
+      act(() => {
+        root.render(
+          <LeafContentStudio currentBlock={imageBlock} setCurrentBlock={setCurrentBlock} />
+        );
+      });
+      click('[data-testid="block-image-library"]');
+      const asset = container.querySelector<HTMLButtonElement>(
+        '[data-testid="media-library-asset"]'
+      );
+      if (!asset) throw new Error('the library stand-in did not render');
+      await act(async () => {
+        asset.click();
+      });
+
+      // The pick is still being measured when the inspector is replaced for
+      // another block. The control unmounts, and the late result must not be
+      // written anywhere.
+      act(() => {
+        root.render(
+          <LeafContentStudio
+            currentBlock={{ ...imageBlock, id: 'other-image' }}
+            setCurrentBlock={setCurrentBlock}
+          />
+        );
+      });
+      await act(async () => {
+        FakeImage.instances.at(-1)?.resolve(900, 600);
+        await Promise.resolve();
+      });
+
+      expect(setCurrentBlock).not.toHaveBeenCalled();
+    } finally {
+      window.Image = originalImage;
+      libraryDims.width = 1600;
+      libraryDims.height = 900;
+    }
+  });
+
+  it('ignores a library asset chosen after the inspector switched blocks', () => {
+    const setCurrentBlock = vi.fn();
+    act(() => {
+      root.render(<ImageBlockEditor currentBlock={imageBlock} setCurrentBlock={setCurrentBlock} />);
+    });
+    click('[data-testid="block-image-library"]');
+
+    // The pick was started for one block; the inspector now edits another. The
+    // control stays mounted across a re-render, so this is the id guard and not
+    // the unmount guard doing the work.
+    act(() => {
+      root.render(
+        <ImageBlockEditor
+          currentBlock={{ ...imageBlock, id: 'other-image' }}
+          setCurrentBlock={setCurrentBlock}
+        />
+      );
+    });
+    click('[data-testid="media-library-asset"]');
+
+    expect(setCurrentBlock).not.toHaveBeenCalled();
+  });
+
+  it('ignores an upload that finishes after the inspector switched blocks', async () => {
+    uploadContentImage.mockReset();
+    let finishUpload: ((value: { url: string; width: number; height: number }) => void) | undefined;
+    uploadContentImage.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishUpload = resolve;
+      })
+    );
+
+    const setCurrentBlock = vi.fn();
+    act(() => {
+      root.render(<ImageBlockEditor currentBlock={imageBlock} setCurrentBlock={setCurrentBlock} />);
+    });
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error('the visual image inspector has no file input');
+    await chooseFile(input, new File(['bytes'], 'slow.png', { type: 'image/png' }));
+
+    act(() => {
+      root.render(
+        <ImageBlockEditor
+          currentBlock={{ ...imageBlock, id: 'other-image' }}
+          setCurrentBlock={setCurrentBlock}
+        />
+      );
+    });
+    await act(async () => {
+      finishUpload?.({ url: 'https://cdn.example/slow.png', width: 10, height: 10 });
+      await Promise.resolve();
+    });
+
+    expect(setCurrentBlock).not.toHaveBeenCalled();
   });
 
   it('refuses an SVG in the inspector with the shared message and no upload', async () => {

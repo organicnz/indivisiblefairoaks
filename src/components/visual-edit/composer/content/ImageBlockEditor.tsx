@@ -1,6 +1,5 @@
 'use client';
 
-import { Loader2, Upload } from 'lucide-react';
 import { useRef } from 'react';
 import {
   BLOCK_IMAGE_FIELD_COPY,
@@ -9,8 +8,11 @@ import {
 } from '@/components/editor/blocks/block-field-specs';
 import { useImageDimensionsProbe } from '@/components/editor/blocks/use-image-dimensions-probe';
 import { useImageUpload } from '@/components/editor/blocks/use-image-upload';
+import {
+  type MediaLibraryAsset,
+  MediaSelectionControl,
+} from '@/components/media/MediaSelectionControl';
 import type { Block } from '@/lib/blocks';
-import { CONTENT_IMAGE_ACCEPT } from '@/lib/content-image';
 import { StudioInput } from '../ui';
 
 export interface ImageBlockEditorProps {
@@ -36,18 +38,33 @@ export function ImageBlockEditor({
   // the only reader runs after the timer, never during this render.
   const latestBlock = useRef(currentBlock);
   latestBlock.current = currentBlock;
-  const fileRef = useRef<HTMLInputElement>(null);
 
-  // The composer is the primary authoring path, so it uploads the same way the
-  // inline editor does: one shared rule set, one shared transaction, and the
-  // server's measured dimensions written together with the URL.
+  // The block each async selection started for. A file upload and a library
+  // pick both write asynchronously, and the author can move to another block
+  // before either lands; the result is dropped unless it still belongs to the
+  // block that started it. The upload hook separately drops a result after
+  // unmount, so the two guards cover both ways the target can change.
+  const uploadTarget = useRef<string | null>(null);
+  const libraryTarget = useRef<string | null>(null);
+
   const {
     busy: uploading,
     error: uploadError,
     upload,
   } = useImageUpload(({ url, width, height }) => {
+    if (uploadTarget.current !== currentBlock.id) return;
     setCurrentBlock({ ...latestBlock.current, src: url, width, height });
   });
+
+  const applyLibraryAsset = (asset: MediaLibraryAsset) => {
+    if (libraryTarget.current !== currentBlock.id) return;
+    setCurrentBlock({
+      ...latestBlock.current,
+      src: asset.url,
+      width: asset.width,
+      height: asset.height,
+    });
+  };
 
   useImageDimensionsProbe(currentBlock.src, (_url, dimensions) => {
     setCurrentBlock({
@@ -80,38 +97,25 @@ export function ImageBlockEditor({
         placeholder={BLOCK_IMAGE_FIELD_COPY.urlPlaceholder}
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          data-testid="block-image-upload"
-          aria-busy={uploading}
-          onClick={() => fileRef.current?.click()}
-          disabled={uploading}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 transition-colors hover:border-accent-gold/40 hover:text-white focus-visible:ring-2 focus-visible:ring-accent-gold disabled:opacity-60"
-        >
-          {uploading ? (
-            <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-          ) : (
-            <Upload size={12} aria-hidden="true" />
-          )}
-          {uploading ? 'Uploading…' : 'Upload'}
-        </button>
-        <span className="text-[10px] text-slate-400">{BLOCK_IMAGE_FIELD_COPY.hint}</span>
-        <input
-          ref={fileRef}
-          type="file"
-          accept={CONTENT_IMAGE_ACCEPT}
-          className="sr-only"
-          aria-hidden="true"
-          tabIndex={-1}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) void upload(file);
-            // Reset so re-picking the same file fires onChange again.
-            event.target.value = '';
-          }}
-        />
-      </div>
+      {/* Same control as the inline image field: upload a new file or pick an
+          asset that already exists, with the URL and the size — measured from
+          the upload, read from the catalogue, or probed from the library URL —
+          written as one block update. */}
+      <MediaSelectionControl
+        variant="studio"
+        uploadLabel="Upload"
+        libraryLabel="Library"
+        hint={BLOCK_IMAGE_FIELD_COPY.hint}
+        busy={uploading}
+        onFile={(file) => {
+          uploadTarget.current = currentBlock.id;
+          void upload(file);
+        }}
+        onAsset={applyLibraryAsset}
+        onLibraryOpen={() => {
+          libraryTarget.current = currentBlock.id;
+        }}
+      />
 
       {uploadError && (
         <p role="alert" className="text-[11px] font-medium text-accent-red">

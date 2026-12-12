@@ -369,6 +369,12 @@ export async function deleteContentMediaRow(
 /**
  * Upload helper used by the overlay media panel.
  * Accepts a file, writes to media/content/…, measures dimensions, creates the row.
+ *
+ * `CONTENT_IMAGE_TYPES` — JPEG, PNG, WebP and GIF — is the allowlist this
+ * action enforces through `contentImageFileError` in `@/lib/content-image`,
+ * where the raster rules moved. The media-bucket migration's comment still
+ * names this file; the migration is immutable, so the pointer is answered
+ * here rather than edited into history.
  */
 export async function uploadAndCreateContentMedia(
   formData: FormData,

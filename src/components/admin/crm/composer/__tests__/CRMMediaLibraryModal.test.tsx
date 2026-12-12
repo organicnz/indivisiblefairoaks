@@ -122,6 +122,10 @@ describe('CRMMediaLibraryModal component', () => {
       expect.objectContaining({
         url: SAMPLE_MEDIA[0].url,
         name: SAMPLE_MEDIA[0].name,
+        // The catalogue's stored size rides along, so a picked asset can
+        // reserve its box without a second measurement.
+        width: SAMPLE_MEDIA[0].width,
+        height: SAMPLE_MEDIA[0].height,
       })
     );
     expect(onClose).toHaveBeenCalled();
