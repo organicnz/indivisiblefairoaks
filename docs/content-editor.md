@@ -271,8 +271,17 @@ the destination, because a cell cannot hold nested anchors. A pasted block
 boundary becomes one space, because a cell is one inline run. The composer's
 mini preview renders each stored cell through the same allowlist, so bold,
 italic and a trusted link appear in the preview pane instead of being stripped
-to text. The allowlist lives in its own module so the preview does not pull the
-clipboard pipeline or the full publish sanitizer into the client bundle.
+to text. The same allowlist renderer draws paragraphs, headings, quotes,
+callouts and list items in that preview, so every block that stores inline HTML
+shows its marks in the pane. The allowlist lives in its own module so the
+preview does not pull the clipboard pipeline or the full publish sanitizer into
+the client bundle.
+
+A callout stores inline HTML like a paragraph, so its composer inspector uses
+the same `RichTextBlockEditor` as paragraphs, headings and quotes instead of a
+textarea that showed the stored tags. The tone selector stays beside it, and the
+editor's raw-HTML toggle is still the escape hatch for markup the visual
+surface does not model.
 
 Column names and confirmations outside the cell go through `tableColumnLabel`
 in `src/lib/blocks/table-ops.ts`, so a bold heading never leaks its tags into a

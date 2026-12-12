@@ -177,6 +177,60 @@ describe('DevicePreviewFrame', () => {
     expect(preview?.querySelectorAll('td')[1]?.textContent).toBe('Nov 2, 10:00 AM');
   });
 
+  it('previews inline marks in a paragraph', async () => {
+    const paragraph: Block = {
+      id: 'paragraph-marks',
+      type: 'paragraph',
+      html: '<strong>Bold</strong> and <em>italic</em> with <a href="/news">news</a>',
+    };
+
+    await act(async () => {
+      root.render(
+        <DevicePreviewFrame
+          inspectorMode="block"
+          previewDevice="desktop"
+          setPreviewDevice={vi.fn()}
+          previewTheme="system"
+          setPreviewTheme={vi.fn()}
+          compiledClassNames="p-4"
+          currentBlock={paragraph}
+        />
+      );
+    });
+
+    const body = container.querySelector('[data-testid="composer-preview-body"]');
+    expect(body?.querySelector('strong')?.textContent).toBe('Bold');
+    expect(body?.querySelector('em')?.textContent).toBe('italic');
+    expect(body?.querySelector('a')?.getAttribute('href')).toBe('/news');
+    expect(body?.textContent).toContain('Bold and italic with news');
+  });
+
+  it('previews inline marks in a list item', async () => {
+    const list: Block = {
+      id: 'list-marks',
+      type: 'bulletList',
+      items: ['<strong>First</strong> item', '<a href="/events">Events</a>'],
+    };
+
+    await act(async () => {
+      root.render(
+        <DevicePreviewFrame
+          inspectorMode="block"
+          previewDevice="desktop"
+          setPreviewDevice={vi.fn()}
+          previewTheme="system"
+          setPreviewTheme={vi.fn()}
+          compiledClassNames="p-4"
+          currentBlock={list}
+        />
+      );
+    });
+
+    const items = container.querySelectorAll('[data-testid="composer-preview-body"] li');
+    expect(items[0]?.querySelector('strong')?.textContent).toBe('First');
+    expect(items[1]?.querySelector('a')?.getAttribute('href')).toBe('/events');
+  });
+
   it('drops hostile stored table markup in the preview', async () => {
     const table: Block = {
       id: 'table-hostile',

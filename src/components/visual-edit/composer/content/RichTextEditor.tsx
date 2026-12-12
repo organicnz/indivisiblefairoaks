@@ -96,7 +96,37 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
   }, []);
 
   useEffect(() => {
-    const update = () => syncSelectionFormat();
+    const update = () => {
+      const editor = getEditorRef.current();
+      if (!editor) return;
+      /*
+       * Only the editor owns this toolbar's selection state. While the link
+       * dialog (or the raw-HTML field) has focus, re-reading the editor's last
+       * range re-renders the controlled link input and erases the URL the
+       * writer is typing. The dialog's own commit and cancel paths call
+       * `syncSelectionFormat` directly, so skipping here loses nothing.
+       *
+       * `body` is not a field: jsdom keeps focus there after a programmatic
+       * range, so the selection itself decides in that case.
+       */
+      const active = document.activeElement;
+      const fieldFocus =
+        active instanceof HTMLElement &&
+        active !== editor &&
+        !editor.contains(active) &&
+        active !== document.body &&
+        active !== document.documentElement;
+      const selection = window.getSelection();
+      const selectionInEditor = Boolean(
+        selection &&
+          (selection.anchorNode === editor ||
+            editor.contains(selection.anchorNode) ||
+            selection.focusNode === editor ||
+            editor.contains(selection.focusNode))
+      );
+      if (fieldFocus || !selectionInEditor) return;
+      syncSelectionFormat();
+    };
     document.addEventListener('selectionchange', update);
     document.addEventListener('mouseup', update, true);
     document.addEventListener('keyup', update, true);
@@ -361,19 +391,21 @@ export interface RichTextBlockEditorProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
-  variant: 'paragraph' | 'heading' | 'quote';
+  variant: 'paragraph' | 'heading' | 'quote' | 'callout';
 }
 
 const VARIANT_STYLES: Record<RichTextBlockEditorProps['variant'], string> = {
   paragraph: 'text-sm leading-relaxed text-slate-100',
   heading: 'text-xl font-black leading-tight text-white',
   quote: 'border-l-2 border-accent-gold/60 pl-3 text-sm italic leading-relaxed text-slate-100',
+  callout: 'text-sm leading-relaxed text-slate-100',
 };
 
 const VARIANT_ROWS: Record<RichTextBlockEditorProps['variant'], number> = {
   paragraph: 6,
   heading: 3,
   quote: 4,
+  callout: 4,
 };
 
 interface RawModeToggleProps {
@@ -407,9 +439,9 @@ function RawModeToggle({ raw, ariaLabel, title, onToggle }: RawModeToggleProps) 
 /**
  * The visual editor for a block whose model value is inline HTML.
  *
- * Paragraphs, headings and quotes differ in typography, not in editing: all
- * three store an inline-HTML string, so one component gives them the same
- * toolbar, shortcuts, link flow and raw-HTML escape hatch.
+ * Paragraphs, headings, quotes and callouts differ in typography, not in
+ * editing: all four store an inline-HTML string, so one component gives them
+ * the same toolbar, shortcuts, link flow and raw-HTML escape hatch.
  */
 export function RichTextBlockEditor({
   id: explicitId,

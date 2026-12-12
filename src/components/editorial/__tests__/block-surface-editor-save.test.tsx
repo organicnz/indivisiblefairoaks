@@ -72,7 +72,12 @@ function authoredDocument(): Block[] {
             width: 1200,
             height: 800,
           }
-        : block
+        : block.type === 'callout'
+          ? {
+              ...block,
+              html: 'Callout <strong>Alert</strong> with <a href="/news">news</a>',
+            }
+          : block
     );
   }
   blocks.push({
@@ -109,7 +114,10 @@ function expectAllBlocksRendered(root: ParentNode) {
   expect(root.querySelectorAll('ul li')).toHaveLength(2);
   expect(root.querySelectorAll('ol li')).toHaveLength(2);
   expect(root.querySelector('blockquote')?.textContent?.trim().length).toBeGreaterThan(0);
-  expect(root.querySelector('.cw-callout')?.textContent?.trim().length).toBeGreaterThan(0);
+  const callout = root.querySelector('.cw-callout');
+  expect(callout?.textContent?.trim().length).toBeGreaterThan(0);
+  expect(callout?.querySelector('strong')?.textContent).toBe('Alert');
+  expect(callout?.querySelector('a[href="/news"]')?.textContent).toBe('news');
   expect(root.querySelector('pre code')?.textContent).toContain('inline code block');
   expect(root.querySelector('figure img')?.getAttribute('src')).toBe(
     'https://example.org/rally.jpg'

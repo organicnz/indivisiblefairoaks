@@ -2,7 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BlockLibraryModal } from '@/components/visual-edit/BlockLibraryModal';
+import { BLOCK_TEMPLATES, BlockLibraryModal } from '@/components/visual-edit/BlockLibraryModal';
+import { type Block, validateLeafBlock } from '@/lib/blocks';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -39,9 +40,7 @@ describe('BlockLibraryModal', () => {
     const onClose = vi.fn();
     try {
       await act(async () => {
-        root.render(
-          <BlockLibraryModal open={true} onClose={onClose} onInsertBlock={vi.fn()} />
-        );
+        root.render(<BlockLibraryModal open={true} onClose={onClose} onInsertBlock={vi.fn()} />);
       });
 
       const search = document.querySelector<HTMLInputElement>(
@@ -51,13 +50,20 @@ describe('BlockLibraryModal', () => {
       expect(document.activeElement).toBe(search);
 
       await act(async () => {
-        root.render(
-          <BlockLibraryModal open={false} onClose={onClose} onInsertBlock={vi.fn()} />
-        );
+        root.render(<BlockLibraryModal open={false} onClose={onClose} onInsertBlock={vi.fn()} />);
       });
       expect(document.activeElement).toBe(opener);
     } finally {
       opener.remove();
+    }
+  });
+
+  it('every library template creates a block the block model accepts', () => {
+    for (const template of BLOCK_TEMPLATES) {
+      const block = { id: template.id, ...template.createBlock() } as Block;
+      if (block.type === 'row') throw new Error(`${template.title} created a row`);
+      const result = validateLeafBlock(block);
+      expect(result.ok, `${template.title}: ${result.ok ? '' : result.reason}`).toBe(true);
     }
   });
 

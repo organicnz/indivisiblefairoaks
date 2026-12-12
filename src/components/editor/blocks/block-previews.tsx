@@ -19,13 +19,12 @@ const PREVIEW_ENTITIES: Record<string, string> = {
 };
 
 /**
- * The text a reader would see, from the HTML an editor holds.
+ * The words inside stored inline HTML, without tags.
  *
- * The preview used to render `html` as a text node, so a heading containing
- * `<strong>` showed the tag rather than the emphasis. For copy-only previews,
- * stripping the markup is an honest reading of the words and keeps the full
- * publish sanitizer out of the client bundle. Table cells are different: their
- * marks are content, so they render through the lean inline allowlist below.
+ * The rich-text previews render marks through `InlineText`; this function is
+ * the emptiness check and the fallback copy for a block with no visible words.
+ * The raw-HTML preview stays text-only, because an unsupported block can hold
+ * structures the inline renderer does not model.
  */
 export function previewText(html: string): string {
   return html
@@ -96,7 +95,7 @@ export function ParagraphPreview({ block }: BlockPreviewProps) {
       data-testid="composer-preview-body"
       className="line-clamp-3 text-xs leading-relaxed opacity-90"
     >
-      {previewText(block.html) || 'Paragraph preview'}
+      {previewText(block.html) ? <InlineText html={block.html} /> : 'Paragraph preview'}
     </p>
   );
 }
@@ -108,7 +107,7 @@ export function HeadingPreview({ block }: BlockPreviewProps) {
     // font size and weight when those are set, and the container supplies the
     // level-based fallback when they are not.
     <p data-testid="composer-preview-body" className="line-clamp-3 leading-tight">
-      {previewText(block.html) || 'Heading preview'}
+      {previewText(block.html) ? <InlineText html={block.html} /> : 'Heading preview'}
     </p>
   );
 }
@@ -120,7 +119,7 @@ export function QuotePreview({ block }: BlockPreviewProps) {
       data-testid="composer-preview-body"
       className="line-clamp-3 border-l-2 border-accent-gold/70 pl-2 text-xs italic opacity-90"
     >
-      {previewText(block.html) || 'Quote preview'}
+      {previewText(block.html) ? <InlineText html={block.html} /> : 'Quote preview'}
     </blockquote>
   );
 }
@@ -138,7 +137,7 @@ export function CalloutPreview({ block }: BlockPreviewProps) {
       data-testid="composer-preview-body"
       className={`line-clamp-3 rounded-lg border px-2 py-1.5 text-[11px] leading-snug ${tone}`}
     >
-      {previewText(block.html) || 'Callout preview'}
+      {previewText(block.html) ? <InlineText html={block.html} /> : 'Callout preview'}
     </div>
   );
 }
@@ -157,15 +156,23 @@ export function ButtonPreview({ block }: BlockPreviewProps) {
 
 function ListPreview({ block, ordered }: BlockPreviewProps & { ordered: boolean }) {
   if (block.type !== 'bulletList' && block.type !== 'orderedList') return null;
-  const items = block.items.map(previewText).filter(Boolean);
+  const seen = new Map<string, number>();
+  const items = block.items
+    .map((html) => {
+      const text = previewText(html);
+      const count = (seen.get(html) ?? 0) + 1;
+      seen.set(html, count);
+      return { key: `${html}#${count}`, html, text };
+    })
+    .filter((item) => item.text);
   const listClass = `space-y-0.5 pl-4 text-[11px] leading-snug opacity-90 ${
     ordered ? 'list-decimal' : 'list-disc'
   }`;
   const listItems = (
     <>
-      {keyed(items.slice(0, 3)).map(({ key, value }) => (
+      {items.slice(0, 3).map(({ key, html }) => (
         <li key={key} className="line-clamp-1">
-          {value}
+          <InlineText html={html} />
         </li>
       ))}
       {items.length > 3 ? (
@@ -268,16 +275,16 @@ export function DividerPreview({ block }: BlockPreviewProps) {
   );
 }
 
-/** Inline tags a cell can store, after the allowlist has normalized it. */
-const CELL_INLINE_TAGS = new Set(['strong', 'em', 'u', 's', 'code', 'sub', 'sup']);
+/** Inline tags a rich-text block can store, after the allowlist normalized it. */
+const INLINE_TAGS = new Set(['strong', 'em', 'u', 's', 'code', 'sub', 'sup']);
 
 /** One sanitized inline node as React output, with no raw HTML. */
-function cellInlineNode(node: ChildNode, key: number): ReactNode {
+function inlineNode(node: ChildNode, key: number): ReactNode {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent;
   if (node.nodeType !== Node.ELEMENT_NODE) return null;
   const element = node as Element;
   const tag = element.tagName.toLowerCase();
-  const children = [...element.childNodes].map((child, index) => cellInlineNode(child, index));
+  const children = [...element.childNodes].map((child, index) => inlineNode(child, index));
   if (tag === 'br') return <br key={key} />;
   if (tag === 'a') {
     const href = element.getAttribute('href');
@@ -289,24 +296,30 @@ function cellInlineNode(node: ChildNode, key: number): ReactNode {
       <Fragment key={key}>{children}</Fragment>
     );
   }
-  if (CELL_INLINE_TAGS.has(tag)) return createElement(tag, { key }, children);
+  if (INLINE_TAGS.has(tag)) return createElement(tag, { key }, children);
   return <Fragment key={key}>{children}</Fragment>;
 }
 
 /**
- * A stored cell as the marks a reader sees.
+ * Stored inline HTML as the marks a reader sees.
  *
  * The shared inline allowlist normalizes the HTML first, so this walk sees only
  * text, `<br>`, a trusted link and the editor's inline tags. Building React
  * nodes, rather than setting HTML, keeps the preview off the raw-HTML path and
  * cannot carry an attribute the allowlist dropped.
  */
-function CellInlineHtml({ html }: { html: string }) {
+function InlineText({ html }: { html: string }) {
   const safe = inlineHtmlFromStored(html);
   if (!safe || typeof document === 'undefined') return null;
   const template = document.createElement('template');
   template.innerHTML = safe;
-  return <>{[...template.content.childNodes].map((node, index) => cellInlineNode(node, index))}</>;
+  // `createElement`, not a JSX fragment: JSX keeps the spaces around an
+  // expression on one line, and a cell's text must not gain a leading space.
+  return createElement(
+    Fragment,
+    null,
+    ...[...template.content.childNodes].map((node, index) => inlineNode(node, index))
+  );
 }
 
 export function TablePreview({ block }: BlockPreviewProps) {
@@ -329,7 +342,7 @@ export function TablePreview({ block }: BlockPreviewProps) {
           <tr className="border-b border-current/30">
             {keyed(head).map(({ key, value }) => (
               <th key={key} className="py-0.5 pr-2 font-black">
-                <CellInlineHtml html={value} />
+                <InlineText html={value} />
               </th>
             ))}
           </tr>
@@ -340,7 +353,7 @@ export function TablePreview({ block }: BlockPreviewProps) {
           <tr key={rowKey} className="border-b border-current/10">
             {keyed(row).map(({ key: cellKey, value: cell }) => (
               <td key={cellKey} className="py-0.5 pr-2 opacity-80">
-                <CellInlineHtml html={cell} />
+                <InlineText html={cell} />
               </td>
             ))}
           </tr>

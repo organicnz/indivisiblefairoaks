@@ -560,6 +560,127 @@ test.describe('visual editor shell', () => {
     expect(savedTable.anchorText).toBe(typedText);
     expect(savedTable.neighbour).toBe(neighbourText);
   });
+
+  test('the composer callout is inserted, edited as rich text and previewed', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await blockServerActionWrites(page);
+
+    // Keep the shared home row read-only while still capturing the serializer.
+    const saves: string[] = [];
+    await page.route('**/api/visual-edit/content', async (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.fallback();
+      const payload = request.postDataJSON() as { body?: string };
+      if (payload.body) saves.push(payload.body);
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: { id: 1, updatedAt: new Date().toISOString() },
+        }),
+      });
+    });
+
+    await page.goto('/?visual-edit=1');
+    const sidebar = page.getByTestId('visual-edit-overlay');
+    await expect(sidebar).toBeVisible();
+
+    // The library refuses a mutation before the saved-document read lands.
+    await sidebar.getByRole('tab', { name: 'Blocks' }).click();
+    await expect(sidebar.locator('button[aria-label^="Visual Composer for "]').first()).toBeEnabled(
+      { timeout: 20_000 }
+    );
+
+    await sidebar.getByRole('tab', { name: 'Library' }).click();
+    const library = page.locator('#sidebar-tab-library');
+    await library.getByRole('button', { name: /Info Callout Box/ }).click();
+
+    await expect(sidebar.getByRole('tab', { name: 'Studio' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    const studio = page.locator('#sidebar-tab-composer');
+    await expect(studio.getByText('Callout Tone')).toBeVisible();
+
+    const editor = studio.getByRole('textbox', { name: 'Callout Text' });
+    await expect(editor).toContainText('Important Update:');
+    const markedText = 'Our next general meeting';
+
+    // The keyboard model must format inside the callout like any rich block.
+    await selectEditableText(editor, markedText);
+    await page.keyboard.press('Control+B');
+    await page.keyboard.press('Control+I');
+    await expect(editor.locator('strong', { hasText: markedText })).toHaveText(markedText);
+    await expect(editor.locator('em', { hasText: markedText })).toHaveText(markedText);
+
+    // The format strip's link dialog writes the shared trusted anchor.
+    await selectEditableText(editor, markedText);
+    await studio.getByRole('button', { name: 'Insert link' }).click();
+    const linkDialog = page.getByRole('dialog', { name: 'Insert link' });
+    await expect(linkDialog).toBeVisible();
+    const urlInput = linkDialog.getByLabel('Link URL');
+    await urlInput.fill('/news');
+    await expect(urlInput).toHaveValue('/news');
+    await linkDialog.getByRole('button', { name: 'Insert link' }).click();
+    await expect(linkDialog).toHaveCount(0);
+
+    // A tab switch rebuilds the inspector from the draft, not from one render.
+    await sidebar.getByRole('tab', { name: 'Presets' }).click();
+    await sidebar.getByRole('tab', { name: 'Content' }).click();
+    await expect(editor.locator('strong', { hasText: markedText })).toHaveText(markedText);
+    await expect(editor.locator('em', { hasText: markedText })).toHaveText(markedText);
+    await expect(editor.locator('a[href="/news"]')).toHaveText(markedText);
+
+    // The mini preview draws the marks, not the stored tags.
+    const preview = studio.getByTestId('composer-preview-body');
+    await expect(preview).toBeVisible();
+    await expect(preview.locator('strong', { hasText: markedText })).toHaveText(markedText);
+    await expect(preview.locator('em', { hasText: markedText })).toHaveText(markedText);
+    await expect(preview.locator('a[href="/news"]')).toHaveText(markedText);
+
+    // Tone is part of the callout block; the saved class must agree.
+    const warningTone = studio.getByRole('button', { name: 'warning' });
+    await warningTone.click();
+    await expect(warningTone).toHaveAttribute('aria-pressed', 'true');
+
+    await studio.getByRole('button', { name: 'Save Block' }).click();
+    await expect(studio.getByText('Callout Tone')).toHaveCount(0);
+
+    await expect
+      .poll(() => saves.at(-1)?.includes(markedText) ?? false, { timeout: 15_000 })
+      .toBe(true);
+    const savedBody = saves.at(-1);
+    if (!savedBody) throw new Error('No autosave body carried the callout');
+    const savedCallout = await page.evaluate(
+      ({ html, text }) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const callout = [...doc.querySelectorAll('.cw-callout')].find((element) =>
+          element.textContent?.includes(text)
+        );
+        const anchor = callout?.querySelector('a');
+        return {
+          toneClass: callout?.className ?? null,
+          strong:
+            [...(callout?.querySelectorAll('strong') ?? [])].find(
+              (element) => element.textContent === text
+            )?.textContent ?? null,
+          em:
+            [...(callout?.querySelectorAll('em') ?? [])].find(
+              (element) => element.textContent === text
+            )?.textContent ?? null,
+          href: anchor?.getAttribute('href') ?? null,
+          anchorText: anchor?.textContent ?? null,
+        };
+      },
+      { html: savedBody, text: markedText }
+    );
+    expect(savedCallout.toneClass).toContain('cw-callout--warning');
+    expect(savedCallout.strong).toBe(markedText);
+    expect(savedCallout.em).toBe(markedText);
+    expect(savedCallout.href).toBe('/news');
+    expect(savedCallout.anchorText).toBe(markedText);
+  });
 });
 
 /**

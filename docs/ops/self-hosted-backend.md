@@ -14,7 +14,7 @@ staging copy.
 ## Status (2026-12-12)
 
 - Public `https://test.indivisiblefairoaks.org/` — HTTP 200 through Cloudflare.
-- `/api/health` — `ok`, database up, commit `57800c9e`, crawl `stale` (the
+- `/api/health` — `ok`, database up, the deployed commit, crawl `stale` (the
   known ICE watchdog quota failure, issue #235; it is not caused by this host).
 - Private `https://omarchy-intel.tailnet-7aa4.ts.net:2222/` — HTTP 200, tailnet
   only.
@@ -36,8 +36,8 @@ staging copy.
 | Checkout / build context | `/home/organic/dev/indivisiblefairoaks` |
 | Runtime | Bun 1.4.5 in images built from the checkout commit |
 | Build | Next.js 16 standalone; `/api/health` reports the commit and build time |
-| Image | `localhost/indivisible-web:57800c9e0690113fcd6b7809752c1e4403b7eb03` |
-| Image digest | `sha256:45430692c6299e6914c2dc812143d884a70e1679ca3f667c5f146ee7f6c1d33b` |
+| Image | `localhost/indivisible-web:<deployed SHA>` |
+| Image digest | from `podman image inspect`; pinned in `50-image.conf` |
 | Env | `/home/organic/dev/indivisiblefairoaks/.env.local`, mode `600` |
 | Tunnel token env | `/home/organic/.config/indivisible/cloudflared.env`, mode `600` |
 | Network | `indivisible.network` / `indivisible-network.service` |
@@ -355,8 +355,8 @@ destination through an expired-link redirect.
 ## Health and the crawl
 
 `/api/health` reports the database, the deployed commit and the crawl state.
-Observed on 2026-12-12 after the move: `status: ok`, `database: up`, commit
-`57800c9e`, **crawl: stale**, with the source crawl's last attempt failed and
+Observed after the move: `status: ok`, `database: up`, the deployed commit,
+**crawl: stale**, with the source crawl's last attempt failed and
 the discovery pass fresh. The stale crawl is the known AI-provider quota
 failure tracked in issue #235, not a host failure. Do not relax the freshness
 window or insert a synthetic tick. If it goes stale for a different reason,

@@ -226,7 +226,7 @@ export const BLOCK_TEMPLATES: BlockTemplate[] = [
     icon: Lightbulb,
     createBlock: () => ({
       type: 'callout',
-      tone: 'tip',
+      tone: 'action',
       html: '<strong>Organizer Tip:</strong> Arrive 15 minutes before town halls to connect with fellow community liaisons.',
     }),
   },
