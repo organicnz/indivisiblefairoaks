@@ -54,6 +54,56 @@ export async function placeCaretInsideLink(locator: Locator, needle: string): Pr
   }, needle);
 }
 
+/**
+ * Put a range in the first text node that holds `needle`, then select it or
+ * collapse to its end.
+ *
+ * A collapsed range set on the host lands at offset 0 of the first text node,
+ * which types before the word rather than after it. Walking to the matching
+ * node keeps the caret inside the formatted run.
+ */
+async function rangeInEditable(
+  editable: Locator,
+  needle: string,
+  collapseAfter: boolean
+): Promise<void> {
+  await editable.evaluate(
+    (element, payload) => {
+      const host = element as HTMLElement;
+      host.focus();
+      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const index = node.textContent?.indexOf(payload.needle) ?? -1;
+        if (index < 0) continue;
+        const range = document.createRange();
+        if (payload.collapseAfter) {
+          range.setStart(node, index + payload.needle.length);
+          range.collapse(true);
+        } else {
+          range.setStart(node, index);
+          range.setEnd(node, index + payload.needle.length);
+        }
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        return;
+      }
+      throw new Error(`No text ${payload.needle}`);
+    },
+    { needle, collapseAfter }
+  );
+}
+
+/** Select the first occurrence of `needle` inside one editable. */
+export async function selectEditableText(editable: Locator, needle: string): Promise<void> {
+  await rangeInEditable(editable, needle, false);
+}
+
+/** Put a collapsed caret after `needle` inside the text node that holds it. */
+export async function placeCaretAfterText(locator: Locator, needle: string): Promise<void> {
+  await rangeInEditable(locator, needle, true);
+}
+
 /** Put the caret at the end of one editable region, away from any link. */
 export async function placeCaretAtEnd(locator: Locator): Promise<void> {
   await locator.evaluate((element) => {

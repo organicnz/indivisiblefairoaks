@@ -1,7 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { ADMIN_STORAGE_STATE } from './helpers/admin-auth';
-import { pasteClipboard, placeCaretAtEnd, placeCaretInsideLink } from './helpers/clipboard';
+import {
+  pasteClipboard,
+  placeCaretAfterText,
+  placeCaretAtEnd,
+  placeCaretInsideLink,
+  selectEditableText,
+} from './helpers/clipboard';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
 
 /** The saved document the shell reads while its admin routes are mocked. */
@@ -41,12 +47,13 @@ async function mockSavedDocument(page: Page): Promise<void> {
 }
 
 /**
- * Keep a paste test read-only.
+ * Keep a browser test read-only.
  *
  * A dirty visual-editor document autosaves after 2.5 s, and the composer's
  * draft dirties it as soon as copy changes. Server actions are the only write
  * path the browser has, and Next marks them with a `next-action` header.
- * Aborting those keeps the draft local; the assertions never need a row.
+ * Aborting those keeps the draft local; the composer test captures its own
+ * autosave JSON and fulfils it instead of writing a row.
  */
 async function blockServerActionWrites(page: Page): Promise<void> {
   await page.route('**/*', (route) => {
@@ -401,6 +408,148 @@ test.describe('visual editor shell', () => {
     await expect(page.getByText('Discard unsaved changes?')).toBeVisible();
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(copy).toHaveCount(0);
+  });
+
+  test('the composer table studio keeps a formatted cell through the real save path', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await blockServerActionWrites(page);
+
+    /*
+     * This test uses the real saved document, not `mockSavedDocument`: the
+     * editor pairs blocks to the page's own sections, so a synthetic three-block
+     * body would pair an inserted fourth block with a real section and the live
+     * preview would paint into the wrong element. The read is real; only the
+     * write is captured below.
+     *
+     * Autosave posts the serialized body to this endpoint. Capture the exact
+     * payload instead of writing the shared row: the assertion below parses
+     * what the app would have saved, which is the serializer, not the canvas.
+     */
+    const saves: string[] = [];
+    await page.route('**/api/visual-edit/content', async (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.fallback();
+      const payload = request.postDataJSON() as { body?: string };
+      if (payload.body) saves.push(payload.body);
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: { id: 1, updatedAt: new Date().toISOString() },
+        }),
+      });
+    });
+
+    await page.goto('/?visual-edit=1');
+    const sidebar = page.getByTestId('visual-edit-overlay');
+    await expect(sidebar).toBeVisible();
+
+    // Wait for the saved-document read: the library refuses a mutation before it.
+    await sidebar.getByRole('tab', { name: 'Blocks' }).click();
+    await expect(sidebar.locator('button[aria-label^="Visual Composer for "]').first()).toBeEnabled(
+      { timeout: 20_000 }
+    );
+
+    // Insert a real table the way a writer does, from the element library.
+    await sidebar.getByRole('tab', { name: 'Library' }).click();
+    const library = page.locator('#sidebar-tab-library');
+    await library.getByRole('button', { name: /Data Table Grid/ }).click();
+
+    await expect(sidebar.getByRole('tab', { name: 'Studio' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    const studio = page.locator('#sidebar-tab-composer');
+    await expect(studio.getByText('Table Data Studio')).toBeVisible();
+
+    const cellText = 'Community Rally';
+    const typedText = 'Community Rally today';
+    const neighbourText = 'Nov 2, 10:00 AM';
+    const linkHref = '/news';
+
+    const cell = studio.locator('[contenteditable="true"][aria-label="Row 1 Event"]');
+    const neighbour = studio.locator('[contenteditable="true"][aria-label="Row 1 Date"]');
+    await expect(cell).toHaveText(cellText);
+    await expect(neighbour).toHaveText(neighbourText);
+
+    // The real keyboard path inside the composer studio.
+    await selectEditableText(cell, cellText);
+    await page.keyboard.press('Control+B');
+    await page.keyboard.press('Control+I');
+    await expect(cell.locator('strong')).toHaveText(cellText);
+    await expect(cell.locator('em')).toHaveText(cellText);
+
+    // Typing inside the bold/italic run must extend the marks, not flatten them.
+    await placeCaretAfterText(cell, cellText);
+    await page.keyboard.type(' today');
+    await expect(cell.locator('strong')).toHaveText(typedText);
+    await expect(cell.locator('em')).toHaveText(typedText);
+
+    // A tab switch unmounts and rebuilds the studio from the draft. The marks
+    // and the neighbour must come back, so this is not a one-render illusion.
+    await sidebar.getByRole('tab', { name: 'Presets' }).click();
+    await sidebar.getByRole('tab', { name: 'Content' }).click();
+    await expect(cell.locator('strong')).toHaveText(typedText);
+    await expect(cell.locator('em')).toHaveText(typedText);
+    await expect(neighbour).toHaveText(neighbourText);
+
+    // The cell's own toolbar opens the shared, validated link dialog.
+    await selectEditableText(cell, typedText);
+    await studio.getByRole('button', { name: 'Insert link' }).click();
+    const linkDialog = page.getByRole('dialog', { name: 'Cell link' });
+    await expect(linkDialog).toBeVisible();
+    await linkDialog.getByLabel('URL').fill(linkHref);
+    await linkDialog.getByRole('button', { name: 'Add link' }).click();
+    await expect(linkDialog).toHaveCount(0);
+
+    // The link is in the draft now, so a second remount has to restore all three.
+    await sidebar.getByRole('tab', { name: 'Presets' }).click();
+    await sidebar.getByRole('tab', { name: 'Content' }).click();
+    await expect(cell.locator('strong')).toHaveText(typedText);
+    await expect(cell.locator('em')).toHaveText(typedText);
+    await expect(cell.locator(`a[href="${linkHref}"]`)).toHaveText(typedText);
+    await expect(neighbour).toHaveText(neighbourText);
+
+    // Commit the draft. This surface has no issue preview: the composer edits
+    // the page document, so the autosave body is the saved view a reader gets.
+    await studio.getByRole('button', { name: 'Save Block' }).click();
+    await expect(studio.getByText('Table Data Studio')).toHaveCount(0);
+
+    // Autosave serializes the whole document. Take the latest payload and parse
+    // it, so the assertion covers the block model and the serializer, not the
+    // live DOM, and a later save that flattened the marks cannot slip past.
+    await expect
+      .poll(() => saves.at(-1)?.includes(typedText) ?? false, { timeout: 15_000 })
+      .toBe(true);
+    const savedBody = saves.at(-1);
+    if (!savedBody) throw new Error('No autosave body carried the formatted cell');
+    const savedTable = await page.evaluate(
+      ({ html, text }) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const table = [...doc.querySelectorAll('table')].find((element) =>
+          element.textContent?.includes(text)
+        );
+        const cells = [...(table?.querySelectorAll('td') ?? [])];
+        const cell = cells.find((element) => element.textContent?.includes(text));
+        const anchor = cell?.querySelector('a');
+        return {
+          strong: cell?.querySelector('strong')?.textContent ?? null,
+          em: cell?.querySelector('em')?.textContent ?? null,
+          href: anchor?.getAttribute('href') ?? null,
+          anchorText: anchor?.textContent ?? null,
+          neighbour: cells[1]?.textContent ?? null,
+        };
+      },
+      { html: savedBody, text: typedText }
+    );
+    expect(savedTable.strong).toBe(typedText);
+    expect(savedTable.em).toBe(typedText);
+    expect(savedTable.href).toBe(linkHref);
+    expect(savedTable.anchorText).toBe(typedText);
+    expect(savedTable.neighbour).toBe(neighbourText);
   });
 });
 

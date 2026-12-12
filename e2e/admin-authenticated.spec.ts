@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_STORAGE_STATE } from './helpers/admin-auth';
-import { pasteClipboard, placeCaretAtEnd } from './helpers/clipboard';
+import { pasteClipboard, placeCaretAtEnd, selectEditableText } from './helpers/clipboard';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
 
 /**
@@ -30,27 +30,6 @@ const CONTENT_EDITABLE = 'li[data-block-type="paragraph"] [contenteditable="true
  * that row is acceptable.
  */
 const ALLOW_DB_WRITES = Bun.env.E2E_ALLOW_DB_WRITES === '1';
-
-/** Select the first occurrence of `needle` inside one editable. */
-async function selectEditableText(editable: Locator, needle: string): Promise<void> {
-  await editable.evaluate((element, text) => {
-    const host = element as HTMLElement;
-    host.focus();
-    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const index = node.textContent?.indexOf(text) ?? -1;
-      if (index < 0) continue;
-      const range = document.createRange();
-      range.setStart(node, index);
-      range.setEnd(node, index + text.length);
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      return;
-    }
-    throw new Error(`No text ${text}`);
-  }, needle);
-}
 
 /** Select the first occurrence of `needle` in a paragraph block's editable. */
 async function selectBlockText(page: Page, blockIndex: number, needle: string): Promise<void> {
