@@ -49,7 +49,16 @@ export function NewsletterBroadcastDialog({
   const [step, setStep] = useState<Step>('review');
   const [result, setResult] = useState<NewsletterBroadcastResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const linkGate = useLinkGate({ body: newsletter?.body ?? '', slug: '' });
+  const linkGate = useLinkGate({
+    body: newsletter?.body ?? '',
+    slug: '',
+    // The broadcast prints these fields. An internal upload that was deleted
+    // is as dead as a link in the body, and the email cannot be recalled.
+    attachments: [
+      { url: newsletter?.pdf_url, label: 'PDF' },
+      { url: newsletter?.archive_url, label: 'Archive' },
+    ],
+  });
 
   useEffect(() => {
     // A new opening is a new decision. Drop a banner and held send from the
@@ -88,12 +97,12 @@ export function NewsletterBroadcastDialog({
   const count = audience?.count ?? 0;
   const canSend = !scheduled && !loadingAudience && count > 0 && !sending;
 
-  const sendNow = async () => {
+  const sendNow = async (allowBrokenLinks: boolean) => {
     if (sending || !canSend) return;
     setSending(true);
     setError(null);
     try {
-      const res = await sendCivicNewsletterBroadcast(newsletter.slug);
+      const res = await sendCivicNewsletterBroadcast(newsletter.slug, { allowBrokenLinks });
       if (!res.success) {
         setError(res.error ?? 'The bulletin could not be sent.');
         setStep('review');
@@ -119,7 +128,11 @@ export function NewsletterBroadcastDialog({
    */
   const requestSend = () => {
     if (linkGate.busy() || linkGate.pending) return;
-    void linkGate.request('send', () => void sendNow());
+    void linkGate.request(
+      'send',
+      () => void sendNow(false),
+      () => void sendNow(true)
+    );
   };
 
   return (

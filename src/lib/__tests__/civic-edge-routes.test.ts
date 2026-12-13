@@ -402,6 +402,83 @@ describe('Civic Newsletters Edge API Route (/api/civic/newsletters)', () => {
     expect(revalidatePath).toHaveBeenCalledWith('/newsletters');
   });
 
+  it('POST refuses a broken internal link without writing', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({ newsletters: { rows }, admin_audit_log: { rows: audits } })
+      )
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+        body: '<p>Read <a href="/not-a-page">the plan</a>.</p>',
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    expect(res.status).toBe(422);
+    const json = await res.json();
+    expect(json.error).toContain('Not saved');
+    expect(json.error).toContain('/not-a-page');
+    expect(json.error).toContain('the plan');
+    expect(rows).toHaveLength(0);
+    expect(audits).toHaveLength(0);
+  });
+
+  it('POST writes with the explicit allow_broken_links override', async () => {
+    const rows: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(createMockAdminClient({ newsletters: { rows }, admin_audit_log: { rows: [] } }))
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+        body: '<p>Read <a href="/not-a-page">the plan</a>.</p>',
+        allow_broken_links: true,
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    expect(res.status).toBe(200);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).not.toHaveProperty('allow_broken_links');
+  });
+
+  it('POST refuses a missing internal PDF or archive URL', async () => {
+    const rows: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(createMockAdminClient({ newsletters: { rows }, admin_audit_log: { rows: [] } }))
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+        pdf_url: 'https://indivisiblefairoaks.org/uploads/deleted-issue.pdf',
+        archive_url: 'https://indivisiblefairoaks.org/uploads/deleted-archive.pdf',
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    expect(res.status).toBe(422);
+    const json = await res.json();
+    expect(json.error).toContain('/uploads/deleted-issue.pdf');
+    expect(json.error).toContain('/uploads/deleted-archive.pdf');
+    expect(rows).toHaveLength(0);
+  });
+
   it('POST refuses to replace a bulletin when a create reuses its slug', async () => {
     const rows = [
       {

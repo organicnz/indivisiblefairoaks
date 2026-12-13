@@ -42,6 +42,28 @@ export interface BrokenLinkReport {
   checked: number;
 }
 
+/**
+ * An optional email destination that is not an anchor in the body.
+ *
+ * The bulletin's PDF and archive copies are printed into every broadcast, so a
+ * deleted upload is a dead link the email carries even though no paragraph
+ * links to it. The label is the field name the author sees.
+ */
+export interface LinkAttachment {
+  url: string | null | undefined;
+  label: string;
+}
+
+/**
+ * The one deliberate override shared by the editors and the server paths.
+ *
+ * Only a literal `true` is an override. An omitted object, `false`, a string
+ * from a query parameter or an implicit default leaves the write checked.
+ */
+export interface LinkOverrideOptions {
+  allowBrokenLinks?: boolean;
+}
+
 /** A label longer than this is the author's paragraph, not a link name. */
 const MAX_LINK_TEXT = 80;
 
@@ -91,6 +113,23 @@ function readableText(html: string): string {
  * does not start with `/` is left alone: it resolves against the current page,
  * and the authored body does not know which page that is.
  */
+/**
+ * The comparable site path, with the query, fragment, trailing slash and
+ * percent-encoding rules applied in one place.
+ *
+ * `null` means the path cannot be compared: `URL.pathname` is percent-encoded
+ * and an authored slug is not, so an escape is left alone rather than guessed
+ * at. The body rule and the bulletin attachment rule both call this, so a
+ * change reaches both.
+ */
+export function normalizeSitePath(path: string): string | null {
+  let value = path.split(/[?#]/)[0] ?? '';
+  if (value.length > 1) value = value.replace(/\/+$/, '');
+  if (value === '') value = '/';
+  if (value.includes('%')) return null;
+  return value;
+}
+
 function sitePathFromHref(href: string, siteHosts: ReadonlySet<string>): string | null {
   const value = href.trim();
   if (!value || value.startsWith('#')) return null;
@@ -112,13 +151,7 @@ function sitePathFromHref(href: string, siteHosts: ReadonlySet<string>): string 
     return null;
   }
 
-  path = path.split(/[?#]/)[0] ?? '';
-  if (path.length > 1) path = path.replace(/\/+$/, '');
-  if (path === '') path = '/';
-  // `URL.pathname` is percent-encoded and an authored slug is not, so an escape
-  // in the path is something this rule cannot compare. Leave it alone.
-  if (path.includes('%')) return null;
-  return path;
+  return normalizeSitePath(path);
 }
 
 /**
@@ -129,7 +162,7 @@ function sitePathFromHref(href: string, siteHosts: ReadonlySet<string>): string 
  * filter, which is case-sensitive, so `/About` really does land on the soft 404.
  * Folding it to `about` here would hide a link that is broken on the site.
  */
-function slugFromPath(path: string): string | null {
+export function slugFromPath(path: string): string | null {
   if (path === '/') return '';
   const segments = path.split('/').filter(Boolean);
   if (segments.length !== 1) return null;
@@ -197,4 +230,36 @@ export function brokenInternalLinks(
     broken: links.filter((link) => link.path !== '/' && !known.has(link.path.slice(1))),
     checked: links.length,
   };
+}
+
+/**
+ * The one finding sentence the banner and the server both show.
+ *
+ * It names a page *or an upload*: the bulletin's PDF and archive fields carry
+ * the same rule, and calling a deleted file a page is a different story.
+ */
+export function linkGateFinding(count: number): string {
+  return count === 1
+    ? 'one link points at a page or upload that is not on the site'
+    : `${count} links point at pages or uploads that are not on the site`;
+}
+
+/** The one way forward the banner and the server both name. */
+export const LINK_GATE_HINT = 'Fix the link, or go ahead anyway.';
+
+/**
+ * The server's refusal, naming every destination the author must fix.
+ *
+ * The editors show the same finding, hint and destinations in the banner. A
+ * caller that bypasses the dialog gets one string it can show as-is, and it
+ * names the path and the words the reader would click instead of only a count.
+ */
+export function brokenLinkError(report: BrokenLinkReport, write: 'save' | 'send'): string {
+  const destinations = report.broken
+    .map((link) =>
+      link.text && link.text !== link.path ? `${link.path} (${link.text})` : link.path
+    )
+    .join(', ');
+  const verb = write === 'send' ? 'Not sent' : 'Not saved';
+  return `${verb}: ${linkGateFinding(report.broken.length)} — ${destinations}. ${LINK_GATE_HINT}`;
 }

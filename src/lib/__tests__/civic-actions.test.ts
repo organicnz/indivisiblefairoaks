@@ -432,6 +432,104 @@ describe('Civic Server Actions', () => {
       expect(vi.mocked(revalidateTag)).toHaveBeenCalledWith('newsletters', { expire: 0 });
     });
 
+    it('refuses a create whose body links to a missing internal page', async () => {
+      const rows: Record<string, unknown>[] = [];
+      const audits: Record<string, unknown>[] = [];
+      requireAdmin.mockResolvedValue({
+        adminClient: createMockAdminClient({
+          newsletters: { rows },
+          admin_audit_log: { rows: audits },
+        }),
+        adminUserId: 'admin-123',
+        adminEmail: 'admin@example.com',
+        mfaLevel: 'aal2',
+      });
+
+      const res = await saveCivicNewsletter({
+        slug: 'bulletin-summer',
+        title: 'Summer Bulletin',
+        date_label: 'July 2026',
+        description: 'Summer organizing',
+        body: '<p>Read <a href="/not-a-page">the plan</a>.</p>',
+        topics: [],
+        sort_order: 1,
+        published_at: '2026-07-01T00:00:00Z',
+      });
+
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error).toContain('Not saved');
+        expect(res.error).toContain('/not-a-page');
+        expect(res.error).toContain('the plan');
+      }
+      expect(rows).toHaveLength(0);
+      expect(audits).toHaveLength(0);
+    });
+
+    it('writes a broken bulletin only with the explicit override', async () => {
+      const rows: Record<string, unknown>[] = [];
+      requireAdmin.mockResolvedValue({
+        adminClient: createMockAdminClient({
+          newsletters: { rows },
+          admin_audit_log: { rows: [] },
+        }),
+        adminUserId: 'admin-123',
+        adminEmail: 'admin@example.com',
+        mfaLevel: 'aal2',
+      });
+
+      const res = await saveCivicNewsletter(
+        {
+          slug: 'bulletin-summer',
+          title: 'Summer Bulletin',
+          date_label: 'July 2026',
+          description: 'Summer organizing',
+          body: '<p>Read <a href="/not-a-page">the plan</a>.</p>',
+          topics: [],
+          sort_order: 1,
+          published_at: '2026-07-01T00:00:00Z',
+        },
+        { allowBrokenLinks: true }
+      );
+
+      expect(res.success).toBe(true);
+      expect(rows).toHaveLength(1);
+    });
+
+    it('refuses a missing internal PDF and archive URL', async () => {
+      const rows: Record<string, unknown>[] = [];
+      requireAdmin.mockResolvedValue({
+        adminClient: createMockAdminClient({
+          newsletters: { rows },
+          admin_audit_log: { rows: [] },
+        }),
+        adminUserId: 'admin-123',
+        adminEmail: 'admin@example.com',
+        mfaLevel: 'aal2',
+      });
+
+      const res = await saveCivicNewsletter({
+        slug: 'bulletin-summer',
+        title: 'Summer Bulletin',
+        date_label: 'July 2026',
+        description: 'Summer organizing',
+        pdf_url: 'https://indivisiblefairoaks.org/uploads/deleted-issue.pdf',
+        archive_url: 'https://indivisiblefairoaks.org/uploads/deleted-archive.pdf',
+        topics: [],
+        sort_order: 1,
+        published_at: '2026-07-01T00:00:00Z',
+      });
+
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error).toContain('/uploads/deleted-issue.pdf');
+        expect(res.error).toContain('/uploads/deleted-archive.pdf');
+        expect(res.error).toContain('PDF');
+        expect(res.error).toContain('Archive');
+      }
+      expect(rows).toHaveLength(0);
+    });
+
     it('refuses to overwrite an existing bulletin when the slug is reused', async () => {
       const rows = [
         {

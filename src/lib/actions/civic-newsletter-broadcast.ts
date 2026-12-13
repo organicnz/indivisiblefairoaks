@@ -7,7 +7,9 @@ import {
 } from '@/lib/actions/crm/broadcasts';
 import { sendBlockedInE2E } from '@/lib/actions/crm/shared';
 import { requireAdmin } from '@/lib/admin-auth';
+import { brokenLinkError, type LinkOverrideOptions } from '@/lib/content-links';
 import { isWithinGraphemeLimit } from '@/lib/editor/graphemes';
+import { checkContentLinksWithClient } from '@/lib/link-check';
 import { buildBulletinBroadcast } from '@/lib/newsletter-subscription';
 import {
   NEWSLETTER_LIMITS,
@@ -65,13 +67,27 @@ function validateDraft(draft: NewsletterBroadcastDraft): string | null {
  * subject as a test happens in that shared path.
  */
 export async function sendCivicNewsletterTest(
-  draft: NewsletterBroadcastDraft
+  draft: NewsletterBroadcastDraft,
+  options?: LinkOverrideOptions
 ): Promise<NewsletterBroadcastResult> {
   const blocked = sendBlockedInE2E();
   if (blocked) return blocked;
 
   const invalid = validateDraft(draft);
   if (invalid) return { success: false, error: invalid };
+
+  const { adminClient } = await requireAdmin();
+  const ownSlug = draft.slug?.trim() || slugifyNewsletter(draft.title) || 'bulletin';
+  // Empty own slug: the bulletin page is `/newsletters/<slug>`, not
+  // `/<slug>`, so its slug is not a known single-segment page.
+  const linkCheck = await checkContentLinksWithClient(adminClient, draft.body ?? '', '', [
+    { url: draft.pdfUrl, label: 'PDF' },
+    { url: draft.archiveUrl, label: 'Archive' },
+  ]);
+  if (!linkCheck.success) return { success: false, error: linkCheck.error };
+  if (linkCheck.data.broken.length > 0 && options?.allowBrokenLinks !== true) {
+    return { success: false, error: brokenLinkError(linkCheck.data, 'send') };
+  }
 
   const { subject, body } = buildBulletinBroadcast({
     title: draft.title,
@@ -80,7 +96,7 @@ export async function sendCivicNewsletterTest(
     body: draft.body,
     pdfUrl: draft.pdfUrl,
     archiveUrl: draft.archiveUrl,
-    slug: draft.slug?.trim() || slugifyNewsletter(draft.title) || 'bulletin',
+    slug: ownSlug,
   });
 
   const result = await sendCRMBroadcastSelfTest({ subject, body });
@@ -114,7 +130,8 @@ export async function getCivicNewsletterAudience(): Promise<{
  * second real send of the same bulletin before any provider call is made.
  */
 export async function sendCivicNewsletterBroadcast(
-  slug: string
+  slug: string,
+  options?: LinkOverrideOptions
 ): Promise<NewsletterBroadcastResult> {
   const blocked = sendBlockedInE2E();
   if (blocked) return blocked;
@@ -154,6 +171,21 @@ export async function sendCivicNewsletterBroadcast(
         error:
           'This issue is scheduled for a future date. Wait until it is published before emailing it to the list.',
       };
+    }
+
+    /*
+     * The saved row is the copy that will leave, so the check runs on the row
+     * the sender just read, not on the dialog's props. The PDF and archive URLs
+     * are printed into the email and carry the same rule. Only the caller's
+     * literal `allowBrokenLinks: true` — the dialog's Send anyway — bypasses.
+     */
+    const linkCheck = await checkContentLinksWithClient(adminClient, newsletter.body ?? '', '', [
+      { url: newsletter.pdf_url, label: 'PDF' },
+      { url: newsletter.archive_url, label: 'Archive' },
+    ]);
+    if (!linkCheck.success) return { success: false, error: linkCheck.error };
+    if (linkCheck.data.broken.length > 0 && options?.allowBrokenLinks !== true) {
+      return { success: false, error: brokenLinkError(linkCheck.data, 'send') };
     }
 
     const { subject, body } = buildBulletinBroadcast({

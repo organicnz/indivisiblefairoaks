@@ -113,7 +113,28 @@ describe('NewsletterBroadcastDialog link gate', () => {
     await click('Send anyway');
 
     expect(sendBroadcast).toHaveBeenCalledTimes(1);
-    expect(sendBroadcast.mock.calls[0]?.[0]).toBe('summer-bulletin');
+    expect(sendBroadcast).toHaveBeenCalledWith('summer-bulletin', { allowBrokenLinks: true });
+  });
+
+  it('checks the saved PDF field and names it', async () => {
+    const pdf = 'https://indivisiblefairoaks.org/uploads/gone.pdf';
+    checkContentLinks.mockResolvedValue({
+      success: true,
+      data: {
+        broken: [{ href: pdf, text: 'PDF', path: '/uploads/gone.pdf' }],
+        checked: 1,
+      },
+    });
+    await render({ ...newsletter, pdf_url: pdf });
+
+    await click('Send to subscribers');
+    await click('Confirm & send');
+
+    expect(checkContentLinks).toHaveBeenCalledWith(BODY, '', [{ url: pdf, label: 'PDF' }]);
+    const banner = document.querySelector('[data-testid="publish-link-warning"]');
+    expect(banner?.textContent).toContain('/uploads/gone.pdf');
+    expect(banner?.textContent).toContain('PDF');
+    expect(sendBroadcast).not.toHaveBeenCalled();
   });
 
   it('does not carry an in-flight check from one bulletin to the next', async () => {
@@ -160,7 +181,9 @@ describe('NewsletterBroadcastDialog link gate', () => {
     await click('Confirm & send');
 
     expect(checkContentLinks).toHaveBeenCalledTimes(1);
-    expect(sendBroadcast).toHaveBeenCalledTimes(1);
+    expect(sendBroadcast).toHaveBeenCalledWith('summer-bulletin', {
+      allowBrokenLinks: false,
+    });
     expect(document.querySelector('[data-testid="publish-link-warning"]')).toBeNull();
   });
 });

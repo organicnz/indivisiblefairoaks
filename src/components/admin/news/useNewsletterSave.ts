@@ -4,6 +4,7 @@ import { type FormEvent, type RefObject, useCallback, useEffect, useRef, useStat
 import { toast } from 'sonner';
 import { type CivicNewsletterRecord, saveCivicNewsletter } from '@/lib/actions/civic';
 import { sendCivicNewsletterTest } from '@/lib/actions/civic-newsletter-broadcast';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 import {
   parseNewsletterDraft,
   savedNewsletterDraft,
@@ -29,9 +30,9 @@ export interface NewsletterSave {
    * The write, with no form event. The modal gates it through the shared link
    * gate, so the gate can hold the write while the banner is up.
    */
-  submit: () => Promise<void>;
+  submit: (options?: LinkOverrideOptions) => Promise<void>;
   handleSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
-  handleSendTest: () => Promise<void>;
+  handleSendTest: (options?: LinkOverrideOptions) => Promise<void>;
   sendingTest: boolean;
   /**
    * True from a successful write until the dialog unmounts.
@@ -73,66 +74,73 @@ export function useNewsletterSave({
     justSaved.current = false;
   }, [isOpen, newsletter]);
 
-  const submit = useCallback(async () => {
-    if (session.saving || sendingTest) return;
+  const submit = useCallback(
+    async (options?: LinkOverrideOptions) => {
+      if (session.saving || sendingTest) return;
 
-    const topics = previewTopics;
-    const publishedAt = publishedAtInstant;
+      const topics = previewTopics;
+      const publishedAt = publishedAtInstant;
 
-    const result = await session.runSave({
-      via: 'manual',
-      document: draft,
-      // The shared session asks the shared newsletter contract before it sets
-      // the spinner or calls the action. The same rule drives `canSave`.
-      validate: () => validateNewsletterDraft(draft, topics, publishedAt),
-      describeError: () =>
-        'The bulletin was not saved. Your text is still on screen; copy it before reloading.',
-      save: async () => {
-        const payload = parseNewsletterDraft(draft, topics, publishedAt, newsletter?.slug);
-        const saved = await saveCivicNewsletter(payload);
+      const result = await session.runSave({
+        via: 'manual',
+        document: draft,
+        // The shared session asks the shared newsletter contract before it sets
+        // the spinner or calls the action. The same rule drives `canSave`.
+        validate: () => validateNewsletterDraft(draft, topics, publishedAt),
+        describeError: () =>
+          'The bulletin was not saved. Your text is still on screen; copy it before reloading.',
+        save: async () => {
+          const payload = parseNewsletterDraft(draft, topics, publishedAt, newsletter?.slug);
+          // Keep the ordinary save a one-argument call; the override is present
+          // only when the author chooses Save anyway.
+          const saved = options
+            ? await saveCivicNewsletter(payload, options)
+            : await saveCivicNewsletter(payload);
 
-        if (!saved.success) return { ok: false, error: saved.error };
-        if (!saved.data) {
-          return { ok: false, error: READ_BACK_FAILURE };
+          if (!saved.success) return { ok: false, error: saved.error };
+          if (!saved.data) {
+            return { ok: false, error: READ_BACK_FAILURE };
+          }
+          return {
+            ok: true,
+            value: saved.data,
+            // The write trims the body and URLs. Marking the untrimmed draft as
+            // saved would leave the dialog dirty after a successful write.
+            savedDocument: savedNewsletterDraft(draft, payload),
+          };
+        },
+      });
+
+      if (!result.ok) {
+        if (result.kind === 'validation') {
+          if (!draft.title.trim()) titleRef.current?.focus();
+          return;
         }
-        return {
-          ok: true,
-          value: saved.data,
-          // The write trims the body and URLs. Marking the untrimmed draft as
-          // saved would leave the dialog dirty after a successful write.
-          savedDocument: savedNewsletterDraft(draft, payload),
-        };
-      },
-    });
-
-    if (!result.ok) {
-      if (result.kind === 'validation') {
-        if (!draft.title.trim()) titleRef.current?.focus();
+        // The read-back failure is already shown in the banner. It is not a save
+        // failure, so it must not get the save-error toast.
+        if (result.error !== READ_BACK_FAILURE) {
+          toast.error(result.error || 'Failed to save bulletin');
+        }
         return;
       }
-      // The read-back failure is already shown in the banner. It is not a save
-      // failure, so it must not get the save-error toast.
-      if (result.error !== READ_BACK_FAILURE) {
-        toast.error(result.error || 'Failed to save bulletin');
-      }
-      return;
-    }
 
-    justSaved.current = true;
-    toast.success(newsletter ? 'Bulletin updated' : 'Bulletin added');
-    onSaved(result.value, newsletter?.slug ?? null);
-    onClose();
-  }, [
-    session,
-    sendingTest,
-    previewTopics,
-    publishedAtInstant,
-    draft,
-    newsletter,
-    onSaved,
-    onClose,
-    titleRef,
-  ]);
+      justSaved.current = true;
+      toast.success(newsletter ? 'Bulletin updated' : 'Bulletin added');
+      onSaved(result.value, newsletter?.slug ?? null);
+      onClose();
+    },
+    [
+      session,
+      sendingTest,
+      previewTopics,
+      publishedAtInstant,
+      draft,
+      newsletter,
+      onSaved,
+      onClose,
+      titleRef,
+    ]
+  );
 
   const handleSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
@@ -142,45 +150,53 @@ export function useNewsletterSave({
     [submit]
   );
 
-  const handleSendTest = useCallback(async () => {
-    if (session.saving || sendingTest) return;
+  const handleSendTest = useCallback(
+    async (options?: LinkOverrideOptions) => {
+      if (session.saving || sendingTest) return;
 
-    const title = draft.title.trim();
-    const dateLabel = draft.dateLabel.trim();
-    const description = draft.description.trim();
-    if (!title || !dateLabel || !description) {
-      session.setError('Add a title, issue label, and summary before sending a test.');
-      return;
-    }
-
-    setSendingTest(true);
-    session.setError(null);
-    try {
-      const result = await sendCivicNewsletterTest({
-        title,
-        dateLabel,
-        description,
-        body: draft.body.trim(),
-        pdfUrl: draft.pdfUrl.trim() || null,
-        archiveUrl: draft.archiveUrl.trim() || null,
-        slug: draft.slug.trim() || undefined,
-      });
-      if (!result.success) {
-        session.setError(result.error ?? 'The test email could not be sent.');
-        toast.error(result.error ?? 'The test email could not be sent.');
+      const title = draft.title.trim();
+      const dateLabel = draft.dateLabel.trim();
+      const description = draft.description.trim();
+      if (!title || !dateLabel || !description) {
+        session.setError('Add a title, issue label, and summary before sending a test.');
         return;
       }
-      toast.success(
-        `Test sent to ${result.testRecipient ?? 'your admin address'}. The draft was not saved.`
-      );
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'The test email could not be sent.';
-      session.setError(message);
-      toast.error(message);
-    } finally {
-      setSendingTest(false);
-    }
-  }, [session, sendingTest, draft]);
+
+      setSendingTest(true);
+      session.setError(null);
+      try {
+        const input = {
+          title,
+          dateLabel,
+          description,
+          body: draft.body.trim(),
+          pdfUrl: draft.pdfUrl.trim() || null,
+          archiveUrl: draft.archiveUrl.trim() || null,
+          slug: draft.slug.trim() || undefined,
+        };
+        // Omit the override argument on a normal send; it is deliberate only
+        // when the author chooses Send anyway.
+        const result = options
+          ? await sendCivicNewsletterTest(input, options)
+          : await sendCivicNewsletterTest(input);
+        if (!result.success) {
+          session.setError(result.error ?? 'The test email could not be sent.');
+          toast.error(result.error ?? 'The test email could not be sent.');
+          return;
+        }
+        toast.success(
+          `Test sent to ${result.testRecipient ?? 'your admin address'}. The draft was not saved.`
+        );
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'The test email could not be sent.';
+        session.setError(message);
+        toast.error(message);
+      } finally {
+        setSendingTest(false);
+      }
+    },
+    [session, sendingTest, draft]
+  );
 
   return { submit, handleSubmit, handleSendTest, sendingTest, justSaved };
 }

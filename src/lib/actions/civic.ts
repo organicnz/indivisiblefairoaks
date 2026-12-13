@@ -5,6 +5,8 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import { recordAdminAudit } from '@/lib/admin-audit';
 import { requireAdmin } from '@/lib/admin-auth';
+import { brokenLinkError, type LinkOverrideOptions } from '@/lib/content-links';
+import { checkContentLinksWithClient } from '@/lib/link-check';
 import {
   type NewsletterInput,
   newsletterInputSchema,
@@ -354,7 +356,8 @@ export async function getCivicNewslettersAdmin(): Promise<
  * the bulletin no longer exists instead of resurrecting or replacing a row.
  */
 export async function saveCivicNewsletter(
-  rawInput: NewsletterInput
+  rawInput: NewsletterInput,
+  options?: LinkOverrideOptions
 ): Promise<CivicActionResult<CivicNewsletterRecord>> {
   try {
     const { adminClient, adminUserId, adminEmail, mfaLevel } = await requireAdmin();
@@ -387,6 +390,26 @@ export async function saveCivicNewsletter(
     }
     if (!originalSlug && existing) {
       return fail(`"${finalSlug}" is already used by another bulletin. Pick another slug.`);
+    }
+
+    /*
+     * The server repeats the editor's rule before any write. A direct action
+     * caller never sees the banner, so a broken internal destination is refused
+     * here with the same named link and copy. The sole bypass is the caller's
+     * literal `allowBrokenLinks: true`, which the editor sends only from Save
+     * anyway. A failed check is refused too: an unverified bulletin must not go
+     * live through a path that could not see it.
+     */
+    // A bulletin is not a `content` row: its page is `/newsletters/<slug>`,
+    // which the rule treats as a deeper route. Passing the bulletin slug as an
+    // own slug would make `/<slug>` look like a known page.
+    const linkCheck = await checkContentLinksWithClient(adminClient, payload.body, '', [
+      { url: payload.pdf_url, label: 'PDF' },
+      { url: payload.archive_url, label: 'Archive' },
+    ]);
+    if (!linkCheck.success) return fail(linkCheck.error);
+    if (linkCheck.data.broken.length > 0 && options?.allowBrokenLinks !== true) {
+      return fail(brokenLinkError(linkCheck.data, 'save'));
     }
 
     const publishedAt = payload.published_at ?? new Date().toISOString();

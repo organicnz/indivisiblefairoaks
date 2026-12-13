@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { checkContentLinks } from '@/lib/actions/content-links';
-import type { InternalLink } from '@/lib/content-links';
+import type { InternalLink, LinkAttachment } from '@/lib/content-links';
 
 /** Which write the author asked for, so the banner can name it. */
 export type LinkGateIntent = 'publish' | 'save' | 'send';
@@ -17,6 +17,12 @@ interface Params {
    * surface whose URL is not a `content` row (a bulletin, for example).
    */
   slug: string;
+  /**
+   * Non-anchor destinations the write carries, such as a bulletin's PDF and
+   * archive fields. They are printed into the email, so they are checked with
+   * the body. Empty or absent for the page editors.
+   */
+  attachments?: readonly LinkAttachment[];
   /**
    * Whether a write is waiting on the author. The save session holds autosave
    * while this is true: a stopped save leaves the document dirty, and the idle
@@ -39,8 +45,16 @@ export interface LinkGate {
    * author types while the check is in flight. A result that lands after
    * `clear` is dropped, so a check for one document cannot arm a banner — or
    * hold a send — on another.
+   *
+   * `writeWithOverride` is the deliberate override. It runs only from the
+   * banner's escape hatch and carries the server's explicit override argument;
+   * a clean check, a failed check and the fail-open path all run `write`.
    */
-  request: (intent: LinkGateIntent, write: () => void) => Promise<void>;
+  request: (
+    intent: LinkGateIntent,
+    write: () => void,
+    writeWithOverride?: () => void
+  ) => Promise<void>;
   /** The banner's escape hatch: run the write the author already asked for. */
   confirm: () => void;
   /**
@@ -71,13 +85,25 @@ export interface LinkGate {
  * reason that has nothing to do with their document — and the toast says the
  * check did not run, so the state is never described as verified.
  */
-export function useLinkGate({ body, slug, onPendingChange }: Params): LinkGate {
+export function useLinkGate({ body, slug, attachments = [], onPendingChange }: Params): LinkGate {
   const [broken, setBroken] = useState<InternalLink[]>([]);
   const [intent, setIntent] = useState<LinkGateIntent | null>(null);
   const [checking, setChecking] = useState(false);
 
   /** The write the author asked for, held while the banner is up. */
   const pendingRef = useRef<(() => void) | null>(null);
+
+  /** The same write with the server's explicit override, run by the banner. */
+  const pendingOverrideRef = useRef<(() => void) | null>(null);
+
+  /*
+   * Empty fields are not destinations. Filtering here keeps the action's
+   * two-argument form for every page write, so an editor that has no
+   * attachments sends exactly what it sent before.
+   */
+  const attachmentList = attachments.filter(
+    (attachment) => typeof attachment.url === 'string' && attachment.url.trim().length > 0
+  );
 
   /** One check at a time: a second press while it runs must not write twice. */
   const checkingRef = useRef(false);
@@ -97,6 +123,7 @@ export function useLinkGate({ body, slug, onPendingChange }: Params): LinkGate {
   const clear = useCallback(() => {
     generationRef.current += 1;
     pendingRef.current = null;
+    pendingOverrideRef.current = null;
     checkingRef.current = false;
     setChecking(false);
     setBroken([]);
@@ -104,7 +131,7 @@ export function useLinkGate({ body, slug, onPendingChange }: Params): LinkGate {
   }, []);
 
   const request = useCallback(
-    async (next: LinkGateIntent, write: () => void) => {
+    async (next: LinkGateIntent, write: () => void, writeWithOverride?: () => void) => {
       // A double press, or a status change while the first check is in flight,
       // would otherwise run two checks and two writes for one intent.
       if (checkingRef.current) return;
@@ -113,24 +140,40 @@ export function useLinkGate({ body, slug, onPendingChange }: Params): LinkGate {
       const generation = generationRef.current;
       const action = next === 'send' ? 'Sending' : 'Writing';
       try {
-        const result = await checkContentLinks(body, slug);
+        const result =
+          attachmentList.length > 0
+            ? await checkContentLinks(body, slug, attachmentList)
+            : await checkContentLinks(body, slug);
         if (generationRef.current !== generation) return;
         if (!result.success) {
+          // A newer result owns the gate now; an older banner and held write
+          // must not sit behind a write that is about to run without them.
+          pendingRef.current = null;
+          pendingOverrideRef.current = null;
+          setBroken([]);
+          setIntent(null);
           toast.error(`${result.error}. ${action} without the link check.`);
           write();
           return;
         }
         if (result.data.broken.length === 0) {
+          pendingRef.current = null;
+          pendingOverrideRef.current = null;
           setBroken([]);
           setIntent(null);
           write();
           return;
         }
         pendingRef.current = write;
+        pendingOverrideRef.current = writeWithOverride ?? null;
         setIntent(next);
         setBroken(result.data.broken);
       } catch {
         if (generationRef.current !== generation) return;
+        pendingRef.current = null;
+        pendingOverrideRef.current = null;
+        setBroken([]);
+        setIntent(null);
         toast.error(`Could not check the links for missing pages. ${action} anyway.`);
         write();
       } finally {
@@ -142,7 +185,7 @@ export function useLinkGate({ body, slug, onPendingChange }: Params): LinkGate {
         }
       }
     },
-    [body, slug]
+    [attachmentList, body, slug]
   );
 
   /**
@@ -153,8 +196,9 @@ export function useLinkGate({ body, slug, onPendingChange }: Params): LinkGate {
    * it just refused. The author either fixes the link and writes, or overrides.
    */
   const confirm = useCallback(() => {
-    const write = pendingRef.current;
+    const write = pendingOverrideRef.current ?? pendingRef.current;
     pendingRef.current = null;
+    pendingOverrideRef.current = null;
     setBroken([]);
     setIntent(null);
     write?.();

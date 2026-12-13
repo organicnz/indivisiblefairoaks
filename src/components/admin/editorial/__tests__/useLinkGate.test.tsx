@@ -275,4 +275,51 @@ describe('useLinkGate', () => {
     expect(read('pending')?.textContent).toBe('false');
     expect(write).not.toHaveBeenCalled();
   });
+
+  it('runs the override write only from the banner, never from a clean check', async () => {
+    const write = vi.fn();
+    const override = vi.fn();
+    function OverrideProbe() {
+      const gate = useLinkGate({ body: BODY, slug: 'meeting-notes' });
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              void gate.request('save', write, override);
+            }}
+          >
+            request
+          </button>
+          <button type="button" onClick={gate.confirm}>
+            confirm
+          </button>
+          <span data-testid="pending">{String(gate.pending)}</span>
+        </div>
+      );
+    }
+    checkContentLinks.mockResolvedValue({ success: true, data: { broken: [BROKEN], checked: 1 } });
+    act(() => {
+      root.render(<OverrideProbe />);
+    });
+
+    await act(async () => {
+      button('request').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(read('pending')?.textContent).toBe('true');
+
+    await act(async () => {
+      button('confirm').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(override).toHaveBeenCalledTimes(1);
+    expect(write).not.toHaveBeenCalled();
+
+    // A clean check runs the plain write; the override stays with the banner.
+    checkContentLinks.mockResolvedValue({ success: true, data: { broken: [], checked: 1 } });
+    await act(async () => {
+      button('request').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(override).toHaveBeenCalledTimes(1);
+  });
 });
