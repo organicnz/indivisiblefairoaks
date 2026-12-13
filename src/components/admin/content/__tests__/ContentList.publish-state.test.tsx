@@ -8,10 +8,11 @@ import type { ContentListRow } from '@/lib/actions/content';
 const deleteContent = vi.hoisted(() => vi.fn());
 const setContentStatus = vi.hoisted(() => vi.fn());
 const routerPush = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 const searchParams = vi.hoisted(() => ({ current: null as URLSearchParams | null }));
 
 vi.mock('@/lib/actions/content', () => ({ deleteContent, setContentStatus }));
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock('sonner', () => ({ toast }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: routerPush }),
   useSearchParams: () => searchParams.current ?? new URLSearchParams(),
@@ -60,6 +61,9 @@ describe('ContentList publish-state actions', () => {
 
   beforeEach(() => {
     routerPush.mockClear();
+    toast.error.mockReset();
+    toast.success.mockReset();
+    setContentStatus.mockReset();
     searchParams.current = new URLSearchParams();
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -125,6 +129,36 @@ describe('ContentList publish-state actions', () => {
       (b) => b.textContent?.trim() === 'Publish'
     );
     expect(publish).toBeDefined();
+  });
+
+  it('opens the page when a publish is refused, so the link override is reachable', async () => {
+    setContentStatus.mockResolvedValue({
+      success: false,
+      error:
+        'Not saved: one link points at a page or upload that is not on the site — /not-a-page. Fix the link, or go ahead anyway.',
+    });
+    render([row({ status: 'draft' })]);
+    const publish = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Publish'
+    );
+    expect(publish).toBeDefined();
+
+    await act(async () => {
+      publish?.click();
+    });
+
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining('/not-a-page'),
+      expect.objectContaining({
+        action: expect.objectContaining({ label: 'Open page' }),
+      })
+    );
+
+    const options = toast.error.mock.calls.at(-1)?.[1] as
+      | { action?: { onClick?: () => void } }
+      | undefined;
+    act(() => options?.action?.onClick?.());
+    expect(routerPush).toHaveBeenCalledWith('/admin/content/7');
   });
 
   it('names the row type from its content-type module', () => {

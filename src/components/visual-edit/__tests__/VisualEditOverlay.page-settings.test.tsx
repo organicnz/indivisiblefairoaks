@@ -157,7 +157,9 @@ describe('VisualEditOverlay — page settings and publication', () => {
       publishAnyway?.click();
     });
 
-    expect(saveContent).toHaveBeenCalledWith(expect.objectContaining({ status: 'publish' }));
+    expect(saveContent).toHaveBeenCalledWith(expect.objectContaining({ status: 'publish' }), {
+      allowBrokenLinks: true,
+    });
   });
 
   it('blocks restoring a revision while the page has unsaved edits', async () => {
@@ -194,6 +196,62 @@ describe('VisualEditOverlay — page settings and publication', () => {
       restore?.click();
     });
     expect(restoreContentRevision).not.toHaveBeenCalled();
+  });
+
+  it('publishes a draft with a dead link only through Publish anyway', async () => {
+    const deadBody = '<p>Read <a href="/e2e-missing-plan">the plan</a>.</p>';
+    renderPage(deadBody);
+    getContentBySlugForEdit.mockResolvedValue({
+      id: 7,
+      title: 'About Us',
+      slug: 'about',
+      excerpt: null,
+      type: 'page',
+      status: 'draft',
+      body: deadBody,
+      featured_image: null,
+      metadata: {},
+      updated_at: '2026-10-09T00:00:00Z',
+      published_at: null,
+    });
+    checkContentLinks.mockResolvedValue({
+      success: true,
+      data: {
+        broken: [{ href: '/e2e-missing-plan', text: 'the plan', path: '/e2e-missing-plan' }],
+        checked: 1,
+      },
+    });
+    setContentStatus.mockResolvedValue({
+      success: true,
+      data: {
+        id: 7,
+        publishedAt: '2026-10-10T18:00:00.000Z',
+        updatedAt: '2026-10-10T18:00:01.000Z',
+      },
+    });
+    await mount();
+
+    const statusButton = container.querySelector<HTMLButtonElement>(
+      'button[title="Click to toggle between Published and Draft"]'
+    );
+    expect(statusButton).not.toBeNull();
+    await act(async () => {
+      statusButton?.click();
+    });
+
+    expect(setContentStatus).not.toHaveBeenCalled();
+    const banner = container.querySelector<HTMLElement>('[data-testid="publish-link-warning"]');
+    expect(banner?.textContent).toContain('/e2e-missing-plan');
+
+    const publishAnyway = Array.from(banner?.querySelectorAll('button') ?? []).find(
+      (button) => button.textContent?.trim() === 'Publish anyway'
+    );
+    expect(publishAnyway).toBeDefined();
+    await act(async () => {
+      publishAnyway?.click();
+    });
+
+    expect(setContentStatus).toHaveBeenCalledWith(7, 'publish', { allowBrokenLinks: true });
   });
 
   it('keeps the server publication date and version after a status toggle', async () => {

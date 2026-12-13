@@ -85,7 +85,11 @@ function useVisualEditShellPanelsA(shell: Shell13) {
         void handleSavePageSettings(event);
         return;
       }
-      void linkGate.request(intent, () => void handleSavePageSettings(event));
+      void linkGate.request(
+        intent,
+        () => void handleSavePageSettings(event),
+        () => void handleSavePageSettings(event, { allowBrokenLinks: true })
+      );
     },
     [contentRow?.status, handleSavePageSettings, linkGate, pageStatus]
   );

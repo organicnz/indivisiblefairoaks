@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { toast } from 'sonner';
 import { setContentStatus } from '@/lib/actions/content';
 import type { Block } from '@/lib/blocks';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 import type { VisualContentRow } from '@/types/unified';
 import type { ImageEditSession, InlineEditSession } from './visual-edit-types';
 
@@ -19,7 +20,8 @@ export interface VisualEditPublicationOptions {
     blocks: Block[],
     successMessage?: string,
     toastOptions?: { action?: { label: string; onClick: () => void } },
-    statusOverride?: 'publish' | 'draft'
+    statusOverride?: 'publish' | 'draft',
+    options?: LinkOverrideOptions
   ) => Promise<{ success: boolean }>;
   setSavingBackend: (saving: boolean) => void;
   setContentRow: Dispatch<SetStateAction<VisualContentRow | null>>;
@@ -51,7 +53,7 @@ export function useVisualEditPublication({
   setPageStatus,
   router,
 }: VisualEditPublicationOptions) {
-  return async () => {
+  return async (options?: LinkOverrideOptions) => {
     if (!contentRow) return;
     if (refuseDocumentMutation()) return;
     if (inlineSessionRef.current) {
@@ -68,17 +70,31 @@ export function useVisualEditPublication({
     }
     const nextStatus = contentRow.status === 'publish' ? 'draft' : 'publish';
     if (dirtyRef.current) {
-      await handlePersistBlocks(
-        blocksRef.current,
-        `Page marked as ${nextStatus}`,
-        undefined,
-        nextStatus
-      );
+      // Only the banner's escape hatch adds the fifth argument. The ordinary
+      // write keeps the four-argument shape its callers and tests pin.
+      if (options) {
+        await handlePersistBlocks(
+          blocksRef.current,
+          `Page marked as ${nextStatus}`,
+          undefined,
+          nextStatus,
+          options
+        );
+      } else {
+        await handlePersistBlocks(
+          blocksRef.current,
+          `Page marked as ${nextStatus}`,
+          undefined,
+          nextStatus
+        );
+      }
       return;
     }
     setSavingBackend(true);
     try {
-      const res = await setContentStatus(contentRow.id, nextStatus);
+      const res = options
+        ? await setContentStatus(contentRow.id, nextStatus, options)
+        : await setContentStatus(contentRow.id, nextStatus);
       if (res.success) {
         toast.success(`Page marked as ${nextStatus}`);
         setContentRow((prev) =>

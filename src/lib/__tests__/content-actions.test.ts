@@ -1247,3 +1247,101 @@ describe('content actions — existence read failures', () => {
     expect(result).toMatchObject({ success: false, error: 'connection failed' });
   });
 });
+
+// ---------------------------------------------------------------------------
+// saveContent — the internal-link rule is server authority for live pages
+// ---------------------------------------------------------------------------
+
+describe('saveContent — internal-link rule on live writes', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const publish = (options?: { allowBrokenLinks?: boolean }) =>
+    saveContent(
+      {
+        title: 'Community kitchen',
+        slug: 'community-kitchen',
+        status: 'publish',
+        type: 'page',
+        body: '<p>Read <a href="/retired-notice-2099">the notice</a>.</p>',
+        metadata: {},
+      },
+      options
+    );
+
+  const client = () =>
+    createMockAdminClient({
+      content: { rows: [], insert: { id: 21 }, onInsert: defaultInsertedUpdatedAt() },
+    });
+
+  it('refuses to publish a body whose link points at a missing page', async () => {
+    requireAdmin.mockResolvedValue({ adminClient: client() });
+
+    const result = await publish();
+
+    expect(result).toMatchObject({
+      success: false,
+      error: expect.stringContaining('/retired-notice-2099'),
+    });
+    expect(result).toMatchObject({ error: expect.stringContaining('Not saved') });
+  });
+
+  it('writes that body only with the explicit override', async () => {
+    requireAdmin.mockResolvedValue({ adminClient: client() });
+
+    const result = await publish({ allowBrokenLinks: true });
+
+    expect(result).toMatchObject({ success: true, data: { id: 21 } });
+  });
+
+  it('leaves a draft unchecked, so work in progress can point at a page not yet live', async () => {
+    requireAdmin.mockResolvedValue({ adminClient: client() });
+
+    const result = await saveContent({
+      title: 'Community kitchen',
+      slug: 'community-kitchen',
+      status: 'draft',
+      type: 'page',
+      body: '<p>Read <a href="/retired-notice-2099">the notice</a>.</p>',
+      metadata: {},
+    });
+
+    expect(result).toMatchObject({ success: true });
+  });
+
+  it('accepts a page that links to the slug it is about to take', async () => {
+    requireAdmin.mockResolvedValue({ adminClient: client() });
+
+    const result = await saveContent({
+      title: 'Community kitchen',
+      slug: 'community-kitchen',
+      status: 'publish',
+      type: 'page',
+      body: '<p>Back to <a href="/community-kitchen">this page</a>.</p>',
+      metadata: {},
+    });
+
+    expect(result).toMatchObject({ success: true });
+  });
+
+  it('refuses the publish when the link check itself cannot run', async () => {
+    requireAdmin.mockResolvedValue({
+      adminClient: createMockAdminClient({
+        content: {
+          rows: [],
+          insert: { id: 23 },
+          onInsert: defaultInsertedUpdatedAt(),
+          errors: [{ kind: 'eq', column: 'status', error: { message: 'links offline' } }],
+        },
+      }),
+    });
+
+    const result = await publish();
+
+    expect(result).toMatchObject({
+      success: false,
+      error: expect.stringContaining('links offline'),
+    });
+    // Fail closed: an unverified body must not go live.
+    expect(result).toMatchObject({ error: expect.not.stringContaining('Not saved') });
+  });
+});

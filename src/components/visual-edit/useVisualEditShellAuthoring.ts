@@ -4,6 +4,7 @@ import { useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { useLinkGate } from '@/components/admin/editorial/useLinkGate';
 import { focusEditorFallback } from '@/components/ui/focusable';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 import { clearDraft } from '@/lib/draft-recovery';
 import type { MediaTarget } from '@/types/unified';
 import { useInlineEditCommit } from './useInlineEditCommit';
@@ -175,7 +176,7 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
    * timer would otherwise write the same body to the live row behind it.
    */
   const linkGate = useLinkGate({ body, slug: documentSlug ?? '' });
-  const publicationRef = useRef<() => Promise<void>>(async () => {});
+  const publicationRef = useRef<(options?: LinkOverrideOptions) => Promise<void>>(async () => {});
 
   const { setAutosaveFailure } = useVisualEditAutosave({
     enabled: enabled && !linkGate.pending,
@@ -228,7 +229,11 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
       void initializeCMSPage();
       return;
     }
-    void linkGate.request(intent, () => void initializeCMSPage());
+    void linkGate.request(
+      intent,
+      () => void initializeCMSPage(),
+      () => void initializeCMSPage({ allowBrokenLinks: true })
+    );
   }, [contentRow?.status, initializeCMSPage, linkGate, pageStatus]);
 
   /**
@@ -247,7 +252,11 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
       void publicationRef.current();
       return;
     }
-    void linkGate.request(intent, () => void publicationRef.current());
+    void linkGate.request(
+      intent,
+      () => void publicationRef.current(),
+      () => void publicationRef.current({ allowBrokenLinks: true })
+    );
   }, [contentRow?.status, linkGate, pageStatus]);
 
   const {
@@ -353,7 +362,11 @@ function useVisualEditShellAuthoringC(shell: Shell8) {
         void rawSaveDocument(message);
         return;
       }
-      void linkGate.request(intent, () => void rawSaveDocument(message));
+      void linkGate.request(
+        intent,
+        () => void rawSaveDocument(message),
+        () => void rawSaveDocument(message, { allowBrokenLinks: true })
+      );
     },
     [contentRow?.status, linkGate, pageStatus, rawSaveDocument]
   );

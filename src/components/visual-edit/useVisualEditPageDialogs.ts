@@ -8,12 +8,16 @@ import {
   getContentRevisions,
 } from '@/lib/actions/content';
 import { type Block, serializeBlocks } from '@/lib/blocks';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 import { copyRegionSlug } from '@/lib/copy-regions';
 import type { VisualContentRow } from '@/types/unified';
 import { saveVisualEditPageSettings } from './saveVisualEditPageSettings';
 import { useVisualEditRevisionRestore } from './useVisualEditRevisionRestore';
 
-type SaveContent = (payload: ContentInput) => Promise<{
+type SaveContent = (
+  payload: ContentInput,
+  options?: LinkOverrideOptions
+) => Promise<{
   success: boolean;
   data?: { id: number; updatedAt: string; publishedAt?: string | null } | null;
   error?: string;
@@ -135,8 +139,8 @@ export function useVisualEditPageDialogs(scope: VisualEditPageDialogsScope) {
     refresh: persist.refresh,
   });
 
-  const handleSavePageSettings = (event: React.FormEvent) =>
-    saveVisualEditPageSettings(scope, event);
+  const handleSavePageSettings = (event: React.FormEvent, options?: LinkOverrideOptions) =>
+    saveVisualEditPageSettings(scope, event, options);
 
   return { handleOpenRevisions, openPageSettings, handleRestoreRevision, handleSavePageSettings };
 }

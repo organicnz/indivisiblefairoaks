@@ -2,6 +2,7 @@
 
 import { toast } from 'sonner';
 import { type Block, createContentBlock, createRowBlock, nextBlockId } from '@/lib/blocks';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 import type { BlockTemplate } from './BlockLibraryModal';
 import type { InlineEditSession } from './visual-edit-types';
 
@@ -69,12 +70,18 @@ export interface VisualEditDocumentSaveScope {
   imageEditOpen: () => boolean;
   describeUnsaveableDocument: () => string | null;
   commitInlineEdit: (session: InlineEditSession) => Promise<void> | void;
-  persistBlocks: (blocks: Block[], message: string) => Promise<{ success: boolean }>;
+  persistBlocks: (
+    blocks: Block[],
+    message: string,
+    toastOptions?: { action?: { label: string; onClick: () => void } },
+    statusOverride?: 'publish' | 'draft',
+    options?: LinkOverrideOptions
+  ) => Promise<{ success: boolean }>;
 }
 
 /** The save every entry point uses; an open inline edit owns the write. */
 export function useVisualEditDocumentSave(scope: VisualEditDocumentSaveScope) {
-  return async (successMessage: string) => {
+  return async (successMessage: string, options?: LinkOverrideOptions) => {
     const inline = scope.inlineSessionRef.current;
     if (inline) {
       await scope.commitInlineEdit(inline);
@@ -89,6 +96,12 @@ export function useVisualEditDocumentSave(scope: VisualEditDocumentSaveScope) {
       toast.info('Save or cancel the image edit before saving the page.');
       return;
     }
-    await scope.persistBlocks(scope.blocksRef.current, successMessage);
+    await scope.persistBlocks(
+      scope.blocksRef.current,
+      successMessage,
+      undefined,
+      undefined,
+      options
+    );
   };
 }

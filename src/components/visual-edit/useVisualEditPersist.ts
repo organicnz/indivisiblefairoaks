@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import type { ActionResult, ContentInput } from '@/lib/actions/content';
 import { type Block, serializeBlocks } from '@/lib/blocks';
 import { describeOversizedBody } from '@/lib/content';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 import { contentTypeModule } from '@/lib/content-types';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
 import type { VisualContentRow } from '@/types/unified';
@@ -29,7 +30,10 @@ export interface VisualEditPersistGuards {
 
 export interface VisualEditPersistLifecycle {
   documentEpoch: () => number;
-  save: (payload: ContentInput) => Promise<ActionResult<SavedContent>>;
+  save: (
+    payload: ContentInput,
+    options?: LinkOverrideOptions
+  ) => Promise<ActionResult<SavedContent>>;
   setSaving: (saving: boolean) => void;
 }
 
@@ -76,7 +80,8 @@ export function useVisualEditPersist(
   newBlocks: Block[],
   successMessage?: string,
   toastOptions?: { action?: { label: string; onClick: () => void } },
-  statusOverride?: 'publish' | 'draft'
+  statusOverride?: 'publish' | 'draft',
+  options?: LinkOverrideOptions
 ) => Promise<VisualEditPersistResult> {
   const { document: documentSource, guards, lifecycle } = scope;
   const {
@@ -109,7 +114,8 @@ export function useVisualEditPersist(
       newBlocks: Block[],
       successMessage = defaultSavedMessage,
       toastOptions?: { action?: { label: string; onClick: () => void } },
-      statusOverride?: 'publish' | 'draft'
+      statusOverride?: 'publish' | 'draft',
+      options?: LinkOverrideOptions
     ): Promise<VisualEditPersistResult> => {
       /*
        * This is the one write path every page-level save reaches. Keep the
@@ -184,7 +190,7 @@ export function useVisualEditPersist(
         const saveStatus: 'publish' | 'draft' =
           statusOverride ??
           (activeRegionId || contentRow?.status === 'publish' ? 'publish' : 'draft');
-        const res = await saveContentWithEdgeApi({
+        const payload = {
           id: contentRow?.id,
           title,
           slug,
@@ -196,7 +202,12 @@ export function useVisualEditPersist(
           publishedAt: contentRow?.published_at ?? undefined,
           expectedUpdatedAt: contentRow?.updated_at ?? undefined,
           metadata: contentRow?.metadata ?? {},
-        });
+        };
+        // Keep the ordinary save call shape exactly as it was. Only the
+        // banner's escape hatch adds the override argument.
+        const res = options
+          ? await saveContentWithEdgeApi(payload, options)
+          : await saveContentWithEdgeApi(payload);
 
         if (res.success) {
           if (documentEpochRef.current !== saveEpoch) {

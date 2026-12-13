@@ -10,6 +10,7 @@ import {
 } from '@/components/admin/editorial/useDocumentSession';
 import type { EditorDocumentHandle } from '@/components/editor';
 import { saveContent, setContentStatus } from '@/lib/actions/content';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 import { type ContentEditorInitial, describeContentSaveValidation } from './content-editor-model';
 import type { ContentEditorRouter } from './content-editor-router';
 import type { EditorFields } from './editor-fields';
@@ -112,7 +113,8 @@ export function useContentEditorSave({
 
   const persist = useCallback(
     async (
-      nextStatus: 'publish' | 'draft'
+      nextStatus: 'publish' | 'draft',
+      options?: LinkOverrideOptions
     ): Promise<
       DocumentSaveOutcome<
         EditorFields,
@@ -122,7 +124,7 @@ export function useContentEditorSave({
         }
       >
     > => {
-      const result = await saveContent({
+      const payload = {
         id: initial.id,
         title: fields.title.trim(),
         slug: fields.slug,
@@ -146,7 +148,11 @@ export function useContentEditorSave({
             ? { meta_description: fields.metaDescription.trim() }
             : {}),
         },
-      });
+      };
+      // Only pass the override when the author chose it. A trailing `undefined`
+      // is a different call shape to every existing caller and every test that
+      // pins the action's arguments.
+      const result = options ? await saveContent(payload, options) : await saveContent(payload);
       if (result.success) {
         // Adopt the version the trigger just wrote, so the next autosave
         // compares against this save rather than against the one before it.
@@ -168,7 +174,7 @@ export function useContentEditorSave({
   );
 
   const handleSave = useCallback(
-    async (nextStatus?: 'publish' | 'draft') => {
+    async (nextStatus?: 'publish' | 'draft', options?: LinkOverrideOptions) => {
       if (saving) return;
 
       // The shared session owns validation, the spinner, the error banner and
@@ -178,7 +184,7 @@ export function useContentEditorSave({
         via: 'manual',
         document: fields,
         validate: () => describeContentSaveValidation(fields, isTransient),
-        save: () => persist(nextStatus ?? fields.status),
+        save: () => persist(nextStatus ?? fields.status, options),
         describeError: describeUnreachableSave,
       });
       if (!result.ok) {
@@ -246,7 +252,7 @@ export function useContentEditorSave({
    * through the same guarded path as Save and Cmd+S.
    */
   const handleSetStatus = useCallback(
-    async (next: 'publish' | 'draft') => {
+    async (next: 'publish' | 'draft', options?: LinkOverrideOptions) => {
       if (!initial.id) {
         // An unsaved new page has no server row to flip, so hold the change in
         // local state and let Save carry it through.
@@ -255,11 +261,13 @@ export function useContentEditorSave({
       }
 
       if (dirty) {
-        await handleSave(next);
+        await handleSave(next, options);
         return;
       }
 
-      const result = await setContentStatus(initial.id, next);
+      const result = options
+        ? await setContentStatus(initial.id, next, options)
+        : await setContentStatus(initial.id, next);
       if (!result.success) {
         toast.error(result.error);
         return;

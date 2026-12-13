@@ -83,7 +83,21 @@ export function ContentList({
       const next = row.status === 'publish' ? 'draft' : 'publish';
       const result = await setContentStatus(row.id, next);
       if (!result.success) {
-        toast.error(result.error);
+        if (next === 'publish') {
+          /*
+           * The link rule refuses the publish and tells the author to go ahead
+           * anyway, but this list has no banner and no body to check. Send them
+           * to the page, where the editor's banner owns that decision.
+           */
+          toast.error(result.error, {
+            action: {
+              label: 'Open page',
+              onClick: () => router.push(`/admin/content/${row.id}`),
+            },
+          });
+        } else {
+          toast.error(result.error);
+        }
         return;
       }
       toast.success(next === 'publish' ? `Published “${row.title}”` : `Moved to drafts`);

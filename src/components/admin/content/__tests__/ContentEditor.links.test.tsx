@@ -171,8 +171,9 @@ describe('Publishing checks internal links first', () => {
       if (anyway) click(anyway);
     });
 
-    // The same guarded path as the button: clean document, narrow status write.
-    expect(setContentStatus).toHaveBeenCalledWith(12, 'publish');
+    // The same guarded path as the button: clean document, narrow status write,
+    // with the one explicit override the banner offered.
+    expect(setContentStatus).toHaveBeenCalledWith(12, 'publish', { allowBrokenLinks: true });
     expect(checkContentLinks).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[data-testid="publish-link-warning"]')).toBeNull();
   });
@@ -226,6 +227,9 @@ describe('Publishing checks internal links first', () => {
       if (anyway) click(anyway);
     });
     expect(saveContent).toHaveBeenCalledTimes(1);
+    expect(saveContent).toHaveBeenCalledWith(expect.objectContaining({ status: 'publish' }), {
+      allowBrokenLinks: true,
+    });
     const payload = (saveContent.mock.calls[0]?.[0] ?? {}) as Record<string, unknown>;
     expect(payload.status).toBe('publish');
   });

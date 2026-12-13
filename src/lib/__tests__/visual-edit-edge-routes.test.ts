@@ -254,6 +254,47 @@ describe('Visual Edit Edge API Routes', () => {
       const json = await res.json();
       expect(json.success).toBe(true);
       expect(json.data.id).toBe(42);
+      expect(saveContent).toHaveBeenCalledWith(expect.objectContaining({ slug: 'choir' }), {
+        allowBrokenLinks: false,
+      });
+    });
+
+    it('POST forwards a literal true as the one link override', async () => {
+      const req = new Request('https://indivisiblefairoaks.org/api/visual-edit/content', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: 'Resistance Choir',
+          slug: 'choir',
+          body: '<p>Singing for democracy</p>',
+          allowBrokenLinks: true,
+        }),
+      }) as unknown as NextRequest;
+
+      const res = await postContent(req);
+
+      expect(res.status).toBe(200);
+      expect(saveContent).toHaveBeenCalledWith(expect.objectContaining({ slug: 'choir' }), {
+        allowBrokenLinks: true,
+      });
+    });
+
+    it('POST refuses a non-boolean string as an override', async () => {
+      const req = new Request('https://indivisiblefairoaks.org/api/visual-edit/content', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: 'Resistance Choir',
+          slug: 'choir',
+          body: '<p>Singing for democracy</p>',
+          allowBrokenLinks: 'true',
+        }),
+      }) as unknown as NextRequest;
+
+      const res = await postContent(req);
+
+      expect(res.status).toBe(200);
+      expect(saveContent).toHaveBeenCalledWith(expect.objectContaining({ slug: 'choir' }), {
+        allowBrokenLinks: false,
+      });
     });
   });
 
