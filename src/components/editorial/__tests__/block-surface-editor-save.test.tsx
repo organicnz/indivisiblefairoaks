@@ -247,6 +247,10 @@ describe('the three authored surfaces save through their real editors', () => {
       );
     });
 
+    // The real post editor must state the post surface, not inherit the page
+    // default. This marker is the proof that the production wiring ran.
+    expect(container.querySelector('[data-block-surface="post"]')).not.toBeNull();
+
     setEditableText('Edited intro copy.');
     await flushBlockInput();
 
@@ -284,6 +288,10 @@ describe('the three authored surfaces save through their real editors', () => {
         />
       );
     });
+
+    // A bulletin is its own surface, and it cannot compose. The dialog portals
+    // to the body, so the marker is outside the test's own container.
+    expect(document.querySelector('[data-block-surface="newsletter"]')).not.toBeNull();
 
     setEditableText('Edited bulletin intro.');
     await flushBlockInput();

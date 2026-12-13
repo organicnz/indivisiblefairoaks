@@ -71,7 +71,7 @@ export function NewsletterReaderFields({
             ariaDescribedBy="civic-news-body-help"
             initialHtml={editorialBodyToEditorHtml(body)}
             onChange={({ html }) => onBodyChange(html)}
-            composeHref={null}
+            surface="newsletter"
           />
         </div>
         <p

@@ -2,8 +2,9 @@
 
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
+import { useBlockSurface } from '@/components/editor/blocks/block-surface-context';
 import type { Block, CalloutTone } from '@/lib/blocks';
-import { BLOCK_DEFINITIONS, type BlockKind, definitionFor } from './block-definitions';
+import { type BlockKind, blockEntriesFor, definitionFor } from './block-definitions';
 
 export function BlockTypeMenu({
   block,
@@ -13,6 +14,8 @@ export function BlockTypeMenu({
   onPick: (kind: BlockKind, tone: CalloutTone) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const surface = useBlockSurface();
+  const entries = blockEntriesFor(surface.blockTypes);
   const def = definitionFor(block.type === 'unsupported' ? 'paragraph' : block.type);
   const Icon = def.icon;
   return (
@@ -36,7 +39,7 @@ export function BlockTypeMenu({
             onClick={() => setOpen(false)}
           />
           <div className="absolute left-0 top-full z-20 mt-1 max-h-72 w-56 overflow-y-auto rounded-xl border border-border bg-surface-card p-1 shadow-float">
-            {BLOCK_DEFINITIONS.map((entry) => {
+            {entries.map((entry) => {
               const EntryIcon = entry.icon;
               return (
                 <button

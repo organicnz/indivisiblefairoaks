@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { useBlockSurface } from '@/components/editor/blocks/block-surface-context';
 import {
   type Block,
   type CalloutTone,
@@ -53,6 +54,7 @@ export function useBlockSlashMenu({
   mutations,
   pendingFocus,
 }: BlockSlashMenuOptions): BlockSlashMenu {
+  const surface = useBlockSurface();
   const [slash, setSlash] = useState<{
     index: number;
     query: string;
@@ -110,7 +112,7 @@ export function useBlockSlashMenu({
     slash,
     activeIndex,
     setActiveIndex,
-    results: slash ? searchBlocks(slash.query) : [],
+    results: slash ? searchBlocks(slash.query, surface.blockTypes) : [],
     setQuery,
     openSlash,
     closeSlash,

@@ -111,6 +111,10 @@ export default defineConfig({
         'src/lib/blocks/types.ts',
         'src/lib/blocks/convert.ts',
         'src/lib/blocks/table-ops.ts',
+        // The per-surface composition: which blocks each authoring surface
+        // offers, and whether it may open the composer. Pure data plus the
+        // content-type lookup, so it holds a 100% floor.
+        'src/lib/blocks/surfaces.ts',
         // Drag-to-reorder arithmetic. The pointer names a gap, the list needs an
         // index, and the two differ by one for every gap below the dragged
         // block — the off-by-one that makes "move down" a no-op.
@@ -794,6 +798,18 @@ export default defineConfig({
         'src/lib/blocks/convert.ts': {
           statements: 100,
           branches: 93,
+          functions: 100,
+          lines: 100,
+        },
+
+        /**
+         * The surface composition is data plus one lookup. Every surface and the
+         * unknown-type fallback are exercised by `block-surfaces.test.ts`, so a
+         * new unreachable branch here is either dead config or untested config.
+         */
+        'src/lib/blocks/surfaces.ts': {
+          statements: 100,
+          branches: 100,
           functions: 100,
           lines: 100,
         },

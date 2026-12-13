@@ -30,12 +30,15 @@ export interface BlockDefinition {
 }
 
 /**
- * The slash menu's contents, derived from the shared block definitions.
+ * The insert menu's contents, derived from the shared block definitions.
  *
  * There is deliberately no "embed", "video" or "divider-with-HTML" entry:
  * `<iframe>` is stripped by `sanitizeWPContent`, so such a button would produce
  * a block that vanishes on publish. The core registry owns the block list; this
- * file owns only the slash-menu labels, while `block-icons.ts` owns the icons.
+ * file owns only the menu labels, while `block-icons.ts` owns the icons.
+ *
+ * This is the full inventory a surface starts from. A document narrows it
+ * through `blockEntriesFor(surface.blockTypes)`; nothing here is per-surface.
  */
 export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = INSERTABLE_BLOCK_TYPES.map((kind) => {
   const definition = blockDefinitionView(kind);
@@ -69,17 +72,38 @@ export function definitionFor(kind: string): BlockDefinition {
 }
 
 /**
+ * The menu entries a surface offers, in the surface's order.
+ *
+ * The block model comes from the registry; only the selected subset and its
+ * order come from the surface. A type the registry does not know is dropped
+ * rather than rendered as a blank row: the type contract makes that
+ * unreachable, and a fallback entry with no icon would be a worse failure.
+ */
+export function blockEntriesFor(blockTypes: readonly InsertableBlockType[]): BlockDefinition[] {
+  const entries: BlockDefinition[] = [];
+  for (const kind of blockTypes) {
+    const entry = BY_KIND.get(kind);
+    if (entry) entries.push(entry);
+  }
+  return entries;
+}
+
+/**
  * Rank slash-menu results. An exact label match wins, then a label prefix, then
  * keywords, so typing "ta" surfaces Table above "A single prominent link".
  * Anything that does not match at all is excluded rather than dimmed — a menu
  * full of non-matches reads as broken.
  */
-export function searchBlocks(query: string): BlockDefinition[] {
+export function searchBlocks(
+  query: string,
+  blockTypes: readonly InsertableBlockType[] = INSERTABLE_BLOCK_TYPES
+): BlockDefinition[] {
+  const candidates = blockEntriesFor(blockTypes);
   const q = query.trim().toLowerCase();
-  if (!q) return [...BLOCK_DEFINITIONS];
+  if (!q) return candidates;
 
   const scored: Array<{ def: BlockDefinition; score: number }> = [];
-  for (const def of BLOCK_DEFINITIONS) {
+  for (const def of candidates) {
     const label = def.label.toLowerCase();
     let score = 0;
     if (label === q) score = 100;

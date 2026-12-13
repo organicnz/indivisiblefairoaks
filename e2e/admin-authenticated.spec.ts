@@ -237,7 +237,7 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(page).toHaveURL(/\/admin\/content\/new/);
     await expect(page.getByPlaceholder('Post title')).toBeVisible({ timeout: 20_000 });
 
-    const blocks = page.getByRole('list', { name: 'Page content blocks' });
+    const blocks = page.getByRole('list', { name: 'Blog / news post content blocks' });
     await expect(blocks).toBeVisible();
     const first = blocks.locator('li[data-block-type="paragraph"]').first();
     const editable = first.locator('[contenteditable="true"]');
@@ -256,7 +256,7 @@ test.describe('admin surfaces with a seeded session', () => {
 
   test('a table cell keeps bold, italic and a link through a browser edit', async ({ page }) => {
     await page.goto('/admin/content/new?type=post');
-    const blocks = page.getByRole('list', { name: 'Page content blocks' });
+    const blocks = page.getByRole('list', { name: 'Blog / news post content blocks' });
     const paragraph = blocks
       .locator('li[data-block-type="paragraph"]')
       .first()
@@ -551,7 +551,7 @@ test.describe('admin surfaces with a seeded session', () => {
 
   test('a paste inside a heading link keeps one block and no nested anchor', async ({ page }) => {
     await page.goto('/admin/content/new?type=post');
-    const blocks = page.getByRole('list', { name: 'Page content blocks' });
+    const blocks = page.getByRole('list', { name: 'Blog / news post content blocks' });
     const first = blocks.locator('li[data-block-type="paragraph"]').first();
     const paragraph = first.locator('[contenteditable="true"]');
     await expect(paragraph).toBeVisible({ timeout: 20_000 });

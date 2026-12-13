@@ -3,6 +3,7 @@
 import { BlockDocumentEditor } from '@/components/admin/editorial/BlockDocumentEditor';
 import { EditorialPanel, EditorialPanelHeading } from '@/components/admin/editorial/EditorialPanel';
 import type { EditorDocumentChange, EditorDocumentHandle } from '@/components/editor';
+import { surfaceForContentType } from '@/lib/blocks';
 import { type ContentType, contentTypeModule } from '@/lib/content-types';
 
 interface ContentEditorDocumentPanelProps {
@@ -89,6 +90,7 @@ export function ContentEditorDocumentPanel({
           initialHtml={initialHtml}
           onChange={onDocumentChange}
           composeHref={composeHref}
+          surface={surfaceForContentType(contentType).id}
         />
       </EditorialPanel>
     </div>

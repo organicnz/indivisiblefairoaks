@@ -43,6 +43,7 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Draft recovery | `src/components/admin/editorial/useDraftRecovery.ts` | Local copy read/write/offer. A pending offer keeps the stored copy until the author accepts or discards it. |
 | Shared block document | `src/components/admin/editorial/BlockDocumentEditor.tsx` | `Editor.Document` plus `BlockEditor`, with an optional ref and accessible name; used by pages, posts and newsletter issues. |
 | Block-module contract | `src/components/editor/blocks/block-module-registry.ts` | The shared, exhaustive `LeafBlockType` registry. A missing module is a type error, so a block cannot appear on one authoring surface and nowhere else. |
+| Block surfaces | `src/lib/blocks/surfaces.ts` | The one per-surface composition: page, blog/news post, action, event and bulletin issue each declare the block types their menus offer and whether they can open the composer. A block added to `INSERTABLE_BLOCK_TYPES` reaches every surface without a second edit. |
 | Block UI modules | `src/components/editor/blocks/block-modules.tsx` | One registry per leaf type. Each entry attaches the miniature preview, the inline editor used by pages, posts and bulletins, and the visual composer's inspector to that type's definition. |
 | Block icons | `src/components/editor/blocks/block-icons.ts` | One icon map shared by the slash menu and the visual navigator. |
 | Inline block editors | `src/components/admin/content/blocks/` | The markup for each inline presentation. They are selected only through `BLOCK_MODULES`; a surface does not keep its own type list. |
@@ -794,9 +795,34 @@ convention.
 `src/components/editor/blocks/block-module-registry.ts` defines the exhaustive
 `LeafBlockType` registry contract. Pages, posts and newsletter issues render the
 inline modules in `src/components/admin/content/blocks/`; the visual composer
-renders its own modules from `leaf-modules.tsx`. Both registries are exhaustive
-records, so adding a leaf type without an editor fails typecheck instead of
-falling through to a silent `unsupported` or blank panel on one surface.
+renders its own modules through `LeafContentStudio.tsx`. Both registries are
+exhaustive records, so adding a leaf type without an editor fails typecheck
+instead of falling through to a silent `unsupported` or blank panel on one
+surface.
+
+`src/lib/blocks/surfaces.ts` is the per-surface composition. It declares five
+surfaces — page, blog/news post, action, event and bulletin issue — each with
+the block types its menus offer and whether it can open the composer. Every
+surface derives its list from `INSERTABLE_BLOCK_TYPES`, so a block added to the
+registry is offered on all of them without a second edit. The insert menu and
+the slash menu read the surface from
+`src/components/editor/blocks/block-surface-context.tsx`, which
+`BlockDocumentEditor` provides once per document; neither menu keeps a type
+list of its own.
+
+Blog and news share one `post` surface on purpose. The site has one post row,
+and `/news` and the article route read it; a separate blog surface would be a
+second document type, not a second label. The bulletin keeps every block but
+never receives a composer link, because an issue has no layout row and no
+composer route.
+
+The surface tests are the propagation proof.
+`src/lib/__tests__/block-surfaces.test.ts` requires every surface to enable
+exactly the insertable registry and round-trips every enabled block through
+serialize, parse and render again.
+`src/components/admin/content/__tests__/block-surface-composition.test.tsx`
+narrows a surface and fails if either menu still lists a block the surface does
+not enable.
 
 The two presentations are not two implementations of the block rules.
 `src/components/editor/blocks/block-field-specs.ts` owns the field labels,
@@ -813,13 +839,55 @@ visible beside existing layout. The type, fields and serializer are identical.
 
 ### The block inventory, and the two rules the sanitizer imposes on it
 
-Twelve types exist; **eleven are insertable** from the slash menu.
-`BLOCK_DEFINITIONS` in `.../block-definitions.tsx` is the single inventory —
-labels, hints, search keywords, heading levels, callout tones. `unsupported` is
-the twelfth and is deliberately *not* insertable: it is markup the model has no
-editor for (a definition list, something the migration left behind), preserved
-verbatim and rendered read-only, so that opening a page in the editor and saving
-it does not delete content it cannot represent.
+Twelve types exist; **eleven are insertable** from the slash menu. The
+inventory is `BLOCK_DEFINITIONS` in `src/lib/blocks/definitions.ts` — schema,
+validation, renderer, labels, hints, search keywords, heading levels and
+callout tones. `.../block-definitions.tsx` derives the menu view (icons and
+ordering) from it and keeps no second list. `unsupported` is the twelfth and is
+deliberately *not* insertable: it is markup the model has no editor for (a
+definition list, something the migration left behind), preserved verbatim and
+rendered read-only, so that opening a page in the editor and saving it does not
+delete content it cannot represent.
+
+### Adding a block, or a surface
+
+The rule is one definition, one module entry, and no menu edit.
+
+**A new block type:**
+
+1. Add its shape to the `ContentBlock` union in `src/lib/blocks/types.ts`.
+   `LEAF_BLOCK_TYPES` derives its value from the insertable list in step 4.
+2. Add one `BLOCK_DEFINITIONS` entry in `src/lib/blocks/definitions.ts`: the
+   factory, the structural validator, the persisted renderer, the parser, the
+   text forms and the menu labels. A list of fields is not a second registry —
+   the shape is the union, and shared field copy stays in
+   `src/components/editor/blocks/block-field-specs.ts`.
+3. Add one `BLOCK_MODULES` entry in
+   `src/components/editor/blocks/block-modules.tsx`: the miniature preview, the
+   inline editor and the composer inspector. A missing one is a type error.
+4. Add it to `INSERTABLE_BLOCK_TYPES` if authors may insert it. That one edit
+   enables it on every text-document surface in `BLOCK_SURFACES`; do not add it
+   to a menu. The visual composer keeps its own order in
+   `VISUAL_BLOCK_TYPE_ORDER`, so it needs one line there as well.
+5. The tests pick it up by iteration: `block-definitions.test.ts` checks the
+   definition and its round-trip, and `block-surfaces.test.ts` checks it on
+   every surface. A new module also needs its row in the explicit lists in
+   `src/components/admin/content/__tests__/block-modules.test.tsx`.
+
+**A new surface:**
+
+1. Add its id and label to `BLOCK_SURFACES` in `src/lib/blocks/surfaces.ts`.
+   List only the blocks it enables; start from `INSERTABLE_BLOCK_TYPES` unless
+   the surface has a measured reason to exclude a type.
+2. If it is a new `content.type`, add its content-type module and map it in
+   `surfaceForContentType`; the fallback for an unknown row stays `page`, so the
+   editor and the reader agree.
+3. Pass `surface="<id>"` to `BlockDocumentEditor` in that surface's panel. That
+   is the only wiring: the menus, previews and validation follow from it.
+4. Add its reader path to the surface round-trip test if it stores HTML in a
+   different column or renders through a different component. The newsletter
+   issue is the existing example: same blocks, `NewsletterIssueBody` reader, no
+   composer.
 
 Two sanitizer constraints shape every type, and both are silent when violated:
 
