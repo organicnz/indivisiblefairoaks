@@ -9,12 +9,13 @@ import { type CivicNewsletterRecord, saveCivicNewsletter } from '@/lib/actions/c
 import { sendCivicNewsletterTest } from '@/lib/actions/civic-newsletter-broadcast';
 
 /**
- * The bulletin's write is gated by the same rule as a page.
+ * The bulletin's writes are gated by the same rule as a page.
  *
  * A bulletin's full issue is a block document rendered on the public issue
- * page, so a dead site link in it is a dead link for readers. A save that makes
- * the bulletin live — no date, or a date in the past — is checked; a scheduled
- * bulletin is not, because nothing is on the site yet.
+ * page, so a dead site link in it is a dead link for readers. Every save is
+ * checked: a blank or past time publishes now, and a future time publishes
+ * later with no author present. The test email is checked too, because it is
+ * the copy the list will receive.
  */
 
 const checkContentLinks = vi.hoisted(() => vi.fn());
@@ -56,6 +57,7 @@ describe('CivicNewsletterEditorModal link gate', () => {
     saveNewsletter.mockReset();
     saveNewsletter.mockResolvedValue({ success: true, data: newsletter });
     sendTest.mockReset();
+    sendTest.mockResolvedValue({ success: true, testRecipient: 'admin@example.org' });
     checkContentLinks.mockReset();
     checkContentLinks.mockResolvedValue({
       success: true,
@@ -117,13 +119,47 @@ describe('CivicNewsletterEditorModal link gate', () => {
     expect(document.querySelector('[data-testid="publish-link-warning"]')).toBeNull();
   });
 
-  it('saves a scheduled bulletin without a check, because nothing is live', async () => {
+  it('checks a scheduled bulletin too, because it publishes unattended', async () => {
     await render({ ...newsletter, published_at: '2027-01-01T00:00:00Z' });
 
     await submit();
 
-    expect(checkContentLinks).not.toHaveBeenCalled();
+    expect(checkContentLinks).toHaveBeenCalledWith(BODY, '');
+    expect(saveNewsletter).not.toHaveBeenCalled();
+    const banner = document.querySelector('[data-testid="publish-link-warning"]');
+    expect(banner?.textContent).toContain('/not-a-page');
+    expect(banner?.textContent).toContain('Not saved');
+
+    await act(async () => {
+      button('Save anyway')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
     expect(saveNewsletter).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks the test email and holds it until Send anyway', async () => {
+    await render();
+
+    await act(async () => {
+      button('Send test')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(checkContentLinks).toHaveBeenCalledWith(BODY, '');
+    expect(sendTest).not.toHaveBeenCalled();
+    const banner = document.querySelector('[data-testid="publish-link-warning"]');
+    expect(banner?.textContent).toContain('/not-a-page');
+    expect(banner?.textContent).toContain('Not sent');
+    expect(banner?.textContent).toContain('Send anyway');
+
+    await act(async () => {
+      button('Send anyway')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(sendTest).toHaveBeenCalledTimes(1);
   });
 
   it('runs one check and one save when the form is submitted twice', async () => {

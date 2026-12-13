@@ -6,7 +6,7 @@ import { checkContentLinks } from '@/lib/actions/content-links';
 import type { InternalLink } from '@/lib/content-links';
 
 /** Which write the author asked for, so the banner can name it. */
-export type LinkGateIntent = 'publish' | 'save';
+export type LinkGateIntent = 'publish' | 'save' | 'send';
 
 interface Params {
   /** The body about to be written, exactly as the write path will send it. */
@@ -36,12 +36,17 @@ export interface LinkGate {
    *
    * The caller builds `write` when it is pressed and owns freshness: a closure
    * created from the current render would send the pre-await document if the
-   * author types while the check is in flight.
+   * author types while the check is in flight. A result that lands after
+   * `clear` is dropped, so a check for one document cannot arm a banner — or
+   * hold a send — on another.
    */
   request: (intent: LinkGateIntent, write: () => void) => Promise<void>;
   /** The banner's escape hatch: run the write the author already asked for. */
   confirm: () => void;
-  /** Drop a banner and any held write, for a write that is not checked. */
+  /**
+   * Drop a banner and any held write, and drop a check still in flight. The
+   * surface calls this when it opens another document or closes.
+   */
   clear: () => void;
   /** A check is in flight, so a second press must not start another. */
   busy: () => boolean;
@@ -53,10 +58,11 @@ export interface LinkGate {
  * A link matters when it is live: a draft's body is not on the site, so the
  * surfaces decide which writes to send here. This module owns the rest — the
  * one call to the server rule, the in-flight guard, the write held while the
- * banner is up, and the escape hatch. The content editor, the bulletin modal
- * and the in-page visual editor all drive this same code, so one fix to the
- * gate reaches every surface and no editor can put a dead site link live
- * through a path the others cover.
+ * banner is up, and the escape hatch. The content editor, the bulletin editor
+ * and the in-page visual editor all drive this same code, and the bulletin's
+ * send dialog runs it once more before an email leaves. One fix to the gate
+ * reaches every surface, and no editor can put a dead site link live through a
+ * path the others cover.
  *
  * A broken link stops the write until the author fixes it or chooses the
  * banner's one escape hatch, which resumes the write they asked for. The gate is
@@ -76,13 +82,23 @@ export function useLinkGate({ body, slug, onPendingChange }: Params): LinkGate {
   /** One check at a time: a second press while it runs must not write twice. */
   const checkingRef = useRef(false);
 
+  /**
+   * Invalidates an in-flight check. The surface can open another document (or
+   * close) while the lookup runs; a result for the old body must not arm a
+   * banner — or hold a write — on the new one.
+   */
+  const generationRef = useRef(0);
+
   const pending = broken.length > 0 && intent !== null;
   useEffect(() => {
     onPendingChange?.(pending);
   }, [onPendingChange, pending]);
 
   const clear = useCallback(() => {
+    generationRef.current += 1;
     pendingRef.current = null;
+    checkingRef.current = false;
+    setChecking(false);
     setBroken([]);
     setIntent(null);
   }, []);
@@ -94,10 +110,13 @@ export function useLinkGate({ body, slug, onPendingChange }: Params): LinkGate {
       if (checkingRef.current) return;
       checkingRef.current = true;
       setChecking(true);
+      const generation = generationRef.current;
+      const action = next === 'send' ? 'Sending' : 'Writing';
       try {
         const result = await checkContentLinks(body, slug);
+        if (generationRef.current !== generation) return;
         if (!result.success) {
-          toast.error(`${result.error}. Writing without the link check.`);
+          toast.error(`${result.error}. ${action} without the link check.`);
           write();
           return;
         }
@@ -111,11 +130,16 @@ export function useLinkGate({ body, slug, onPendingChange }: Params): LinkGate {
         setIntent(next);
         setBroken(result.data.broken);
       } catch {
-        toast.error('Could not check this page for links to missing pages. Writing anyway.');
+        if (generationRef.current !== generation) return;
+        toast.error(`Could not check the links for missing pages. ${action} anyway.`);
         write();
       } finally {
-        checkingRef.current = false;
-        setChecking(false);
+        // A newer check owns `checking` after a clear; this one must not turn
+        // its spinner off.
+        if (generationRef.current === generation) {
+          checkingRef.current = false;
+          setChecking(false);
+        }
       }
     },
     [body, slug]

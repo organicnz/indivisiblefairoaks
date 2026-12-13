@@ -74,9 +74,16 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Link rule | `src/lib/content-links.ts` | Which site links in a body point at a path that does not resolve. Pure, no imports. |
 | Link check action | `src/lib/actions/content-links.ts` | The published slug set plus every coded route and legacy path, and the report. |
 | Link gate — **the gate** | `src/components/admin/editorial/useLinkGate.ts` | The one check, in-flight guard, held write, escape hatch and fail-open rule. Every editor drives it; none keeps a copy. |
-| Link gate — the banner | `src/components/admin/editorial/LinkGateWarning.tsx` | The destinations that stopped the write, with **Publish anyway** / **Save anyway**. |
+| Link gate — the banner | `src/components/admin/editorial/LinkGateWarning.tsx` | The destinations that stopped the write, with **Publish anyway** / **Save anyway** / **Send anyway**. |
 | Link gate — content editor policy | `.../usePublishLinkCheck.ts` | Which content-editor writes are checked: publish, and a manual save of a live row. |
+| Link gate — bulletin policy | `.../CivicNewsletterEditorModal.tsx`, `.../NewsletterBroadcastDialog.tsx` | Every bulletin save, including a future schedule, plus the test email and the subscriber send. A scheduled issue publishes unattended; an email cannot be recalled. |
 | Link gate — overlay policy | `src/components/visual-edit/visual-edit-link-gate.ts` | Which overlay writes are checked: publication, save of a live row, page settings that publish. Pure. |
+
+The bulletin runs the same gate at three moments: every save, the test email,
+and the subscriber send. A scheduled save is checked because the issue will go
+live with no author present; a test email is checked because it is the copy the
+list will receive. The banner names the write — **Save anyway** or **Send
+anyway** — and the override runs the held write.
 
 ### In-page visual editor modules
 

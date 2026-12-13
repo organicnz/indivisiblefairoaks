@@ -43,11 +43,12 @@ export interface NewsletterSave {
 }
 
 /**
- * The two writes a bulletin has: save, and send a test to the signed-in admin.
+ * The two writes the editor owns: save, and send a test to the signed-in admin.
  *
  * Both go through the shared session, so the spinner, the failure banner and
  * the saved baseline are the same as every other document surface. The modal
- * keeps only the buttons; the paths that can lose work live here.
+ * gates both through the shared link check; the subscriber send lives in
+ * `NewsletterBroadcastDialog` and runs the same check before it leaves.
  */
 export function useNewsletterSave({
   isOpen,

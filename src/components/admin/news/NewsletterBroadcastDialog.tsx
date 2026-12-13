@@ -3,6 +3,8 @@
 import { AlertTriangle, CheckCircle2, Loader2, Mail, Send, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { LinkGateWarning } from '@/components/admin/editorial/LinkGateWarning';
+import { useLinkGate } from '@/components/admin/editorial/useLinkGate';
 import {
   Dialog,
   DialogContent,
@@ -26,6 +28,16 @@ type NewsletterBroadcastDialogProps = {
 
 type Step = 'review' | 'confirm' | 'sent';
 
+/**
+ * The subscriber send, and the last moment a dead link can be stopped.
+ *
+ * A broadcast cannot be edited after it leaves. The dialog therefore runs the
+ * same internal-link check the editors use, on the saved issue body, before the
+ * send action. A missing page shows the shared banner with **Send anyway**; the
+ * send holds until the author fixes the link or overrides. The author can also
+ * go Back, which drops the held send. The test email is checked in the editor;
+ * it reaches only the signed-in admin but carries the same copy.
+ */
 export function NewsletterBroadcastDialog({
   newsletter,
   open,
@@ -37,8 +49,12 @@ export function NewsletterBroadcastDialog({
   const [step, setStep] = useState<Step>('review');
   const [result, setResult] = useState<NewsletterBroadcastResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const linkGate = useLinkGate({ body: newsletter?.body ?? '', slug: '' });
 
   useEffect(() => {
+    // A new opening is a new decision. Drop a banner and held send from the
+    // previous row before the audience count starts.
+    linkGate.clear();
     if (!open || !newsletter) return;
     let cancelled = false;
     setAudience(null);
@@ -64,7 +80,7 @@ export function NewsletterBroadcastDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, newsletter]);
+  }, [open, newsletter, linkGate.clear]);
 
   if (!newsletter) return null;
 
@@ -72,7 +88,7 @@ export function NewsletterBroadcastDialog({
   const count = audience?.count ?? 0;
   const canSend = !scheduled && !loadingAudience && count > 0 && !sending;
 
-  const handleSend = async () => {
+  const sendNow = async () => {
     if (sending || !canSend) return;
     setSending(true);
     setError(null);
@@ -95,6 +111,15 @@ export function NewsletterBroadcastDialog({
     } finally {
       setSending(false);
     }
+  };
+
+  /**
+   * Run the shared link check first. This send is the one write that cannot be
+   * corrected after it leaves, so it waits for the banner or the override.
+   */
+  const requestSend = () => {
+    if (linkGate.busy() || linkGate.pending) return;
+    void linkGate.request('send', () => void sendNow());
   };
 
   return (
@@ -233,6 +258,16 @@ export function NewsletterBroadcastDialog({
           )}
         </div>
 
+        {linkGate.broken.length > 0 && (
+          <div className="shrink-0 border-t border-border bg-surface-card px-5 py-3 sm:px-6">
+            <LinkGateWarning
+              links={linkGate.broken}
+              intent={linkGate.intent}
+              onConfirm={linkGate.confirm}
+            />
+          </div>
+        )}
+
         <div className="flex shrink-0 flex-col gap-3 border-t border-border bg-surface-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <p className="text-[11px] text-muted-foreground">
             {step === 'sent'
@@ -252,8 +287,14 @@ export function NewsletterBroadcastDialog({
               <>
                 <button
                   type="button"
-                  onClick={() => (step === 'confirm' ? setStep('review') : onOpenChange(false))}
-                  disabled={sending}
+                  onClick={() => {
+                    // Backing out cancels the send the gate is holding; closing
+                    // drops the banner with the dialog.
+                    linkGate.clear();
+                    if (step === 'confirm') setStep('review');
+                    else onOpenChange(false);
+                  }}
+                  disabled={sending || linkGate.checking}
                   className="min-h-10 rounded-sm border border-border px-4 py-2 text-xs font-bold text-foreground transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
                 >
                   {step === 'confirm' ? 'Back' : 'Cancel'}
@@ -271,16 +312,20 @@ export function NewsletterBroadcastDialog({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => void handleSend()}
-                    disabled={!canSend}
+                    onClick={requestSend}
+                    disabled={!canSend || linkGate.checking || linkGate.pending}
                     className="inline-flex min-h-10 items-center gap-1.5 rounded-sm bg-rose-700 px-4 py-2 text-xs font-black uppercase tracking-wider text-white shadow-sm transition-colors hover:bg-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {sending ? (
+                    {linkGate.checking || sending ? (
                       <Loader2 size={13} className="animate-spin" aria-hidden="true" />
                     ) : (
                       <Send size={13} aria-hidden="true" />
                     )}
-                    {sending ? 'Sending…' : 'Confirm & send'}
+                    {linkGate.checking
+                      ? 'Checking links…'
+                      : sending
+                        ? 'Sending…'
+                        : 'Confirm & send'}
                   </button>
                 )}
               </>
