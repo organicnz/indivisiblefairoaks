@@ -2,13 +2,15 @@
 
 import { AlertTriangle } from 'lucide-react';
 import type { InternalLink } from '@/lib/content-links';
-import type { LinkCheckIntent } from './usePublishLinkCheck';
+import type { LinkGateIntent } from './useLinkGate';
 
-interface PublishLinkWarningProps {
+interface LinkGateWarningProps {
   links: InternalLink[];
   /** The write that was stopped, which names it back to the author. */
-  intent: LinkCheckIntent | null;
+  intent: LinkGateIntent | null;
   onConfirm: () => void;
+  /** Where the banner sits; a dialog and the overlay place it differently. */
+  className?: string;
 }
 
 /**
@@ -29,8 +31,17 @@ interface PublishLinkWarningProps {
  * and with nothing on screen. That is the same argument as the stale-version
  * banner's missing dismiss: a control that only re-arms the write it stopped.
  * The author's ways forward are the link, or the override.
+ *
+ * One component for the content editor, the bulletin modal and the in-page
+ * visual editor: three copies of this copy would drift on the one thing it
+ * exists to say.
  */
-export function PublishLinkWarning({ links, intent, onConfirm }: PublishLinkWarningProps) {
+export function LinkGateWarning({
+  links,
+  intent,
+  onConfirm,
+  className = '',
+}: LinkGateWarningProps) {
   if (links.length === 0 || intent === null) return null;
 
   const verb = intent === 'publish' ? 'published' : 'saved';
@@ -40,7 +51,7 @@ export function PublishLinkWarning({ links, intent, onConfirm }: PublishLinkWarn
     <div
       role="alert"
       data-testid="publish-link-warning"
-      className="rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100"
+      className={`rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100 ${className}`.trim()}
     >
       <div className="flex flex-wrap items-start gap-3">
         <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" aria-hidden="true" />

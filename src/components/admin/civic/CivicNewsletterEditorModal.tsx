@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DiscardChangesPrompt } from '@/components/admin/editorial/DiscardChangesPrompt';
 import { DocumentSaveStatus } from '@/components/admin/editorial/DocumentSaveStatus';
 import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
+import { LinkGateWarning } from '@/components/admin/editorial/LinkGateWarning';
+import { useLinkGate } from '@/components/admin/editorial/useLinkGate';
 import { NewsletterBasicsFields } from '@/components/admin/news/NewsletterBasicsFields';
 import { NewsletterPublicationField } from '@/components/admin/news/NewsletterPublicationField';
 import { NewsletterReaderFields } from '@/components/admin/news/NewsletterReaderFields';
@@ -67,6 +69,28 @@ export function CivicNewsletterEditorModal({
     titleRef,
   });
   const { sendingTest } = save;
+
+  /*
+   * A bulletin is live unless it is scheduled for later. A blank publication
+   * time means "publish now" on write, so a save with no date is a live write
+   * too — the dead link would reach the public issue page. The check runs
+   * before the write, through the same shared gate as the page editors.
+   */
+  const live = !scheduled;
+  const linkGate = useLinkGate({ body: draft.body, slug: '' });
+  // The write closure is rebuilt on every render; the gate may hold it for a
+  // while, so it must read the newest one when the author overrides.
+  const submitRef = useRef(save.submit);
+  submitRef.current = save.submit;
+  const requestSave = useCallback(() => {
+    if (linkGate.busy()) return;
+    if (!live) {
+      linkGate.clear();
+      void submitRef.current();
+      return;
+    }
+    void linkGate.request('save', () => void submitRef.current());
+  }, [live, linkGate]);
 
   // A new opening starts with no discard question. The draft and baseline reset
   // belongs to the editor hook; this is the dialog's own state only.
@@ -162,7 +186,10 @@ export function CivicNewsletterEditorModal({
         ) : null}
 
         <form
-          onSubmit={save.handleSubmit}
+          onSubmit={(event) => {
+            event.preventDefault();
+            requestSave();
+          }}
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
               event.preventDefault();
@@ -258,6 +285,16 @@ export function CivicNewsletterEditorModal({
             />
           </div>
 
+          {linkGate.broken.length > 0 && (
+            <div className="shrink-0 border-t border-border bg-surface-card px-5 py-3 sm:px-6">
+              <LinkGateWarning
+                links={linkGate.broken}
+                intent={linkGate.intent}
+                onConfirm={linkGate.confirm}
+              />
+            </div>
+          )}
+
           <div className="flex shrink-0 flex-col gap-3 border-t border-border bg-surface-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
               <DocumentSaveStatus
@@ -294,7 +331,7 @@ export function CivicNewsletterEditorModal({
               </button>
               <button
                 type="submit"
-                disabled={saving || sendingTest || !canSave}
+                disabled={saving || sendingTest || linkGate.checking || !canSave}
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-sm bg-primary px-4 py-2 text-xs font-black uppercase tracking-wider text-white shadow-sm transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : null}

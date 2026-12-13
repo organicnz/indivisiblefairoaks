@@ -2,6 +2,7 @@
 
 import { GripVertical } from 'lucide-react';
 import { CRMMediaLibraryModal } from '@/components/admin/crm/composer/CRMMediaLibraryModal';
+import { LinkGateWarning } from '@/components/admin/editorial/LinkGateWarning';
 import { Editor } from '@/components/editor';
 import { AltTextDialog } from './AltTextDialog';
 import { BatchSelectionBar } from './BatchSelectionBar';
@@ -174,8 +175,18 @@ function ChromeSurface(props: ChromeSurfaceProps) {
   const diff = buildVisualEditDiffProps(props);
   const context = buildVisualEditContextProps(props);
   const { drag, dialogs, actions } = props;
+  const { linkGate } = props.chrome;
   return (
     <>
+      {linkGate.links.length > 0 && linkGate.intent ? (
+        <div className="fixed inset-x-0 top-3 z-[10030] mx-auto w-[min(40rem,calc(100vw-1.5rem))]">
+          <LinkGateWarning
+            links={linkGate.links}
+            intent={linkGate.intent}
+            onConfirm={linkGate.onConfirm}
+          />
+        </div>
+      ) : null}
       <BreadcrumbBar {...pageChrome.breadcrumb} />
       <ViewportDeviceBar {...pageChrome.viewport} />
       <ElementInspectorHud {...pageChrome.inspector} />

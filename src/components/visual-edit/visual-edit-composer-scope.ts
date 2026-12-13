@@ -1,7 +1,9 @@
 import type { ComponentProps, Dispatch, SetStateAction } from 'react';
+import type { LinkGateIntent } from '@/components/admin/editorial/useLinkGate';
 import type { LinkEntryController } from '@/components/editor';
 import type { ContentRevision } from '@/lib/actions/content';
 import type { Block, CalloutTone, LeafBlockType } from '@/lib/blocks';
+import type { InternalLink } from '@/lib/content-links';
 import type { History as EditorHistory } from '@/lib/editor-history';
 import type { VisualSection } from '@/lib/visual-sections';
 import type {
@@ -235,6 +237,12 @@ export interface VisualEditComposerScope {
     setDiffOpen: Dispatch<SetStateAction<boolean>>;
     paletteCanSave: boolean;
     paletteBlockedReason: string | undefined;
+    /** The shared internal-link gate: the destinations that stopped a write. */
+    linkGate: {
+      links: InternalLink[];
+      intent: LinkGateIntent | null;
+      onConfirm: () => void;
+    };
     handleUndo: () => void;
     handleRedo: () => void;
     saveDocument: (message: string) => void;

@@ -1,0 +1,142 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { checkContentLinks } from '@/lib/actions/content-links';
+import type { InternalLink } from '@/lib/content-links';
+
+/** Which write the author asked for, so the banner can name it. */
+export type LinkGateIntent = 'publish' | 'save';
+
+interface Params {
+  /** The body about to be written, exactly as the write path will send it. */
+  body: string;
+  /**
+   * The slug the document will live at. The action adds it to the known set,
+   * so a page that links to itself is not reported as missing. Empty for a
+   * surface whose URL is not a `content` row (a bulletin, for example).
+   */
+  slug: string;
+  /**
+   * Whether a write is waiting on the author. The save session holds autosave
+   * while this is true: a stopped save leaves the document dirty, and the idle
+   * timer would otherwise write the same body seconds later behind the banner.
+   */
+  onPendingChange?: (pending: boolean) => void;
+}
+
+export interface LinkGate {
+  broken: InternalLink[];
+  intent: LinkGateIntent | null;
+  checking: boolean;
+  /** A broken link stopped a write and the banner waits for the author. */
+  pending: boolean;
+  /**
+   * Check the body, then run `write`; hold the write when links are broken.
+   *
+   * The caller builds `write` when it is pressed and owns freshness: a closure
+   * created from the current render would send the pre-await document if the
+   * author types while the check is in flight.
+   */
+  request: (intent: LinkGateIntent, write: () => void) => Promise<void>;
+  /** The banner's escape hatch: run the write the author already asked for. */
+  confirm: () => void;
+  /** Drop a banner and any held write, for a write that is not checked. */
+  clear: () => void;
+  /** A check is in flight, so a second press must not start another. */
+  busy: () => boolean;
+}
+
+/**
+ * The write gate for internal links, shared by every editor.
+ *
+ * A link matters when it is live: a draft's body is not on the site, so the
+ * surfaces decide which writes to send here. This module owns the rest — the
+ * one call to the server rule, the in-flight guard, the write held while the
+ * banner is up, and the escape hatch. The content editor, the bulletin modal
+ * and the in-page visual editor all drive this same code, so one fix to the
+ * gate reaches every surface and no editor can put a dead site link live
+ * through a path the others cover.
+ *
+ * A broken link stops the write until the author fixes it or chooses the
+ * banner's one escape hatch, which resumes the write they asked for. The gate is
+ * deliberately fail-open: the check is a lookup, and if it cannot run, the write
+ * does. Blocking a save because a *check* failed would block the author for a
+ * reason that has nothing to do with their document — and the toast says the
+ * check did not run, so the state is never described as verified.
+ */
+export function useLinkGate({ body, slug, onPendingChange }: Params): LinkGate {
+  const [broken, setBroken] = useState<InternalLink[]>([]);
+  const [intent, setIntent] = useState<LinkGateIntent | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  /** The write the author asked for, held while the banner is up. */
+  const pendingRef = useRef<(() => void) | null>(null);
+
+  /** One check at a time: a second press while it runs must not write twice. */
+  const checkingRef = useRef(false);
+
+  const pending = broken.length > 0 && intent !== null;
+  useEffect(() => {
+    onPendingChange?.(pending);
+  }, [onPendingChange, pending]);
+
+  const clear = useCallback(() => {
+    pendingRef.current = null;
+    setBroken([]);
+    setIntent(null);
+  }, []);
+
+  const request = useCallback(
+    async (next: LinkGateIntent, write: () => void) => {
+      // A double press, or a status change while the first check is in flight,
+      // would otherwise run two checks and two writes for one intent.
+      if (checkingRef.current) return;
+      checkingRef.current = true;
+      setChecking(true);
+      try {
+        const result = await checkContentLinks(body, slug);
+        if (!result.success) {
+          toast.error(`${result.error}. Writing without the link check.`);
+          write();
+          return;
+        }
+        if (result.data.broken.length === 0) {
+          setBroken([]);
+          setIntent(null);
+          write();
+          return;
+        }
+        pendingRef.current = write;
+        setIntent(next);
+        setBroken(result.data.broken);
+      } catch {
+        toast.error('Could not check this page for links to missing pages. Writing anyway.');
+        write();
+      } finally {
+        checkingRef.current = false;
+        setChecking(false);
+      }
+    },
+    [body, slug]
+  );
+
+  /**
+   * The banner's escape hatch: run the write the author already asked for.
+   *
+   * There is no dismiss, on purpose. The banner also holds autosave, so
+   * clearing it without writing would resume the idle timer and store the body
+   * it just refused. The author either fixes the link and writes, or overrides.
+   */
+  const confirm = useCallback(() => {
+    const write = pendingRef.current;
+    pendingRef.current = null;
+    setBroken([]);
+    setIntent(null);
+    write?.();
+  }, []);
+
+  const busy = useCallback(() => checkingRef.current, []);
+
+  return { broken, intent, checking, pending, request, confirm, clear, busy };
+}

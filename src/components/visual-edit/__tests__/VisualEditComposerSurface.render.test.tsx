@@ -285,6 +285,7 @@ function makeScope(): VisualEditComposerScope {
       setDiffOpen: vi.fn(),
       paletteCanSave: false,
       paletteBlockedReason: undefined,
+      linkGate: { links: [], intent: null, onConfirm: vi.fn() },
       handleUndo: vi.fn(),
       handleRedo: vi.fn(),
       saveDocument: vi.fn(),

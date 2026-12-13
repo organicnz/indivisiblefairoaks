@@ -25,6 +25,11 @@ export interface NewsletterSaveOptions {
 }
 
 export interface NewsletterSave {
+  /**
+   * The write, with no form event. The modal gates it through the shared link
+   * gate, so the gate can hold the write while the banner is up.
+   */
+  submit: () => Promise<void>;
   handleSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
   handleSendTest: () => Promise<void>;
   sendingTest: boolean;
@@ -67,69 +72,73 @@ export function useNewsletterSave({
     justSaved.current = false;
   }, [isOpen, newsletter]);
 
+  const submit = useCallback(async () => {
+    if (session.saving || sendingTest) return;
+
+    const topics = previewTopics;
+    const publishedAt = publishedAtInstant;
+
+    const result = await session.runSave({
+      via: 'manual',
+      document: draft,
+      // The shared session asks the shared newsletter contract before it sets
+      // the spinner or calls the action. The same rule drives `canSave`.
+      validate: () => validateNewsletterDraft(draft, topics, publishedAt),
+      describeError: () =>
+        'The bulletin was not saved. Your text is still on screen; copy it before reloading.',
+      save: async () => {
+        const payload = parseNewsletterDraft(draft, topics, publishedAt, newsletter?.slug);
+        const saved = await saveCivicNewsletter(payload);
+
+        if (!saved.success) return { ok: false, error: saved.error };
+        if (!saved.data) {
+          return { ok: false, error: READ_BACK_FAILURE };
+        }
+        return {
+          ok: true,
+          value: saved.data,
+          // The write trims the body and URLs. Marking the untrimmed draft as
+          // saved would leave the dialog dirty after a successful write.
+          savedDocument: savedNewsletterDraft(draft, payload),
+        };
+      },
+    });
+
+    if (!result.ok) {
+      if (result.kind === 'validation') {
+        if (!draft.title.trim()) titleRef.current?.focus();
+        return;
+      }
+      // The read-back failure is already shown in the banner. It is not a save
+      // failure, so it must not get the save-error toast.
+      if (result.error !== READ_BACK_FAILURE) {
+        toast.error(result.error || 'Failed to save bulletin');
+      }
+      return;
+    }
+
+    justSaved.current = true;
+    toast.success(newsletter ? 'Bulletin updated' : 'Bulletin added');
+    onSaved(result.value, newsletter?.slug ?? null);
+    onClose();
+  }, [
+    session,
+    sendingTest,
+    previewTopics,
+    publishedAtInstant,
+    draft,
+    newsletter,
+    onSaved,
+    onClose,
+    titleRef,
+  ]);
+
   const handleSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      if (session.saving || sendingTest) return;
-
-      const topics = previewTopics;
-      const publishedAt = publishedAtInstant;
-
-      const result = await session.runSave({
-        via: 'manual',
-        document: draft,
-        // The shared session asks the shared newsletter contract before it sets
-        // the spinner or calls the action. The same rule drives `canSave`.
-        validate: () => validateNewsletterDraft(draft, topics, publishedAt),
-        describeError: () =>
-          'The bulletin was not saved. Your text is still on screen; copy it before reloading.',
-        save: async () => {
-          const payload = parseNewsletterDraft(draft, topics, publishedAt, newsletter?.slug);
-          const saved = await saveCivicNewsletter(payload);
-
-          if (!saved.success) return { ok: false, error: saved.error };
-          if (!saved.data) {
-            return { ok: false, error: READ_BACK_FAILURE };
-          }
-          return {
-            ok: true,
-            value: saved.data,
-            // The write trims the body and URLs. Marking the untrimmed draft as
-            // saved would leave the dialog dirty after a successful write.
-            savedDocument: savedNewsletterDraft(draft, payload),
-          };
-        },
-      });
-
-      if (!result.ok) {
-        if (result.kind === 'validation') {
-          if (!draft.title.trim()) titleRef.current?.focus();
-          return;
-        }
-        // The read-back failure is already shown in the banner. It is not a save
-        // failure, so it must not get the save-error toast.
-        if (result.error !== READ_BACK_FAILURE) {
-          toast.error(result.error || 'Failed to save bulletin');
-        }
-        return;
-      }
-
-      justSaved.current = true;
-      toast.success(newsletter ? 'Bulletin updated' : 'Bulletin added');
-      onSaved(result.value, newsletter?.slug ?? null);
-      onClose();
+      await submit();
     },
-    [
-      session,
-      sendingTest,
-      previewTopics,
-      publishedAtInstant,
-      draft,
-      newsletter,
-      onSaved,
-      onClose,
-      titleRef,
-    ]
+    [submit]
   );
 
   const handleSendTest = useCallback(async () => {
@@ -172,5 +181,5 @@ export function useNewsletterSave({
     }
   }, [session, sendingTest, draft]);
 
-  return { handleSubmit, handleSendTest, sendingTest, justSaved };
+  return { submit, handleSubmit, handleSendTest, sendingTest, justSaved };
 }

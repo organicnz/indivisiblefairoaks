@@ -73,8 +73,10 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
 | Link rule | `src/lib/content-links.ts` | Which site links in a body point at a path that does not resolve. Pure, no imports. |
 | Link check action | `src/lib/actions/content-links.ts` | The published slug set plus every coded route and legacy path, and the report. |
-| Publish link gate | `.../usePublishLinkCheck.ts` | The check before a publish, the escape hatch, and the fail-open rule. |
-| Publish link banner | `.../PublishLinkWarning.tsx` | The destinations that stopped the publish, with **Publish anyway**. |
+| Link gate — **the gate** | `src/components/admin/editorial/useLinkGate.ts` | The one check, in-flight guard, held write, escape hatch and fail-open rule. Every editor drives it; none keeps a copy. |
+| Link gate — the banner | `src/components/admin/editorial/LinkGateWarning.tsx` | The destinations that stopped the write, with **Publish anyway** / **Save anyway**. |
+| Link gate — content editor policy | `.../usePublishLinkCheck.ts` | Which content-editor writes are checked: publish, and a manual save of a live row. |
+| Link gate — overlay policy | `src/components/visual-edit/visual-edit-link-gate.ts` | Which overlay writes are checked: publication, save of a live row, page settings that publish. Pure. |
 
 ### In-page visual editor modules
 
@@ -441,6 +443,23 @@ The Save button, Cmd/Ctrl+S and both publish controls all reach the gate. No
 control can be the one that skips it — that is the same rule the Status dropdown
 learned. Taking a page down never checks anything, and a revision restore writes
 directly: recovering an older version must not depend on the links inside it.
+
+**One gate, three editors.** The check, the in-flight guard, the held write and
+the banner live in `useLinkGate` and `LinkGateWarning`, and the content editor,
+the bulletin modal and the in-page visual editor all drive them. A fix to the
+banner copy or the double-press rule reaches every surface at once, and a new
+editor that skips the gate is a visible import, not a second implementation.
+Each surface keeps only the policy about *which* writes are checked:
+
+- **Bulletin modal.** A save is live unless the publication time is in the
+  future: a blank date means "publish now", so every save except a scheduled
+  one is checked. Cmd/Ctrl+Enter submits through the same path as the button;
+  there is no autosave to hold.
+- **In-page visual editor.** The status toggle publishes through the shared
+  gate (taking a page down is not checked), a manual save of a published page
+  is checked, and the page-settings dialog — which writes the body and the
+  status together — is checked when it saves a published status. Autosave is
+  held while the banner is up, exactly as the content editor holds it.
 
 The rule (`src/lib/content-links.ts`) is pure and separate from the action:
 
@@ -1338,6 +1357,10 @@ handle used to be a decorative `<span>`.
 - `__tests__/ContentList.publish-state.test.tsx` — View only when live, no draft URL, Preview says why
 - `src/lib/__tests__/content-links.test.ts` — the publish link rule: what counts as a site link, what is left alone, and what is reported
 - `__tests__/ContentEditor.links.test.tsx` — the gate stops the write, names the page, resumes on **Publish anyway**, holds autosave, gates Cmd/Ctrl+S, and runs once for a double press
+- `src/components/admin/editorial/__tests__/useLinkGate.test.tsx` — the shared gate: holds the write and names the link, writes at once when links resolve, fails open with a toast, runs once for a double press, drops a held write on clear
+- `src/components/visual-edit/__tests__/visual-edit-link-gate.test.ts` — the overlay's pure policy: a draft publishes through the gate, taking a page down and a draft save do not, settings are checked when they publish
+- `src/components/admin/civic/__tests__/CivicNewsletterEditorModal.links.test.tsx` — a live bulletin save is held and named, **Save anyway** writes it, a scheduled bulletin is not checked, and a double submit runs once
+- `e2e/link-gate.spec.ts` — the banner in a real browser: a bulletin save with a dead link, plus the content editor's Publish and the overlay's publish toggle behind the opt-in page write
 - `src/lib/__tests__/image-size.test.ts` — header parsing against **real encodings** (fixtures produced with `sips` / `cwebp`, expected values taken from the OS decoder, so a hand-written header cannot agree with a mistaken idea of the format), plus the marker walk and the WebP container's rejection paths
 - `src/lib/__tests__/blocks.test.ts` — the sanitizer-parity property, and that an image's measured dimensions survive sanitize and parse back
 - `src/lib/__tests__/content-concurrency.test.ts` — the `updated_at` precondition: refuses without writing, returns the version the trigger wrote, three consecutive saves all succeed, and a null claim uses `.is()`
