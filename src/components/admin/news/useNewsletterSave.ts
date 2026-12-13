@@ -91,7 +91,11 @@ export function useNewsletterSave({
           'The bulletin was not saved. Your text is still on screen; copy it before reloading.',
         save: async () => {
           const payload = parseNewsletterDraft(draft, topics, publishedAt, newsletter?.slug);
-          const saved = await saveCivicNewsletter(payload, options);
+          // Keep the ordinary save a one-argument call; the override is present
+          // only when the author chooses Save anyway.
+          const saved = options
+            ? await saveCivicNewsletter(payload, options)
+            : await saveCivicNewsletter(payload);
 
           if (!saved.success) return { ok: false, error: saved.error };
           if (!saved.data) {
@@ -161,18 +165,20 @@ export function useNewsletterSave({
       setSendingTest(true);
       session.setError(null);
       try {
-        const result = await sendCivicNewsletterTest(
-          {
-            title,
-            dateLabel,
-            description,
-            body: draft.body.trim(),
-            pdfUrl: draft.pdfUrl.trim() || null,
-            archiveUrl: draft.archiveUrl.trim() || null,
-            slug: draft.slug.trim() || undefined,
-          },
-          options
-        );
+        const input = {
+          title,
+          dateLabel,
+          description,
+          body: draft.body.trim(),
+          pdfUrl: draft.pdfUrl.trim() || null,
+          archiveUrl: draft.archiveUrl.trim() || null,
+          slug: draft.slug.trim() || undefined,
+        };
+        // Omit the override argument on a normal send; it is deliberate only
+        // when the author chooses Send anyway.
+        const result = options
+          ? await sendCivicNewsletterTest(input, options)
+          : await sendCivicNewsletterTest(input);
         if (!result.success) {
           session.setError(result.error ?? 'The test email could not be sent.');
           toast.error(result.error ?? 'The test email could not be sent.');
