@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
+import { LinkGateWarning } from '@/components/admin/editorial/LinkGateWarning';
 import { useDocumentSession } from '@/components/admin/editorial/useDocumentSession';
 import {
   EDITOR_DRAFT_WRITE_DELAY_MS,
@@ -19,7 +20,6 @@ import { ContentEditorDocumentPanel } from './ContentEditorDocumentPanel';
 import { ContentEditorHeader } from './ContentEditorHeader';
 import { ContentEditorSettingsPanel } from './ContentEditorSettingsPanel';
 import type { ContentEditorInitial } from './content-editor-model';
-import { PublishLinkWarning } from './PublishLinkWarning';
 import { RevisionsPanel } from './RevisionsPanel';
 import { useContentEditorActions } from './useContentEditorActions';
 import { useContentEditorFields } from './useContentEditorFields';
@@ -191,7 +191,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
         onRetrySave={() => void save.handleSave()}
       />
 
-      <PublishLinkWarning
+      <LinkGateWarning
         links={linkCheck.broken}
         intent={linkCheck.intent}
         onConfirm={linkCheck.confirm}

@@ -1,8 +1,10 @@
 'use client';
 
+import { type FormEvent, useCallback } from 'react';
 import type { Shell13 } from './useVisualEditShellActions';
 import { BLOCK_TYPE_OPTIONS } from './visual-edit-block-types';
 import type { VisualEditComposerScope } from './visual-edit-composer-scope';
+import { visualEditGateIntent } from './visual-edit-link-gate';
 
 function useVisualEditShellPanelsA(shell: Shell13) {
   const {
@@ -56,11 +58,38 @@ function useVisualEditShellPanelsA(shell: Shell13) {
     selectMedia,
     handleRestoreRevision,
     handleSavePageSettings,
+    contentRow,
+    pageStatus,
+    linkGate,
     unsaveableReason,
     importDisabled,
     importTitle,
     restoreDisabled,
   } = shell;
+
+  /**
+   * The settings dialog writes the body and the status together, so its save
+   * is a publish path too. A save that leaves the page a draft runs at once.
+   */
+  const requestSettingsSave = useCallback(
+    (event: FormEvent) => {
+      event.preventDefault();
+      if (linkGate.busy()) return;
+      const intent = visualEditGateIntent({
+        write: 'settings',
+        rowStatus: contentRow?.status ?? null,
+        pageStatus,
+      });
+      if (intent === null) {
+        linkGate.clear();
+        void handleSavePageSettings(event);
+        return;
+      }
+      void linkGate.request(intent, () => void handleSavePageSettings(event));
+    },
+    [contentRow?.status, handleSavePageSettings, linkGate, pageStatus]
+  );
+
   const dialogsScope: Pick<VisualEditComposerScope, 'dialogs'> = {
     dialogs: {
       settingsOpen: isSettingsOpen,
@@ -74,7 +103,7 @@ function useVisualEditShellPanelsA(shell: Shell13) {
       setPageStatus,
       previewTab,
       setPreviewTab,
-      savePageSettings: handleSavePageSettings,
+      savePageSettings: requestSettingsSave,
       exportPageJson: handleExportPageJson,
       importPageJson: handleImportPageJson,
       saveDisabled: savingBackend || Boolean(unsaveableReason),
@@ -166,6 +195,7 @@ function useVisualEditShellPanelsB(shell: Shell14) {
     openPageSettings,
     paletteSaveBlockedReason,
     paletteCanSave,
+    linkGate,
   } = shell;
   const chromeScope: Pick<VisualEditComposerScope, 'chrome'> = {
     chrome: {
@@ -197,6 +227,11 @@ function useVisualEditShellPanelsB(shell: Shell14) {
       setDiffOpen: setIsDiffModalOpen,
       paletteCanSave,
       paletteBlockedReason: paletteSaveBlockedReason,
+      linkGate: {
+        links: linkGate.broken,
+        intent: linkGate.intent,
+        onConfirm: linkGate.confirm,
+      },
       handleUndo,
       handleRedo,
       saveDocument: (message) => {

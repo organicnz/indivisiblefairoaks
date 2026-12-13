@@ -1,0 +1,169 @@
+// @vitest-environment jsdom-same-realm
+'use client';
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CivicNewsletterEditorModal } from '@/components/admin/civic/CivicNewsletterEditorModal';
+import { type CivicNewsletterRecord, saveCivicNewsletter } from '@/lib/actions/civic';
+import { sendCivicNewsletterTest } from '@/lib/actions/civic-newsletter-broadcast';
+
+/**
+ * The bulletin's write is gated by the same rule as a page.
+ *
+ * A bulletin's full issue is a block document rendered on the public issue
+ * page, so a dead site link in it is a dead link for readers. A save that makes
+ * the bulletin live — no date, or a date in the past — is checked; a scheduled
+ * bulletin is not, because nothing is on the site yet.
+ */
+
+const checkContentLinks = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+
+vi.mock('@/lib/actions/civic', () => ({ saveCivicNewsletter: vi.fn() }));
+vi.mock('@/lib/actions/civic-newsletter-broadcast', () => ({ sendCivicNewsletterTest: vi.fn() }));
+vi.mock('@/lib/actions/content-links', () => ({ checkContentLinks }));
+vi.mock('sonner', () => ({ toast }));
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const BODY = '<p>Read <a href="/not-a-page">the plan</a>.</p>';
+const BROKEN = { href: '/not-a-page', text: 'the plan', path: '/not-a-page' };
+
+const newsletter: CivicNewsletterRecord = {
+  slug: 'summer-bulletin',
+  title: 'Summer Bulletin',
+  date_label: 'July 2026',
+  description: 'Summer organizing update.',
+  body: BODY,
+  pdf_url: null,
+  archive_url: null,
+  topics: ['Election Defense'],
+  sort_order: 10,
+  published_at: '2026-07-01T00:00:00Z',
+};
+
+describe('CivicNewsletterEditorModal link gate', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const saveNewsletter = vi.mocked(saveCivicNewsletter);
+  const sendTest = vi.mocked(sendCivicNewsletterTest);
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    saveNewsletter.mockReset();
+    saveNewsletter.mockResolvedValue({ success: true, data: newsletter });
+    sendTest.mockReset();
+    checkContentLinks.mockReset();
+    checkContentLinks.mockResolvedValue({
+      success: true,
+      data: { broken: [BROKEN], checked: 1 },
+    });
+    toast.success.mockReset();
+    toast.error.mockReset();
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const render = async (row: CivicNewsletterRecord = newsletter) => {
+    await act(async () => {
+      root.render(
+        <CivicNewsletterEditorModal
+          isOpen={true}
+          onClose={vi.fn()}
+          newsletter={row}
+          onSaved={vi.fn()}
+        />
+      );
+    });
+  };
+
+  const button = (label: string) =>
+    Array.from(document.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent?.trim() === label
+    ) as HTMLButtonElement | undefined;
+
+  const submit = async () => {
+    await act(async () => {
+      document.querySelector('form')?.requestSubmit();
+      await Promise.resolve();
+    });
+  };
+
+  it('holds a live save, names the link, and writes on Save anyway', async () => {
+    await render();
+
+    await submit();
+
+    expect(checkContentLinks).toHaveBeenCalledWith(BODY, '');
+    expect(saveNewsletter).not.toHaveBeenCalled();
+    const banner = document.querySelector('[data-testid="publish-link-warning"]');
+    expect(banner?.textContent).toContain('/not-a-page');
+    expect(banner?.textContent).toContain('the plan');
+    expect(banner?.textContent).toContain('Not saved');
+
+    await act(async () => {
+      button('Save anyway')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(saveNewsletter).toHaveBeenCalledTimes(1);
+    const payload = saveNewsletter.mock.calls[0]?.[0];
+    expect(payload?.published_at).toBe('2026-07-01T00:00:00.000Z');
+    expect(document.querySelector('[data-testid="publish-link-warning"]')).toBeNull();
+  });
+
+  it('saves a scheduled bulletin without a check, because nothing is live', async () => {
+    await render({ ...newsletter, published_at: '2027-01-01T00:00:00Z' });
+
+    await submit();
+
+    expect(checkContentLinks).not.toHaveBeenCalled();
+    expect(saveNewsletter).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs one check and one save when the form is submitted twice', async () => {
+    let resolveCheck: (value: unknown) => void = () => {};
+    checkContentLinks.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCheck = resolve;
+        })
+    );
+    await render();
+
+    await submit();
+    await submit();
+
+    expect(checkContentLinks).toHaveBeenCalledTimes(1);
+    expect(saveNewsletter).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveCheck({ success: true, data: { broken: [], checked: 1 } });
+    });
+
+    expect(saveNewsletter).toHaveBeenCalledTimes(1);
+  });
+
+  it('gates the Cmd/Ctrl+Enter shortcut, not only the Save button', async () => {
+    await render();
+
+    await act(async () => {
+      document.querySelector('form')?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          metaKey: true,
+          bubbles: true,
+        })
+      );
+      await Promise.resolve();
+    });
+
+    expect(checkContentLinks).toHaveBeenCalledTimes(1);
+    expect(saveNewsletter).not.toHaveBeenCalled();
+  });
+});

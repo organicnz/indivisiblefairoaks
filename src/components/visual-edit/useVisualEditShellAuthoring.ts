@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { toast } from 'sonner';
+import { useLinkGate } from '@/components/admin/editorial/useLinkGate';
 import { focusEditorFallback } from '@/components/ui/focusable';
 import { clearDraft } from '@/lib/draft-recovery';
 import type { MediaTarget } from '@/types/unified';
@@ -20,6 +21,7 @@ import { useVisualEditMediaSelection } from './useVisualEditMediaSelection';
 import { useVisualEditPersistDocument } from './useVisualEditPersistDocument';
 import { useVisualEditPublication } from './useVisualEditPublication';
 import type { Shell7 } from './useVisualEditShellLoad';
+import { visualEditGateIntent } from './visual-edit-link-gate';
 
 function useVisualEditShellAuthoringA(shell: Shell7) {
   const {
@@ -155,6 +157,8 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
     locate,
     autosaveFailureSetterRef,
     body,
+    documentSlug,
+    pageStatus,
     dirty,
     commitBlocks,
     setBlocks,
@@ -164,8 +168,16 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
     writeToBlock,
   } = shell;
 
+  /*
+   * The gate is created before autosave so the idle write can be held while a
+   * banner is up: a stopped publish leaves the document dirty, and the 2.5 s
+   * timer would otherwise write the same body to the live row behind it.
+   */
+  const linkGate = useLinkGate({ body, slug: documentSlug ?? '' });
+  const publicationRef = useRef<() => Promise<void>>(async () => {});
+
   const { setAutosaveFailure } = useVisualEditAutosave({
-    enabled,
+    enabled: enabled && !linkGate.pending,
     isAdmin,
     contentRow,
     dirty,
@@ -182,7 +194,7 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
   });
   autosaveFailureSetterRef.current = setAutosaveFailure;
 
-  const handleTogglePageStatus = useVisualEditPublication({
+  const rawTogglePageStatus = useVisualEditPublication({
     contentRow,
     refuseDocumentMutation,
     inlineSessionRef,
@@ -196,6 +208,26 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
     setPageStatus,
     router,
   });
+  publicationRef.current = rawTogglePageStatus;
+
+  /**
+   * The status toggle, gated. Taking a page down runs at once; publishing runs
+   * the shared check first and holds the write while the banner is up.
+   */
+  const handleTogglePageStatus = useCallback(() => {
+    if (linkGate.busy()) return;
+    const intent = visualEditGateIntent({
+      write: 'publication',
+      rowStatus: contentRow?.status ?? null,
+      pageStatus,
+    });
+    if (intent === null) {
+      linkGate.clear();
+      void publicationRef.current();
+      return;
+    }
+    void linkGate.request(intent, () => void publicationRef.current());
+  }, [contentRow?.status, linkGate, pageStatus]);
 
   const {
     openEditSection: handleOpenEditSection,
@@ -230,6 +262,7 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
     writeToCopyRegion,
     writeToBlock,
     setAutosaveFailure,
+    linkGate,
     handleTogglePageStatus,
     handleOpenEditSection,
     handleAddNewSection,
@@ -266,8 +299,11 @@ function useVisualEditShellAuthoringC(shell: Shell8) {
     writeToCopyRegion,
     writeToBlock,
     commitInlineEdit,
+    contentRow,
+    pageStatus,
+    linkGate,
   } = shell;
-  const saveDocument = useVisualEditDocumentSave({
+  const rawSaveDocument = useVisualEditDocumentSave({
     blocksRef,
     inlineSessionRef,
     imageEditOpen: () => imageSessionRef.current !== null,
@@ -275,6 +311,30 @@ function useVisualEditShellAuthoringC(shell: Shell8) {
     commitInlineEdit,
     persistBlocks: handlePersistBlocks,
   });
+
+  /**
+   * The save every entry point shares (⌘S, the command palette, the diff modal's
+   * Save & Publish All, the sidebar), gated. A save of a draft changes nothing
+   * live and runs at once; a save of a published page writes the body to the
+   * live row, so it asks the shared rule first.
+   */
+  const saveDocument = useCallback(
+    (message: string) => {
+      if (linkGate.busy()) return;
+      const intent = visualEditGateIntent({
+        write: 'save',
+        rowStatus: contentRow?.status ?? null,
+        pageStatus,
+      });
+      if (intent === null) {
+        linkGate.clear();
+        void rawSaveDocument(message);
+        return;
+      }
+      void linkGate.request(intent, () => void rawSaveDocument(message));
+    },
+    [contentRow?.status, linkGate, pageStatus, rawSaveDocument]
+  );
 
   const openMediaLibrary = useCallback(
     (nextTarget: MediaTarget) => {

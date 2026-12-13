@@ -108,6 +108,10 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   // signs in at AAL1 and stays on the public site; it never runs an MFA verify,
   // so it does not participate in the session-revocation rule.
   'auth-session-cookie.spec.ts': 10.0,
+  // The link-gate banner: one bulletin that is never saved (no write) plus an
+  // opt-in page/overlay half that skips without `E2E_ALLOW_DB_WRITES=1`. The
+  // default half measured 5.0 s locally; 12.0 leaves room for a slower runner.
+  'link-gate.spec.ts': 12.0,
 };
 
 /**
@@ -120,6 +124,7 @@ export const ADMIN_SESSION_SPECS = [
   'admin-authenticated.spec.ts',
   'visual-editor-shell.spec.ts',
   'media-selection.spec.ts',
+  'link-gate.spec.ts',
 ] as const;
 
 /**
@@ -243,13 +248,14 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
   // 94.8 s — the two-route axe sweep, the structure sweep and the account
   // load spec (also self-signing).
   2: ['a11y.spec.ts', 'structure.spec.ts', 'account-load.spec.ts'],
-  // 87.7 s plus 10.3 s of setup — the authenticated/admin surface together.
+  // 99.7 s plus 10.3 s of setup — the authenticated/admin surface together.
   // All storage consumers live here: the config's `admin-session` project runs
   // them before this shard's MFA verifies, so the seeded session is still valid.
   3: [
     'admin-authenticated.spec.ts',
     'visual-editor-shell.spec.ts',
     'media-selection.spec.ts',
+    'link-gate.spec.ts',
     'mfa-challenge.spec.ts',
   ],
   // 103.5 s — the remaining public-surface, header and API specs, plus the
