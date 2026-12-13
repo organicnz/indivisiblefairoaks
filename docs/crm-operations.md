@@ -246,6 +246,12 @@ with the campaign even if a caller supplies different `target_tags`. Test sends
 do not set a source slug; they use the existing self-test path and never touch the
 list.
 
+The bulletin editor and its send dialog check every internal site link before a
+save, a test email, or a real send. A link to a page that is not on the site
+stops the write and names the destination; the author can fix it or use the one
+override, **Save anyway** or **Send anyway**. The check does not change the
+campaign's audience rule or the source-slug idempotency guard.
+
 ## The audience is paged in a stable order, and the ceiling is exact
 
 Two defects in the same loop, in both `crm.ts` and `crm-broadcast-send/index.ts`.

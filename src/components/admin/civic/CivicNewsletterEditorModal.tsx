@@ -71,26 +71,28 @@ export function CivicNewsletterEditorModal({
   const { sendingTest } = save;
 
   /*
-   * A bulletin is live unless it is scheduled for later. A blank publication
-   * time means "publish now" on write, so a save with no date is a live write
-   * too — the dead link would reach the public issue page. The check runs
-   * before the write, through the same shared gate as the page editors.
+   * Every bulletin save is a live claim. A blank publication time publishes
+   * now; a future one publishes later, with no author present to fix a link.
+   * The save is the only moment the author can act, so both are checked through
+   * the same shared gate as the page editors. The test email is checked too:
+   * it is the copy the list will receive, even though it reaches only the
+   * signed-in admin.
    */
-  const live = !scheduled;
   const linkGate = useLinkGate({ body: draft.body, slug: '' });
-  // The write closure is rebuilt on every render; the gate may hold it for a
-  // while, so it must read the newest one when the author overrides.
+  // The write closures are rebuilt on every render; the gate may hold one for a
+  // while, so they must read the newest one when the author overrides.
   const submitRef = useRef(save.submit);
   submitRef.current = save.submit;
+  const sendTestRef = useRef(save.handleSendTest);
+  sendTestRef.current = save.handleSendTest;
   const requestSave = useCallback(() => {
     if (linkGate.busy()) return;
-    if (!live) {
-      linkGate.clear();
-      void submitRef.current();
-      return;
-    }
     void linkGate.request('save', () => void submitRef.current());
-  }, [live, linkGate]);
+  }, [linkGate]);
+  const requestSendTest = useCallback(() => {
+    if (linkGate.busy() || linkGate.pending || !canSendTest) return;
+    void linkGate.request('send', () => void sendTestRef.current());
+  }, [canSendTest, linkGate]);
 
   // A new opening starts with no discard question. The draft and baseline reset
   // belongs to the editor hook; this is the dialog's own state only.
@@ -98,9 +100,11 @@ export function CivicNewsletterEditorModal({
   // bulletin must clear a prompt the previous one left up.
   // biome-ignore lint/correctness/useExhaustiveDependencies: newsletter is the trigger; the effect deliberately reads no value.
   useEffect(() => {
-    if (!isOpen) return;
-    setConfirmingClose(false);
-  }, [isOpen, newsletter]);
+    // A new opening is a new document. Drop a banner and held write from the
+    // previous bulletin before the fields paint.
+    linkGate.clear();
+    if (isOpen) setConfirmingClose(false);
+  }, [isOpen, newsletter, linkGate.clear]);
 
   useEffect(() => {
     if (confirmingClose) keepEditingRef.current?.focus();
@@ -317,8 +321,10 @@ export function CivicNewsletterEditorModal({
               </button>
               <button
                 type="button"
-                onClick={() => void save.handleSendTest()}
-                disabled={saving || sendingTest || !canSendTest}
+                onClick={requestSendTest}
+                disabled={
+                  saving || sendingTest || linkGate.checking || linkGate.pending || !canSendTest
+                }
                 title="Send this draft only to your signed-in admin address"
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-border px-4 py-2 text-xs font-bold text-foreground transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
               >

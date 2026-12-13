@@ -10,7 +10,8 @@ import { useLinkGate } from '@/components/admin/editorial/useLinkGate';
  * Every editor drives this hook, so its behaviour is pinned once here: a broken
  * link holds the write, the banner's override runs the held write exactly once,
  * a check that cannot run fails open, a second press during a check does not
- * start a second one, and the surface is told when a write is waiting.
+ * start a second one, the surface is told when a write is waiting, and a result
+ * that lands after a clear cannot arm the next document.
  */
 
 const checkContentLinks = vi.hoisted(() => vi.fn());
@@ -165,6 +166,74 @@ describe('useLinkGate', () => {
       resolveCheck({ success: true, data: { broken: [], checked: 1 } });
     });
 
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(read('checking')?.textContent).toBe('false');
+  });
+
+  it('drops an in-flight result and lets the next document start its own check', async () => {
+    const write = vi.fn();
+    const resolvers: Array<(value: unknown) => void> = [];
+    checkContentLinks.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve);
+        })
+    );
+    function ReopenProbe() {
+      const gate = useLinkGate({ body: BODY, slug: 'meeting-notes' });
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              void gate.request('send', write);
+            }}
+          >
+            request
+          </button>
+          <button type="button" onClick={gate.clear}>
+            clear
+          </button>
+          <span data-testid="pending">{String(gate.pending)}</span>
+          <span data-testid="intent">{gate.intent ?? 'none'}</span>
+          <span data-testid="checking">{String(gate.checking)}</span>
+        </div>
+      );
+    }
+    act(() => {
+      root.render(<ReopenProbe />);
+    });
+
+    await act(async () => {
+      button('request').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(resolvers).toHaveLength(1);
+
+    // The surface opens another document. The old check is still in flight.
+    act(() => {
+      button('clear').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(read('checking')?.textContent).toBe('false');
+
+    // The new document can start a check at once; the old one must not block it.
+    await act(async () => {
+      button('request').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(resolvers).toHaveLength(2);
+
+    // The first result lands for a document that is no longer open.
+    await act(async () => {
+      resolvers[0]?.({ success: true, data: { broken: [BROKEN], checked: 1 } });
+    });
+    expect(read('pending')?.textContent).toBe('false');
+    expect(read('intent')?.textContent).toBe('none');
+    expect(read('checking')?.textContent).toBe('true');
+    expect(write).not.toHaveBeenCalled();
+
+    // The current document's clean result still runs its write.
+    await act(async () => {
+      resolvers[1]?.({ success: true, data: { broken: [], checked: 1 } });
+    });
     expect(write).toHaveBeenCalledTimes(1);
     expect(read('checking')?.textContent).toBe('false');
   });
