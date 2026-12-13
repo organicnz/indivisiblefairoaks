@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { VISUAL_EDIT_STORAGE_KEY } from '../src/lib/visual-edit-mode';
 import { ADMIN_STORAGE_STATE } from './helpers/admin-auth';
 import { pasteClipboard } from './helpers/clipboard';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
@@ -44,38 +45,25 @@ function firstParagraph(page: Page, listName: string) {
 }
 
 /**
- * Leave visual-edit mode before driving an admin page.
+ * Reset the persisted visual-edit mode before driving an admin page.
  *
- * The mode is a persisted browser preference, not a per-page flag: opening
- * `?visual-edit=1` keeps the editor on for the next navigation. The admin
- * editor then renders the same fixed right-hand rail, which covers the
- * header's delete button. Cleanup that did not turn the mode off waited on a
- * click the rail intercepted until the test timed out — and left the temporary
- * page published.
+ * The mode is stored in this browser and mirrored from `?visual-edit=1`, and
+ * the overlay's fixed right-hand rail covers the admin editor's delete control
+ * while it is on. Cleanup therefore resets the two sources the store reads and
+ * navigates once to a URL without the flag.
  *
- * The header's control is the one to use: the rail's own X exists only while
- * it is collapsed, and this test leaves it expanded. The URL flag is removed
- * as well, because a reload of `...?visual-edit=1` writes the preference back
- * before the next navigation reads it. Clearing storage and reloading is the
- * fallback for a dirty-document veto that keeps the rail mounted.
+ * It does not click the header's toggle: that control sits under the same rail,
+ * so the click is the very interception this avoids. The assertion is on the
+ * header's settled `aria-pressed`, not on the overlay's presence — the overlay
+ * is lazy-loaded and can mount a moment after a count reads zero, which is why
+ * an earlier version passed here and then failed on the admin page.
  */
 async function leaveVisualEdit(page: Page): Promise<void> {
-  const off = page.getByRole('button', { name: 'Disable editorial mode' });
-  if (await off.isVisible().catch(() => false)) {
-    await off.click({ timeout: 5_000 }).catch(() => {});
-  }
+  await page.evaluate((key) => localStorage.removeItem(key), VISUAL_EDIT_STORAGE_KEY);
   const url = new URL(page.url());
-  if (url.searchParams.has('visual-edit')) {
-    url.searchParams.delete('visual-edit');
-    await page.goto(url.toString(), { waitUntil: 'domcontentloaded' }).catch(() => {});
-  }
-  if ((await page.getByTestId('visual-edit-overlay').count()) > 0) {
-    await page
-      .evaluate(() => localStorage.removeItem('indivisible:visual-edit-mode'))
-      .catch(() => {});
-    await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
-  }
-  await expect(page.getByTestId('visual-edit-overlay')).toHaveCount(0);
+  url.searchParams.delete('visual-edit');
+  await page.goto(url.toString(), { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('editorial-edit-button')).toHaveAttribute('aria-pressed', 'false');
 }
 
 test.describe('the internal-link banner in the browser', () => {
@@ -183,26 +171,26 @@ test.describe('the internal-link banner in the browser', () => {
       await expect(overlay.getByRole('button', { name: 'Published' })).toBeVisible({
         timeout: 30_000,
       });
-      await leaveVisualEdit(page);
     } finally {
-      // A failure before the line above still reaches this cleanup, so try once
-      // more before the admin page mounts the persisted rail over the delete
-      // control. An overlay that is already gone is a no-op.
-      await leaveVisualEdit(page).catch(() => {});
-      // Remove the temporary page through the admin's own two-step delete. A
-      // leftover row would be a live page the next run could find.
-      await page
-        .goto(`/admin/content/${id}`, { waitUntil: 'domcontentloaded', timeout: 30_000 })
-        .catch(() => {});
+      /*
+       * Reset the mode before the admin page mounts its rail over the delete
+       * control. This runs after a failed assertion too: a row that was created
+       * must not stay published because the feature check failed first.
+       */
+      await leaveVisualEdit(page);
+      // Remove the temporary page through the admin's own two-step delete. This
+      // is strict on purpose: a skipped delete would leave a live E2E page, and
+      // a skipped check would report green while it happened.
+      await page.goto(`/admin/content/${id}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      });
       const remove = page.getByRole('button', { name: `Delete ${TITLE}` });
-      // The editor paints the header a moment after `domcontentloaded`; a count
-      // taken too early skipped the delete and left a published test page.
-      await remove.waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
-      if (await remove.isVisible().catch(() => false)) {
-        await remove.click();
-        await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-        await page.waitForURL(/\/admin\/content(\?|$)/, { timeout: 20_000 }).catch(() => {});
-      }
+      // The editor paints the header a moment after `domcontentloaded`.
+      await remove.waitFor({ state: 'visible', timeout: 20_000 });
+      await remove.click();
+      await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await page.waitForURL(/\/admin\/content(\?|$)/, { timeout: 20_000 });
     }
   });
 });
