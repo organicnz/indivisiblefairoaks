@@ -1,6 +1,6 @@
 // @vitest-environment jsdom-same-realm
 import { act } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_BODY_BYTES } from '@/lib/content';
 import { openSettingsVisual, VISUAL_EDIT_EVENTS } from '@/lib/visual-edit-events';
 import {
@@ -29,6 +29,8 @@ vi.mock('@/lib/actions/crm', async () => {
   const { overlayMocks } = await import('./VisualEditOverlay.mocks');
   return overlayMocks.crm;
 });
+const checkContentLinks = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/actions/content-links', () => ({ checkContentLinks }));
 vi.mock('../CRMPanel', () => ({ CRMPanel: () => null }));
 vi.mock('@/lib/actions/visual', async () => {
   const { overlayMocks } = await import('./VisualEditOverlay.mocks');
@@ -65,6 +67,11 @@ vi.mock('@/components/layout/visual-edit-store', () => ({
 }));
 
 describe('VisualEditOverlay — inline persistence and copy regions', () => {
+  beforeEach(() => {
+    checkContentLinks.mockReset();
+    checkContentLinks.mockResolvedValue({ success: true, data: { broken: [], checked: 0 } });
+  });
+
   it('reserves the sidebar rail only on the composer route', async () => {
     pathname.value = '/compose/42';
     renderPage(rendered);
@@ -417,6 +424,50 @@ describe('VisualEditOverlay — inline persistence and copy regions', () => {
     expect(pre?.classList.contains('visual-inline-active')).toBe(false);
     expect(pre?.getAttribute('contenteditable')).toBeNull();
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('written in code'));
+  });
+
+  it('checks internal links before Connect publishes a page that has no row', async () => {
+    pathname.value = '/community-kitchen-2026';
+    renderPage('<p>Read <a href="/e2e-missing-plan">the plan</a>.</p>');
+    getContentBySlugForEdit.mockResolvedValue(null);
+    checkContentLinks.mockResolvedValue({
+      success: true,
+      data: {
+        broken: [{ href: '/e2e-missing-plan', text: 'the plan', path: '/e2e-missing-plan' }],
+        checked: 1,
+      },
+    });
+    await mount();
+
+    const connect = byText('Connect to Supabase');
+    expect(connect).toBeDefined();
+    expect(connect?.disabled).toBe(false);
+
+    await act(async () => {
+      connect?.click();
+    });
+
+    // The check runs before the write, and the write is held while the banner
+    // is up. This is the one overlay write with no stored row yet: Connect
+    // creates that row as published.
+    expect(checkContentLinks).toHaveBeenCalledWith(
+      expect.stringContaining('/e2e-missing-plan'),
+      'community-kitchen-2026'
+    );
+    expect(saveContent).not.toHaveBeenCalled();
+    const banner = container.querySelector<HTMLElement>('[data-testid="publish-link-warning"]');
+    expect(banner?.textContent).toContain('/e2e-missing-plan');
+    expect(banner?.textContent).toContain('the plan');
+
+    const publishAnyway = Array.from(banner?.querySelectorAll('button') ?? []).find(
+      (button) => button.textContent?.trim() === 'Publish anyway'
+    );
+    expect(publishAnyway).toBeDefined();
+    await act(async () => {
+      publishAnyway?.click();
+    });
+
+    expect(saveContent).toHaveBeenCalledWith(expect.objectContaining({ status: 'publish' }));
   });
 
   it('routes table text to the composer instead of an unsavable inline editor', async () => {
