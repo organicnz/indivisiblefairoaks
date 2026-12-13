@@ -15,13 +15,13 @@ import {
   unreachableContentSlugs,
 } from '@/lib/content';
 import { contentImageExtension, contentImageFileError } from '@/lib/content-image';
-import { brokenLinkError, type LinkOverrideOptions } from '@/lib/content-links';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 import { contentTypeModule } from '@/lib/content-types';
 import { isCopyRegionSlug } from '@/lib/copy-regions';
 import { isWithinGraphemeLimit } from '@/lib/editor/graphemes';
 import { env } from '@/lib/env';
 import { measureImageSize } from '@/lib/image-size';
-import { checkContentLinksWithClient } from '@/lib/link-check';
+import { enforceContentLinks } from '@/lib/link-check';
 import { isOwnImageUrl } from '@/lib/own-media';
 import { getStorageUrl } from '@/lib/supabase';
 import type { Database } from '@/types/supabase';
@@ -441,30 +441,22 @@ export async function saveContent(
   };
 
   /*
-   * The live half of the link rule.
-   *
-   * The editors ask before they write, but a server action, the visual-edit
-   * API or a future surface can call this write directly. The browser gate is
-   * a courtesy; this is the guarantee. A write whose stored status is
-   * `publish` puts the body on the site now, so it is checked here. A draft is
-   * not: its links may point at pages that are still being written.
-   *
-   * The sole bypass is the caller's literal `allowBrokenLinks: true`, which
-   * the editors send only after the author chooses the banner's escape hatch.
-   * A failed check refuses the write rather than guessing: an unverified body
-   * must not go live through a path that could not see it.
+   * The live half of the link rule. The editors ask before they write, but a
+   * server action, the visual-edit API or a future surface can call this write
+   * directly. The browser gate is a courtesy; this is the guarantee, and
+   * `enforceContentLinks` is the one place the four decisions live (draft
+   * unchecked, live checked, unreadable refused, override literal).
    */
-  if (data.status === 'publish') {
+  const gate = await enforceContentLinks(adminClient, {
+    body: data.body,
+    status: data.status,
+    allowBrokenLinks: options?.allowBrokenLinks,
     // A copy region's slug is an internal address, not a page a reader can
     // open. Passing it as the document's own slug would make `/copy-…` count as
     // a live destination and hide a link that really 404s.
-    const ownSlug = isCopyRegionSlug(data.slug) ? '' : data.slug;
-    const linkCheck = await checkContentLinksWithClient(adminClient, data.body, ownSlug);
-    if (!linkCheck.success) return fail(linkCheck.error);
-    if (linkCheck.data.broken.length > 0 && options?.allowBrokenLinks !== true) {
-      return fail(brokenLinkError(linkCheck.data, 'save'));
-    }
-  }
+    ownSlug: isCopyRegionSlug(data.slug) ? '' : data.slug,
+  });
+  if (!gate.ok) return fail(gate.error);
 
   /*
    * Publishing is an auditable event; editing a page that is already live is
@@ -585,21 +577,16 @@ export async function setContentStatus(
   /*
    * A status write is a publish path too. The toggle can put a body live
    * without saving it, and a clean page still carries whatever a direct write
-   * put in its body. Run the same rule `saveContent` runs, with the same one
-   * explicit override, before the status can change.
+   * put in its body. The shared gate runs before the status can change.
    */
-  if (status === 'publish') {
-    const linkCheck = await checkContentLinksWithClient(
-      adminClient,
-      existing.body ?? '',
-      // A copy region has no public page at its own slug.
-      isCopyRegionSlug(existing.slug) ? '' : existing.slug
-    );
-    if (!linkCheck.success) return fail(linkCheck.error);
-    if (linkCheck.data.broken.length > 0 && options?.allowBrokenLinks !== true) {
-      return fail(brokenLinkError(linkCheck.data, 'save'));
-    }
-  }
+  const gate = await enforceContentLinks(adminClient, {
+    body: existing.body,
+    status,
+    allowBrokenLinks: options?.allowBrokenLinks,
+    // A copy region has no public page at its own slug.
+    ownSlug: isCopyRegionSlug(existing.slug) ? '' : existing.slug,
+  });
+  if (!gate.ok) return fail(gate.error);
 
   // Un-publishing a draft keeps the original publication date so restoring it
   // does not bump the page back to the top of the news feed.

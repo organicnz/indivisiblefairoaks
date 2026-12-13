@@ -70,31 +70,20 @@ export function useVisualEditPublication({
     }
     const nextStatus = contentRow.status === 'publish' ? 'draft' : 'publish';
     if (dirtyRef.current) {
-      // Only the banner's escape hatch adds the fifth argument. The ordinary
-      // write keeps the four-argument shape its callers and tests pin.
-      if (options) {
-        await handlePersistBlocks(
-          blocksRef.current,
-          `Page marked as ${nextStatus}`,
-          undefined,
-          nextStatus,
-          options
-        );
-      } else {
-        await handlePersistBlocks(
-          blocksRef.current,
-          `Page marked as ${nextStatus}`,
-          undefined,
-          nextStatus
-        );
-      }
+      // One call shape: the override travels as an optional argument, and an
+      // absent one means the write is checked.
+      await handlePersistBlocks(
+        blocksRef.current,
+        `Page marked as ${nextStatus}`,
+        undefined,
+        nextStatus,
+        options
+      );
       return;
     }
     setSavingBackend(true);
     try {
-      const res = options
-        ? await setContentStatus(contentRow.id, nextStatus, options)
-        : await setContentStatus(contentRow.id, nextStatus);
+      const res = await setContentStatus(contentRow.id, nextStatus, options);
       if (res.success) {
         toast.success(`Page marked as ${nextStatus}`);
         setContentRow((prev) =>

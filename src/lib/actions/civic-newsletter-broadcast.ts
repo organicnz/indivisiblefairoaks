@@ -7,9 +7,9 @@ import {
 } from '@/lib/actions/crm/broadcasts';
 import { sendBlockedInE2E } from '@/lib/actions/crm/shared';
 import { requireAdmin } from '@/lib/admin-auth';
-import { brokenLinkError, type LinkOverrideOptions } from '@/lib/content-links';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 import { isWithinGraphemeLimit } from '@/lib/editor/graphemes';
-import { checkContentLinksWithClient } from '@/lib/link-check';
+import { enforceContentLinks } from '@/lib/link-check';
 import { buildBulletinBroadcast } from '@/lib/newsletter-subscription';
 import {
   NEWSLETTER_LIMITS,
@@ -80,14 +80,17 @@ export async function sendCivicNewsletterTest(
   const ownSlug = draft.slug?.trim() || slugifyNewsletter(draft.title) || 'bulletin';
   // Empty own slug: the bulletin page is `/newsletters/<slug>`, not
   // `/<slug>`, so its slug is not a known single-segment page.
-  const linkCheck = await checkContentLinksWithClient(adminClient, draft.body ?? '', '', [
-    { url: draft.pdfUrl, label: 'PDF' },
-    { url: draft.archiveUrl, label: 'Archive' },
-  ]);
-  if (!linkCheck.success) return { success: false, error: linkCheck.error };
-  if (linkCheck.data.broken.length > 0 && options?.allowBrokenLinks !== true) {
-    return { success: false, error: brokenLinkError(linkCheck.data, 'send') };
-  }
+  const gate = await enforceContentLinks(adminClient, {
+    body: draft.body,
+    status: 'publish',
+    allowBrokenLinks: options?.allowBrokenLinks,
+    write: 'send',
+    attachments: [
+      { url: draft.pdfUrl, label: 'PDF' },
+      { url: draft.archiveUrl, label: 'Archive' },
+    ],
+  });
+  if (!gate.ok) return { success: false, error: gate.error };
 
   const { subject, body } = buildBulletinBroadcast({
     title: draft.title,
@@ -176,17 +179,21 @@ export async function sendCivicNewsletterBroadcast(
     /*
      * The saved row is the copy that will leave, so the check runs on the row
      * the sender just read, not on the dialog's props. The PDF and archive URLs
-     * are printed into the email and carry the same rule. Only the caller's
-     * literal `allowBrokenLinks: true` — the dialog's Send anyway — bypasses.
+     * are printed into the email and carry the same rule. The shared gate owns
+     * the override check; the dialog's Send anyway is the only caller that
+     * passes it.
      */
-    const linkCheck = await checkContentLinksWithClient(adminClient, newsletter.body ?? '', '', [
-      { url: newsletter.pdf_url, label: 'PDF' },
-      { url: newsletter.archive_url, label: 'Archive' },
-    ]);
-    if (!linkCheck.success) return { success: false, error: linkCheck.error };
-    if (linkCheck.data.broken.length > 0 && options?.allowBrokenLinks !== true) {
-      return { success: false, error: brokenLinkError(linkCheck.data, 'send') };
-    }
+    const gate = await enforceContentLinks(adminClient, {
+      body: newsletter.body,
+      status: 'publish',
+      allowBrokenLinks: options?.allowBrokenLinks,
+      write: 'send',
+      attachments: [
+        { url: newsletter.pdf_url, label: 'PDF' },
+        { url: newsletter.archive_url, label: 'Archive' },
+      ],
+    });
+    if (!gate.ok) return { success: false, error: gate.error };
 
     const { subject, body } = buildBulletinBroadcast({
       title: newsletter.title,

@@ -21,7 +21,7 @@ const block: Block = { id: 'block-1', type: 'paragraph', html: 'Text' };
 describe('useVisualEditPublication', () => {
   let container: HTMLDivElement;
   let root: Root;
-  let toggle: () => Promise<void>;
+  let toggle: (options?: { allowBrokenLinks?: boolean }) => Promise<void>;
   let options: VisualEditPublicationOptions;
   let handlePersistBlocks: ReturnType<
     typeof vi.fn<
@@ -89,7 +89,7 @@ describe('useVisualEditPublication', () => {
       await toggle();
     });
 
-    expect(setContentStatus).toHaveBeenCalledWith(7, 'publish');
+    expect(setContentStatus).toHaveBeenCalledWith(7, 'publish', undefined);
     expect(handlePersistBlocks).not.toHaveBeenCalled();
     expect(options.setPageStatus).toHaveBeenCalledWith('publish');
     expect(options.setContentRow).toHaveBeenCalled();
@@ -108,8 +108,40 @@ describe('useVisualEditPublication', () => {
       [block],
       'Page marked as publish',
       undefined,
-      'publish'
+      'publish',
+      undefined
     );
+  });
+
+  it('carries the banner override through a dirty publish-toggle write', async () => {
+    options.dirtyRef = { current: true };
+    render();
+    await act(async () => {
+      await toggle({ allowBrokenLinks: true });
+    });
+
+    // The override travels as the optional argument the shared save path
+    // already takes; the operator's decision is not dropped on the way.
+    expect(handlePersistBlocks).toHaveBeenCalledWith(
+      [block],
+      'Page marked as publish',
+      undefined,
+      'publish',
+      { allowBrokenLinks: true }
+    );
+  });
+
+  it('carries the banner override through the narrow status write', async () => {
+    setContentStatus.mockResolvedValue({
+      success: true,
+      data: { updatedAt: '2026-12-02T00:00:00Z', publishedAt: '2026-12-02T00:00:00Z' },
+    });
+    render();
+    await act(async () => {
+      await toggle({ allowBrokenLinks: true });
+    });
+
+    expect(setContentStatus).toHaveBeenCalledWith(7, 'publish', { allowBrokenLinks: true });
   });
 
   it('refuses while an inline edit owns the text on screen', async () => {

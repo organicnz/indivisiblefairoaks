@@ -248,7 +248,7 @@ describe('Publishing does not discard unsaved edits', () => {
       click(publishButton());
     });
 
-    expect(setContentStatus).toHaveBeenCalledWith(7, 'publish');
+    expect(setContentStatus).toHaveBeenCalledWith(7, 'publish', undefined);
     expect(saveContent).not.toHaveBeenCalled();
   });
 

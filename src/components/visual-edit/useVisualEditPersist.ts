@@ -203,11 +203,10 @@ export function useVisualEditPersist(
           expectedUpdatedAt: contentRow?.updated_at ?? undefined,
           metadata: contentRow?.metadata ?? {},
         };
-        // Keep the ordinary save call shape exactly as it was. Only the
-        // banner's escape hatch adds the override argument.
-        const res = options
-          ? await saveContentWithEdgeApi(payload, options)
-          : await saveContentWithEdgeApi(payload);
+        // One call shape. `options` is undefined unless the author chose the
+        // banner's escape hatch, and the writer treats an absent override as a
+        // checked write.
+        const res = await saveContentWithEdgeApi(payload, options);
 
         if (res.success) {
           if (documentEpochRef.current !== saveEpoch) {

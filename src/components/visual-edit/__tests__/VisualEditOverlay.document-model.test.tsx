@@ -435,7 +435,8 @@ describe('VisualEditOverlay — block addressing and document state', () => {
     expect(saveContent).toHaveBeenCalledWith(
       expect.objectContaining({
         body: expect.stringContaining('cw-callout--action'),
-      })
+      }),
+      undefined
     );
     expect(toast.success).toHaveBeenCalledWith(
       expect.stringContaining('Section converted to callout')

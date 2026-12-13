@@ -187,7 +187,7 @@ describe('Publishing checks internal links first', () => {
       if (publish) click(publish);
     });
 
-    expect(setContentStatus).toHaveBeenCalledWith(12, 'publish');
+    expect(setContentStatus).toHaveBeenCalledWith(12, 'publish', undefined);
     expect(container.querySelector('[data-testid="publish-link-warning"]')).toBeNull();
   });
 
@@ -201,7 +201,7 @@ describe('Publishing checks internal links first', () => {
     });
 
     // Fail open: a broken *check* must not stop the author taking a page live.
-    expect(setContentStatus).toHaveBeenCalledWith(12, 'publish');
+    expect(setContentStatus).toHaveBeenCalledWith(12, 'publish', undefined);
     const messages = toast.error.mock.calls.map((call) => String(call[0]));
     expect(messages.join(' ')).toContain('Writing without the link check');
   });
@@ -320,6 +320,6 @@ describe('Publishing checks internal links first', () => {
     });
 
     expect(checkContentLinks).not.toHaveBeenCalled();
-    expect(setContentStatus).toHaveBeenCalledWith(12, 'draft');
+    expect(setContentStatus).toHaveBeenCalledWith(12, 'draft', undefined);
   });
 });

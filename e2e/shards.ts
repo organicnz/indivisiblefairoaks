@@ -87,7 +87,12 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   // One wildcard navigation, one intercepted OTP request. Locally measured
   // within the 3–5 s band; 4.0 keeps the shard arithmetic conservative.
   'auth-redirect-origin.spec.ts': 4.0,
-  'admin-authenticated.spec.ts': 26.2,
+  // 26.2 s from CI run 47961622802 plus 5.8 s for the Markdown-paste test,
+  // which pastes into a new post and asserts the blocks the parser built. It
+  // writes nothing, so it runs in the default suite; the 5.8 s is a local
+  // allowance (the spec test itself measured ~2 s beside the 12.5 s setup+test
+  // pair) rounded up for a slower runner.
+  'admin-authenticated.spec.ts': 32.0,
   'primary-nav-order.spec.ts': 0.5,
   'visual-editor-shell.spec.ts': 20.0,
   'mfa-challenge.spec.ts': 11.5,
@@ -251,7 +256,7 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
   // 94.8 s — the two-route axe sweep, the structure sweep and the account
   // load spec (also self-signing).
   2: ['a11y.spec.ts', 'structure.spec.ts', 'account-load.spec.ts'],
-  // 99.7 s plus 10.3 s of setup — the authenticated/admin surface together.
+  // 105.5 s plus 10.3 s of setup — the authenticated/admin surface together.
   // All storage consumers live here: the config's `admin-session` project runs
   // them before this shard's MFA verifies, so the seeded session is still valid.
   3: [

@@ -165,7 +165,8 @@ describe('ContentEditor SEO meta fields', () => {
     expect(saveContent).toHaveBeenCalledWith(
       expect.objectContaining({
         metadata: { meta_title: 'SEO Title', meta_description: 'SEO description' },
-      })
+      }),
+      undefined
     );
   });
 
@@ -189,7 +190,8 @@ describe('ContentEditor SEO meta fields', () => {
     });
 
     expect(saveContent).toHaveBeenCalledWith(
-      expect.objectContaining({ excerpt: 'A custom card summary.' })
+      expect.objectContaining({ excerpt: 'A custom card summary.' }),
+      undefined
     );
   });
 
