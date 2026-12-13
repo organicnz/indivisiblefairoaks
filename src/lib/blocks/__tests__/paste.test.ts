@@ -5,6 +5,7 @@ import {
   inlineHtmlFromClipboard,
   inlineHtmlFromElement,
   inlineHtmlFromStored,
+  looksLikeMarkdown,
   MAX_PASTED_BLOCKS,
   pasteBlocksFromClipboard,
   resetBlockIds,
@@ -224,6 +225,121 @@ describe('pasteBlocksFromClipboard', () => {
   });
 });
 
+describe('Markdown in a plain-text paste', () => {
+  it('reads headings, lists, quotes, fenced code and dividers as blocks', () => {
+    const blocks = pasteBlocksFromClipboard(
+      '',
+      [
+        '# Page title',
+        '',
+        'Intro with **bold**, *italic* and `code`.',
+        '',
+        '### Section',
+        '',
+        '- One',
+        '- [Two](/news)',
+        '',
+        '> Quoted',
+        '',
+        '```ts',
+        'const x = 1;',
+        '```',
+        '',
+        '---',
+      ].join('\n')
+    );
+
+    expect(blocks.map((block) => block.type)).toEqual([
+      'heading',
+      'paragraph',
+      'heading',
+      'bulletList',
+      'quote',
+      'code',
+      'divider',
+    ]);
+    expect(blocks[0]).toMatchObject({ type: 'heading', level: 2, html: 'Page title' });
+    expect(blocks[1]).toMatchObject({
+      type: 'paragraph',
+      html: 'Intro with <strong>bold</strong>, <em>italic</em> and <code>code</code>.',
+    });
+    expect(blocks[2]).toMatchObject({ type: 'heading', level: 3 });
+    expect(blocks[3]).toMatchObject({
+      type: 'bulletList',
+      items: ['One', '<a href="/news">Two</a>'],
+    });
+    expect(blocks[4]).toMatchObject({ type: 'quote', html: 'Quoted' });
+    expect(blocks[5]).toMatchObject({ type: 'code', text: 'const x = 1;' });
+  });
+
+  it('keeps an ordered list and drops an untrusted destination', () => {
+    const blocks = pasteBlocksFromClipboard(
+      '',
+      '1. First\n2. [Other](https://example.org/x)\n3. ~~Gone~~'
+    );
+
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({
+      type: 'orderedList',
+      items: ['First', 'Other', '<s>Gone</s>'],
+    });
+  });
+
+  it('clamps a heading deeper than the editor range', () => {
+    const blocks = pasteBlocksFromClipboard('', '###### Small');
+    expect(blocks[0]).toMatchObject({ type: 'heading', level: 4 });
+  });
+
+  it('escapes markup inside a heading instead of reading it as HTML', () => {
+    const blocks = pasteBlocksFromClipboard('', '## <img src=x onerror=alert(1)>');
+
+    expect(blocks[0]).toMatchObject({ type: 'heading' });
+    const saved = serializeBlocks(blocks);
+    expect(saved).toContain('&lt;img');
+    expect(saved).not.toContain('<img');
+  });
+
+  it('leaves prose that merely holds a hash or a star alone', () => {
+    const text = 'Plain text with a #hashtag and 2 * 3 stars\n\nSecond paragraph';
+    const blocks = pasteBlocksFromClipboard('', text);
+
+    expect(looksLikeMarkdown(text)).toBe(false);
+    expect(blocks.map((block) => (block.type === 'paragraph' ? block.html : block.type))).toEqual([
+      'Plain text with a #hashtag and 2 * 3 stars',
+      'Second paragraph',
+    ]);
+  });
+
+  it('still caps a huge Markdown paste', () => {
+    const text = Array.from({ length: 150 }, (_, index) => `Paragraph ${index}`).join('\n\n');
+    const blocks = pasteBlocksFromClipboard('', text);
+
+    expect(blocks).toHaveLength(MAX_PASTED_BLOCKS);
+    expect(blocks[0]?.type).toBe('paragraph');
+    const last = blocks.at(-1);
+    expect(last?.type).toBe('paragraph');
+    if (last?.type !== 'paragraph') throw new Error('expected a trailing paragraph');
+    expect(last.html).toContain('Paragraph 149');
+  });
+});
+
+describe('looksLikeMarkdown', () => {
+  it('recognizes block and inline markers', () => {
+    expect(looksLikeMarkdown('# Title')).toBe(true);
+    expect(looksLikeMarkdown('- item')).toBe(true);
+    expect(looksLikeMarkdown('> quote')).toBe(true);
+    expect(looksLikeMarkdown('**bold** words')).toBe(true);
+    expect(looksLikeMarkdown('[news](/news)')).toBe(true);
+  });
+
+  it('does not claim ordinary prose', () => {
+    expect(looksLikeMarkdown('')).toBe(false);
+    expect(looksLikeMarkdown('A sentence. Another sentence.')).toBe(false);
+    expect(looksLikeMarkdown('C# and F# are languages')).toBe(false);
+    expect(looksLikeMarkdown('2 * 3 = 6')).toBe(false);
+  });
+});
+
 describe('inlineHtmlFromClipboard', () => {
   it('keeps inline marks and turns block boundaries into blank lines', () => {
     expect(inlineHtmlFromClipboard('<p>One <em>line</em></p><p>Two</p>', '')).toBe(
@@ -245,6 +361,21 @@ describe('inlineHtmlFromClipboard', () => {
     expect(inlineHtmlFromClipboard('', 'a\nb')).toBe('a<br>b');
     expect(inlineHtmlFromClipboard('', '<b>raw</b>')).toBe('&lt;b&gt;raw&lt;/b&gt;');
     expect(inlineHtmlFromClipboard('<p> </p>', '')).toBe('');
+  });
+
+  it('keeps the points of a Markdown paste and drops its block markers', () => {
+    expect(inlineHtmlFromClipboard('', '**Bold** and [news](/news)')).toBe(
+      '<strong>Bold</strong> and <a href="/news">news</a>'
+    );
+    expect(inlineHtmlFromClipboard('', '## Heading\n\n- One\n- Two')).toBe(
+      'Heading<br><br>One<br>Two'
+    );
+  });
+
+  it('drops a Markdown destination when the caret is inside an anchor', () => {
+    expect(inlineHtmlFromClipboard('', '**Bold** and [news](/news)', { links: false })).toBe(
+      '<strong>Bold</strong> and news'
+    );
   });
 
   it('keeps a separator between the items of a nested list', () => {

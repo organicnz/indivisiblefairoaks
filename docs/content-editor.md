@@ -226,6 +226,14 @@ calls it:
   uses. Every `class`, `style`, `id` and `on*` attribute is dropped. An image
   inside a pasted paragraph, span or link becomes an image block, and the
   words on each side stay paragraphs.
+- **Plain text is read as Markdown when it has Markdown structure.** A pasted
+  `## Heading`, `- item`, `1. item`, `> quote`, fenced block or `---` becomes
+  its block type, and `**bold**`, `*italic*`, `~~struck~~`, `` `code` `` and
+  `[text](/path)` become the inline marks the model stores. A Markdown link
+  obeys the same trusted-destination rule. Prose that merely contains `#` or
+  `*` stays prose: detection needs a line-start marker or an inline mark that
+  prose does not write, and there is one parser (`looksLikeMarkdown` +
+  `blocksFromMarkdown`) behind the block and inline paths.
 - **The caret always has a home.** A paste that ends in a block with no
   editable — a divider, image, table, button, code block or list — gets one
   empty paragraph after it and focus moves there. Without that paragraph the
