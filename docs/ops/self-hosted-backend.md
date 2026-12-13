@@ -420,8 +420,13 @@ lane invariant:
 - the legacy units and the 2.1 GB checkout, including its `.env.local`.
 
 Foodshare, the rootful Supabase stack, and the ghrunner fleet were not touched.
-`backend` no longer listens on 3001 or 20241 and has no `indivisible` unit,
-container, image, or network.
+`backend` no longer listens on 3001 or 20241 and has no Indivisible app unit,
+container, image, or network. One root-owned CI runner unit remains:
+`actions.runner.organicnz-indivisiblefairoaks.backend-runner.service` and its
+`.service.d/recovery.conf`. It is disabled and inactive, and the repository has
+no runner registered; deleting it needs root on that host, which this workflow
+does not have. `/home/organic/actions-runner` holds Foodshare's registration and
+was not changed.
 
 ## Rollback
 
