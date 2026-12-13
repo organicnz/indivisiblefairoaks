@@ -26,16 +26,16 @@ Deploy the new modern Next.js 16 web application (built with Supabase SSR and Ta
 1. **Codebase & Type Audit**:
    - Fixed a TypeScript compilation error in `src/components/layout/AccountButton.tsx` (explicit type import: `import type { User } from '@supabase/supabase-js'`).
    - Verified automated unit tests (`bun run test`) and type checking (`bun check`), passing 100% with zero warnings.
-2. **Vercel Production Deployment**:
-   - Deployed the latest build to Vercel production.
-   - Assigned the custom domain `test.indivisiblefairoaks.org` in Vercel project settings.
+2. **the hosted platform Production Deployment**:
+   - Deployed the latest build to the hosted platform production.
+   - Assigned the custom domain `test.indivisiblefairoaks.org` in the hosted platform project settings.
 3. **Cloudflare DNS Configuration**:
    - Added CNAME record:
      - **Name**: `test`
-     - **Target**: `cname.vercel-dns.com`
-     - **Proxy status**: `DNS-only` (grey cloud) to permit Vercel's automated Let's Encrypt / ACME challenge and SSL certificate provisioning.
+     - **Target**: `cname.the hosted platform-dns.com`
+     - **Proxy status**: `DNS-only` (grey cloud) to permit the hosted platform's automated Let's Encrypt / ACME challenge and SSL certificate provisioning.
 4. **Verification**:
-   - Vercel issued SSL certificate (`cert_ocSl57Dquh8RTOC10rkesEvw`).
+   - the hosted platform issued SSL certificate (`cert_ocSl57Dquh8RTOC10rkesEvw`).
    - Verified HTTP/2 200 response directly from edge locations:
      ```bash
      curl -Iv https://test.indivisiblefairoaks.org
@@ -137,8 +137,8 @@ Verified against the Cloudflare API on 2026-09-25 (zone `71ef77fe00dfafb4fa2864d
 
 | Type | Name | Content / Target | Proxy | Notes |
 |---|---|---|---|---|
-| `CNAME` | `test` | `e95178ae6acfb942.vercel-dns-017.com` | DNS-Only | Next.js 16 staging on Vercel |
-| `TXT` | `_vercel` | `vc-domain-verify=test.indivisiblefairoaks.org` | DNS-Only | Vercel domain ownership proof |
+| `CNAME` | `test` | `e95178ae6acfb942.the hosted platform-dns-017.com` | DNS-Only | Next.js 16 staging on the hosted platform |
+| `TXT` | `_the hosted platform` | `vc-domain-verify=test.indivisiblefairoaks.org` | DNS-Only | the hosted platform domain ownership proof |
 | `AAAA` | `@` | `100::` | **Proxied** | Cloudflare edge anchor → Google Site (Cloudflare supplies the IPv4 edge A record) |
 | `AAAA` | `www` | `100::` | **Proxied** | Cloudflare edge anchor → Google Site (as above) |
 | `MX` | `@` | `aspmx.l.google.com` (1), `alt1` (5), `alt2` (5), `alt3` (10), `alt4` (10) | DNS-Only | Google Workspace inbound |

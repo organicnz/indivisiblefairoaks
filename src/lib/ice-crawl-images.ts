@@ -16,7 +16,7 @@ import { hasIceCrawlPageImage, insertIceCrawlPageImages } from '@/lib/ice-crawl-
  *   public-URL assertion the crawler uses. Redirects are followed manually,
  *   because the default `follow` would let a public URL redirect to an
  *   internal address before the check could run.
- * - `sharp` is a native module and the deployed runtime is Bun on Vercel. It
+ * - `sharp` is a native module and the deployed runtime is Bun on the host. It
  *   is imported dynamically and every failure is caught: an image problem
  *   must never take down the text crawl that found the report.
  *

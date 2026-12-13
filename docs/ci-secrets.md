@@ -155,16 +155,13 @@ values.
 
 ## What is deliberately absent
 
-- **No Stripe, Resend, Vercel or Cloudflare values.** Nothing in CI touches
-  them. Stripe/Resend live in the host environment; Cloudflare is DNS state.
+- **No Stripe, Resend or Cloudflare values.** Nothing in CI touches them.
+  Stripe/Resend live in the host environment; Cloudflare is DNS state.
   Duplicating them into the Actions store would create a second source of truth
   that can silently drift from the one that actually serves requests.
 - **No `NEXT_E2E_BUILD`, `CONTACT_*` or rate-limit tuning.** These are set inline
   in the e2e job or in `playwright.config.ts`; they are test scaffolding, not
   environment.
-- **`VERCEL_TOKEN` is not a CI env var.** `ci-env.mjs` declares it only for the
-  read-only audit, which `secret-audit.yml` passes to the legacy Vercel store.
-  No workflow deploys with it; production ships from the self-hosted runbook.
 
 ## Action pinning
 

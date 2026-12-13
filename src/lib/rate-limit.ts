@@ -5,7 +5,7 @@
  * limits are enforced per-instance rather than globally. This is deliberate —
  * it raises the abuse bar (contact-form spam, error-report floods) without
  * adding an external dependency. Pair with platform-level controls
- * (Vercel Firewall) if global precision becomes necessary.
+ * (a CDN firewall) if global precision becomes necessary.
  */
 
 const buckets = new Map<string, number[]>();
@@ -64,8 +64,8 @@ export function rateLimit(
  *
  * ## Trusted-proxy assumptions
  *
- * This trusts `x-real-ip` because the production deployment is behind Vercel's
- * edge, which overwrites that header before the request reaches Next. The
+ * This trusts `x-real-ip` because the production deployment is behind
+ * Cloudflare's edge, which overwrites that header before the request reaches Next. The
  * header is only as good as that promise: a direct connection to the Next
  * server can set it freely.
  *

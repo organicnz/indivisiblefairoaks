@@ -42,7 +42,6 @@ const EXCLUDED_DIRS = new Set([
   'node_modules',
   '.git',
   '.next',
-  '.vercel',
   'coverage',
   'playwright-report',
   'test-results',

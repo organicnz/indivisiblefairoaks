@@ -80,7 +80,7 @@ export async function submitContact(formData: FormData): Promise<ContactResult> 
   if (honeypot) {
     // Silently reject by pretending it worked — but leave an ops trail so a
     // real user whose password manager autofilled this field can be diagnosed
-    // from Vercel logs against their report of "sent but nothing happened".
+    // from the server logs against their report of "sent but nothing happened".
     const hint = formString(formData, 'email');
     // Hashed: enough to correlate a user report with logs, no raw PII.
     const hintHash = [...hint]

@@ -124,7 +124,7 @@ fast check says need no transform. The compiled e2e suite is the behavioral
 check, not the presence of the flag.
 
 The Rust path is experimental and only works with Turbopack. It has a known
-dev-only Fast Refresh memo-cache reset gap (vercel/next.js#100085); production
+dev-only Fast Refresh memo-cache reset gap (next.js#100085); production
 builds are unaffected. The one remaining skip is the CRM create/edit/delete
 write test (it needs `E2E_ALLOW_DB_WRITES=1`); the seeded admin/MFA suites now
 run, so the editor and CRM surfaces are browser-covered too.
@@ -602,7 +602,7 @@ whichever of the two it found.
 **One loader, and it strips quotes.** Six scripts hand-rolled the same
 `.env.local` parser; they are `scripts/load-env-local.mjs` now. Five of the
 six did **not** strip surrounding quotes from a value, and one did — and two
-of the keys in `.env.local` at the time (the Vercel credentials, since
+of the keys in `.env.local` at the time (hosted-platform credentials, since
 removed) were quoted API tokens. A loader that keeps the quotes hands the
 next script a token with literal quote characters on the end, and the failure
 is an authentication error that says nothing about the cause. `playwright.config.ts` cannot call the shared
@@ -688,13 +688,13 @@ right — `bun scripts/hooks/no-node-runtime.mjs --all` — while the guard
 treated `--all` as a filename, read nothing, and exited 0. A flag that the
 tool does not understand is not a failure; it is a path that does not exist,
 and a guard that skips what it cannot read is a control that reports success
-while measuring nothing. The same shape as `vercel pull` returning an empty
+while measuring nothing. The same shape as a CLI returning an empty
 string for a `sensitive` variable, and as a `deploy` step that runs at all.
 
 The tree walk also skips what is not this repository's runtime: the vendored
 `.agents/skills/` and `agent/skills/` trees (pinned in `skills-lock.json` and
 rewritten by `bunx skills update`), the gitignored `.kiro/` and `scratch/`
-directories, and Markdown — because prose mentioning `npm install -g vercel` is
+directories, and Markdown — because prose mentioning `npm install -g some-cli` is
 a sentence about the past, not a command. A guard that fires on prose teaches
 people to reach for the bypass.
 
@@ -855,9 +855,9 @@ self-hosted Podman image, which builds and runs `1.4.5` from the `Containerfile`
 | CI | `1.4.5` | `BUN_VERSION`; exact release, not a channel |
 | Production (self-hosted Podman) | `1.4.5` | `Containerfile` build and runtime stages; the serving path |
 
-There is no hosted runtime with its own patch selection any more — the Vercel
-deployment and its `vercel-deploy` job were removed on 2026-12-07, and the last
-Vercel dependency on 2026-12-13 — so nothing can diverge from the pin. `bun.lock` pins the dependency graph in every case.
+There is no hosted runtime with its own patch selection any more — the hosted
+deployment and its job were removed on 2026-12-07, and the last hosted
+dependency on 2026-12-13 — so nothing can diverge from the pin. `bun.lock` pins the dependency graph in every case.
 
 ### The project is typed against Bun, not against Node
 
@@ -1349,8 +1349,9 @@ mobile widths, stacks are vertical and tap targets are at least 44px.
 
 This app is served from the self-hosted Podman host
 ([`docs/ops/self-hosted-backend.md`](docs/ops/self-hosted-backend.md)). It ran on
-Vercel until the 2026-12-02 cutover; the hosted deploy lane was deleted on
-2026-12-07 and the last Vercel dependency and store were removed on 2026-12-13.
+a hosted platform until the 2026-12-02 cutover; the hosted deploy lane was
+deleted on 2026-12-07 and the last hosted dependency and store were removed on
+2026-12-13.
 The caching and rate-limit values below were chosen under a CPU budget, and they
 are still the defaults. **Do not revert them without measuring what they cost.**
 
@@ -1369,8 +1370,8 @@ are still the defaults. **Do not revert them without measuring what they cost.**
 | Build command | `bun run --bun next build` | `--bun` is what stops Next's CLI being handed to a Node interpreter; the build and the server both run on Bun, and every route carries `revalidate: 900` |
 
 **A hosted plan can constrain configuration, not just performance.** (Historical:
-on the Vercel free tier, a `vercel.json` with a `* * * * *` cron failed the
-*build*, not just the schedule: sub-daily cron was rejected, so the deployment
+on the previous hosted free tier, a platform config file with a `* * * * *`
+cron failed the *build*, not just the schedule: sub-daily cron was rejected, so the deployment
 for `c6ebb3ff` never completed and `main` was left undeployable. It was reverted
 in `47c12542`.) Nothing local caught it — the pre-push gate ran the full suite,
 the build and 112 e2e, all green — because the fault was a hosted-plan
@@ -1757,7 +1758,7 @@ The 19 newly reported IDs, plus the previously accepted
 the 8 line, one (`GHSA-ph3c-p786-j4rp`) is also fixed in 7.5.24, and no 7.x
 release clears the set. The override is repository-wide, and the three
 version-7 consumers that needed compatibility patches were all inside the
-`vercel` CLI's tree (plus `@mapbox/node-pre-gyp`, which it also pulled in).
+a devDependency's tree (plus `@mapbox/node-pre-gyp`, which it also pulled in).
 Those dependencies were removed on 2026-12-13, so `patches/` is gone and there
 is no patch to go stale. `tar` 8 raises `engines.node` to 22, but this
 repository runs Bun, so no Node toolchain is introduced. The baseline entry
@@ -1813,7 +1814,7 @@ exercised — and it is not a reason to leave it. The build and the full e2e
 suite (which exercise the five vgpu components) were re-run against the
 override.
 
-**The nineteen advisories that remained were all in the `vercel` CLI's tree.**
+**The nineteen advisories that remained were all in one devDependency's tree.**
 Sixteen `undici`, two `@fastify/busboy` and one `zod`; the project's own
 runtime `zod` was always `^4.6.7` and clean. Removing the dependency cleared
 them, and their baseline entries went with them. The set is not frozen:
@@ -1825,8 +1826,8 @@ The baseline is a *whole-tree* ratchet, and the reason recorded against the
 accepted advisory is a **manual claim about reachability**: "reachable only
 through a devDependency's own tree, which is not shipped". A manual claim is exactly the kind of thing that stops
 being true without anyone noticing — and the baseline is keyed on the GHSA
-id, so it knows nothing about which packages ship. Promote `vercel` to a
-runtime dependency and the baseline would still accept it.
+id, so it knows nothing about which packages ship. Promote that devDependency
+to a runtime dependency and the baseline would still accept it.
 
 So `scripts/check-vulnerabilities.mjs` makes **two** statements, from two
 different computations:
@@ -2078,7 +2079,7 @@ setup at `--list` time, so that file is covered by the type check instead
 It was blocked for a year, and the block was real: Next.js 16.3 loads
 TypeScript through the JS compiler API (`lib/typescript.js`), and TypeScript 7
 removed that file — TS 7 is the native (Go) compiler and ships a `tsc`
-**binary**, not an API. Tracking: [vercel/next.js#95633](https://github.com/vercel/next.js/issues/95633).
+**binary**, not an API. Tracking: next.js#95633.
 
 **Next.js 16.4 enabled the shim architecture.** It ships `experimental.useTypeScriptCli`,
 which runs the `tsc` binary instead of the API, resolving that binary from
@@ -2240,16 +2241,9 @@ Quick trigger table:
 | `cms-editor-and-crm` | **Any change to the content editor, the CRM, `sanitize.ts`, or anything that can send email** |
 | `ice-crawl-and-evidence` | **ICE crawler, DOJ cursor, `ice_crawl_*` schema, or `ice-evidence` bucket** |
 | `self-hosted-runner-ci` | **CI workflows, runner health/setup, e2e build tuning, Playwright concurrency** |
-| `vercel-react-best-practices` | Writing or refactoring any React / Next.js code |
-| `vercel-composition-patterns` | Component API design, compound components, boolean-prop refactors |
 | `web-design-guidelines` | UI or a11y audits |
-| `vercel-react-view-transitions` | Page/route animations, shared element morphs |
-| `deploy-to-vercel` | Deploying or creating preview deployments |
-| `vercel-cli-with-tokens` | Vercel CLI in CI / token-based automation |
-| `vercel-optimize` | Vercel cost or performance investigation |
 | `writing-guidelines` | Docs or copy review |
 | `vgpu` | WebGPU / shader work (`vgpu` package) |
-| `vercel-react-native-skills` | Not applicable — web-only project |
 
 Update: `bunx skills update` · Restore: `bunx skills experimental_install`
 

@@ -106,7 +106,7 @@ with a reason**. No finding was fixed by lowering the rule set.
 
 | Rule | Findings | Resolution |
 |---|---:|---|
-| `template-injection` | 15 | Fixed by passing the value through `env:` and expanding `$NAME` in the shell. Two were high confidence: `github.base_ref` in `ci.yml`'s change-scope job. The rest were `vars.NEXT_PUBLIC_SITE_URL` and `steps.*.outputs` in the Vercel and Supabase workflows. |
+| `template-injection` | 15 | Fixed by passing the value through `env:` and expanding `$NAME` in the shell. Two were high confidence: `github.base_ref` in `ci.yml`'s change-scope job. The rest were `vars.NEXT_PUBLIC_SITE_URL` and `steps.*.outputs` in the hosted-platform and Supabase workflows. |
 | `excessive-permissions` | 2 | Fixed: `runner-health.yml` had `actions: write` and `issues: write` at workflow level, so every probe job inherited them. Both grants moved to the one `check-runners` job that uses them. |
 | `dangerous-triggers` | 2 | Suppressed in `schema-check-trusted.yml`, which is the workflow whose header explains why: the `pull_request_target` half is data-only and runs base-branch scripts, and the `workflow_run` half starts only after `Supabase` succeeds on `main`. |
 | `unsafe-checkout` | 1 | Suppressed at `allow-unsafe-pr-checkout`, which is required to read a fork's merge ref. The checkout is sparse (`supabase/migrations`) and executes nothing from it. |

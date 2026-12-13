@@ -699,18 +699,18 @@ A new path that accepts tags must normalise. The one-time `UPDATE … lower(tags
 for rows written before the fix is a chapter data change, deliberately not a
 deploy.
 
-### 30. An e2e build announces itself; the flags never reach Vercel
+### 30. An e2e build announces itself; the flags never reach production
 
 `isE2EMode()` needs **both** `CONTACT_SUBMISSION_TEST_MODE` and
 `NEXT_E2E_BUILD`, and Playwright sets both only on the server process it spawns.
-If either reaches a Vercel env var, the deployment quietly becomes a site where
+If either reaches a production env var, the deployment quietly becomes a site where
 `sendCRMBroadcast` returns "Sending is disabled in test builds" and the contact
 form posts to the mock URL — which reads as a broken CRM, and an admin who does
 not know the stack reports it as one.
 
 So the admin layout renders an amber banner whenever `isE2EMode()` is true. Keep
 it. If you ever see that banner in an environment you did not intend to be an e2e
-build, the fix is removing the variable from the Vercel project, not deleting the
+build, the fix is removing the variable from the host environment, not deleting the
 banner — the banner is the only signal that the failure mode has.
 
 The mirror-image guard is that a guard which fails closed on a legitimate action

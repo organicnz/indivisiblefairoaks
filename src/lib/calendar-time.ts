@@ -8,7 +8,7 @@
 // users got 2:30 AM for the 6:30 PM November meeting.
 //
 // All zone math is `Intl.DateTimeFormat` — no timezone library. The zone is
-// passed explicitly on every format, so the Vercel runtime's own `TZ` can
+// passed explicitly on every format, so the server runtime's own `TZ` can
 // never change the output (the previous `getHours()`-based formatter computed
 // whatever zone the server happened to run in, a nondeterministic gate).
 //

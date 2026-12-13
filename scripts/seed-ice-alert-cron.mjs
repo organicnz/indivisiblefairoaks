@@ -2,14 +2,14 @@
 /**
  * Install the ICE alert, approved-source crawl and Supabase edge scan jobs.
  *
- * Vercel's free tier does not run sub-daily cron. The scan itself now lives in
+ * The app host does not run sub-daily cron. The scan itself now lives in
  * the `ice-scan` Supabase Edge Function, so pg_cron drives the edge endpoint
  * directly and the Next.js discovery/intake routes become manual fallbacks.
  * Every URL and credential is read from Supabase Vault at run time, never
  * embedded in `cron.job.command`.
  *
  * The script is idempotent and self-healing: Vault secrets are updated in
- * place (never delete-then-create), old duplicate Vercel jobs are removed, and
+ * place (never delete-then-create), old duplicate jobs are removed, and
  * the run fails loudly if any secret or job is missing afterwards. That is the
  * failure this script exists to prevent: a schedule that still runs while its
  * Vault secret is absent looks alive in cron and does nothing.

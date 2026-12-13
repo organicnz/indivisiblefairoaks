@@ -47,18 +47,6 @@ export const VARS = {
       'The build clock, inlined by next.config.ts. Do not set it on the host — it ' +
       'describes when the artifact was built, not when a request arrived.',
   },
-  // Kept because the geo route still recognises a Vercel-shaped request. No
-  // request takes that path on the current host: Cloudflare sets cf-* headers,
-  // which win, and forged x-vercel-ip-* headers are ignored (e2e covers it).
-  VERCEL: {
-    required: false,
-    example: '1',
-    note:
-      'Set by the Vercel platform only, never by hand. The geo route uses it to ' +
-      'choose x-vercel-ip-* headers. Absent on the self-hosted Cloudflare ' +
-      'backend, which selects cf-* headers instead and ignores client-supplied ' +
-      'Vercel location headers.',
-  },
   NEXT_PUBLIC_SITE_URL: {
     required: true,
     example: 'https://test.indivisiblefairoaks.org',

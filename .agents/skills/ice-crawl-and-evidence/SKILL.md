@@ -121,8 +121,8 @@ is no test for bucket deletion; the exact-path re-check is the control.
 ## Common mistakes
 
 - Reading pg_cron's `last_status = succeeded` as a crawl success. It means
-  `net.http_post` enqueued the call. A Vercel `402 DEPLOYMENT_DISABLED` (or any
-  gateway failure) leaves no `ice_crawl_ticks` attempt; the watchdog's
+  `net.http_post` enqueued the call. A gateway 402 (or any gateway failure)
+  leaves no `ice_crawl_ticks` attempt; the watchdog's
   `crawl-dispatch-failed` alert and its open `ICE pipeline unhealthy` issue are
   the escalation, not a reason to synthesize a tick.
 - Adding a retry outside the source deadline. Transient fetches retry at most

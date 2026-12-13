@@ -181,15 +181,6 @@ export const REGISTRY = {
     stores: [],
     note: 'Computed at build; set in no store. The build clock, not request time.',
   },
-  VERCEL: {
-    exposure: EXPOSURE.public,
-    owner: OWNERS.platform,
-    stores: [],
-    note:
-      'Platform-injected Vercel marker, set in no operator store. Selects ' +
-      'x-vercel-ip-* location headers when present; absent on the self-hosted ' +
-      'Cloudflare backend, which selects cf-* headers instead.',
-  },
 
   NEXT_PUBLIC_SITE_URL: {
     exposure: EXPOSURE.public,

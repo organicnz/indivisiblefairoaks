@@ -375,7 +375,7 @@ parse to 89.3 / 91.3 / 78.1 / 79.8 s — 338.5 s for 123 passed and 16 skipped,
 0 unexpected, 0 flaky — a 1.08× heaviest-to-mean ratio, inside the 1.25× guard.
 
 Every repository job in `ci.yml` is green on `5e06ec34`, `3c034e47` and
-`799ab970`. The only red job in that workflow was `Vercel Deployment`: the
+`799ab970`. The only red job in that workflow was the hosted deployment job: the
 external service answered `HTTP 402` with `DEPLOYMENT_DISABLED` (a fair-use
 block), which is not a repository check. The job was removed on 2026-12-07 when
 the app moved to the self-hosted host
@@ -761,7 +761,7 @@ system. This is the record, because the failure mode is what generalises.
    next push landed, so the queue never visibly grew past one entry. The run
    history read as a calm series of `cancelled` runs. Production pushes now use
    a per-run group; PR runs still cancel their predecessors.
-3. **A merged PR shows a green tick from `Vercel`, `GitGuardian` and `CodeRabbit`**,
+3. **A merged PR shows a green tick from the hosted platform, `GitGuardian` and `CodeRabbit`**,
    which are separate checks that do run. So a PR looks healthy.
 
 A green tick that means *no job started* is the most dangerous kind of fake

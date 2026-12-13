@@ -153,7 +153,7 @@ work.
 
 ## Scheduling
 
-Vercel's free tier does not run sub-daily cron. Apply the migration, then store
+The app host does not run sub-daily cron. Apply the migration, then store
 the app URL and secret in Vault and install a five-minute `pg_cron` job:
 
 ```bash

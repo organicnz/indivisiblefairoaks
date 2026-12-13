@@ -107,7 +107,6 @@ async function probeGithub(kind) {
     const names = stdout
       .split('\n')
       .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith('Vercel CLI'))
       .map((l) => l.split(/\s+/)[0])
       .filter((n) => /^[A-Z0-9_]+$/.test(n));
     return { store, status: 'ok', names };

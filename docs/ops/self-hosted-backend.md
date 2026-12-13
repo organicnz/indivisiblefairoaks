@@ -445,8 +445,8 @@ ssh organic@macbook-omarchy-intel 'DIGEST=$(podman image inspect localhost/indiv
 The digest drop-in is updated only after a successful build; the old container
 keeps serving until the restart.
 
-There is no Vercel rollback. The deployment lane, `vercel.json` and both manual
-Vercel workflows were removed on 2026-12-07, and the team block was never
+There is no hosted-platform rollback. The deployment lane and both manual
+hosted workflows were removed on 2026-12-07, and the team block was never
 lifted.
 
 ## Checklist

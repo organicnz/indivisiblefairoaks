@@ -1,6 +1,6 @@
 import { connection, NextResponse } from 'next/server';
 import { isUsPoint } from '@/lib/geo/us-boundary';
-import { cleanVisitorHeader, visitorCdnHeader, visitorCdnProvider } from '@/lib/geo/visitor-place';
+import { cleanVisitorHeader, visitorCdnHeader } from '@/lib/geo/visitor-place';
 
 type ApproximateGeoResponse =
   | {
@@ -9,7 +9,7 @@ type ApproximateGeoResponse =
       lng: number;
       label: string;
       precision: 'approximate';
-      source: 'vercel-ip' | 'cloudflare-ip';
+      source: 'cloudflare-ip';
     }
   | {
       available: false;
@@ -18,22 +18,13 @@ type ApproximateGeoResponse =
 
 const NO_STORE_HEADERS = {
   'Cache-Control': 'private, no-store, max-age=0',
-  Vary: [
-    'x-vercel-ip-city',
-    'x-vercel-ip-country',
-    'x-vercel-ip-country-region',
-    'x-vercel-ip-latitude',
-    'x-vercel-ip-longitude',
-    'cf-ipcity',
-    'cf-ipcountry',
-    'cf-region-code',
-    'cf-iplatitude',
-    'cf-iplongitude',
-  ].join(', '),
+  Vary: ['cf-ipcity', 'cf-ipcountry', 'cf-region-code', 'cf-iplatitude', 'cf-iplongitude'].join(
+    ', '
+  ),
 };
 
 /**
- * Translate the CDN's coarse IP geolocation headers into a map starting point.
+ * Translate Cloudflare's coarse IP geolocation headers into a map starting point.
  *
  * This deliberately returns only a city/region label and an approximate
  * coordinate. It never returns the client IP, never reads a cookie, and never
@@ -43,26 +34,9 @@ const NO_STORE_HEADERS = {
 export async function GET(request: Request) {
   await connection();
 
-  const provider = visitorCdnProvider();
-  const country =
-    visitorCdnHeader(
-      request.headers,
-      'x-vercel-ip-country',
-      'cf-ipcountry',
-      provider
-    )?.toUpperCase() ?? '';
-  const rawLat = visitorCdnHeader(
-    request.headers,
-    'x-vercel-ip-latitude',
-    'cf-iplatitude',
-    provider
-  );
-  const rawLng = visitorCdnHeader(
-    request.headers,
-    'x-vercel-ip-longitude',
-    'cf-iplongitude',
-    provider
-  );
+  const country = visitorCdnHeader(request.headers, 'cf-ipcountry')?.toUpperCase() ?? '';
+  const rawLat = visitorCdnHeader(request.headers, 'cf-iplatitude');
+  const rawLng = visitorCdnHeader(request.headers, 'cf-iplongitude');
 
   if (country && country !== 'US' && country !== 'PR') {
     return respond({ available: false, reason: 'outside-us' });
@@ -81,12 +55,8 @@ export async function GET(request: Request) {
     });
   }
 
-  const city = cleanVisitorHeader(
-    visitorCdnHeader(request.headers, 'x-vercel-ip-city', 'cf-ipcity', provider)
-  );
-  const region = cleanVisitorHeader(
-    visitorCdnHeader(request.headers, 'x-vercel-ip-country-region', 'cf-region-code', provider)
-  );
+  const city = cleanVisitorHeader(visitorCdnHeader(request.headers, 'cf-ipcity'));
+  const region = cleanVisitorHeader(visitorCdnHeader(request.headers, 'cf-region-code'));
   const label = city && region ? `${city}, ${region}` : city || region || 'your area';
 
   return respond({
@@ -95,7 +65,7 @@ export async function GET(request: Request) {
     lng: Number(lng.toFixed(4)),
     label,
     precision: 'approximate',
-    source: provider,
+    source: 'cloudflare-ip',
   });
 }
 

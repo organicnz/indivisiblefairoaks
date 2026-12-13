@@ -22,7 +22,7 @@ combination is the documented failure surface:
   in the promise's AsyncLocalStorage context. Next suppresses its own prerender
   control-flow rejects by reading exactly that store, so on Bun the rejects
   escape to the logger.
-- `vercel/next.js#99575` (open) — the Next-side view of the same defect.
+- `next.js#99575` (open) — the Next-side view of the same defect.
 - `oven-sh/bun#31721` (open, unmerged) — the Bun-side fix, additionally
   depending on an unlanded WebKit PR.
 
@@ -57,7 +57,7 @@ rather than impressions:
 is the known unhandled-rejection leak:**
 
 Adopt the Bun runtime **only** once `oven-sh/bun#31721` (and its WebKit
-dependency) ship in a stable Bun release **and** `vercel/next.js#99575` is
+dependency) ship in a stable Bun release **and** `next.js#99575` is
 closed. Then re-run this entire spike on that release. A conditional pass today
 is a *documented finding*, not a deployment.
 
@@ -114,7 +114,7 @@ in a Client Component outside of `<Suspense>`.
 Routes: `/admin/orders/[id]`, `/admin/products/[id]`, `/admin/content/[id]`,
 `/admin/crm/[id]`, `/admin/customers/[id]`, `/products/[slug]`, `/[slug]`.
 
-This is `vercel/next.js#99575` exactly. The components **are** inside Suspense;
+This is `next.js#99575` exactly. The components **are** inside Suspense;
 the route table is unchanged; the build exits 0. It is noise, not a change in
 the artefact — but it is noise a deploy log would carry.
 
@@ -122,7 +122,7 @@ It is also **timing-dependent**: in e2e build mode (which sets
 `experimental.cpus: 1`) the Bun build emitted **0** of them. The upstream
 diagnosis is a race — Bun more often takes the `signal.aborted` branch, which
 has no `.catch` — so the error only appears when workers run concurrently.
-A Vercel build uses many workers, so it would appear there.
+A the hosted platform build uses many workers, so it would appear there.
 
 ### M3 — Build output, byte level
 
@@ -321,7 +321,7 @@ pull request.**
 ### What was adopted
 
 - **Bun everywhere**: package manager, Next.js dev/build/start, type
-  checking, unit tests, e2e tests, project scripts, CI, and the Vercel
+  checking, unit tests, e2e tests, project scripts, CI, and the the hosted platform
   function runtime. `package.json` no longer declares a `node` engine.
 - **No Node on the runner host.** `scripts/setup-runner.sh` used to install
   Node 20 "as a fallback for some tools"; nothing needed it, and a second
@@ -331,12 +331,12 @@ pull request.**
   what executes Node-based actions such as `actions/checkout` — it lives
   inside the runner package and is independent of the system Node.
 - **The last npm invocation is gone.** The secret-audit workflow installed the
-  Vercel CLI with `npm install -g vercel`, which was both the last npm call in
+  the hosted platform CLI with `npm install -g the-cli`, which was both the last npm call in
   CI and the last reason the fleet needed Node. The CLI could not have run
   there anyway: its bin is a `#!/usr/bin/env node` script, and it needs
-  `vercel link` state that cannot exist on a runner. The audit's live Vercel
+  `the CLI's link state` state that cannot exist on a runner. The audit's live the hosted platform
   read goes through the REST API; where the CLI is still used locally, it is
-  run *through Bun* (`bun node_modules/vercel/dist/vc.js`), because Bun
+  run *through Bun* (`bun node_modules/the hosted platform/dist/vc.js`), because Bun
   ignores the shebang and runs it on its own runtime.
 - **Bun's own types, and an explicit `types` allowlist.** `tsconfig.json`
   lists `bun-types`, `node`, `react` and `react-dom` by name, so the global
@@ -352,7 +352,7 @@ pull request.**
 - **`bun audit` as a dependency gate**, with a committed baseline of accepted
   advisories. It found 75 advisories on the tree this was run against, three
   of them *critical* in `next` itself; the baseline has settled at 19, all of
-  them inside the `vercel` CLI's devDependency tree. See AGENTS.md →
+  them inside the `the hosted platform` CLI's devDependency tree. See AGENTS.md →
   Dependency vulnerabilities.
 - **`bun check` for type checking** — verified against `tsc --noEmit` on the
   clean tree, on seven injected type errors across `.ts`, `.tsx`, a
@@ -439,10 +439,10 @@ Re-run this spike when **all three** hold:
 
 1. `oven-sh/bun#31721` is merged *and* the WebKit PR it depends on has
    landed, *and* a stable Bun release carries it.
-2. `vercel/next.js#99575` is closed.
+2. `next.js#99575` is closed.
 3. A Bun release ships the `useParams()`-outside-Suspense false positive
    fixed — it appears only when the build runs with parallel workers, so it
-   shows up on Vercel (many workers) and not in the single-worker e2e build.
+   shows up on the hosted platform (many workers) and not in the single-worker e2e build.
 
 Until then: **the Bun runtime is adopted for the toolchain, the type checker,
 the build and the tests, and the server runtime's extra cost is a known,
