@@ -3,7 +3,7 @@
  * Render the backend instance's environment from the local `.env.local`.
  *
  *   bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org \
- *     | ssh backend 'umask 077; cat > /home/organic/dev/indivisiblefairoaks/.env.local'
+ *     | ssh organic@macbook-omarchy-intel 'umask 077; mkdir -p ~/.config/indivisible; cat > ~/.config/indivisible/app.env'
  *
  * ## One-way by design
  *
@@ -17,7 +17,7 @@
  * them in scrollback and shell history. The script exits 2 when stdout is a
  * TTY, so the only way to use it is to pipe it into the destination. The
  * `--site-url` override is required: the local file points at localhost, and a
- * backend build must inline the origin it is actually served from.
+ * deployment build must inline the origin it is actually served from.
  *
  * ## What it will not do
  *
@@ -120,7 +120,7 @@ if (import.meta.main) {
 Pipe the output to the destination instead:
 
   bun scripts/render-backend-env.mjs --site-url=https://… \\
-    | ssh backend 'umask 077; cat > /home/organic/dev/indivisiblefairoaks/.env.local'`);
+    | ssh organic@macbook-omarchy-intel 'umask 077; mkdir -p ~/.config/indivisible; cat > ~/.config/indivisible/app.env'`);
     process.exit(2);
   }
 

@@ -1030,10 +1030,9 @@ consistent-but-wrong implementation cannot pass.
 exists. It points at `https://test.indivisiblefairoaks.org/api/webhooks/resend`,
 subscribes to the seven events the route handles (including `email.delivered`), and is
 **disabled**. `RESEND_WEBHOOK_SECRET`
-must be in the host `.env.local`: read it from Resend, add it to the developer
-file, and re-render the host
-(`bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org`,
-then the copy step in [`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)).
+must be in the host env: read it from Resend, add it to
+`~/.config/indivisible/app.env` on the host, then run the host deploy
+([`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)).
 The hosted store was removed on 2026-12-13, and `scripts/enable-resend-webhook.mjs`
 no longer writes an environment anywhere: the host file above is the only path.
 The webhook stays disabled

@@ -6,11 +6,11 @@ until now only one of them was documented.
 
 | # | Store | What lives there | Declared in | Enforced by |
 |---|---|---|---|---|
-| 1 | **Host `.env.local`** (self-hosted Podman) | The Next.js app's runtime config — the store that actually serves requests, rendered by `scripts/render-backend-env.mjs` | `scripts/env-contract.mjs` (contract) | `scripts/check-env-contract.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
+| 1 | **Host `.env.local`** (self-hosted Podman) | The Next.js app's runtime config — the store that actually serves requests, copied from `~/.config/indivisible/app.env` by the host deploy | `scripts/env-contract.mjs` (contract) | `scripts/check-env-contract.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
 | 2 | **Supabase Edge Function** secrets | Values read by Deno functions. `supabase functions deploy` ships code **only** | `supabase/functions/secrets.manifest.mjs` | `scripts/check-edge-secrets.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
 | 3 | **GitHub Actions** secrets + variables | CI-only credentials and the public `NEXT_PUBLIC_*` build env | `scripts/ci-env.mjs` | `scripts/check-ci-env.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
 | 4 | **Supabase Vault** | *Unused* | — | — |
-| — | `.env.local` (developer) | Local dev values, rendered to the host by `render-backend-env.mjs`. Template is `.env.example` | `.env.example` | `env-integrity` hook (pre-existing) |
+| — | `.env.local` (developer) | Local dev values; seeds the host env once through `render-backend-env.mjs`. Template is `.env.example` | `.env.example` | `env-integrity` hook (pre-existing) |
 
 Plus one cross-cutting file that none of the stores can express on their own:
 
@@ -187,11 +187,13 @@ no code reads it — which is exactly why it is pure liability.
 
 ## 1. Host environment
 
-The host's `.env.local` is the store that actually matters — a mistake here is a
-production incident, not a red pipeline. It is rendered from the developer file
-by `scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org`,
-filtered to the contract in `scripts/env-contract.mjs`, and copied to the host at
-mode `600` (see [`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)).
+The host's canonical env is `~/.config/indivisible/app.env`, mode `600`, outside
+the checkout — a mistake here is a production incident, not a red pipeline. It
+is seeded once from the developer file by
+`scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org`,
+filtered to the contract in `scripts/env-contract.mjs`; after that it is edited
+on the host. The host deploy copies it into the checkout's `.env.local` (see
+[`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)).
 
 The hosted platform's environment store was removed on 2026-12-13. The tables
 below describe the contract; the host `.env.local` is the only store production
@@ -229,7 +231,7 @@ file:
 
 ```bash
 bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org | cut -d= -f1 | sort
-ssh backend 'grep -o "^[A-Z_]*=" /home/organic/dev/indivisiblefairoaks/.env.local | tr -d = | sort'
+ssh organic@macbook-omarchy-intel 'grep -o "^[A-Z_]*=" ~/.config/indivisible/app.env | tr -d = | sort'
 ```
 
 Compare the two lists against `bun scripts/check-env-contract.mjs --list`.
@@ -316,8 +318,8 @@ Accepted in `scripts/secrets-baseline.json`, ordered by blast radius.
 The hosted project was emptied and then removed entirely. Its deploy lane went
 on 2026-12-07; the CLI devDependency, the env write script, the REST audit
 client, the token and the platform's variables went on 2026-12-13. The host
-`.env.local`, rendered by `render-backend-env.mjs`, is the only environment the
-app reads.
+env, copied into the checkout from `~/.config/indivisible/app.env` by the host
+deploy, is the only environment the app reads.
 
 One lesson survives the removal because it is general: a tool that writes
 config through a CLI can default a public value into a secret store. The
@@ -391,8 +393,8 @@ The `indivisiblefairoaks-web` (`javascript-nextjs`) project exists in the
 `organicnz` Sentry org, `SENTRY_AUTH_TOKEN` is in GitHub Secrets, and the repo
 integration is merged: SDK init in all three runtimes, dual reporting from both
 error boundaries, CSP allowlist entry, and both manifests declared. What remains
-is two host environment values — add them to `.env.local` and re-render the host
-with `render-backend-env.mjs`:
+is two host environment values — add them to `~/.config/indivisible/app.env` on
+the host and deploy:
 
 - `NEXT_PUBLIC_SENTRY_DSN` as **Plain**, Production + Preview. Value: the DSN at
   `https://organicnz.sentry.io/settings/projects/indivisiblefairoaks-web/keys/`.
