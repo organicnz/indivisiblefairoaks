@@ -80,7 +80,7 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Link gate — the banner | `src/components/admin/editorial/LinkGateWarning.tsx` | The destinations that stopped the write, with **Publish anyway** / **Save anyway** / **Send anyway**. |
 | Link gate — content editor policy | `.../usePublishLinkCheck.ts` | Which content-editor writes are checked: publish, and a manual save of a live row. |
 | Link gate — bulletin policy | `.../CivicNewsletterEditorModal.tsx`, `.../NewsletterBroadcastDialog.tsx` | Every bulletin save, including a future schedule, plus the test email and the subscriber send, with the internal PDF and archive URLs. The server actions and API route enforce the same rule. A scheduled issue publishes unattended; an email cannot be recalled. |
-| Link gate — overlay policy | `src/components/visual-edit/visual-edit-link-gate.ts` | Which overlay writes are checked: publication, save of a live row, page settings that publish. Pure. |
+| Link gate — overlay policy | `src/components/visual-edit/visual-edit-link-gate.ts` | Which overlay writes are checked: publication, save of a live row, page settings that publish, and Connect creating the document's first row. Pure. |
 
 The bulletin runs the same gate at three moments: every save, the test email,
 and the subscriber send. A scheduled save is checked because the issue will go
@@ -477,8 +477,12 @@ Each surface keeps only the policy about *which* writes are checked:
 - **In-page visual editor.** The status toggle publishes through the shared
   gate (taking a page down is not checked), a manual save of a published page
   is checked, and the page-settings dialog — which writes the body and the
-  status together — is checked when it saves a published status. Autosave is
-  held while the banner is up, exactly as the content editor holds it.
+  status together — is checked when it saves a published status. **Connect to
+  Supabase** is checked too: it creates the page's first row with `publish`,
+  so the write makes the URL live even though there is no row yet. A
+  page-settings save that publishes a page with no row is checked for the same
+  reason: both are the write that creates the first live row. Autosave is held
+  while the banner is up, exactly as the content editor holds it.
 
 The rule (`src/lib/content-links.ts`) is pure and separate from the action:
 
@@ -518,9 +522,10 @@ closure would write the document as it was before those keystrokes. Pinned by
 `ContentEditor.links.test.tsx` and `content-links.test.ts`.
 
 Scope: every write that can reach a live page runs the same gate — the content
-editor, the in-page visual editor and the bulletin modal. Each surface keeps
-only the policy for *which* writes are checked; the rule, the in-flight guard,
-the held autosave and the banner are shared. Taking a page down, a scheduled
+editor, the in-page visual editor (including Connect, which publishes a row
+that did not exist) and the bulletin modal. Each surface keeps only the policy
+for *which* writes are checked; the rule, the in-flight guard, the held
+autosave and the banner are shared. Taking a page down, a scheduled
 bulletin and a restore are the deliberate exceptions listed above.
 
 ### A renamed page keeps its old URL alive
@@ -1510,7 +1515,8 @@ handle used to be a decorative `<span>`.
 - `src/lib/__tests__/content-links.test.ts` — the publish link rule: what counts as a site link, what is left alone, and what is reported
 - `__tests__/ContentEditor.links.test.tsx` — the gate stops the write, names the page, resumes on **Publish anyway**, holds autosave, gates Cmd/Ctrl+S, and runs once for a double press
 - `src/components/admin/editorial/__tests__/useLinkGate.test.tsx` — the shared gate: holds the write and names the link, writes at once when links resolve, fails open with a toast, runs once for a double press, drops a held write on clear
-- `src/components/visual-edit/__tests__/visual-edit-link-gate.test.ts` — the overlay's pure policy: a draft publishes through the gate, taking a page down and a draft save do not, settings are checked when they publish
+- `src/components/visual-edit/__tests__/visual-edit-link-gate.test.ts` — the overlay's pure policy: a draft publishes through the gate, Connect is always checked because it publishes the first row, taking a page down and a draft save do not, settings are checked when they publish
+- `src/components/visual-edit/__tests__/VisualEditOverlay.persistence.test.tsx`, `VisualEditOverlay.page-settings.test.tsx` — a page with no row and a dead link: Connect and a page-settings publish both run the check, hold the write, and **Publish anyway** writes the row
 - `src/components/admin/civic/__tests__/CivicNewsletterEditorModal.links.test.tsx` — a live bulletin save is held and named, **Save anyway** writes it, a scheduled bulletin is not checked, and a double submit runs once
 - `e2e/link-gate.spec.ts` — the banner in a real browser: a bulletin save with a dead link, plus the content editor's Publish and the overlay's publish toggle behind the opt-in page write
 - `src/lib/__tests__/image-size.test.ts` — header parsing against **real encodings** (fixtures produced with `sips` / `cwebp`, expected values taken from the OS decoder, so a hand-written header cannot agree with a mistaken idea of the format), plus the marker walk and the WebP container's rejection paths

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom-same-realm
 import { act } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   openRevisionsVisual,
   openSettingsVisual,
@@ -16,6 +16,7 @@ import {
   getContentRevisions,
   mount,
   openComposerOnFirstBlock,
+  pathname,
   rendered,
   renderPage,
   restoreContentRevision,
@@ -33,6 +34,8 @@ vi.mock('@/lib/actions/crm', async () => {
   const { overlayMocks } = await import('./VisualEditOverlay.mocks');
   return overlayMocks.crm;
 });
+const checkContentLinks = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/actions/content-links', () => ({ checkContentLinks }));
 vi.mock('../CRMPanel', () => ({ CRMPanel: () => null }));
 vi.mock('@/lib/actions/visual', async () => {
   const { overlayMocks } = await import('./VisualEditOverlay.mocks');
@@ -69,6 +72,11 @@ vi.mock('@/components/layout/visual-edit-store', () => ({
 }));
 
 describe('VisualEditOverlay — page settings and publication', () => {
+  beforeEach(() => {
+    checkContentLinks.mockReset();
+    checkContentLinks.mockResolvedValue({ success: true, data: { broken: [], checked: 0 } });
+  });
+
   it('saves the current block document through Page Settings, not the stale row body', async () => {
     await withPage();
 
@@ -96,6 +104,60 @@ describe('VisualEditOverlay — page settings and publication', () => {
     const payload = saveContent.mock.calls.at(-1)?.[0] as { body?: string } | undefined;
     expect(payload?.body).toContain('Fresh intro copy.');
     expect(payload?.body).not.toContain('Intro copy.');
+  });
+
+  it('checks internal links before page settings publish a page that has no row', async () => {
+    pathname.value = '/community-kitchen-2026';
+    renderPage('<p>Read <a href="/e2e-missing-plan">the plan</a>.</p>');
+    getContentBySlugForEdit.mockResolvedValue(null);
+    checkContentLinks.mockResolvedValue({
+      success: true,
+      data: {
+        broken: [{ href: '/e2e-missing-plan', text: 'the plan', path: '/e2e-missing-plan' }],
+        checked: 1,
+      },
+    });
+    await mount();
+
+    await act(async () => {
+      openSettingsVisual();
+    });
+
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    const published = Array.from(dialog?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(
+      (button) => button.textContent?.trim() === 'Published'
+    );
+    expect(published).toBeDefined();
+    await act(async () => {
+      published?.click();
+    });
+
+    const form = dialog?.querySelector('form');
+    expect(form).not.toBeNull();
+    await act(async () => {
+      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    // The dialog creates the row on save, and this save publishes it. The
+    // shared policy checks the document before that first live write.
+    expect(checkContentLinks).toHaveBeenCalledWith(
+      expect.stringContaining('/e2e-missing-plan'),
+      'community-kitchen-2026'
+    );
+    expect(saveContent).not.toHaveBeenCalled();
+    const banner = container.querySelector<HTMLElement>('[data-testid="publish-link-warning"]');
+    expect(banner?.textContent).toContain('/e2e-missing-plan');
+
+    const publishAnyway = Array.from(banner?.querySelectorAll('button') ?? []).find(
+      (button) => button.textContent?.trim() === 'Publish anyway'
+    );
+    expect(publishAnyway).toBeDefined();
+    await act(async () => {
+      publishAnyway?.click();
+    });
+
+    expect(saveContent).toHaveBeenCalledWith(expect.objectContaining({ status: 'publish' }));
   });
 
   it('blocks restoring a revision while the page has unsaved edits', async () => {

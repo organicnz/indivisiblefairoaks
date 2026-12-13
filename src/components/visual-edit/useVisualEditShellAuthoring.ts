@@ -138,6 +138,7 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
     contentRow,
     setContentRow,
     setPageStatus,
+    handleInitializeCMSPage: initializeCMSPage,
     documentLoadState,
     savingBackend,
     blocksRef,
@@ -211,6 +212,26 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
   publicationRef.current = rawTogglePageStatus;
 
   /**
+   * Connect, gated by the same policy as every other write. It creates the
+   * document's first row as published, so the write makes the URL live even
+   * though there is no row yet; the policy returns `publish` for it.
+   */
+  const handleInitializeCMSPage = useCallback(() => {
+    if (linkGate.busy()) return;
+    const intent = visualEditGateIntent({
+      write: 'initialize',
+      rowStatus: contentRow?.status ?? null,
+      pageStatus,
+    });
+    if (intent === null) {
+      linkGate.clear();
+      void initializeCMSPage();
+      return;
+    }
+    void linkGate.request(intent, () => void initializeCMSPage());
+  }, [contentRow?.status, initializeCMSPage, linkGate, pageStatus]);
+
+  /**
    * The status toggle, gated. Taking a page down runs at once; publishing runs
    * the shared check first and holds the write while the banner is up.
    */
@@ -263,6 +284,7 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
     writeToBlock,
     setAutosaveFailure,
     linkGate,
+    handleInitializeCMSPage,
     handleTogglePageStatus,
     handleOpenEditSection,
     handleAddNewSection,
