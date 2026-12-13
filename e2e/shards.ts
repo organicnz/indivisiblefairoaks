@@ -16,8 +16,8 @@
  * spec's 30.0 s covers one real upload seed, three page loads, the real storage
  * listing, a 3 s network-shaped guard window and the delete cleanup; it is an
  * allowance from the local run, not a pinned-host measurement. The current
- * suite is 181 tests (178 passed, one flaky on retry, and 2 skipped — the CRM
- * write test and the lifecycle test); the next CI artifact should replace the
+ * suite is 186 tests (182 passed, 4 skipped — the runs that need
+ * `E2E_ALLOW_DB_WRITES=1` among them); the next CI artifact should replace the
  * local allowance with its own measurement.
  *
  * The unit suite on this tree passed 487 files in 119.95 s with
@@ -90,8 +90,8 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   // 26.2 s from CI run 47961622802 plus 5.8 s for the Markdown-paste test,
   // which pastes into a new post and asserts the blocks the parser built. It
   // writes nothing, so it runs in the default suite; the 5.8 s is a local
-  // allowance (the spec test itself measured ~2 s beside the 12.5 s setup+test
-  // pair) rounded up for a slower runner.
+  // allowance (the run measured 14.0 s including the 10.3 s setup) rounded up
+  // for a slower runner.
   'admin-authenticated.spec.ts': 32.0,
   'primary-nav-order.spec.ts': 0.5,
   'visual-editor-shell.spec.ts': 20.0,
