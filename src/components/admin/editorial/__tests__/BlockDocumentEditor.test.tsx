@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BlockDocumentEditor } from '@/components/admin/editorial/BlockDocumentEditor';
 import type { EditorDocumentHandle } from '@/components/editor';
+import { createContentBlock, createRowBlock, serializeBlocks } from '@/lib/blocks';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -34,6 +35,7 @@ describe('BlockDocumentEditor', () => {
           ariaDescribedBy="issue-help"
           initialHtml="<h2>This month</h2><p>Body copy.</p>"
           onChange={vi.fn()}
+          surface="newsletter"
         />
       );
     });
@@ -43,13 +45,18 @@ describe('BlockDocumentEditor', () => {
     expect(list?.getAttribute('aria-describedby')).toBe('issue-help');
     expect(list?.textContent).toContain('This month');
     expect(list?.textContent).toContain('Body copy.');
+    // The surface travels with the document, so a test or an e2e can see which
+    // composition the editor actually used.
+    expect(container.querySelector('[data-block-surface="newsletter"]')).not.toBeNull();
   });
 
   it('serializes an edit through the document boundary', async () => {
     const onChange = vi.fn();
 
     await act(async () => {
-      root.render(<BlockDocumentEditor initialHtml="<p>Before.</p>" onChange={onChange} />);
+      root.render(
+        <BlockDocumentEditor initialHtml="<p>Before.</p>" onChange={onChange} surface="page" />
+      );
     });
 
     const editable = container.querySelector<HTMLElement>('[contenteditable="true"]');
@@ -70,7 +77,12 @@ describe('BlockDocumentEditor', () => {
 
     await act(async () => {
       root.render(
-        <BlockDocumentEditor documentRef={ref} initialHtml="<p>Before.</p>" onChange={vi.fn()} />
+        <BlockDocumentEditor
+          documentRef={ref}
+          initialHtml="<p>Before.</p>"
+          onChange={vi.fn()}
+          surface="page"
+        />
       );
     });
 
@@ -81,5 +93,44 @@ describe('BlockDocumentEditor', () => {
     expect(container.textContent).toContain('Restored');
     expect(container.textContent).toContain('Snapshot.');
     expect(ref.current?.getHtml()).toContain('Restored</h2>');
+  });
+
+  it('offers the composer only on a surface that can compose', async () => {
+    const row = createRowBlock('row-1', 2);
+    const child = createContentBlock('paragraph', { id: 'child-1' });
+    if (child.type !== 'paragraph') throw new Error('expected a paragraph starter');
+    child.html = 'Column copy';
+    row.columns[0].blocks.push(child);
+    const html = serializeBlocks([row]);
+
+    await act(async () => {
+      root.render(
+        <BlockDocumentEditor
+          composeHref="/compose/7"
+          initialHtml={html}
+          onChange={vi.fn()}
+          surface="page"
+        />
+      );
+    });
+    expect(container.querySelector('a[href="/compose/7"]')?.textContent).toContain(
+      'Edit in Composer'
+    );
+
+    // A bulletin gets the same blocks but no composer, so a stale link on the
+    // row must not reach the editor.
+    act(() => root.unmount());
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <BlockDocumentEditor
+          composeHref="/compose/7"
+          initialHtml={html}
+          onChange={vi.fn()}
+          surface="newsletter"
+        />
+      );
+    });
+    expect(container.querySelector('a[href="/compose/7"]')).toBeNull();
   });
 });

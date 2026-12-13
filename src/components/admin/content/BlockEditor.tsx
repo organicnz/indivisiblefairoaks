@@ -2,6 +2,7 @@
 
 import { Plus } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useCallback, useState } from 'react';
+import { useBlockSurface } from '@/components/editor/blocks/block-surface-context';
 import {
   type Block,
   type CalloutTone,
@@ -76,6 +77,7 @@ export function BlockEditor({
    * handle's Alt+Arrow keys remain as the keyboard path, because a drag handle
    * is not reachable by keyboard and reordering has to work for everyone.
    */
+  const surface = useBlockSurface();
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
 
@@ -277,7 +279,7 @@ export function BlockEditor({
   };
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-1" data-block-surface={surface.id}>
       <ul aria-label={ariaLabel} aria-describedby={ariaDescribedBy} className="m-0 list-none p-0">
         {blocks.map((block, index) => {
           const isRow = block.type === 'row';
