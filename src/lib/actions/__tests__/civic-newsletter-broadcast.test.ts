@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { publicEnv } from '@/lib/public-env';
 import {
   getCivicNewsletterAudience,
   sendCivicNewsletterBroadcast,
@@ -14,15 +15,30 @@ const {
   mockSendSelfTest,
   mockCount,
   mockBlocked,
+  mockStorageList,
 } = vi.hoisted(() => {
   const mockMaybeSingle = vi.fn();
-  const mockFrom = vi.fn(() => ({
-    select: vi.fn(() => ({
-      eq: vi.fn(() => ({
-        maybeSingle: mockMaybeSingle,
+  const mockStorageList = vi.fn();
+  const mockFrom = vi.fn((table: string) => {
+    if (table === 'content') {
+      return {
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            order: vi.fn(() => ({
+              range: vi.fn(async () => ({ data: [], error: null })),
+            })),
+          })),
+        })),
+      };
+    }
+    return {
+      select: vi.fn(() => ({
+        eq: vi.fn(() => ({
+          maybeSingle: mockMaybeSingle,
+        })),
       })),
-    })),
-  }));
+    };
+  });
   const mockRequireAdmin = vi.fn();
   const mockSendBroadcast = vi.fn();
   const mockSendSelfTest = vi.fn();
@@ -36,6 +52,7 @@ const {
     mockSendSelfTest,
     mockCount,
     mockBlocked,
+    mockStorageList,
   };
 });
 
@@ -72,10 +89,22 @@ const newsletter = {
   published_at: '2026-11-01T00:00:00Z',
 };
 
+const DEAD_PATH = '/not-a-page';
+const BROKEN_BODY = `<p>Read <a href="${DEAD_PATH}">the plan</a>.</p>`;
+const MISSING_PDF = 'https://indivisiblefairoaks.org/uploads/deleted-issue.pdf';
+const MISSING_ARCHIVE = 'https://indivisiblefairoaks.org/uploads/deleted-archive.pdf';
+const VALID_PUBLIC_FILE = 'https://indivisiblefairoaks.org/icon-512.png';
+const STORAGE_PDF = `${publicEnv.NEXT_PUBLIC_SUPABASE_URL.replace(/\/+$/, '')}/storage/v1/object/public/media/crm/deleted-issue.pdf`;
+
 describe('sendCivicNewsletterTest', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockBlocked.mockReturnValue(null);
+    mockStorageList.mockReset();
+    mockStorageList.mockResolvedValue({ data: [], error: null });
+    mockRequireAdmin.mockResolvedValue({
+      adminClient: { from: mockFrom, storage: { from: () => ({ list: mockStorageList }) } },
+    });
     mockSendSelfTest.mockResolvedValue({ success: true, recipient: 'admin@example.org' });
   });
 
@@ -152,6 +181,56 @@ describe('sendCivicNewsletterTest', () => {
     expect(payload.body).toContain('PDF: https://example.org/issue.pdf');
   });
 
+  it('refuses a broken internal link in the draft and sends nothing', async () => {
+    const result = await sendCivicNewsletterTest({
+      title: 'November Bulletin',
+      dateLabel: 'November 2026',
+      description: 'What we are doing this month.',
+      body: BROKEN_BODY,
+      slug: 'november-bulletin',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('Not sent');
+    expect(result.error).toContain(DEAD_PATH);
+    expect(result.error).toContain('the plan');
+    expect(mockSendSelfTest).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing internal PDF and archive URL before a test send', async () => {
+    const result = await sendCivicNewsletterTest({
+      title: 'November Bulletin',
+      dateLabel: 'November 2026',
+      description: 'What we are doing this month.',
+      pdfUrl: MISSING_PDF,
+      archiveUrl: MISSING_ARCHIVE,
+      slug: 'november-bulletin',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('/uploads/deleted-issue.pdf');
+    expect(result.error).toContain('/uploads/deleted-archive.pdf');
+    expect(result.error).toContain('PDF');
+    expect(result.error).toContain('Archive');
+    expect(mockSendSelfTest).not.toHaveBeenCalled();
+  });
+
+  it('sends the test only with the explicit override', async () => {
+    const result = await sendCivicNewsletterTest(
+      {
+        title: 'November Bulletin',
+        dateLabel: 'November 2026',
+        description: 'What we are doing this month.',
+        body: BROKEN_BODY,
+        slug: 'november-bulletin',
+      },
+      { allowBrokenLinks: true }
+    );
+
+    expect(result).toEqual({ success: true, testRecipient: 'admin@example.org' });
+    expect(mockSendSelfTest).toHaveBeenCalledTimes(1);
+  });
+
   it('derives a slug when the draft has none and reports provider failures', async () => {
     mockSendSelfTest.mockResolvedValueOnce({ success: false, error: 'provider down' });
 
@@ -184,7 +263,11 @@ describe('sendCivicNewsletterBroadcast', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockBlocked.mockReturnValue(null);
-    mockRequireAdmin.mockResolvedValue({ adminClient: { from: mockFrom } });
+    mockStorageList.mockReset();
+    mockStorageList.mockResolvedValue({ data: [], error: null });
+    mockRequireAdmin.mockResolvedValue({
+      adminClient: { from: mockFrom, storage: { from: () => ({ list: mockStorageList }) } },
+    });
     mockMaybeSingle.mockResolvedValue({ data: newsletter, error: null });
     mockSendBroadcast.mockResolvedValue({
       success: true,
@@ -258,6 +341,125 @@ describe('sendCivicNewsletterBroadcast', () => {
     );
     expect(payload.newsletterConfirmedOnly).toBe(true);
     expect(payload.sourceNewsletterSlug).toBe('november-bulletin');
+  });
+
+  it('refuses a broken body with the named destination and sends nothing', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { ...newsletter, body: BROKEN_BODY },
+      error: null,
+    });
+
+    const result = await sendCivicNewsletterBroadcast('november-bulletin');
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('Not sent');
+    expect(result.error).toContain(DEAD_PATH);
+    expect(result.error).toContain('the plan');
+    expect(mockSendBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('does not treat the bulletin slug as a content page', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: {
+        ...newsletter,
+        body: '<p>Read <a href="/november-bulletin">this issue</a>.</p>',
+      },
+      error: null,
+    });
+
+    const result = await sendCivicNewsletterBroadcast('november-bulletin');
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('/november-bulletin');
+    expect(mockSendBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing internal PDF and archive URL in the saved issue', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { ...newsletter, pdf_url: MISSING_PDF, archive_url: MISSING_ARCHIVE },
+      error: null,
+    });
+
+    const result = await sendCivicNewsletterBroadcast('november-bulletin');
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('/uploads/deleted-issue.pdf');
+    expect(result.error).toContain('/uploads/deleted-archive.pdf');
+    expect(mockSendBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('sends only with the explicit override', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { ...newsletter, body: BROKEN_BODY },
+      error: null,
+    });
+
+    const result = await sendCivicNewsletterBroadcast('november-bulletin', {
+      allowBrokenLinks: true,
+    });
+
+    expect(result.success).toBe(true);
+    expect(mockSendBroadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a missing internal PDF stored in the media bucket', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { ...newsletter, pdf_url: STORAGE_PDF },
+      error: null,
+    });
+    mockStorageList.mockResolvedValueOnce({ data: [], error: null });
+
+    const result = await sendCivicNewsletterBroadcast('november-bulletin');
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('/storage/v1/object/public/media/crm/deleted-issue.pdf');
+    expect(result.error).toContain('PDF');
+    expect(mockSendBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('sends when the stored PDF exists', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { ...newsletter, pdf_url: STORAGE_PDF },
+      error: null,
+    });
+    mockStorageList.mockResolvedValueOnce({
+      data: [{ name: 'deleted-issue.pdf' }],
+      error: null,
+    });
+
+    const result = await sendCivicNewsletterBroadcast('november-bulletin');
+
+    expect(result.success).toBe(true);
+    expect(mockSendBroadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses to send when the storage check cannot run', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { ...newsletter, pdf_url: STORAGE_PDF },
+      error: null,
+    });
+    mockStorageList.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'storage down' },
+    });
+
+    const result = await sendCivicNewsletterBroadcast('november-bulletin');
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('storage down');
+    expect(mockSendBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('allows a PDF that exists in the public tree', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { ...newsletter, pdf_url: VALID_PUBLIC_FILE },
+      error: null,
+    });
+
+    const result = await sendCivicNewsletterBroadcast('november-bulletin');
+
+    expect(result.success).toBe(true);
+    expect(mockSendBroadcast).toHaveBeenCalledTimes(1);
   });
 
   it('passes through a sender refusal and turns an unexpected sender fault into a result', async () => {

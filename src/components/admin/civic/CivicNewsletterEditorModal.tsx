@@ -78,7 +78,16 @@ export function CivicNewsletterEditorModal({
    * it is the copy the list will receive, even though it reaches only the
    * signed-in admin.
    */
-  const linkGate = useLinkGate({ body: draft.body, slug: '' });
+  const linkGate = useLinkGate({
+    body: draft.body,
+    slug: '',
+    // The email prints these fields, so a deleted upload is a dead link the
+    // body never anchors. The server runs the same check before it writes.
+    attachments: [
+      { url: draft.pdfUrl, label: 'PDF' },
+      { url: draft.archiveUrl, label: 'Archive' },
+    ],
+  });
   // The write closures are rebuilt on every render; the gate may hold one for a
   // while, so they must read the newest one when the author overrides.
   const submitRef = useRef(save.submit);
@@ -87,11 +96,19 @@ export function CivicNewsletterEditorModal({
   sendTestRef.current = save.handleSendTest;
   const requestSave = useCallback(() => {
     if (linkGate.busy()) return;
-    void linkGate.request('save', () => void submitRef.current());
+    void linkGate.request(
+      'save',
+      () => void submitRef.current(),
+      () => void submitRef.current({ allowBrokenLinks: true })
+    );
   }, [linkGate]);
   const requestSendTest = useCallback(() => {
     if (linkGate.busy() || linkGate.pending || !canSendTest) return;
-    void linkGate.request('send', () => void sendTestRef.current());
+    void linkGate.request(
+      'send',
+      () => void sendTestRef.current(),
+      () => void sendTestRef.current({ allowBrokenLinks: true })
+    );
   }, [canSendTest, linkGate]);
 
   // A new opening starts with no discard question. The draft and baseline reset

@@ -72,11 +72,12 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
 | Link rule | `src/lib/content-links.ts` | Which site links in a body point at a path that does not resolve. Pure, no imports. |
-| Link check action | `src/lib/actions/content-links.ts` | The published slug set plus every coded route and legacy path, and the report. |
+| Link check action | `src/lib/actions/content-links.ts` | The editor's entry point: the signed-in admin client plus the same report the server paths return. |
+| Link check — **server authority** | `src/lib/link-check.ts` | Reads the published slugs and checks the body plus the bulletin's internal PDF/archive URLs. The bulletin save action, both send actions and `POST /api/civic/newsletters` call it; the only bypass is a literal `allowBrokenLinks: true` (`allow_broken_links: true` in the API body). |
 | Link gate — **the gate** | `src/components/admin/editorial/useLinkGate.ts` | The one check, in-flight guard, held write, escape hatch and fail-open rule. Every editor drives it; none keeps a copy. |
 | Link gate — the banner | `src/components/admin/editorial/LinkGateWarning.tsx` | The destinations that stopped the write, with **Publish anyway** / **Save anyway** / **Send anyway**. |
 | Link gate — content editor policy | `.../usePublishLinkCheck.ts` | Which content-editor writes are checked: publish, and a manual save of a live row. |
-| Link gate — bulletin policy | `.../CivicNewsletterEditorModal.tsx`, `.../NewsletterBroadcastDialog.tsx` | Every bulletin save, including a future schedule, plus the test email and the subscriber send. A scheduled issue publishes unattended; an email cannot be recalled. |
+| Link gate — bulletin policy | `.../CivicNewsletterEditorModal.tsx`, `.../NewsletterBroadcastDialog.tsx` | Every bulletin save, including a future schedule, plus the test email and the subscriber send, with the internal PDF and archive URLs. The server actions and API route enforce the same rule. A scheduled issue publishes unattended; an email cannot be recalled. |
 | Link gate — overlay policy | `src/components/visual-edit/visual-edit-link-gate.ts` | Which overlay writes are checked: publication, save of a live row, page settings that publish. Pure. |
 
 The bulletin runs the same gate at three moments: every save, the test email,
@@ -84,6 +85,15 @@ and the subscriber send. A scheduled save is checked because the issue will go
 live with no author present; a test email is checked because it is the copy the
 list will receive. The banner names the write — **Save anyway** or **Send
 anyway** — and the override runs the held write.
+
+The editors are the preview; `src/lib/link-check.ts` is the authority. It
+checks the body and the internal PDF/archive URLs on every save, test email and
+subscriber send, even when a caller bypasses the dialog. A broken destination
+is refused with the same named paths. The one override is
+`allowBrokenLinks: true` from **Save anyway** / **Send anyway**, or
+`allow_broken_links: true` in the API body; an omitted value never bypasses.
+A check that cannot read the slugs or verify an internal upload fails closed:
+the write is refused and the author retries.
 
 ### In-page visual editor modules
 

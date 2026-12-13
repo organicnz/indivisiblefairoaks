@@ -2,6 +2,8 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { type NextRequest, NextResponse } from 'next/server';
 import { requireAdminApi } from '@/lib/admin-api-auth';
 import { recordAdminAudit } from '@/lib/admin-audit';
+import { brokenLinkError } from '@/lib/content-links';
+import { checkContentLinksWithClient } from '@/lib/link-check';
 import {
   newsletterInputSchema,
   normalizeNewsletterTopics,
@@ -112,6 +114,16 @@ export async function POST(req: NextRequest) {
       );
     }
     const json = body.value;
+    /*
+     * The API's explicit counterpart to the editor's Save anyway. Only a literal
+     * `true` bypasses a known broken link: an omitted field, the string "true"
+     * or 1 all leave the rule in force. Zod ignores the key when it builds the
+     * row, so the override is never written to the bulletin.
+     */
+    const allowBrokenLinks =
+      typeof json === 'object' &&
+      json !== null &&
+      (json as { allow_broken_links?: unknown }).allow_broken_links === true;
 
     const parsed = newsletterInputSchema.safeParse(json);
     if (!parsed.success) {
@@ -162,6 +174,30 @@ export async function POST(req: NextRequest) {
         { error: `"${finalSlug}" is already used by another bulletin. Pick another slug.` },
         { status: 409 }
       );
+    }
+
+    /*
+     * A direct API call is a write path, so it runs the same server rule the
+     * editor's Save action runs. The error names every missing destination; 422
+     * means the payload is well formed but the link rule refused it. No row, no
+     * audit entry and no cache invalidation happens before this point.
+     */
+    // Empty own slug: the bulletin page is `/newsletters/<slug>`, not
+    // `/<slug>`, so the generated slug must not make a `/<slug>` link look known.
+    const linkCheck = await checkContentLinksWithClient(
+      auth.session.adminClient,
+      payload.body,
+      '',
+      [
+        { url: payload.pdf_url, label: 'PDF' },
+        { url: payload.archive_url, label: 'Archive' },
+      ]
+    );
+    if (!linkCheck.success) {
+      return NextResponse.json({ error: linkCheck.error }, { status: 500 });
+    }
+    if (linkCheck.data.broken.length > 0 && !allowBrokenLinks) {
+      return NextResponse.json({ error: brokenLinkError(linkCheck.data, 'save') }, { status: 422 });
     }
 
     const row = {

@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertTriangle } from 'lucide-react';
-import type { InternalLink } from '@/lib/content-links';
+import { type InternalLink, LINK_GATE_HINT, linkGateFinding } from '@/lib/content-links';
 import type { LinkGateIntent } from './useLinkGate';
 
 interface LinkGateWarningProps {
@@ -20,22 +20,10 @@ interface LinkGateWarningProps {
  * and a save share the wording because both are writes the author can still
  * change afterwards.
  */
-const COPY: Record<LinkGateIntent, { verb: string; confirm: string; hint: string }> = {
-  publish: {
-    verb: 'published',
-    confirm: 'Publish anyway',
-    hint: 'Fix the link, or go ahead if the page is coming later.',
-  },
-  save: {
-    verb: 'saved',
-    confirm: 'Save anyway',
-    hint: 'Fix the link, or go ahead if the page is coming later.',
-  },
-  send: {
-    verb: 'sent',
-    confirm: 'Send anyway',
-    hint: 'Fix the link first, or send if the page is coming later.',
-  },
+const COPY: Record<LinkGateIntent, { verb: string; confirm: string }> = {
+  publish: { verb: 'published', confirm: 'Publish anyway' },
+  save: { verb: 'saved', confirm: 'Save anyway' },
+  send: { verb: 'sent', confirm: 'Send anyway' },
 };
 
 /**
@@ -82,12 +70,9 @@ export function LinkGateWarning({
         <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold">
-            Not {copy.verb}:{' '}
-            {links.length === 1
-              ? 'one link points at a page that is not on the site.'
-              : `${links.length} links point at pages that are not on the site.`}
+            Not {copy.verb}: {linkGateFinding(links.length)}.
           </p>
-          <p className="mt-1 text-xs leading-relaxed">{copy.hint}</p>
+          <p className="mt-1 text-xs leading-relaxed">{LINK_GATE_HINT}</p>
           <ul className="mt-2 space-y-1 text-xs">
             {links.map((link) => (
               <li key={link.path} className="truncate">

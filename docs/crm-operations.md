@@ -246,11 +246,15 @@ with the campaign even if a caller supplies different `target_tags`. Test sends
 do not set a source slug; they use the existing self-test path and never touch the
 list.
 
-The bulletin editor and its send dialog check every internal site link before a
-save, a test email, or a real send. A link to a page that is not on the site
-stops the write and names the destination; the author can fix it or use the one
-override, **Save anyway** or **Send anyway**. The check does not change the
-campaign's audience rule or the source-slug idempotency guard.
+The bulletin editor, the server actions and the API route check every internal
+destination before a save, a test email, or a real send: links in the issue plus
+the internal PDF and archive URLs printed into the email. A missing page or
+deleted internal upload stops the write and names it; the author can fix it or
+use the one override, **Save anyway** / **Send anyway**. The server accepts the
+override only as a literal `allowBrokenLinks: true` on the action or
+`allow_broken_links: true` in the API body; an omitted value does not bypass.
+The check does not change the campaign's audience rule or the source-slug
+idempotency guard.
 
 ## The audience is paged in a stable order, and the ceiling is exact
 

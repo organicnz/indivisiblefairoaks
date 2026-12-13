@@ -114,6 +114,7 @@ describe('CivicNewsletterEditorModal link gate', () => {
     });
 
     expect(saveNewsletter).toHaveBeenCalledTimes(1);
+    expect(saveNewsletter).toHaveBeenCalledWith(expect.anything(), { allowBrokenLinks: true });
     const payload = saveNewsletter.mock.calls[0]?.[0];
     expect(payload?.published_at).toBe('2026-07-01T00:00:00.000Z');
     expect(document.querySelector('[data-testid="publish-link-warning"]')).toBeNull();
@@ -135,6 +136,7 @@ describe('CivicNewsletterEditorModal link gate', () => {
     });
 
     expect(saveNewsletter).toHaveBeenCalledTimes(1);
+    expect(saveNewsletter).toHaveBeenCalledWith(expect.anything(), { allowBrokenLinks: true });
   });
 
   it('checks the test email and holds it until Send anyway', async () => {
@@ -160,6 +162,31 @@ describe('CivicNewsletterEditorModal link gate', () => {
     });
 
     expect(sendTest).toHaveBeenCalledTimes(1);
+    expect(sendTest).toHaveBeenCalledWith(expect.anything(), { allowBrokenLinks: true });
+  });
+
+  it('checks the PDF and archive fields with the body', async () => {
+    const pdf = 'https://indivisiblefairoaks.org/uploads/gone.pdf';
+    const archive = 'https://indivisiblefairoaks.org/uploads/gone-archive.pdf';
+    checkContentLinks.mockResolvedValue({
+      success: true,
+      data: {
+        broken: [{ href: pdf, text: 'PDF', path: '/uploads/gone.pdf' }],
+        checked: 1,
+      },
+    });
+    await render({ ...newsletter, pdf_url: pdf, archive_url: archive });
+
+    await submit();
+
+    expect(checkContentLinks).toHaveBeenCalledWith(BODY, '', [
+      { url: pdf, label: 'PDF' },
+      { url: archive, label: 'Archive' },
+    ]);
+    const banner = document.querySelector('[data-testid="publish-link-warning"]');
+    expect(banner?.textContent).toContain('/uploads/gone.pdf');
+    expect(banner?.textContent).toContain('PDF');
+    expect(saveNewsletter).not.toHaveBeenCalled();
   });
 
   it('runs one check and one save when the form is submitted twice', async () => {
