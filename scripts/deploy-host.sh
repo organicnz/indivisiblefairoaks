@@ -176,13 +176,27 @@ done
 
 echo "deploy-host: health ok, commit $SHA"
 
-for page in / /news /newsletters /admin/content; do
-  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$SITE_URL$page")
-  case "$page:$code" in
-    /:200 | /news:200 | /newsletters:200 | /admin/content:200 | /admin/content:302 | /admin/content:307) ;;
-    *) die "$page answered $code" ;;
+CHECK_CODE=000
+check_page() {
+  local page=$1
+  local allowed
+  case "$page" in
+    /admin/content) allowed="200 302 307" ;;
+    *) allowed="200" ;;
   esac
-  echo "deploy-host: $page $code"
+  for _ in $(seq 1 15); do
+    CHECK_CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$SITE_URL$page" || true)
+    case " $allowed " in
+      *" $CHECK_CODE "*) return 0 ;;
+    esac
+    sleep 2
+  done
+  return 1
+}
+
+for page in / /news /newsletters /admin/content; do
+  check_page "$page" || die "$page answered $CHECK_CODE"
+  echo "deploy-host: $page $CHECK_CODE"
 done
 
 DONE=1

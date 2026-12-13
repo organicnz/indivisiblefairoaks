@@ -271,7 +271,8 @@ ssh organic@macbook-omarchy-intel \
 6. restarts both units and waits for `/api/health` to report `ok` and the commit;
 7. restores the previous digest and the previous env copy, then restarts, if
    health, a restart or a page check fails;
-8. checks `/`, `/news`, `/newsletters` and `/admin/content` on the public origin.
+8. checks `/`, `/news`, `/newsletters` and `/admin/content` on the public origin,
+   retrying for 30 seconds while the tunnel reconnects.
 
 The image build replaces no host files; the old container keeps serving until
 the restart. The checkout's `.env.local` is gitignored, so the clean-tree gate
