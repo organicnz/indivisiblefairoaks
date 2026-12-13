@@ -5,13 +5,11 @@
  *   bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org \
  *     | ssh backend 'umask 077; cat > /home/organic/dev/indivisiblefairoaks/.env.local'
  *
- * ## Why this is not `sync-vercel-env.mjs`
+ * ## One-way by design
  *
- * That script writes a Vercel project through the CLI. This one writes a file
- * on a host, so it emits `NAME=value` lines on stdout and nothing else. It
- * filters to the declared contract in `scripts/vercel-env.mjs`, which keeps
- * local-only values — the Vercel token, the OIDC token, the E2E admin
- * credentials — off the backend entirely.
+ * It emits `NAME=value` lines on stdout and nothing else. It filters to the
+ * declared contract in `scripts/env-contract.mjs`, which keeps local-only
+ * values — E2E admin credentials, editor tokens — off the backend entirely.
  *
  * ## It can print secrets, so it refuses a terminal
  *
@@ -30,7 +28,7 @@
  * caller's job: the documented pipeline uses `umask 077`.
  */
 
-import { ALL_SECRETS, ALL_VARS } from './vercel-env.mjs';
+import { ALL_SECRETS, ALL_VARS } from './env-contract.mjs';
 
 const CONTRACT = new Set([...ALL_VARS, ...ALL_SECRETS]);
 

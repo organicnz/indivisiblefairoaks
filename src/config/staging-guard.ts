@@ -5,8 +5,8 @@
  * ---------------
  * `IS_PRODUCTION_SITE` in `src/config/site.ts` is a **build-time** comparison
  * between `NEXT_PUBLIC_SITE_URL` and the apex. It does not look at the request
- * host. `test.indivisiblefairoaks.org` and the apex serve the *same* Vercel
- * Production deployment, so the moment Production's env is pointed at the apex
+ * host. `test.indivisiblefairoaks.org` and the apex serve the *same* hosting
+ * deployment, so the moment its env is pointed at the apex
  * — the apex cutover — that build reports `IS_PRODUCTION_SITE === true` on both
  * hosts. The apex should be indexable; the staging host must not be, and the
  * build flag can no longer tell them apart.

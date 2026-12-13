@@ -19,8 +19,8 @@ const publicSchema = z.object({
   // Sentry error monitoring (indivisiblefairoaks-web project). Optional with
   // no default: absent means the SDK never initialises, which is how local dev
   // and the CI/e2e builds stay quiet — neither may file events against the
-  // production project. Production and preview builds get the real DSN from
-  // Vercel env; see scripts/vercel-env.mjs. The .catch swallows empty and
+  // production project. Production builds get the real DSN from the host
+  // environment; see scripts/env-contract.mjs. The .catch swallows empty and
   // malformed values to undefined (same precedent as RESEND_API_KEY) so a
   // half-filled .env.local disables Sentry instead of failing validation.
   NEXT_PUBLIC_SENTRY_DSN: z.string().url().optional().catch(undefined),

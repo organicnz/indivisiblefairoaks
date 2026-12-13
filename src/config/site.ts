@@ -8,7 +8,7 @@ import { publicEnv } from '@/lib/public-env';
 // each independently derived — and independently wrong. The root layout hardcoded
 // the apex while robots/sitemap read the env var, so the staging host advertised
 // apex canonicals that 302'd to a third-party site. Deriving all of them from one
-// env value means an apex cutover is a single Vercel env change, not a code sweep.
+// env value means an apex cutover is a single host env change, not a code sweep.
 
 /** The canonical production origin. Never derived from env — this IS the target. */
 export const PRODUCTION_SITE_URL = 'https://indivisiblefairoaks.org';

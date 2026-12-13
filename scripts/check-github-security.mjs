@@ -5,7 +5,7 @@
  * Secret scanning, push protection and Dependabot security updates are GitHub
  * *settings*. They live in no file in this repository, so no diff, lint or
  * pre-commit hook can see them — and they were all off until 2026-12-01, on a
- * public repository that holds a Supabase service-role key and a Vercel token.
+ * public repository that holds a Supabase service-role key.
  * Nothing in the tree said so, and nothing would have noticed if one were
  * switched off again. That is the shape of every unasserted control this
  * repository has removed.

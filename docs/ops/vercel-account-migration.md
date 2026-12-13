@@ -6,6 +6,9 @@
 > builds or serves the app, and the pieces this runbook drives were removed:
 > `vercel.json`, `scripts/vercel-target-preflight.mjs`, the `deploy-vercel.yml`
 > and `ops-vercel-production.yml` workflows, and the `vercel-deploy` CI job.
+> The `vercel` devDependency, the env contract's Vercel naming, the env write
+> script, the REST audit client and the `VERCEL_*` credentials were removed on
+> 2026-12-13.
 > The commands below are kept as a record and no longer run.
 
 **The code does not need to change.** The Vercel project and team are read from

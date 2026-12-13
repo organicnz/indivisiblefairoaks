@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { SECRETS as CI_SECRETS, VARIABLES as CI_VARIABLES } from '../../../scripts/ci-env.mjs';
+import { ALL_VARS, CI_ONLY, SECRETS as HOST_SECRETS } from '../../../scripts/env-contract.mjs';
 import {
   ALL_QUARANTINE_NAMES,
   EXPOSURE,
@@ -9,7 +10,6 @@ import {
   REGISTRY,
   STORES,
 } from '../../../scripts/secrets-registry.mjs';
-import { ALL_VARS, CI_ONLY, SECRETS as VERCEL_SECRETS } from '../../../scripts/vercel-env.mjs';
 import {
   ALL_NAMES as EDGE_NAMES,
   PLATFORM_INJECTED,
@@ -126,14 +126,13 @@ describe('secrets registry: store classification', () => {
     expect(STORES['edge-secret'].split).toBe(false);
     expect(STORES['edge-platform'].split).toBe(false);
     expect(STORES['github-secret'].split).toBe(true);
-    expect(STORES['vercel-secret'].split).toBe(true);
   });
 });
 
 describe('secrets registry: covers every declared name', () => {
   const declared = [
     ...ALL_VARS,
-    ...Object.keys(VERCEL_SECRETS),
+    ...Object.keys(HOST_SECRETS),
     ...Object.keys(CI_VARIABLES),
     ...Object.keys(CI_SECRETS),
     ...EDGE_NAMES,

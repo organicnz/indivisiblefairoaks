@@ -1,25 +1,25 @@
-import { SECRETS as CI_SECRETS, VARIABLES as CI_VARIABLES } from './ci-env.mjs';
-import {
-  ALL_SECRETS as VERCEL_SECRETS,
-  ALL_VARS as VERCEL_VAR_NAMES,
-  CI_ONLY,
-  SECRETS as VERCEL_SECRET_META,
-  VARS as VERCEL_VARS,
-} from './vercel-env.mjs';
-import { QUARANTINE, REGISTRY, STORES } from './secrets-registry.mjs';
 import {
   ALL_NAMES as EDGE_ALL,
   PLATFORM_INJECTED,
   REQUIRED_IN_PROJECT,
 } from '../supabase/functions/secrets.manifest.mjs';
+import { SECRETS as CI_SECRETS, VARIABLES as CI_VARIABLES } from './ci-env.mjs';
+import {
+  CI_ONLY,
+  SECRETS as HOST_SECRET_META,
+  ALL_SECRETS as HOST_SECRETS,
+  ALL_VARS as HOST_VAR_NAMES,
+  VARS as HOST_VARS,
+} from './env-contract.mjs';
+import { QUARANTINE, REGISTRY, STORES } from './secrets-registry.mjs';
 
 export const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
 export const REPEATS_ACROSS_STORES = new Set([
   'RESEND_API_KEY',
   'SUPABASE_SECRET_KEY',
-  // Build-time source-map upload runs in both GitHub Actions and Vercel, so
-  // each runtime needs its own copy of the same Sentry token.
+  // Build-time source-map upload runs in both GitHub Actions and on the host,
+  // so each runtime needs its own copy of the same Sentry token.
   'SENTRY_AUTH_TOKEN',
 ]);
 
@@ -34,11 +34,11 @@ export function buildDeclared() {
     if (store) e.stores.add(store);
   };
 
-  for (const n of VERCEL_VAR_NAMES) {
-    touch(n, 'vercel-env.mjs', { required: !!VERCEL_VARS[n]?.required, store: 'vercel-var' });
+  for (const n of HOST_VAR_NAMES) {
+    touch(n, 'env-contract.mjs', { required: !!HOST_VARS[n]?.required, store: 'local' });
   }
-  for (const n of VERCEL_SECRETS) {
-    touch(n, 'vercel-env.mjs', { required: !!VERCEL_SECRET_META[n]?.required, store: 'vercel-secret' });
+  for (const n of HOST_SECRETS) {
+    touch(n, 'env-contract.mjs', { required: !!HOST_SECRET_META[n]?.required, store: 'local' });
   }
   for (const n of Object.keys(CI_VARIABLES)) {
     touch(n, 'ci-env.mjs', { required: !!CI_VARIABLES[n].required, store: 'github-var' });
@@ -62,8 +62,8 @@ export function buildDeclared() {
  *   `names: null` means the store was reachable but empty; a *missing* entry
  *   means the probe never ran, which `statusOf` reports as unreachable.
  * @param {{strict?: boolean, storeFilter?: string|null}} [options]
- *   `storeFilter` is a prefix match on the store name, so `--store vercel`
- *   scopes a run to every Vercel store at once.
+ *   `storeFilter` is a prefix match on the store name, so `--store github`
+ *   scopes a run to both GitHub stores at once.
  * @returns {Array<{severity: string, code: string, message: string, remediation: string, store?: string, name?: string}>}
  */
 export function reconcile(declared, live, { strict = false, storeFilter = null } = {}) {
@@ -224,21 +224,6 @@ export function auditRegistryConsistency(declared) {
   return findings;
 }
 
-export function parseVercelTable(stdout) {
-  const out = { plain: [], secret: [], unknown: [] };
-  for (const line of stdout.split('\n')) {
-    const cols = line.trim().split(/\s{2,}/).map((c) => c.trim()).filter(Boolean);
-    if (cols.length < 2) continue;
-    const [name, ...rest] = cols;
-    if (!/^[A-Z][A-Z0-9_]*$/.test(name)) continue;
-    const type = rest.find((c) => /^(sensitive|non-sensitive|encrypted|plain)$/i.test(c)) ?? '';
-    if (/^(sensitive|encrypted)$/i.test(type)) out.secret.push(name);
-    else if (/^(non-sensitive|plain)$/i.test(type)) out.plain.push(name);
-    else out.unknown.push(name);
-  }
-  return out;
-}
-
 export function remediationFor(store, name) {
   switch (store) {
     case 'edge-secret':
@@ -248,10 +233,10 @@ export function remediationFor(store, name) {
       return `gh secret set ${name} --body <value>`;
     case 'github-var':
       return `gh variable set ${name} --body <value>`;
-    case 'vercel-secret':
-      return `vercel env add ${name} production --sensitive`;
-    case 'vercel-var':
-      return `vercel env add ${name} production`;
+    case 'local':
+      return `add ${name} to the host's .env.local and redeploy`;
+    case 'vault':
+      return `bun scripts/seed-ice-alert-cron.mjs (writes the Vault value)`;
     default:
       return `set ${name} in ${STORES[store]?.label ?? store}`;
   }

@@ -4,7 +4,6 @@ import {
   auditRegistryConsistency,
   buildDeclared,
   fingerprint,
-  parseVercelTable,
   reconcile,
   remediationFor,
   summarize,
@@ -45,7 +44,7 @@ function makeLive(entries: Array<[string, string, string[] | null]>) {
 describe('reconcile: store reachability', () => {
   it('reports unreachable stores as high severity', () => {
     const declared = buildDeclared();
-    const live = makeLive([['vercel-var', 'unreachable', null]]);
+    const live = makeLive([['local', 'unreachable', null]]);
     const findings = reconcile(declared, live);
     const unreachable = mustFind(findings, 'store-unreachable');
     expect(unreachable.severity).toBe('high');
@@ -61,7 +60,7 @@ describe('reconcile: store reachability', () => {
 
   it('does not report reachable stores', () => {
     const declared = buildDeclared();
-    const live = makeLive([['vercel-var', 'ok', ['NEXT_PUBLIC_SITE_URL']]]);
+    const live = makeLive([['local', 'ok', ['NEXT_PUBLIC_SITE_URL']]]);
     const findings = reconcile(declared, live);
     expect(findings.find((f) => f.code === 'store-unreachable')).toBeUndefined();
   });
@@ -69,12 +68,12 @@ describe('reconcile: store reachability', () => {
   it('filters findings by store prefix', () => {
     const declared = buildDeclared();
     const live = makeLive([
-      ['vercel-var', 'ok', []],
+      ['local', 'ok', []],
       ['github-secret', 'ok', []],
     ]);
-    const findings = reconcile(declared, live, { storeFilter: 'vercel' });
-    const githubFindings = findings.filter((f) => f.store?.startsWith('github'));
-    expect(githubFindings).toEqual([]);
+    const findings = reconcile(declared, live, { storeFilter: 'github' });
+    const localFindings = findings.filter((f) => f.store === 'local');
+    expect(localFindings).toEqual([]);
   });
 });
 
@@ -84,19 +83,19 @@ describe('reconcile: required-missing', () => {
       [
         'SUPABASE_SECRET_KEY',
         {
-          sources: new Set(['vercel-env.mjs']),
+          sources: new Set(['env-contract.mjs']),
           required: true,
-          stores: new Set(['vercel-secret']),
+          stores: new Set(['local']),
         },
       ],
     ]);
-    const live = makeLive([['vercel-secret', 'ok', []]]);
+    const live = makeLive([['local', 'ok', []]]);
     const findings = reconcile(declared, live);
     expect(findings).toHaveLength(1);
     expect(findings[0].code).toBe('required-missing');
     expect(findings[0].severity).toBe('critical');
     expect(findings[0].name).toBe('SUPABASE_SECRET_KEY');
-    expect(findings[0].store).toBe('vercel-secret');
+    expect(findings[0].store).toBe('local');
   });
 
   it('reports high severity for non-privileged required values', () => {
@@ -116,13 +115,13 @@ describe('reconcile: required-missing', () => {
       [
         'STRIPE_SECRET_KEY',
         {
-          sources: new Set(['vercel-env.mjs']),
+          sources: new Set(['env-contract.mjs']),
           required: true,
-          stores: new Set(['vercel-secret']),
+          stores: new Set(['local']),
         },
       ],
     ]);
-    const live = makeLive([['vercel-secret', 'ok', ['STRIPE_SECRET_KEY']]]);
+    const live = makeLive([['local', 'ok', ['STRIPE_SECRET_KEY']]]);
     expect(reconcile(declared, live)).toEqual([]);
   });
 
@@ -131,13 +130,13 @@ describe('reconcile: required-missing', () => {
       [
         'STRIPE_SECRET_KEY',
         {
-          sources: new Set(['vercel-env.mjs']),
+          sources: new Set(['env-contract.mjs']),
           required: true,
-          stores: new Set(['vercel-secret']),
+          stores: new Set(['local']),
         },
       ],
     ]);
-    const live = makeLive([['vercel-secret', 'unreachable', null]]);
+    const live = makeLive([['local', 'unreachable', null]]);
     const findings = reconcile(declared, live);
     expect(findings.find((f) => f.code === 'required-missing')).toBeUndefined();
   });
@@ -146,10 +145,10 @@ describe('reconcile: required-missing', () => {
     const declared = new Map([
       [
         'ADMIN_ORDER_EMAIL',
-        { sources: new Set(['vercel-env.mjs']), required: false, stores: new Set(['vercel-var']) },
+        { sources: new Set(['env-contract.mjs']), required: false, stores: new Set(['local']) },
       ],
     ]);
-    const live = makeLive([['vercel-var', 'ok', []]]);
+    const live = makeLive([['local', 'ok', []]]);
     expect(reconcile(declared, live)).toEqual([]);
   });
 });
@@ -178,9 +177,9 @@ describe('reconcile: misfiled', () => {
       [
         'RESEND_WEBHOOK_SECRET',
         {
-          sources: new Set(['vercel-env.mjs']),
+          sources: new Set(['env-contract.mjs']),
           required: true,
-          stores: new Set(['vercel-secret']),
+          stores: new Set(['local']),
         },
       ],
     ]);
@@ -195,13 +194,13 @@ describe('reconcile: misfiled', () => {
       [
         'SUPABASE_SECRET_KEY',
         {
-          sources: new Set(['vercel-env.mjs']),
+          sources: new Set(['env-contract.mjs']),
           required: true,
-          stores: new Set(['vercel-secret', 'edge-secret']),
+          stores: new Set(['local', 'edge-secret']),
         },
       ],
     ]);
-    const live = makeLive([['vercel-secret', 'ok', ['SUPABASE_SECRET_KEY']]]);
+    const live = makeLive([['local', 'ok', ['SUPABASE_SECRET_KEY']]]);
     expect(reconcile(declared, live)).toEqual([]);
   });
 
@@ -210,9 +209,9 @@ describe('reconcile: misfiled', () => {
       [
         'SUPABASE_SECRET_KEY',
         {
-          sources: new Set(['vercel-env.mjs']),
+          sources: new Set(['env-contract.mjs']),
           required: true,
-          stores: new Set(['vercel-secret']),
+          stores: new Set(['local']),
         },
       ],
     ]);
@@ -289,7 +288,7 @@ describe('reconcile: rotation-blast-radius', () => {
   it('reports info when a privileged value is in multiple stores', () => {
     const declared = buildDeclared();
     const live = makeLive([
-      ['vercel-secret', 'ok', ['SUPABASE_SECRET_KEY']],
+      ['local', 'ok', ['SUPABASE_SECRET_KEY']],
       ['github-secret', 'ok', ['SUPABASE_SECRET_KEY']],
     ]);
     const findings = reconcile(declared, live);
@@ -299,7 +298,7 @@ describe('reconcile: rotation-blast-radius', () => {
 
   it('does not report when a privileged value is in only one store', () => {
     const declared = buildDeclared();
-    const live = makeLive([['vercel-secret', 'ok', ['SUPABASE_SECRET_KEY']]]);
+    const live = makeLive([['local', 'ok', ['SUPABASE_SECRET_KEY']]]);
     const findings = reconcile(declared, live);
     expect(findings.find((f) => f.code === 'rotation-blast-radius')).toBeUndefined();
   });
@@ -307,7 +306,7 @@ describe('reconcile: rotation-blast-radius', () => {
   it('does not report for non-privileged values', () => {
     const declared = buildDeclared();
     const live = makeLive([
-      ['vercel-var', 'ok', ['NEXT_PUBLIC_SITE_URL']],
+      ['local', 'ok', ['NEXT_PUBLIC_SITE_URL']],
       ['github-var', 'ok', ['NEXT_PUBLIC_SITE_URL']],
     ]);
     const findings = reconcile(declared, live);
@@ -318,29 +317,14 @@ describe('reconcile: rotation-blast-radius', () => {
 describe('reconcile: full declared contract', () => {
   it('produces zero findings when all required values are present', () => {
     const declared = buildDeclared();
+    // Every host-declared name, derived from the contract under test: the
+    // fixture is about reconcile's behaviour, not a second copy of the
+    // registry that would drift from it.
+    const hostNames = [...declared]
+      .filter(([, meta]) => meta.stores.has('local'))
+      .map(([name]) => name);
     const live = makeLive([
-      [
-        'vercel-var',
-        'ok',
-        [
-          'NEXT_PUBLIC_SITE_URL',
-          'NEXT_PUBLIC_SUPABASE_URL',
-          'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
-          'NEXT_PUBLIC_SENTRY_DSN',
-          'RESEND_FROM_EMAIL',
-        ],
-      ],
-      [
-        'vercel-secret',
-        'ok',
-        [
-          'SUPABASE_SECRET_KEY',
-          'RESEND_API_KEY',
-          'RESEND_WEBHOOK_SECRET',
-          'SENTRY_AUTH_TOKEN',
-          'CRON_SECRET',
-        ],
-      ],
+      ['local', 'ok', hostNames],
       [
         'github-var',
         'ok',
@@ -349,8 +333,6 @@ describe('reconcile: full declared contract', () => {
           'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
           'NEXT_PUBLIC_SITE_URL',
           'SUPABASE_PROJECT_REF',
-          'VERCEL_PROJECT_ID',
-          'VERCEL_ORG_ID',
         ],
       ],
       [
@@ -362,7 +344,6 @@ describe('reconcile: full declared contract', () => {
           'SUPABASE_POOLER_URL',
           'SUPABASE_SECRET_KEY',
           'RUNNERS_TOKEN',
-          'VERCEL_TOKEN',
           'GH_AUDIT_TOKEN',
           'SENTRY_AUTH_TOKEN',
           'CRON_SECRET',
@@ -374,7 +355,6 @@ describe('reconcile: full declared contract', () => {
         ['APP_URL', 'RESEND_API_KEY', 'RESEND_FROM_EMAIL', 'ADMIN_ORDER_EMAIL'],
       ],
       ['edge-platform', 'ok', ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY']],
-      ['local', 'ok', []],
     ]);
     const findings = reconcile(declared, live);
     const nonInfo = findings.filter((f) => f.severity !== 'info');
@@ -399,58 +379,6 @@ describe('auditRegistryConsistency', () => {
   });
 });
 
-describe('parseVercelTable', () => {
-  it('parses CLI 59 format with Sensitive/Non-sensitive column', () => {
-    const stdout = [
-      'Vercel CLI 59.5.0',
-      '',
-      'Sensitive',
-      'STRIPE_SECRET_KEY               eyJ2IjoidjIiLCJjIj…            Sensitive',
-      'RESEND_API_KEY                   eyJ2IjoidjIiLCJjIj…            Sensitive',
-      '',
-      'Non-sensitive',
-      'NEXT_PUBLIC_SITE_URL             https://test.example.com       Non-sensitive',
-      'NEXT_PUBLIC_SUPABASE_URL         https://xyz.supabase.co       Non-sensitive',
-    ].join('\n');
-    const result = parseVercelTable(stdout);
-    expect(result.secret).toEqual(['STRIPE_SECRET_KEY', 'RESEND_API_KEY']);
-    expect(result.plain).toEqual(['NEXT_PUBLIC_SITE_URL', 'NEXT_PUBLIC_SUPABASE_URL']);
-    expect(result.unknown).toEqual([]);
-  });
-
-  it('parses older format with Encrypted/Plain column', () => {
-    const stdout = [
-      'Vercel CLI 40.0.0',
-      '',
-      'Encrypted',
-      'STRIPE_SECRET_KEY               sk_live_xxx…                   Encrypted',
-      '',
-      'Plain',
-      'NEXT_PUBLIC_SITE_URL             https://test.example.com       Plain',
-    ].join('\n');
-    const result = parseVercelTable(stdout);
-    expect(result.secret).toEqual(['STRIPE_SECRET_KEY']);
-    expect(result.plain).toEqual(['NEXT_PUBLIC_SITE_URL']);
-  });
-
-  it('routes unrecognized layouts to unknown', () => {
-    const stdout = 'SOME_VAR   some_value   UnknownFormat';
-    const result = parseVercelTable(stdout);
-    expect(result.unknown).toEqual(['SOME_VAR']);
-    expect(result.plain).toEqual([]);
-    expect(result.secret).toEqual([]);
-  });
-
-  it('skips lines with fewer than 2 columns', () => {
-    expect(parseVercelTable('JUST_A_NAME')).toEqual({ plain: [], secret: [], unknown: [] });
-  });
-
-  it('skips names that do not match the env var pattern', () => {
-    const stdout = 'lowercase_var   some_value   Sensitive';
-    expect(parseVercelTable(stdout).secret).toEqual([]);
-  });
-});
-
 describe('remediationFor', () => {
   it('produces edge-secret remediation', () => {
     expect(remediationFor('edge-secret', 'STRIPE_SECRET_KEY')).toContain('supabase secrets set');
@@ -464,19 +392,15 @@ describe('remediationFor', () => {
     expect(remediationFor('github-var', 'SUPABASE_PROJECT_REF')).toContain('gh variable set');
   });
 
-  it('produces vercel-secret remediation', () => {
-    expect(remediationFor('vercel-secret', 'STRIPE_SECRET_KEY')).toContain('--sensitive');
-  });
-
-  it('produces vercel-var remediation', () => {
-    expect(remediationFor('vercel-var', 'NEXT_PUBLIC_SITE_URL')).not.toContain('--sensitive');
+  it('produces host remediation', () => {
+    expect(remediationFor('local', 'RESEND_API_KEY')).toContain('.env.local');
   });
 });
 
 describe('fingerprint', () => {
   it('uses code:store:name format', () => {
-    const f = { code: 'required-missing', store: 'vercel-secret', name: 'STRIPE_SECRET_KEY' };
-    expect(fingerprint(f)).toBe('required-missing:vercel-secret:STRIPE_SECRET_KEY');
+    const f = { code: 'required-missing', store: 'local', name: 'RESEND_API_KEY' };
+    expect(fingerprint(f)).toBe('required-missing:local:RESEND_API_KEY');
   });
 
   it('uses dash for missing store and name', () => {

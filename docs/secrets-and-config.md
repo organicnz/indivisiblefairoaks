@@ -1,13 +1,12 @@
 # Secrets & Configuration — the stores
 
 Every credential and piece of runtime configuration in this project lives in one
-of **three live places, plus one legacy store**. They are independent, they drift
-independently, and until now only one of them was documented.
+of **three live places**. They are independent, they drift independently, and
+until now only one of them was documented.
 
 | # | Store | What lives there | Declared in | Enforced by |
 |---|---|---|---|---|
-| 1 | **Host `.env.local`** (self-hosted Podman) | The Next.js app's runtime config — the store that actually serves requests, rendered by `scripts/render-backend-env.mjs` | `scripts/vercel-env.mjs` (contract) | `scripts/check-vercel-env.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
-| — | **Vercel** environment (legacy) | What production read before the 2026-12-02 cutover. Vercel stopped serving then; the deploy lane was deleted on 2026-12-07, and a write here does not reach production | `scripts/vercel-env.mjs` | read-only audit only |
+| 1 | **Host `.env.local`** (self-hosted Podman) | The Next.js app's runtime config — the store that actually serves requests, rendered by `scripts/render-backend-env.mjs` | `scripts/env-contract.mjs` (contract) | `scripts/check-env-contract.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
 | 2 | **Supabase Edge Function** secrets | Values read by Deno functions. `supabase functions deploy` ships code **only** | `supabase/functions/secrets.manifest.mjs` | `scripts/check-edge-secrets.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
 | 3 | **GitHub Actions** secrets + variables | CI-only credentials and the public `NEXT_PUBLIC_*` build env | `scripts/ci-env.mjs` | `scripts/check-ci-env.mjs` (pre-commit) + `secrets-audit.mjs` (live) |
 | 4 | **Supabase Vault** | *Unused* | — | — |
@@ -22,7 +21,7 @@ Plus one cross-cutting file that none of the stores can express on their own:
 Print any inventory:
 
 ```bash
-bun scripts/check-vercel-env.mjs  --list
+bun scripts/check-env-contract.mjs --list
 bun scripts/check-edge-secrets.mjs --list
 bun scripts/check-ci-env.mjs       --list
 bun run secrets:audit              # live reconciliation of all four stores
@@ -191,7 +190,7 @@ no code reads it — which is exactly why it is pure liability.
 The host's `.env.local` is the store that actually matters — a mistake here is a
 production incident, not a red pipeline. It is rendered from the developer file
 by `scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org`,
-filtered to the contract in `scripts/vercel-env.mjs`, and copied to the host at
+filtered to the contract in `scripts/env-contract.mjs`, and copied to the host at
 mode `600` (see [`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)).
 
 Vercel's environment store is **legacy**. Vercel stopped serving this app at
@@ -234,7 +233,7 @@ bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.o
 ssh backend 'grep -o "^[A-Z_]*=" /home/organic/dev/indivisiblefairoaks/.env.local | tr -d = | sort'
 ```
 
-Compare the two lists against `bun scripts/check-vercel-env.mjs --list`.
+Compare the two lists against `bun scripts/check-env-contract.mjs --list`.
 
 ---
 
@@ -313,28 +312,18 @@ duplicate cannot drift unnoticed.
 
 Accepted in `scripts/secrets-baseline.json`, ordered by blast radius.
 
-### Done: the Vercel project was empty (historical — before the self-hosted cutover)
+### Historical: the Vercel environment (removed 2026-12-13)
 
-The Vercel project had **zero** environment variables. Every required value the
-app reads was absent, so the store production read was entirely
-unconfigured. Eight of the nine required values already existed in `.env.local`,
-so `scripts/sync-vercel-env.mjs` (`bun run vercel:env:sync`) wrote them in one
-pass — dry run first, values never printed, `--no-sensitive` on the public half.
-The audit's Vercel findings went from 9 to 0.
+The Vercel project was emptied and then removed entirely. Its deploy lane went
+on 2026-12-07; the `vercel` devDependency, the env write script, the REST audit
+client, the token and the platform's variables went on 2026-12-13. The host
+`.env.local`, rendered by `render-backend-env.mjs`, is the only environment the
+app reads.
 
-Two bugs surfaced by *running* the writes rather than reading the docs, both of
-which would have made the tool lie:
-
-- `vercel env add NAME production --value X --yes` stores the value as
-  **Sensitive / Secret** by default — so a script pushing `NEXT_PUBLIC_*` values
-  would have recreated the exact public-in-secret-store bug the audit exists to
-  catch. `--no-sensitive` is required and is now explicit.
-- The CLI blocks on an open stdin and hangs silently. `spawn` with
-  `stdio: ['ignore', …]` replaces `execFile` for writes.
-
-`scripts/sync-vercel-env.mjs` was the deliberate counterpart to the read-only
-audit while Vercel served the app; it is legacy now. The host environment is
-rendered by `render-backend-env.mjs`.
+One lesson survives the removal because it is general: a tool that writes
+config through a CLI can default a public value into a secret store. The
+`NEXT_PUBLIC_*` classification is what the audit enforces, and it applies to
+any store that separates the two.
 
 ### Blocked: two stores cannot be read out, by platform design
 
@@ -351,8 +340,8 @@ it:
 
 So `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` exist in **no** readable store.
 They are not misfiled — they were never written anywhere. They are obtainable only
-from the Stripe dashboard, and `sync-vercel-env.mjs` names that source explicitly
-rather than reporting an ambiguous failure.
+from the Stripe dashboard; the audit names the missing store rather than
+reporting an ambiguous failure.
 
 ### Act first — commerce is still down
 

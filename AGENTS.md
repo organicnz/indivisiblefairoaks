@@ -547,8 +547,8 @@ used to sit there was never needed at all.
 
 **Bun loads `.env` and `.env.local` natively.** Nineteen scripts imported
 `dotenv` and called `dotenv.config({ path: ... })`, and `dotenv` was **never
-a declared dependency** — it resolved only because it is a transitive
-dependency of the Vercel CLI, so those scripts failed to import on a clean
+a declared dependency** — it resolved only because it was a transitive
+dependency of a dev tool, so those scripts failed to import on a clean
 `bun install`. Bun's own loader reads `.env`, `.env.local` and the per-mode
 variants, with the shell's environment taking precedence, so the import and
 the call were both redundant as well as broken. `Bun.env` reads a variable;
@@ -601,12 +601,11 @@ whichever of the two it found.
 
 **One loader, and it strips quotes.** Six scripts hand-rolled the same
 `.env.local` parser; they are `scripts/load-env-local.mjs` now. Five of the
-six did **not** strip surrounding quotes from a value, and one did — and
-**two of the twenty-three keys in this repository's `.env.local` are
-quoted**: `VERCEL_TOKEN` and `VERCEL_OIDC_TOKEN`, both API credentials. A
-loader that keeps the quotes hands the next script a token with literal
-quote characters on the end, and the failure is an authentication error that
-says nothing about the cause. `playwright.config.ts` cannot call the shared
+six did **not** strip surrounding quotes from a value, and one did — and two
+of the keys in `.env.local` at the time (the Vercel credentials, since
+removed) were quoted API tokens. A loader that keeps the quotes hands the
+next script a token with literal quote characters on the end, and the failure
+is an authentication error that says nothing about the cause. `playwright.config.ts` cannot call the shared
 loader — it has to read the file *synchronously*, before the config object
 is evaluated — so it keeps its own parser and follows the same two rules:
 the shell's environment wins, and a quoted value means the value without the
@@ -857,8 +856,8 @@ self-hosted Podman image, which builds and runs `1.4.5` from the `Containerfile`
 | Production (self-hosted Podman) | `1.4.5` | `Containerfile` build and runtime stages; the serving path |
 
 There is no hosted runtime with its own patch selection any more — the Vercel
-deployment and its `vercel-deploy` job were removed on 2026-12-07 — so nothing
-can diverge from the pin. `bun.lock` pins the dependency graph in every case.
+deployment and its `vercel-deploy` job were removed on 2026-12-07, and the last
+Vercel dependency on 2026-12-13 — so nothing can diverge from the pin. `bun.lock` pins the dependency graph in every case.
 
 ### The project is typed against Bun, not against Node
 
@@ -1346,16 +1345,14 @@ mobile widths, stacks are vertical and tap targets are at least 44px.
 
 ---
 
-## Vercel Free-Tier Conservation Mode
+## Capacity and cost constraints
 
-Vercel stopped serving this app at the 2026-12-02 cutover to the self-hosted
-Podman host ([`docs/ops/self-hosted-backend.md`](docs/ops/self-hosted-backend.md));
-the deploy lane itself was deleted on 2026-12-07.
-This section records the free-tier constraints the caching and rate-limit
-values were chosen under. Those values are still the defaults; the reasoning is
-kept as the record of why, not as a plan to return.
-
-The team shares one Fluid Active CPU pool (4 hrs / rolling 30 days). **Do not revert these settings without checking the Usage dashboard first.**
+This app is served from the self-hosted Podman host
+([`docs/ops/self-hosted-backend.md`](docs/ops/self-hosted-backend.md)). It ran on
+Vercel until the 2026-12-02 cutover; the hosted deploy lane was deleted on
+2026-12-07 and the last Vercel dependency and store were removed on 2026-12-13.
+The caching and rate-limit values below were chosen under a CPU budget, and they
+are still the defaults. **Do not revert them without measuring what they cost.**
 
 | Setting | Value | Reason |
 |---|---|---|
@@ -1371,30 +1368,28 @@ The team shares one Fluid Active CPU pool (4 hrs / rolling 30 days). **Do not re
 | Function runtime | `bun --bun next start` in the Podman image | Route handlers and ISR renders run on Bun 1.4.5. **This does not cover the middleware**, which runs on the Edge runtime — see [Three runtimes, none of them Node](#three-runtimes-none-of-them-node). CI and the image pin the same exact release |
 | Build command | `bun run --bun next build` | `--bun` is what stops Next's CLI being handed to a Node interpreter; the build and the server both run on Bun, and every route carries `revalidate: 900` |
 
-**The hosted plan constrained configuration, not just performance.** (Historical:
-this was Vercel's free tier, before the move to the self-hosted host.) A
-`vercel.json` with a `* * * * *` cron failed the *build*, not just the schedule:
-the free tier rejected sub-daily cron expressions, so the deployment for
-`c6ebb3ff` never completed and `main` was left undeployable. It was reverted in
-`47c12542`.
+**A hosted plan can constrain configuration, not just performance.** (Historical:
+on the Vercel free tier, a `vercel.json` with a `* * * * *` cron failed the
+*build*, not just the schedule: sub-daily cron was rejected, so the deployment
+for `c6ebb3ff` never completed and `main` was left undeployable. It was reverted
+in `47c12542`.) Nothing local caught it — the pre-push gate ran the full suite,
+the build and 112 e2e, all green — because the fault was a hosted-plan
+constraint rather than a code defect.
 
-Nothing local catches this — the pre-push gate ran the full suite, the build and
-112 e2e, all green, because the fault is a hosted-plan constraint rather than a
-code defect. Before adding a platform config file, check the tier first.
-Anything needing sub-daily scheduling must use Supabase `pg_cron`, not Vercel
-crons.
+Anything needing sub-daily scheduling uses Supabase `pg_cron`. That rule
+outlives the platform it was learned on.
 
 ---
 
 ## Secrets & configuration — three live stores, one reconciler
 
 Credentials and runtime config live in three live places, each with a declared
-contract and a pre-commit checker, plus the legacy Vercel store. Full inventory:
+contract and a pre-commit checker. Full inventory:
 [`docs/secrets-and-config.md`](./docs/secrets-and-config.md).
 
 | Store | Declared in | Checked by |
 |---|---|---|
-| Host environment (`.env.local`) | `scripts/vercel-env.mjs` (contract) | `scripts/check-vercel-env.mjs` |
+| Host environment (`.env.local`) | `scripts/env-contract.mjs` (contract) | `scripts/check-env-contract.mjs` |
 | Supabase Edge Function secrets | `supabase/functions/secrets.manifest.mjs` | `scripts/check-edge-secrets.mjs` + `supabase.yml` |
 | GitHub Actions secrets + variables | `scripts/ci-env.mjs` | `scripts/check-ci-env.mjs` |
 | Supabase Vault | *unused, deliberately* | — |
@@ -1417,15 +1412,16 @@ build against empty config; a `required: true` variable never set; twelve
 undeclared, unread secrets in the edge project including a `GITHUB_TOKEN`.
 
 ```bash
-bun run secrets:audit       # reconcile all four live stores (read-only)
+bun run secrets:audit       # reconcile every live store (read-only)
 bun run secrets:baseline    # re-accept the current state
 bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org  # host env
 ```
 
 The audit is read-only by construction — no mutation path, because a linter that
 can delete a live credential is a liability. It prints the fix command for each
-finding. `sync-vercel-env.mjs` was that counterpart while Vercel served the app;
-it is legacy now — the host environment is rendered by `render-backend-env.mjs`.
+finding. There is no write counterpart by design: the host environment is
+rendered by `render-backend-env.mjs` and piped to the host, and the audit never
+mutates a store.
 
 **Only `.env.local` and Vault are readable out.** The Supabase edge secret store
 and the GitHub secret store are **write-only by platform design** — `supabase
@@ -1442,8 +1438,8 @@ Three properties are load-bearing. Do not "simplify" them away:
    `grep '"name": "X"'` bug the `supabase.yml` comment documents.
 
    There is deliberately **no separate auth preflight**. The first version used
-   `vercel whoami` and was wrong: a project-scoped token can read a project's env
-   but fails `whoami`, so the preflight reported a readable store as UNKNOWN. A
+   a `whoami` call and was wrong: a project-scoped token can read a project's
+   env but fails `whoami`, so the preflight reported a readable store as UNKNOWN. A
    safety check that manufactures false negatives is worse than no check, because
    it looks like diligence. Use the least-privileged command the operation
    actually requires.
@@ -1470,9 +1466,9 @@ non-sensitive Production config var. It takes effect on the next production
 deployment; until then, every broadcast still fails safely with "the broadcast
 sender is not configured on this deployment" and nothing is queued. Value:
 `https://<project-ref>.supabase.co/functions/v1/crm-broadcast-send`. It is a
-plain URL, not a credential, and the registry expects it in `vercel-var` — which is the
-inverse of the mistake the audit exists to catch, since `vercel env add` stores values as
-**Sensitive/Secret** by default. See
+plain URL, not a credential, and the registry expects it in the host environment — which is the
+inverse of the mistake the audit exists to catch, since a CLI that writes env values can
+store them as **Sensitive/Secret** by default. See
 [`docs/crm-operations.md`](./docs/crm-operations.md#configuration).
 
 **Setting the variable alone was not the fix and never could have been.**
@@ -1759,23 +1755,14 @@ compromised package cannot execute it.
 The 19 newly reported IDs, plus the previously accepted
 `GHSA-25mm-r35j-6hgm`, are all cleared by `tar` 8.1.2; most are fixed only in
 the 8 line, one (`GHSA-ph3c-p786-j4rp`) is also fixed in 7.5.24, and no 7.x
-release clears the set. The override is repository-wide, and three Vercel CLI
-consumers need small compatibility patches because they use version-7 shapes:
-`extract({ sync: true })` in `@vercel/container`, a piped `extract()` whose `C`
-shorthand selects the directory and whose return value is a stream in
-`@vercel/fun`, and a piped `extract()` plus callback-based `create()` in
-`@mapbox/node-pre-gyp`. The patches in `patches/` use `extractSync`, `input`,
-and the promise forms, respectively. Bun keys a patch by the exact package
-version, so a future Vercel bump can leave the key stale and silently skip the
-patch. The installed-patch guard in
-`src/lib/__tests__/dependency-patches.test.ts` asserts each exact version,
-patch file and applied marker; a silent drop fails the unit suite instead of
-shipping, which is the signal to refresh or remove the compatibility patch.
-`tar` 8
-raises `engines.node` to 22, but this repository runs Bun and the CLI is
-invoked through `bun --bun`, so no Node toolchain is introduced. The baseline
-entry for the old advisory is deleted — not replaced — so a tar regression
-will fail the ratchet.
+release clears the set. The override is repository-wide, and the three
+version-7 consumers that needed compatibility patches were all inside the
+`vercel` CLI's tree (plus `@mapbox/node-pre-gyp`, which it also pulled in).
+Those dependencies were removed on 2026-12-13, so `patches/` is gone and there
+is no patch to go stale. `tar` 8 raises `engines.node` to 22, but this
+repository runs Bun, so no Node toolchain is introduced. The baseline entry
+for the old advisory is deleted — not replaced — so a tar regression will fail
+the ratchet.
 
 **The baseline was reduced from 75 advisories to 19, then grew to 38 when the
 `tar` batch arrived**, and the shape of the original work is worth recording
@@ -1786,18 +1773,15 @@ because it is not the shape you expect:
   pin bump and the build and the full suite were re-run against it. The pin has
   since moved on through the same exact-pin process; this records the advisory
   fix, not the current version.
-- **Most of the rest were inside the `vercel` CLI's dependency tree** — a
-  devDependency, not shipped code, whose vulnerable paths (TOML/YAML
-  parsing, schema validation, path matching) this repository does not
-  exercise. The fixes needed *major* bumps against packages pinned to an
-  exact version, which is where a naive fix breaks the tool.
+- **Most of the rest were inside one devDependency's dependency tree** — not
+  shipped code, whose vulnerable paths this repository does not exercise. The
+  fixes needed *major* bumps against packages pinned to an exact version, which
+  is where a naive fix breaks the tool. Removing that devDependency cleared
+  them all.
 - **Bun's `overrides` support nested scope**, which is what made the
-  dangerous ones safe: `"@vercel/node": { "undici": "6.28.1" }` moves that
-  one subtree without dragging every other copy of `undici` with it. A flat
-  `overrides` entry for `minimatch` would have forced the 3.x copy to 10.x.
-- **The Vercel CLI was verified end to end afterwards** — `vercel whoami`
-  against the live API, under Bun — because "the CLI still starts" is not
-  evidence that its HTTP stack still works.
+  dangerous ones safe: one subtree moves without dragging every other copy of
+  the package with it. A flat `overrides` entry for `minimatch` would have
+  forced the 3.x copy to 10.x.
 
 **One more arrived later, and it was the only one in a *shipped* dependency.**
 `vgpu` — a runtime dependency, for the WebGPU components — pins
@@ -1829,20 +1813,17 @@ exercised — and it is not a reason to leave it. The build and the full e2e
 suite (which exercise the five vgpu components) were re-run against the
 override.
 
-**Nineteen advisories remain, and every one of them is in a devDependency's
-tree.** Sixteen `undici`, two `@fastify/busboy` and one `zod`, all reachable
-only through the `vercel` CLI — the `zod` one through `@vercel/backends` and
-`@vercel/cli-auth`, while the project's own runtime `zod` is `^4.6.7` and
-clean. The baseline carries that reason against each entry, and the shipped
-tree gate below is what keeps the claim honest. The set is not frozen:
+**The nineteen advisories that remained were all in the `vercel` CLI's tree.**
+Sixteen `undici`, two `@fastify/busboy` and one `zod`; the project's own
+runtime `zod` was always `^4.6.7` and clean. Removing the dependency cleared
+them, and their baseline entries went with them. The set is not frozen:
 `braces` was accepted here while it had no fix and is no longer reported at
 all, so its entry went with the advisory.
 
 **The shipped tree is a second, independent gate — and it has no baseline.**
 The baseline is a *whole-tree* ratchet, and the reason recorded against the
 accepted advisory is a **manual claim about reachability**: "reachable only
-through `ts-morph` inside the `vercel` CLI's tree, which is a devDependency
-and is not shipped". A manual claim is exactly the kind of thing that stops
+through a devDependency's own tree, which is not shipped". A manual claim is exactly the kind of thing that stops
 being true without anyone noticing — and the baseline is keyed on the GHSA
 id, so it knows nothing about which packages ship. Promote `vercel` to a
 runtime dependency and the baseline would still accept it.

@@ -126,9 +126,9 @@ pre-commit:
     # half-applied rename, a NEXT_PUBLIC_* value parked in the secrets store
     # (public by construction, and withheld from fork PRs), and a credentialed
     # workflow with no explicit least-privilege `permissions:` block.
-    vercel-env-contract:
-      glob: "{src/**/*.ts,src/**/*.tsx,.env.example,scripts/vercel-env.mjs,scripts/check-vercel-env.mjs}"
-      run: bun scripts/check-vercel-env.mjs
+    env-contract:
+      glob: "{src/**/*.ts,src/**/*.tsx,.env.example,scripts/env-contract.mjs,scripts/check-env-contract.mjs}"
+      run: bun scripts/check-env-contract.mjs
       stage_fixed: false
 
     # ── 16. Supabase edge function secret contract ────────────────────────────
@@ -158,7 +158,7 @@ pre-commit:
     # .github/workflows/secret-audit.yml, where a token actually exists.
     secrets-registry:
       priority: 15
-      glob: "{scripts/secrets-registry.mjs,scripts/secrets-audit.mjs,scripts/ci-env.mjs,scripts/vercel-env.mjs,supabase/functions/secrets.manifest.mjs}"
+      glob: "{scripts/secrets-registry.mjs,scripts/secrets-audit.mjs,scripts/ci-env.mjs,scripts/env-contract.mjs,supabase/functions/secrets.manifest.mjs}"
       run: bun scripts/secrets-audit.mjs --offline
       stage_fixed: false
 

@@ -1034,8 +1034,9 @@ must be in the host `.env.local`: read it from Resend, add it to the developer
 file, and re-render the host
 (`bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org`,
 then the copy step in [`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)).
-The Vercel store is legacy, and `scripts/enable-resend-webhook.mjs` only writes
-that retired store — do not use it for production. The webhook stays disabled
+The Vercel store was removed on 2026-12-13, and `scripts/enable-resend-webhook.mjs`
+no longer writes an environment anywhere: the host file above is the only path.
+The webhook stays disabled
 until the route is deployed, because an endpoint that answers 404 or 400 gets
 retried and then auto-disabled by Svix, with nothing to say why. Enable it only
 when the live route answers

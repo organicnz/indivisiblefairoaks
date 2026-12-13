@@ -1,11 +1,11 @@
-// Guards the Vercel environment contract.
+// Guards the host environment contract.
 //
-//   bun scripts/check-vercel-env.mjs          # verify
-//   bun scripts/check-vercel-env.mjs --list   # print the inventory
+//   bun scripts/check-env-contract.mjs          # verify
+//   bun scripts/check-env-contract.mjs --list   # print the inventory
 //
 // Four drift classes, all invisible to the compiler:
 //
-//   1. A var the code reads is not declared in scripts/vercel-env.mjs, so nobody
+//   1. A var the code reads is not declared in scripts/env-contract.mjs, so nobody
 //      sets it and a runtime `.default()` masks its absence.
 //   2. A declared var the code never reads — usually a rename applied in one
 //      place only, or config that outlived its consumer.
@@ -17,14 +17,14 @@
 //      switch to be handed to production.
 //
 // Offline by design: reads source and `.env.example`, contacts nothing. Checking
-// what is *actually set* in the Vercel project needs `vercel env ls`, which
-// requires the CLI to be authenticated against the project — a documented
-// manual step, not something a pre-commit hook can do.
+// what is *actually set* on the host is the live audit's job
+// (`scripts/secrets-audit.mjs`), which needs operator credentials and therefore
+// is not something a pre-commit hook can do.
 
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ALL_NAMES as EDGE_SECRET_NAMES } from '../supabase/functions/secrets.manifest.mjs';
-import { ALL_SECRETS, ALL_VARS, CI_ONLY, SECRETS, VARS } from './vercel-env.mjs';
+import { ALL_SECRETS, ALL_VARS, CI_ONLY, SECRETS, VARS } from './env-contract.mjs';
 
 const LIST_ONLY = process.argv.includes('--list');
 
@@ -73,24 +73,24 @@ const edgeOwned = new Set(EDGE_SECRET_NAMES);
 // root, cannot resolve the `@/` alias, and is outside the `src/` tree this
 // checker scans. SENTRY_AUTH_TOKEN is the first of the kind: the Sentry build
 // plugin reads it during `next build`, and no runtime code may touch it. A name
-// lands here only with a reader named in its vercel-env.mjs note; anything else
+// lands here only with a reader named in its env-contract.mjs note; anything else
 // is the half-finished rename rule 2 exists to catch.
 const buildTimeOwned = new Set(['SENTRY_AUTH_TOKEN']);
 
 if (LIST_ONLY) {
-  console.log('\nVercel VARIABLES (Project → Settings → Environment Variables → Plain)');
+  console.log('\nHost VARIABLES (rendered into .env.local by scripts/render-backend-env.mjs)');
   for (const [name, meta] of Object.entries(VARS)) {
     console.log(`  ${name}${meta.required ? '' : '  (optional)'}`);
     if (meta.example) console.log(`      e.g. ${meta.example}`);
     if (meta.note) console.log(`      ${meta.note}`);
   }
-  console.log('\nVercel SECRETS (Project → Settings → Environment Variables → Secret)');
+  console.log('\nHost SECRETS (server- or build-only; never NEXT_PUBLIC_*)');
   for (const [name, meta] of Object.entries(SECRETS)) {
     console.log(`  ${name}${meta.required ? '' : '  (optional)'}`);
     if (meta.example) console.log(`      e.g. ${meta.example}`);
     if (meta.note) console.log(`      ${meta.note}`);
   }
-  console.log('\nCI-only — must NOT be set in production');
+  console.log('\nCI-only — must NOT be set on the host');
   for (const [name, note] of Object.entries(CI_ONLY)) {
     console.log(`  ${name}\n      ${note}`);
   }
@@ -106,7 +106,7 @@ for (const [name, files] of readInCode) {
   if (FRAMEWORK.has(name) || ALL_VARS.includes(name) || ALL_SECRETS.includes(name)) continue;
   if (name in CI_ONLY) continue;
   problems.push(
-    `code reads env.${name} but it is not declared in scripts/vercel-env.mjs` +
+    `code reads env.${name} but it is not declared in scripts/env-contract.mjs` +
       `\n    read by: ${[...new Set(files)].join(', ')}` +
       `\n    add it to VARS or SECRETS — otherwise nobody sets it and a Zod` +
       `\n    .default() masks its absence`
@@ -118,7 +118,7 @@ for (const name of [...ALL_VARS, ...ALL_SECRETS]) {
   if (readInCode.has(name)) continue;
   if (buildTimeOwned.has(name)) continue;
   problems.push(
-    `scripts/vercel-env.mjs declares ${name} but no code reads it` +
+    `scripts/env-contract.mjs declares ${name} but no code reads it` +
       `\n    either remove it, or a rename was applied in the manifest only`
   );
 }
@@ -127,7 +127,7 @@ for (const name of [...ALL_VARS, ...ALL_SECRETS]) {
 for (const name of ALL_SECRETS) {
   if (!name.startsWith('NEXT_PUBLIC_')) continue;
   problems.push(
-    `${name} is declared as a Vercel secret but is NEXT_PUBLIC_*` +
+    `${name} is declared as a secret but is NEXT_PUBLIC_*` +
       `\n    Next inlines NEXT_PUBLIC_* into the client bundle. A credential behind` +
       `\n    that prefix is served to every visitor. It belongs under Plain.`
   );
@@ -182,12 +182,12 @@ if (example) {
 }
 
 if (problems.length > 0) {
-  console.error(`\n✖ Vercel environment drift (${problems.length}):\n`);
+  console.error(`\n✖ Host environment drift (${problems.length}):\n`);
   for (const problem of problems) console.error(`  • ${problem}\n`);
   process.exit(1);
 }
 
 console.log(
-  `✅ Vercel env contract satisfied — ${ALL_VARS.length} vars, ${ALL_SECRETS.length} secrets, ` +
+  `✅ Host env contract satisfied — ${ALL_VARS.length} vars, ${ALL_SECRETS.length} secrets, ` +
     `all read by the app and all present in .env.example`
 );

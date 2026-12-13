@@ -48,18 +48,6 @@ export const VARIABLES = {
     required: true,
     example: '<project-ref>',
   },
-  /** Vercel project identity. Public identifiers from the dashboard, never
-   * credentials. Let the secret audit address the project through the REST
-   * API instead of depending on `vercel link` state that cannot exist on a
-   * runner (and on a CLI that cannot run there). */
-  VERCEL_PROJECT_ID: {
-    required: true,
-    example: 'prj_…',
-  },
-  VERCEL_ORG_ID: {
-    required: true,
-    example: 'team_…',
-  },
 };
 
 export const SECRETS = {
@@ -115,26 +103,13 @@ export const SECRETS = {
     note: 'Falls back to GITHUB_TOKEN. Needed only for runner-management API calls that the default token cannot make.',
   },
   /**
-   * Vercel API token for the read-only env audit. Held in the repository
-   * since 2026-09-04 with no
-   * consumer, which is the state the secret audit was built to surface: a
-   * credential in a store, referenced by nothing, discoverable only by reading
-   * the dashboard. `.github/workflows/secret-audit.yml` is that consumer — it
-   * is the only way to read the Vercel environment, which is a legacy store now
-   * that the self-hosted host serves requests.
-   */
-  VERCEL_TOKEN: {
-    required: true,
-    note: 'Needs project env read scope, or the audit reports the Vercel store as UNKNOWN.',
-  },
-  /**
    * Fine-grained PAT used only by the secret audit to list repository secrets
    * and variables. `GITHUB_TOKEN` cannot do this: the endpoint requires
    * repo-admin scope, which the default token never grants.
    *
    * Optional because its absence is not an outage — the audit reports the two
    * GitHub stores as UNKNOWN rather than clean, and reconciles Supabase and
-   * Vercel regardless. That distinction is the whole point: an unreadable store
+   * the host regardless. That distinction is the whole point: an unreadable store
    * must never read as a passing one.
    */
   GH_AUDIT_TOKEN: {
