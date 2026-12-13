@@ -1,3 +1,4 @@
+import { isTrustedLinkHref } from '@/lib/trusted-links';
 import { blockDefinitionView, leafBlockContentText } from './definitions';
 import {
   BLOCK_TAGS,
@@ -9,7 +10,7 @@ import {
   isElement,
   tagOf,
 } from './inline-html';
-import { escapeHtmlText } from './render-utils';
+import { escapeHtmlAttr, escapeHtmlText } from './render-utils';
 import { type Block, type HeadingLevel, nextBlockId } from './types';
 
 export { inlineHtmlFromElement, inlineHtmlFromStored };
@@ -47,6 +48,13 @@ export { inlineHtmlFromElement, inlineHtmlFromStored };
  * render; and everything else is unwrapped rather than copied. No `class`,
  * `style`, `id` or `data-*` attribute crosses the boundary, so a pasted page
  * cannot restyle the editor or the site.
+ *
+ * Plain text is read as Markdown when it carries Markdown structure. Editors
+ * write issue bodies, posts and pages in Markdown and paste them in; before
+ * this, a pasted `## Heading` became a paragraph with two hashes in it. The
+ * subset is the one the block model can store: ATX headings, bullet and
+ * ordered lists, quotes, fenced code, dividers, and the inline marks, links
+ * and code spans. Anything else stays literal text.
  */
 
 /** A paste larger than this is merged into one trailing paragraph. */
@@ -304,6 +312,191 @@ function plainTextHtml(text: string): string {
   return text.replace(/\r\n?/g, '\n').split('\n').map(escapeHtmlText).join('<br>');
 }
 
+/**
+ * One inline Markdown token: code span, strong, emphasis, strikethrough or
+ * link. Alternation order matters — `**bold**` must win over `*em*`.
+ */
+const MARKDOWN_INLINE =
+  /(`+)([^`]+?)\1|\*\*([\s\S]+?)\*\*|~~([\s\S]+?)~~|\*([^*\n]+?)\*|\[([^\]\n]+)\]\(([^)\s]+)\)/;
+
+const MARKDOWN_HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;
+const MARKDOWN_FENCE = /^\s{0,3}(```|~~~)\s*[\w+-]*\s*$/;
+const MARKDOWN_DIVIDER = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const MARKDOWN_QUOTE = /^\s{0,3}>\s?(.*)$/;
+const MARKDOWN_BULLET = /^\s{0,3}[-*+]\s+(.*)$/;
+const MARKDOWN_ORDERED = /^\s{0,3}\d+[.)]\s+(.*)$/;
+
+/** The markers that start a block, used for detection and paragraph breaks. */
+const MARKDOWN_START = [
+  MARKDOWN_HEADING,
+  MARKDOWN_FENCE,
+  MARKDOWN_DIVIDER,
+  MARKDOWN_QUOTE,
+  MARKDOWN_BULLET,
+  MARKDOWN_ORDERED,
+];
+
+/** Inline marks that make a plain paragraph worth reading as Markdown. */
+const MARKDOWN_INLINE_HINT = /\*\*[^\s*][\s\S]*?\*\*|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)/;
+
+function startsMarkdownBlock(line: string): boolean {
+  return MARKDOWN_START.some((pattern) => pattern.test(line));
+}
+
+/**
+ * Whether plain text is Markdown rather than prose.
+ *
+ * Detection is deliberately conservative: a line has to start with a block
+ * marker, or the text has to carry an inline mark that prose does not write
+ * (`**x**`, `` `x` ``, `[x](url)`). A paragraph that merely contains `*` or `#`
+ * stays a paragraph.
+ */
+export function looksLikeMarkdown(text: string): boolean {
+  const normalized = text.replace(/\r\n?/g, '\n');
+  if (!normalized.trim()) return false;
+  return MARKDOWN_INLINE_HINT.test(normalized)
+    ? true
+    : normalized.split('\n').some(startsMarkdownBlock);
+}
+
+/**
+ * Inline Markdown to the editor's inline HTML vocabulary.
+ *
+ * Only tags the block model can store are written, and a link keeps only a
+ * trusted destination — the same predicate the publish sanitizer applies. An
+ * untrusted link keeps its words and loses its destination, exactly as the
+ * clipboard pipeline already does. `links: false` is for a paste inside an
+ * existing anchor, where a second anchor would be invalid.
+ */
+function markdownInlineHtml(
+  source: string,
+  { links = true, depth = 0 }: { links?: boolean; depth?: number } = {}
+): string {
+  if (depth > 4) return escapeHtmlText(source);
+
+  let out = '';
+  let rest = source;
+  while (rest) {
+    const match = MARKDOWN_INLINE.exec(rest);
+    if (!match) {
+      out += escapeHtmlText(rest);
+      break;
+    }
+
+    out += escapeHtmlText(rest.slice(0, match.index));
+    const [token, , code, strong, strike, emphasis, linkText, href] = match;
+    if (code !== undefined) {
+      out += `<code>${escapeHtmlText(code)}</code>`;
+    } else if (strong !== undefined) {
+      out += `<strong>${markdownInlineHtml(strong, { links, depth: depth + 1 })}</strong>`;
+    } else if (strike !== undefined) {
+      out += `<s>${markdownInlineHtml(strike, { links, depth: depth + 1 })}</s>`;
+    } else if (emphasis !== undefined) {
+      out += `<em>${markdownInlineHtml(emphasis, { links, depth: depth + 1 })}</em>`;
+    } else if (linkText !== undefined && href !== undefined) {
+      const inner = markdownInlineHtml(linkText, { links, depth: depth + 1 });
+      out +=
+        links && isTrustedLinkHref(href)
+          ? `<a href="${escapeHtmlAttr(href.trim())}">${inner}</a>`
+          : inner;
+    }
+    rest = rest.slice(match.index + token.length);
+  }
+  return out;
+}
+
+/**
+ * Read plain text as Markdown blocks.
+ *
+ * Headings are clamped to the editor's 2–4 range, as the HTML paste path does.
+ * A fenced block keeps its lines literally; every other run is parsed for
+ * inline marks. Blank lines end a paragraph, and a block marker ends one too.
+ */
+function blocksFromMarkdown(text: string, { links = true }: { links?: boolean } = {}): Block[] {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const blocks: Block[] = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index] ?? '';
+    if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+
+    const fence = MARKDOWN_FENCE.exec(line);
+    if (fence) {
+      const marker = fence[1] ?? '```';
+      const code: string[] = [];
+      index += 1;
+      while (index < lines.length && !(lines[index] ?? '').trim().startsWith(marker)) {
+        code.push(lines[index] ?? '');
+        index += 1;
+      }
+      if (index < lines.length) index += 1;
+      const content = code.join('\n');
+      if (content.trim()) blocks.push({ id: nextBlockId(), type: 'code', text: content });
+      continue;
+    }
+
+    if (MARKDOWN_DIVIDER.test(line)) {
+      blocks.push({ id: nextBlockId(), type: 'divider' });
+      index += 1;
+      continue;
+    }
+
+    const heading = MARKDOWN_HEADING.exec(line);
+    if (heading) {
+      const level = Math.min(4, Math.max(2, (heading[1] ?? '').length)) as HeadingLevel;
+      const html = markdownInlineHtml(heading[2] ?? '', { links });
+      if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'heading', level, html });
+      index += 1;
+      continue;
+    }
+
+    if (MARKDOWN_QUOTE.test(line)) {
+      const parts: string[] = [];
+      while (index < lines.length) {
+        const quoted = MARKDOWN_QUOTE.exec(lines[index] ?? '');
+        if (!quoted) break;
+        parts.push(quoted[1] ?? '');
+        index += 1;
+      }
+      const html = parts.map((part) => markdownInlineHtml(part, { links })).join('<br>');
+      if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'quote', html });
+      continue;
+    }
+
+    const listType = MARKDOWN_BULLET.test(line) ? 'bulletList' : 'orderedList';
+    const listPattern = listType === 'bulletList' ? MARKDOWN_BULLET : MARKDOWN_ORDERED;
+    if (listPattern.test(line)) {
+      const items: string[] = [];
+      while (index < lines.length) {
+        const item = listPattern.exec(lines[index] ?? '');
+        if (!item) break;
+        const html = markdownInlineHtml(item[1] ?? '', { links });
+        if (hasVisibleHtml(html)) items.push(html);
+        index += 1;
+      }
+      if (items.length > 0) blocks.push({ id: nextBlockId(), type: listType, items } as Block);
+      continue;
+    }
+
+    const parts: string[] = [];
+    while (index < lines.length) {
+      const current = lines[index] ?? '';
+      if (!current.trim()) break;
+      if (parts.length > 0 && startsMarkdownBlock(current)) break;
+      parts.push(current);
+      index += 1;
+    }
+    const html = parts.map((part) => markdownInlineHtml(part, { links })).join('<br>');
+    if (hasVisibleHtml(html)) blocks.push({ id: nextBlockId(), type: 'paragraph', html });
+  }
+
+  return blocks;
+}
+
 function blocksFromPlainText(text: string): Block[] {
   const normalized = text.replace(/\r\n?/g, '\n').trim();
   if (!normalized) return [];
@@ -362,7 +555,12 @@ function capPastedBlocks(blocks: Block[]): Block[] {
  */
 export function pasteBlocksFromClipboard(html: string, text: string): Block[] {
   const fromHtml = html.trim() ? blocksFromHtml(html) : [];
-  const blocks = fromHtml.length > 0 ? fromHtml : blocksFromPlainText(text);
+  const blocks =
+    fromHtml.length > 0
+      ? fromHtml
+      : looksLikeMarkdown(text)
+        ? blocksFromMarkdown(text)
+        : blocksFromPlainText(text);
   return capPastedBlocks(blocks);
 }
 
@@ -384,6 +582,17 @@ export function inlineHtmlFromClipboard(
     const document = new DOMParser().parseFromString(html, 'text/html');
     const inline = inlineHtmlFromElement(document.body, { links });
     if (hasVisibleHtml(inline)) return inline;
+  }
+  if (looksLikeMarkdown(text)) {
+    // Block markers are structure, not copy: a heading's `##` and a list's `-`
+    // do not survive into one inline run. The blocks keep their words, marks
+    // and trusted links, and the run separates them the way a pasted block
+    // paste already does.
+    const markdown = blocksFromMarkdown(text, { links })
+      .map(blockInlineHtml)
+      .filter(hasVisibleHtml)
+      .join('<br><br>');
+    if (hasVisibleHtml(markdown)) return markdown;
   }
   const plain = plainTextHtml(text);
   return hasVisibleHtml(plain) ? plain : '';
