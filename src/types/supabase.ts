@@ -220,6 +220,36 @@ export type Database = {
           },
         ]
       }
+      content_redirects: {
+        Row: {
+          content_id: number
+          created_at: string
+          destination_slug: string
+          source_slug: string
+        }
+        ComputedFields: never
+        Insert: {
+          content_id: number
+          created_at?: string
+          destination_slug: string
+          source_slug: string
+        }
+        Update: {
+          content_id?: number
+          created_at?: string
+          destination_slug?: string
+          source_slug?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "content_redirects_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "content"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       content_revisions: {
         Row: {
           body: string | null
@@ -1474,6 +1504,7 @@ export type Database = {
           skipped: number
         }[]
       }
+      resolve_content_redirect: { Args: { p_slug: string }; Returns: string }
       search_content: {
         Args: { max_rows?: number; search_query: string }
         Returns: {

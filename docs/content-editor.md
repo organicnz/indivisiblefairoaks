@@ -74,6 +74,7 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Link rule | `src/lib/content-links.ts` | Which site links in a body point at a path that does not resolve. Pure, no imports. |
 | Link check action | `src/lib/actions/content-links.ts` | The editor's entry point: the signed-in admin client plus the same report the server paths return. |
 | Link check — **server authority** | `src/lib/link-check.ts` | Reads the published slugs and checks the body plus the bulletin's internal PDF/archive URLs. The bulletin save action, both send actions and `POST /api/civic/newsletters` call it; the only bypass is a literal `allowBrokenLinks: true` (`allow_broken_links: true` in the API body). |
+| Redirects — **renamed pages** | `supabase/migrations/20261213150000_content_redirects.sql`, `src/lib/content-redirects.ts`, `src/lib/content-redirect-cache.ts`, `middleware.ts` | The trigger records an old slug when a page is renamed; middleware sends a 308 to a live destination before the PPR shell; the server link check applies the same source and destination policy. |
 | Link gate — **the gate** | `src/components/admin/editorial/useLinkGate.ts` | The one check, in-flight guard, held write, escape hatch and fail-open rule. Every editor drives it; none keeps a copy. |
 | Link gate — the banner | `src/components/admin/editorial/LinkGateWarning.tsx` | The destinations that stopped the write, with **Publish anyway** / **Save anyway** / **Send anyway**. |
 | Link gate — content editor policy | `.../usePublishLinkCheck.ts` | Which content-editor writes are checked: publish, and a manual save of a live row. |
@@ -515,8 +516,74 @@ The author can type while the check is in flight, and calling the pre-await
 closure would write the document as it was before those keystrokes. Pinned by
 `ContentEditor.links.test.tsx` and `content-links.test.ts`.
 
-Scope: the gate is on the content editor, where pages and posts are published.
-The in-page overlay publishes through its own path and does not run it.
+Scope: every write that can reach a live page runs the same gate — the content
+editor, the in-page visual editor and the bulletin modal. Each surface keeps
+only the policy for *which* writes are checked; the rule, the in-flight guard,
+the held autosave and the banner are shared. Taking a page down, a scheduled
+bulletin and a restore are the deliberate exceptions listed above.
+
+### A renamed page keeps its old URL alive
+
+Changing a slug changes a public address. Every bookmark, email, printed flyer
+and search result written against the old one becomes a soft 404, and the
+editor's link check cannot help: it runs before the write and only sees links
+inside bodies, so it cannot see a URL that was never in the document.
+
+The record belongs to the database, not to the save action. A trigger on
+`content.slug` writes `content_redirects` in the same transaction as the rename,
+so the editor, an API route, a SQL fix and any future surface all record it.
+The rule is small:
+
+- **A rename records the old slug.** Moving `plan` to `new-plan` writes
+  `plan -> new-plan`; the proxy answers `308 Permanent Redirect`.
+- **A second rename repoints the earlier aliases.** `A -> B` followed by
+  `B -> C` leaves `A -> C` and `B -> C`, so every old address is one hop from
+  the live page. There is no chain for the route to follow.
+- **A live page wins an old address.** Creating a page at `A`, or moving one
+  there, deletes the alias, so a redirect can never shadow a real page or point
+  at its own source.
+- **Deleting the page deletes its aliases.** The foreign key cascades; a
+  redirect never points at a row that no longer exists.
+- **Only a live destination is followed.** `resolve_content_redirect()` returns
+  the current slug only when the row is `publish` and its embargo has lifted. A
+  redirect to a draft, a future post or a removed row renders Not Found, not a
+  page the reader is not allowed to see.
+- **Only a renderable destination is followed.** `redirectDestinationFor()`
+  rejects a coded route, a legacy path and a copy-region slice even if one is
+  in `content.slug`; those are not pages this route can render.
+
+The redirect is decided in `middleware.ts`, before the PPR shell is sent. A
+redirect thrown from the page body was measured as a `200`: this route is
+prerendered, so the shell's status is flushed before the body runs, and the body
+cannot change it. The proxy asks about only a one-segment path that is not
+already a route, legacy path or copy region — the same rule the public route
+uses to decide what can render. It does not touch auth on those paths: the
+session check still runs only for `/account`, `/admin`, `/login` and
+`/auth/mfa`.
+
+The lookup is one PostgREST call to `resolve_content_redirect()`, and the answer
+— including "no redirect" — is cached per Edge instance for two seconds. That
+bounds the cost on a warm instance and keeps a rename visible almost immediately,
+without a rebuild. A failed lookup is not cached; the normal Not Found is the
+fallback until the next request can read the table.
+
+A destination is validated as one safe path segment before a location is built.
+Without that check `//evil.example` would become a protocol-relative URL and
+`../admin` a different path: the database would be able to author an open
+redirect. The editor's slug rule already forbids both, but the trigger also
+serves SQL fixes and imports, so the renderer does not rely on the writer.
+
+The server link check reads the mapping with the admin client. It adds a source
+to its known set only when the destination is already a published slug, so an
+author who links an old URL is not told it is broken — and a redirect to a draft
+is still reported, because following it lands on the same dead end the reader
+would see. A redirect-read failure fails the check closed, exactly as a content
+read does. The one exception is a database that predates the table: that is
+read as having no aliases, so the additive migration never turns a deploy window
+into a publishing outage.
+
+To reclaim an old address, create a page at that slug; the trigger removes the
+alias for you. There is no separate redirect editor to forget.
 
 ### A rejected save must not strand the editor
 

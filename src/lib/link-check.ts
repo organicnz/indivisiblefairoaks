@@ -12,6 +12,7 @@ import {
   normalizeSitePath,
   slugFromPath,
 } from '@/lib/content-links';
+import { isContentRedirectSource, redirectDestinationFor } from '@/lib/content-redirects';
 import { publicEnv } from '@/lib/public-env';
 import type { Database } from '@/types/supabase';
 
@@ -36,7 +37,7 @@ const MAX_SLUG_PAGES = 20;
 
 const STORAGE_PUBLIC_PREFIX = '/storage/v1/object/public/media/';
 
-type LinkCheckClient = SupabaseClient<Database>;
+export type LinkCheckClient = SupabaseClient<Database>;
 
 export type LinkCheckResult =
   | { success: true; data: BrokenLinkReport }
@@ -153,6 +154,20 @@ async function storageObjectExists(
   return { ok: true, exists: (data ?? []).some((item) => item.name === name) };
 }
 
+/**
+ * Whether the redirect table is absent rather than unreadable.
+ *
+ * The migration is additive, and the app can reach a database that predates it
+ * during a deploy window. In that state there are no aliases to accept, so the
+ * answer is the known-slug set without them — not a failed check that would
+ * stop every publish. A permission, connection or query error still fails
+ * closed; only the two "relation is not there" answers are read this way.
+ */
+function isMissingRedirectTable(error: { code?: string; message?: string }): boolean {
+  if (error.code === '42P01' || error.code === 'PGRST205') return true;
+  return /content_redirects.*(does not exist|schema cache)/i.test(error.message ?? '');
+}
+
 async function readKnownSlugs(
   adminClient: LinkCheckClient,
   ownSlug: string
@@ -175,6 +190,38 @@ async function readKnownSlugs(
     const rows = data ?? [];
     for (const row of rows) {
       if (row.slug) known.add(row.slug);
+    }
+    if (rows.length < SLUG_PAGE_SIZE) break;
+  }
+
+  /*
+   * An old slug with a live redirect is a working link, not a broken one. Read
+   * the mapping with the admin client (the table is service-only), and accept a
+   * source only when its destination is a page this check already knows: a
+   * redirect to a draft still lands on Not Found, and calling it fine would
+   * hide the dead end the author can see.
+   */
+  for (let page = 0; page < MAX_SLUG_PAGES; page += 1) {
+    const { data, error } = await adminClient
+      .from('content_redirects')
+      .select('source_slug, destination_slug')
+      .order('source_slug', { ascending: true })
+      .range(page * SLUG_PAGE_SIZE, page * SLUG_PAGE_SIZE + SLUG_PAGE_SIZE - 1);
+    if (error) {
+      if (isMissingRedirectTable(error)) break;
+      return { ok: false, error: `Could not check links: ${error.message}` };
+    }
+
+    const rows = data ?? [];
+    for (const row of rows) {
+      if (
+        isContentRedirectSource(row.source_slug) &&
+        row.destination_slug &&
+        known.has(row.destination_slug) &&
+        redirectDestinationFor(row.source_slug, row.destination_slug)
+      ) {
+        known.add(row.source_slug);
+      }
     }
     if (rows.length < SLUG_PAGE_SIZE) break;
   }

@@ -109,6 +109,9 @@ async function ContentBody({ params }: { params: Promise<{ slug: string }> }) {
   ]);
 
   if (!content) {
+    // A renamed page is redirected by middleware, before this PPR shell is
+    // sent. A redirect thrown here would already be too late to change the 200:
+    // the static shell is flushed first, and the body only supplies the view.
     return <NotFoundPage />;
   }
 
