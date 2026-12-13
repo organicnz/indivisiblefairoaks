@@ -1415,14 +1415,14 @@ undeclared, unread secrets in the edge project including a `GITHUB_TOKEN`.
 ```bash
 bun run secrets:audit       # reconcile every live store (read-only)
 bun run secrets:baseline    # re-accept the current state
-bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org  # host env
+bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org  # seed the host env once
 ```
 
 The audit is read-only by construction — no mutation path, because a linter that
 can delete a live credential is a liability. It prints the fix command for each
-finding. There is no write counterpart by design: the host environment is
-rendered by `render-backend-env.mjs` and piped to the host, and the audit never
-mutates a store.
+finding. There is no write counterpart by design: the host owns
+`~/.config/indivisible/app.env`, the deploy copies it into the checkout, and the
+audit never mutates a store.
 
 **Only `.env.local` and Vault are readable out.** The Supabase edge secret store
 and the GitHub secret store are **write-only by platform design** — `supabase

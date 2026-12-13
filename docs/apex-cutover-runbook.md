@@ -37,12 +37,10 @@ and `www` still 302 to the legacy Google Site.
 
 ## 3. The cutover
 
-1. **Render the host environment for the apex.** On the developer machine:
-
-   ```bash
-   bun scripts/render-backend-env.mjs --site-url=https://indivisiblefairoaks.org \
-     | ssh backend 'umask 077; cat > /home/organic/dev/indivisiblefairoaks/.env.local'
-   ```
+1. **Set the apex origin in the host env.** On the host, change
+   `NEXT_PUBLIC_SITE_URL` in `~/.config/indivisible/app.env` to
+   `https://indivisiblefairoaks.org`. The deploy copies that file into the
+   checkout; the build inlines the origin.
 
 2. **Deploy the current `main`.** Follow
    [`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md). The build

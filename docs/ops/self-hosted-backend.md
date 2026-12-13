@@ -38,7 +38,7 @@ staging copy.
 | Build | Next.js 16 standalone; `/api/health` reports the commit and build time |
 | Image | `localhost/indivisible-web:<deployed SHA>` |
 | Image digest | from `podman image inspect`; pinned in `50-image.conf` |
-| Env | `/home/organic/dev/indivisiblefairoaks/.env.local`, mode `600` |
+| Env source of truth | `~/.config/indivisible/app.env`, mode `600`; the deploy copies it into the checkout as `.env.local` |
 | Tunnel token env | `/home/organic/.config/indivisible/cloudflared.env`, mode `600` |
 | Network | `indivisible.network` / `indivisible-network.service` |
 | Web container | `indivisible-web` / `indivisible-web.service` |
@@ -189,15 +189,12 @@ supported non-container path.
 The deploy section assumes the host already has the Quadlets, the tunnel token,
 the app env, and an image. To rebuild a fresh host:
 
-1. Clone the checkout and create the directories:
+1. Clone the checkout. The deploy installs the Quadlets and creates the
+   directories it needs:
 
    ```bash
    ssh organic@macbook-omarchy-intel 'git clone https://github.com/organicnz/indivisiblefairoaks.git /home/organic/dev/indivisiblefairoaks'
    ssh organic@macbook-omarchy-intel 'cd /home/organic/dev/indivisiblefairoaks && git checkout main'
-   ssh organic@macbook-omarchy-intel 'mkdir -p ~/.config/containers/systemd ~/.config/indivisible'
-   scp deploy/indivisible.network deploy/indivisible-web.container \
-     deploy/indivisible-cloudflared.container \
-     organic@macbook-omarchy-intel:/home/organic/.config/containers/systemd/
    ```
 
 2. Restore the tunnel token. It is not in git. Read it from the Cloudflare Zero
@@ -208,11 +205,23 @@ the app env, and an image. To rebuild a fresh host:
    ssh -t organic@macbook-omarchy-intel 'umask 077; read -rsp "Tunnel token: " T; printf "TUNNEL_TOKEN=%s\n" "$T" > ~/.config/indivisible/cloudflared.env'
    ```
 
-3. Restore the app env before the first build. Render it on the workstation and
-   copy it at mode `600`; the deploy section has the exact commands.
+3. Create the host-owned env before the first build. Render it once on a
+   workstation and pipe it to the host's canonical file at mode `600`:
 
-4. Build the image and pin the digest (`Build the image`, then the drop-in in
-   `Deploy an update`).
+   ```bash
+   bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org \
+     | ssh organic@macbook-omarchy-intel 'umask 077; mkdir -p ~/.config/indivisible; cat > ~/.config/indivisible/app.env'
+   ```
+
+   The host owns that file from then on. The deploy copies it into the checkout.
+
+4. Run the host deploy. It builds the image, pins the digest and starts the
+   units:
+
+   ```bash
+   ssh organic@macbook-omarchy-intel \
+     'cd ~/dev/indivisiblefairoaks && bash scripts/deploy-host.sh'
+   ```
 
 5. Enable linger and start the units:
 
@@ -235,89 +244,38 @@ the app env, and an image. To rebuild a fresh host:
 
 ## Deploy an update
 
-The clean-tree gate is load-bearing: the image build inlines `GITHUB_SHA`, so
-deploying uncommitted app code under a commit's SHA would make `/api/health`
-lie. `git status --porcelain` catches untracked files too. Push the commit
-first: the host fetches that SHA, and its checkout and its health report agree.
+The host deploys itself. The checkout, env, Quadlets, image, health check and
+public-page check all run on the machine; a workstation only sends the trigger.
+
+The canonical env is `~/.config/indivisible/app.env`, mode `600`, outside the
+checkout. To change a value, edit that file on the host and deploy again. The
+script copies it into the checkout as `.env.local` for the build secret and the
+runtime `EnvironmentFile`.
 
 ```bash
-set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
-test -z "$(git status --porcelain)" || { echo "commit or remove local changes first"; exit 1; }
-bun run lint:check
-bun run typecheck
-bun vitest run scripts/__tests__/render-backend-env.test.mjs
-git push origin main
-SHA=$(git rev-parse HEAD)
-
-# Keep the image the current container is using for rollback. A fresh host has
-# no container yet; the first deploy has no rollback image.
-if ssh organic@macbook-omarchy-intel 'podman container exists indivisible-web'; then
-  ssh organic@macbook-omarchy-intel 'podman tag "$(podman inspect indivisible-web --format "{{.Image}}")" localhost/indivisible-web:rollback'
-fi
-
-ssh organic@macbook-omarchy-intel "cd /home/organic/dev/indivisiblefairoaks && git fetch origin && git checkout --detach $SHA"
-
-ENV_TMP=$(mktemp)
-HEALTH_TMP=$(mktemp)
-trap 'rm -f "$ENV_TMP" "$HEALTH_TMP"' EXIT
-umask 077
-bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org > "$ENV_TMP"
-test -s "$ENV_TMP"
-scp "$ENV_TMP" organic@macbook-omarchy-intel:/home/organic/dev/indivisiblefairoaks/.env.local.tmp
-ssh organic@macbook-omarchy-intel 'chmod 600 /home/organic/dev/indivisiblefairoaks/.env.local.tmp && mv /home/organic/dev/indivisiblefairoaks/.env.local.tmp /home/organic/dev/indivisiblefairoaks/.env.local'
-
-scp deploy/indivisible.network deploy/indivisible-web.container \
-  deploy/indivisible-cloudflared.container \
-  organic@macbook-omarchy-intel:/home/organic/.config/containers/systemd/
-
-ssh organic@macbook-omarchy-intel "SHA=$SHA bash -s" <<'EOF'
-set -e
-cd /home/organic/dev/indivisiblefairoaks
-podman build --secret id=env,src=.env.local \
-  --build-arg GITHUB_SHA="$SHA" \
-  -t localhost/indivisible-web:"$SHA" \
-  -t localhost/indivisible-web:latest \
-  -f Containerfile .
-DIGEST=$(podman image inspect localhost/indivisible-web:"$SHA" --format '{{.Digest}}')
-mkdir -p ~/.config/containers/systemd/indivisible-web.container.d
-printf '[Container]\nImage=localhost/indivisible-web@%s\n' "$DIGEST" \
-  > ~/.config/containers/systemd/indivisible-web.container.d/50-image.conf
-systemctl --user daemon-reload
-systemctl --user restart indivisible-web.service
-systemctl --user restart indivisible-cloudflared.service
-EOF
-
-for _ in $(seq 1 20); do
-  if ssh organic@macbook-omarchy-intel 'curl -fsS --max-time 5 http://127.0.0.1:3001/api/health' > "$HEALTH_TMP" \
-    && grep -q '"status":"ok"' "$HEALTH_TMP" \
-    && grep -q "\"commit\":\"$SHA\"" "$HEALTH_TMP"; then
-    break
-  fi
-  sleep 2
-done
-grep -q '"status":"ok"' "$HEALTH_TMP" && grep -q "\"commit\":\"$SHA\"" "$HEALTH_TMP" \
-  || { echo 'post-deploy health check failed'; exit 1; }
-
-# The host runs the app in a container; it has no host Bun. Run the smoke from
-# the workstation checkout.
-bun scripts/smoke-archive-2026.mjs --site-url=https://test.indivisiblefairoaks.org --expect-sha="$SHA"
-
-# The same invariant gate the Supabase workflow runs. It is a hard gate, not a
-# cleanup step: if a rollback or old image is serving the retired official lane,
-# this exits non-zero and names the failing surface.
-bun scripts/check-ice-invariant.mjs --site-url=https://test.indivisiblefairoaks.org
+ssh organic@macbook-omarchy-intel \
+  'cd ~/dev/indivisiblefairoaks && git fetch origin main && git checkout main && git pull --ff-only && bash scripts/deploy-host.sh'
 ```
 
+`scripts/deploy-host.sh`:
+
+1. refuses a dirty checkout, a missing env file, or an env file with no value
+   for `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`,
+   `SUPABASE_SECRET_KEY` or `CRON_SECRET`;
+2. fetches `origin/main` and checks out that exact commit detached;
+3. copies the canonical env at mode `600` and installs the three Quadlets;
+4. tags the running image `:rollback`, builds, and pins the new digest;
+5. restarts both units and waits for `/api/health` to report `ok` and the commit;
+6. restores the previous digest and restarts if health fails;
+7. checks `/`, `/news`, `/newsletters` and `/admin/content` on the public origin.
+
 The image build replaces no host files; the old container keeps serving until
-the restart. Both containers are restarted. The env is rendered to a private
-local temp, checked non-empty, copied to a remote temp, and moved into place at
-mode `600`; a failed render cannot truncate the live file. The renderer refuses
-a TTY, treats empty and quoted-empty values as absent, and refuses a source
-missing any required backend key
-(`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`,
-`SUPABASE_SECRET_KEY`, `CRON_SECRET`). Optional integrations (Resend, Sentry,
-PostHog, VAPID) may be absent.
+the restart. The checkout's `.env.local` is gitignored, so the clean-tree gate
+does not see it, and the build secret is not stored in an image layer.
+
+The first deploy on a fresh host has no rollback image. The script exits on the
+health failure and leaves the checkout at the fetched commit; fix forward or
+restore the checkout and deploy again.
 
 When the deploy is green, warm the ICE feed once:
 `gh workflow run warm-ice-feed.yml`. The workflow is dispatch-only; the first
@@ -325,11 +283,12 @@ request after a restart would otherwise pay the cold render.
 
 ## Environment
 
-The env is a whitelist of the contract in `scripts/env-contract.mjs`; E2E
-admin credentials and developer-only tokens are not copied. Present: the two
-public Supabase values, the Supabase service key, the VAPID pair and subject,
-`CRON_SECRET`, and `NEXT_PUBLIC_SITE_URL`
-(`https://test.indivisiblefairoaks.org`).
+The canonical env is `~/.config/indivisible/app.env`; the deploy copies it into
+the checkout's `.env.local`, which systemd reads. It is a whitelist of the
+contract in `scripts/env-contract.mjs`; E2E admin credentials and developer-only
+tokens are not copied. Present: the two public Supabase values, the Supabase
+service key, the VAPID pair and subject, `CRON_SECRET`, and
+`NEXT_PUBLIC_SITE_URL` (`https://test.indivisiblefairoaks.org`).
 
 Absent, and their consequences:
 
@@ -431,8 +390,9 @@ was not changed.
 ## Rollback
 
 The Oracle images were deleted, so a rollback is a rebuild, not a tag switch.
-On the MacBook, the deploy tags the running image `:rollback` before it builds.
-The first deploy on a fresh host has no such tag. If the new image is bad:
+The deploy tags the running image `:rollback` before it builds, and restores the
+previous digest automatically when health fails. The first deploy on a fresh
+host has no such tag. The manual path, if the script already exited:
 
 ```bash
 ssh organic@macbook-omarchy-intel 'DIGEST=$(podman image inspect localhost/indivisible-web:rollback --format "{{.Digest}}")
@@ -459,7 +419,10 @@ lifted.
 - [ ] `podman logs indivisible-cloudflared` shows four connections and the
       `indivisible-web:3000` ingress
 - [ ] apex and `www` still 302 to Google Sites
-- [ ] archive smoke passes with the deployed SHA
+- [ ] `bash scripts/deploy-host.sh` printed `DEPLOY OK` and the four pages
+      answered 200, 200, 200 and 307
+- [ ] the archive smoke passes with the deployed SHA when run from a workstation
+      checkout (`bun scripts/smoke-archive-2026.mjs --site-url=… --expect-sha=…`)
 - [ ] `bun scripts/check-ice-invariant.mjs --site-url=https://test.indivisiblefairoaks.org` passes
 - [ ] `systemctl is-active docker` says `inactive`; no Docker container is used
 - [ ] the web container's `CapEff`, `CapPrm` and `CapBnd` are zero
