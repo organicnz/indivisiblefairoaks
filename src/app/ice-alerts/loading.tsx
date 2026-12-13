@@ -1,7 +1,7 @@
 /**
  * `/ice-alerts` reads request-time search parameters and a live feed. Without
  * a concrete loading boundary, Cache Components emitted a zero-byte PPR shell
- * for the route; Vercel served that placeholder directly and the page was
+ * for the route; the host served that placeholder directly and the page was
  * blank. This boundary is the static shell: it paints immediately, then the
  * map and feed stream in behind it.
  */

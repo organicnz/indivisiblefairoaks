@@ -61,7 +61,7 @@ describe('rateLimit()', () => {
 });
 
 describe('clientKey()', () => {
-  it('prefers x-real-ip (unspoofable on Vercel) over forwarded headers', () => {
+  it('prefers x-real-ip (set by the proxy) over forwarded headers', () => {
     const headers = new Headers({
       'x-forwarded-for': '203.0.113.9, 70.41.3.2',
       'x-real-ip': '70.41.3.2',

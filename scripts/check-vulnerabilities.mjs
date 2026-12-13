@@ -35,13 +35,13 @@
  * The baseline is a **whole-tree** ratchet. It accepts an advisory
  * *anywhere* in the tree, and the reason recorded against it is a human
  * judgement — each entry in `vulnerabilities-baseline.json` carries one, such
- * as "reachable only through `@vercel/cli-support` inside the `vercel` CLI
- * devDependency. Not shipped to production."
+ * as "reachable only through a devDependency's own tree. Not shipped to
+ * production."
  *
  * That judgement is a **manual claim about reachability**, and a manual
  * claim is exactly the kind of thing that stops being true without anyone
- * noticing. If `vercel` were ever promoted to a runtime dependency, the
- * baseline would still accept the advisory, because the baseline is keyed on
+ * noticing. If that devDependency were ever promoted to a runtime dependency,
+ * the baseline would still accept the advisory, because the baseline is keyed on
  * the GHSA id and knows nothing about which packages ship.
  *
  * So the gate makes **two** statements, from two different computations:

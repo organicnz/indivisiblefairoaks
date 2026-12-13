@@ -158,21 +158,15 @@ the page can say whether anything local exists before it offers the statewide
 archive link. The nationwide preview remains available when location or local
 coverage is missing; headers are never required.
 
-The source of the coarse location is explicit:
+The source of the coarse location is explicit: Cloudflare supplies `cf-ipcity`,
+`cf-region-code`, and `cf-ipcountry` only after the zone's **Add visitor
+location headers** managed transform is enabled. The transform also adds
+`cf-iplatitude` and `cf-iplongitude` for the map's approximate-centering route.
 
-- Vercel supplies `x-vercel-ip-city`, `x-vercel-ip-country-region`, and
-  `x-vercel-ip-country`.
-- Cloudflare supplies `cf-ipcity`, `cf-region-code`, and `cf-ipcountry` only
-  after the zone's **Add visitor location headers** managed transform is
-  enabled. The transform also adds `cf-iplatitude` and `cf-iplongitude` for the
-  map's approximate-centering route.
-
-The provider is selected from the deployment runtime (`VERCEL=1` on Vercel,
-otherwise Cloudflare), not from a request header. A client can send
-`x-vercel-ip-*` to any origin; treating that as the discriminator would let a
-Cloudflare request forge a Vercel location. The endpoint is presentational: it
-centers a map and ranks a preview, and must never be used as an authorization
-or identity signal.
+There is one source, and it is not selected by a request header. A client can
+send any location header to any origin; only `cf-*` is read. The endpoint is
+presentational: it centers a map and ranks a preview, and must never be used as
+an authorization or identity signal.
 
 The transform is a zone setting, not repository code. See Cloudflare's
 [managed transform reference](https://developers.cloudflare.com/rules/transform/managed-transforms/reference/)
@@ -898,7 +892,7 @@ and the federal lane in `ice_rapid_feed_cache` must be empty.
 | `src/lib/ice-crawl-images.ts` | Evidence download, WebP encoding, object path, row/object coupling |
 | `src/lib/ice-crawl-store.ts` | `ice_crawl_*` persistence and the frontier queue |
 | `src/lib/ice-source-report-ranking.ts` | City → state → nationwide report ranking |
-| `src/lib/geo/visitor-place.ts` | Vercel/Cloudflare coarse visitor place headers |
+| `src/lib/geo/visitor-place.ts` | Cloudflare coarse visitor place headers |
 | `supabase/functions/_shared/ice-source-policy.ts` | Federal newsroom policy shared by app and Edge |
 | `supabase/functions/_shared/ice-community-publishers.ts` | Curated regional publisher list |
 | `src/app/api/ice-crawl/run/route.ts` | Cron auth, 35-second budget, `mode=sources`, `limit` |

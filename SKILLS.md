@@ -9,11 +9,13 @@
 ## How skills are loaded
 
 Vendored skills are installed via `bunx --bun skills add` from
-`vercel-labs/agent-skills`, `vercel-labs/vgpu`, `obra/superpowers`,
-`anthropics/skills`, `getsentry/skills` and `github/awesome-copilot`. Their
-hashes are pinned in `skills-lock.json`; do not re-install or modify those files.
+`obra/superpowers`, `anthropics/skills`, `getsentry/skills` and
+`github/awesome-copilot`. Their hashes are pinned in `skills-lock.json`; do not
+re-install or modify those files.
 
-These five additions cover the workflow gaps around this project: shape the work (`brainstorming`), plan it (`writing-plans`), design it (`frontend-design`), document it (`documentation-writer`) and review it (`security-review`).
+These five cover the workflow gaps around this project: shape the work
+(`brainstorming`), plan it (`writing-plans`), design it (`frontend-design`),
+document it (`documentation-writer`) and review it (`security-review`).
 
 License notices: [`.agents/skills/THIRD_PARTY_NOTICES.md`](./.agents/skills/THIRD_PARTY_NOTICES.md).
 
@@ -27,7 +29,9 @@ bunx --bun skills update                # update all to latest
 bunx --bun skills experimental_install  # restore from skills-lock.json
 ```
 
-Do not run `experimental_install` to overwrite local work: nine older vendored skills currently differ from their lock entries, and the CLI reports them as modified. Review those changes before restoring anything.
+Do not run `experimental_install` to overwrite local work: the vendored skills
+currently differ from their lock entries, and the CLI reports them as modified.
+Review those changes before restoring anything.
 
 `bunx --bun`, not `npx`: this project has no Node runtime, and `npx` is npm's
 runner. `--bun` forces the package's bin onto Bun's runtime instead of letting
@@ -76,7 +80,7 @@ Entry: `.agents/skills/writing-plans/SKILL.md`
 Project-specific context:
 - The design system is `src/app/globals.css` plus Tailwind. Reuse its color, type and spacing tokens; do not introduce a new typeface or palette without approval.
 - The visual editor, overlay, blog, news and newsletter surfaces already have strong interaction patterns. Extend them; do not replace them with a generic landing-page style.
-- Pair it with `web-design-guidelines` for accessibility review. Public routes are covered by `e2e/a11y.spec.ts`; the seeded admin suite covers `/admin/crm` and the visual-edit overlay.
+- Public routes are covered by `e2e/a11y.spec.ts`; the seeded admin suite covers `/admin/crm` and the visual-edit overlay.
 - Keep motion, focus states and reduced-motion behavior consistent with the existing surfaces.
 
 Entry: `.agents/skills/frontend-design/SKILL.md`
@@ -106,101 +110,6 @@ Project-specific context:
 - Auth and MFA changes also follow `docs/mfa.md` and the existing auth tests.
 
 Entry: `.agents/skills/security-review/SKILL.md`
-
----
-
-### `vercel-react-best-practices`
-**Load when:** writing, reviewing, or refactoring any React component or Next.js page.
-
-Project-specific context:
-- This project uses React 19 and Next.js 16 App Router. Rules in the `async-` and `server-` categories are the highest-value — most pages are Server Components and the primary risk is fetch waterfalls.
-- `bundle-barrel-imports`: several component directories use index barrels. Flag them during refactors.
-- `rerender-*` rules apply only to Client Components (`'use client'`). Do not apply them to Server Components.
-- `client-swr-dedup` does not apply — this project uses TanStack Query, not SWR.
-
-Entry: `.agents/skills/vercel-react-best-practices/SKILL.md`
-Full rules: `.agents/skills/vercel-react-best-practices/AGENTS.md`
-
----
-
-### `vercel-composition-patterns`
-**Load when:** designing a new component API, refactoring a component with boolean-prop proliferation, or building anything with shared state across sub-components.
-
-Project-specific context:
-- The `architecture-avoid-boolean-props` rule is the most commonly violated pattern here — prefer explicit variant components.
-- `react19-no-forwardref`: this project is on React 19, so `forwardRef` is deprecated. Use ref as a plain prop instead.
-- Provider-based state patterns apply to the Cart and Wishlist Zustand stores.
-
-Entry: `.agents/skills/vercel-composition-patterns/SKILL.md`
-Full rules: `.agents/skills/vercel-composition-patterns/AGENTS.md`
-
----
-
-### `web-design-guidelines`
-**Load when:** asked to review UI, audit accessibility, or check a component against design best practices.
-
-Project-specific context:
-- The skill fetches live guidelines from `vercel-labs/web-interface-guidelines`. Internet access required.
-- Pair with WCAG contrast checks: `--primary-ink` (#1e3a8a) on white passes AA; raw lime (#D1FF00) on white fails — do not use it for text.
-- The a11y regression gate (`e2e/a11y.spec.ts`) uses `@axe-core/playwright` over 12 public routes. `/admin` is excluded from that public-route scan; the seeded admin suite adds axe coverage for `/admin/crm` and the visual-edit overlay. New public routes should be added to that suite.
-
-Entry: `.agents/skills/web-design-guidelines/SKILL.md`
-
----
-
-### `vercel-react-view-transitions`
-**Load when:** adding page transitions, route animations, shared element morphs, or any `<ViewTransition>` work.
-
-Project-specific context:
-- The project is on Next.js 16 App Router — do **not** install `react@canary`; React canary is already bundled internally.
-- Enable via `experimental.viewTransition: true` in `next.config.ts` before implementing.
-- Use `motion` (the `motion` npm package already installed) for complex imperative animations; use `<ViewTransition>` for route/state transitions.
-- Directional slides (`nav-forward` / `nav-back` types) are appropriate for page-to-page navigation. Do not use them for tab switches or modal open/close.
-- Always add reduced-motion CSS from the skill's `references/css-recipes.md` to `src/app/globals.css`.
-
-Entry: `.agents/skills/vercel-react-view-transitions/SKILL.md`
-Full rules: `.agents/skills/vercel-react-view-transitions/AGENTS.md`
-
----
-
-### `deploy-to-vercel`
-**Load when:** deploying the app or creating a preview deployment.
-
-Project-specific context:
-- Vercel is **not** the deployment target. Production is the self-hosted Podman
-  host behind a Cloudflare tunnel; see
-  [`docs/ops/self-hosted-backend.md`](./docs/ops/self-hosted-backend.md). The
-  Vercel deploy lane was removed on 2026-12-07.
-- Do not add a Vercel deploy step back to CI. The CLI is retained only for the
-  read-only env audit.
-
-Entry: `.agents/skills/deploy-to-vercel/SKILL.md`
-
----
-
-### `vercel-cli-with-tokens`
-**Load when:** running Vercel CLI in CI, automating deployments, or managing environment variables via CLI.
-
-Project-specific context:
-- `VERCEL_TOKEN` should be in GitHub Secrets only — never in `.env.local` or committed files.
-- `VERCEL_PROJECT_ID` and `VERCEL_ORG_ID` are in `.vercel/project.json`.
-- There is no Vercel deploy job: production is the self-hosted Podman host ([`docs/ops/self-hosted-backend.md`](./docs/ops/self-hosted-backend.md)), and the CLI job, `vercel.json` and the manual Vercel workflows were removed on 2026-12-07. Token-based CLI usage is limited to `secret-audit.yml` reading the env store, which holds `VERCEL_TOKEN` and `SUPABASE_ACCESS_TOKEN`.
-
-Entry: `.agents/skills/vercel-cli-with-tokens/SKILL.md`
-
----
-
-### `vercel-optimize`
-**Load when:** investigating Vercel bill increases, slow routes, high Function Invocations, or Core Web Vitals regressions.
-
-Project-specific context:
-- The project is on the **free tier** with a shared 4hr/30-day Fluid Active CPU pool. Cost sensitivity is high.
-- All catalog/content routes use `cacheLife: "hours"` deliberately — do not flag these as optimization opportunities unless moving to Pro.
-- Middleware is scoped to `/account`, `/admin`, `/login` only. Do not widen scope.
-- Requires Vercel CLI v53+ and a linked directory. Run from the repo root.
-- Observability Plus is not enabled on the free tier — the skill will surface this and offer a limited code-only audit path.
-
-Entry: `.agents/skills/vercel-optimize/SKILL.md`
 
 ---
 
@@ -235,36 +144,6 @@ Project-specific context:
 
 Entry: `.agents/skills/self-hosted-runner-ci/SKILL.md`
 Full context: [`docs/ci-runners.md`](./docs/ci-runners.md)
-
----
-
-### `writing-guidelines`
-**Load when:** reviewing or writing documentation, README updates, in-app copy, or email templates.
-
-Project-specific context:
-- The skill fetches live guidelines from `vercel-labs/writing-guidelines`. Internet access required.
-- Apply to: `README.md`, `AGENTS.md`, `SKILLS.md`, content in `src/app/` static pages, email templates (`email_templates_v2.json`).
-- Do not apply to code comments or type definitions.
-
-Entry: `.agents/skills/writing-guidelines/SKILL.md`
-
----
-
-### `vgpu`
-**Load when:** working with WebGPU rendering, shaders, or the `vgpu` package (installed as a production dependency).
-
-Project-specific context:
-- `vgpu` v0.4.0 is installed. The skill was generated against v0.3.1 — minor version gap, API is stable.
-- Installed in `.agents/skills/vgpu/`, same root as all other skills.
-- Use `bunx --bun vgpu docs cat <symbol>` to load specific API docs on demand. Do not read the full skill upfront.
-- Entry point for this project: `vgpu/client` for browser-side canvas rendering.
-
-Entry: `.agents/skills/vgpu/SKILL.md`
-
----
-
-### `vercel-react-native-skills`
-**Not applicable.** This is a web-only project. The skill is installed for reference but should never be loaded.
 
 ---
 
@@ -391,17 +270,9 @@ Full runbook: [`docs/ice-source-crawl.md`](./docs/ice-source-crawl.md)
 |---|---|
 | New feature or open design choices | `brainstorming` |
 | Approved spec for a multi-step change | `writing-plans` |
-| New UI or visual redesign | `frontend-design`, `web-design-guidelines` |
-| New or restructured documentation | `documentation-writer`, `writing-guidelines` |
+| New UI or visual redesign | `frontend-design` |
+| New or restructured documentation | `documentation-writer` |
 | Security audit, auth, RLS, uploads or sanitizer | `security-review` |
-| Write/refactor a React component | `vercel-react-best-practices`, `vercel-composition-patterns` |
 | **Content editor, CRM, or anything that can send email** | **`cms-editor-and-crm`** |
 | **ICE crawler, DOJ cursor, or `ice-evidence`** | **`ice-crawl-and-evidence`** |
 | **CI workflow, runner, or e2e build tuning** | **`self-hosted-runner-ci`** |
-| Add page/route animation | `vercel-react-view-transitions` |
-| UI or a11y audit | `web-design-guidelines` |
-| Deploy or preview | `deploy-to-vercel` |
-| CI / token-based CLI | `vercel-cli-with-tokens` |
-| Vercel cost/perf investigation | `vercel-optimize` |
-| Docs or copy review | `writing-guidelines` |
-| WebGPU / shader work | `vgpu` |

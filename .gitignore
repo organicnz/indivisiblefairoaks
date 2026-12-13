@@ -19,8 +19,6 @@ playwright-report/
 .env*.local
 *.env
 
-# Vercel
-.vercel
 
 # TypeScript
 *.tsbuildinfo

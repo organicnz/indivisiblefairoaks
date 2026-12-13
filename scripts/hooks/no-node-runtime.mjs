@@ -34,7 +34,7 @@
  *   - `setup-node` in a workflow — the same, in CI, where it is invisible
  *     until the runner is replaced.
  *   - `engines.node` in package.json — declaring a Node engine tells a
- *     platform (Vercel, a CI image, a contributor's toolchain) that Node is a
+ *     platform (a CI image, a contributor's toolchain) that Node is a
  *     supported runtime for this project. It is not.
  *   - `node-fetch` — a Node-only shim for a runtime whose `fetch` is built in.
  *     It was also never a declared dependency here, so importing it broke on
@@ -78,7 +78,7 @@
  *     a third-party skill is the skill author's choice, not this repository's
  *     runtime, and editing it here would be undone by the next update.
  *   - `.kiro/` and `scratch/` — local working directories, gitignored.
- *   - `node_modules/`, `.next/`, `.vercel/`, `coverage/` and friends — build
+ *   - `node_modules/`, `.next/`, `coverage/` and friends — build
  *     output and dependencies, not source.
  *
  * ## A local binary invoked without `--bun` is a Node.js dependency in disguise
@@ -125,7 +125,7 @@
  *
  * A rule that fires on prose teaches people to reach for the bypass, so a
  * line that is a comment is not a violation: `# It used to be installed with
- * \`npm install -g vercel@latest\`` is a sentence about the past, not a
+ * \`npm install -g some-cli\`` is a sentence about the past, not a
  * command. A shebang is the exception — it is the one comment-shaped line
  * that *is* executable metadata.
  *
@@ -173,7 +173,6 @@ const EXCLUDED_DIRS = new Set([
   'node_modules',
   '.git',
   '.next',
-  '.vercel',
   'coverage',
   'playwright-report',
   'test-results',
@@ -194,7 +193,7 @@ const EXCLUDED_DIRS = new Set([
  * disagree about what is in scope.
  *
  * Markdown is not among them, and that is deliberate rather than an
- * oversight: prose mentioning `npm install -g vercel` is a sentence about the
+ * oversight: prose mentioning `npm install -g some-cli` is a sentence about the
  * past, not a command. The files that decide the runtime are the ones that
  * execute.
  */

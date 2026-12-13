@@ -101,7 +101,7 @@ await Promise.all([forward(proc.stdout, process.stdout), forward(proc.stderr, pr
 /**
  * Turbopack emits hashed aliases for server externals — for example
  * `@sentry/nextjs-c6ef459ddbd6c254` — and points `.next/node_modules` at the
- * real packages through symlinks. Vercel's function packaging drops those
+ * real packages through symlinks. The hosted function packaging drops those
  * symlinks, so the deployed chunk fails at runtime with:
  *
  *   Failed to load external module @sentry/nextjs-c6ef459ddbd6c254:
@@ -111,7 +111,7 @@ await Promise.all([forward(proc.stdout, process.stdout), forward(proc.stderr, pr
  * directory is not part of the packaged function. Rewrite the quoted
  * specifiers in `.next/server` to the real package name instead, and only when
  * that package exists on disk, so a string that merely looks hashed is left
- * untouched. See vercel/next.js#87737 and #93901.
+ * untouched. See next.js#87737 and #93901.
  */
 async function dehashServerExternals() {
   const aliasPattern = /(["'])((?:@[^/"']+\/)?[^/"']+-[a-f0-9]{16})(\/[^"']*)?\1/g;

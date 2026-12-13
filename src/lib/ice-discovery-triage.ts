@@ -39,7 +39,7 @@ export const TRIAGE_BATCH_SIZE = 25;
 export const TRIAGE_MAX_CANDIDATES = 200;
 export const TRIAGE_AI_MODEL = 'glm-4.5-flash';
 
-// The model keys live in the Supabase project, not in the Vercel deployment.
+// The model keys live in the Supabase project, not in the app deployment.
 // The edge function is the only caller that spends them, matching the pattern
 // `ice-source-refine` uses for the crawler.
 const AI_TIMEOUT_MS = 30_000;

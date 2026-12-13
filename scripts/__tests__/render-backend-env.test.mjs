@@ -12,8 +12,8 @@ NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="sb_publishable_quoted"
 SUPABASE_SECRET_KEY=sb_secret_value
 CRON_SECRET=0123456789abcdef
-VERCEL_TOKEN=must-not-leak
-VERCEL_OIDC_TOKEN=must-not-leak
+LOCAL_ONLY_TOKEN=must-not-leak
+EDITOR_SESSION_TOKEN=must-not-leak
 E2E_ADMIN_PASSWORD=must-not-leak
 NOT_IN_THE_CONTRACT=also-not
 `;
@@ -25,8 +25,8 @@ describe('renderBackendEnv', () => {
     expect(out).toContain('NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co');
     expect(out).toContain('SUPABASE_SECRET_KEY=sb_secret_value');
     expect(out).toContain('CRON_SECRET=0123456789abcdef');
-    expect(out).not.toContain('VERCEL_TOKEN');
-    expect(out).not.toContain('VERCEL_OIDC_TOKEN');
+    expect(out).not.toContain('LOCAL_ONLY_TOKEN');
+    expect(out).not.toContain('EDITOR_SESSION_TOKEN');
     expect(out).not.toContain('E2E_ADMIN_PASSWORD');
     expect(out).not.toContain('NOT_IN_THE_CONTRACT');
   });

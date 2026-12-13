@@ -379,11 +379,11 @@ pre-commit:
     # deploy job, and the deploy job had not run since 2026-09-24.
     #
     # `--no-lock` is the one deliberate difference from CI. This runs mid-commit,
-    # and the committed `deno.lock` is stale enough that the locking form rewrites
-    # it on every edge-function commit, leaving the tree dirty behind a commit the
-    # developer believes is clean. CI keeps the locking form, because a deploy path
-    # should have integrity pinning and a throwaway checkout can absorb the write.
-    # Type resolution is identical either way; only the write differs.
+    # and the locking form writes a `deno.lock` into the tree, leaving it dirty
+    # behind a commit the developer believes is clean. The lockfile is not
+    # committed. CI keeps the locking form, because a deploy path should have
+    # integrity pinning and a throwaway checkout can absorb the write. Type
+    # resolution is identical either way; only the write differs.
     #
     # Sibling of `edge-import-scope` (priority 18), same glob.
     edge-typecheck:
@@ -433,7 +433,7 @@ pre-commit:
     # The extension glob matches at any depth — so `scripts/hooks/*.mjs` and
     # `.github/workflows/*.yml` are both covered, not only root-level files.
     # The extension list is the guard's own: `.md` is not in it, because prose
-    # mentioning `npm install -g vercel` is a sentence about the past rather
+    # mentioning `npm install -g some-cli` is a sentence about the past rather
     # than a command, and a guard that fires on prose teaches people to reach
     # for the bypass. `bin/npx` has no extension, so the second glob names it
     # explicitly; without that, the shim would never reach the guard.

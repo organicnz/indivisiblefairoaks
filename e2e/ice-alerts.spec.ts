@@ -269,7 +269,7 @@ test.describe('ICE arrest city map', () => {
           lng: -121.4944,
           label: 'Sacramento, CA',
           precision: 'approximate',
-          source: 'vercel-ip',
+          source: 'cloudflare-ip',
         }),
       })
     );
@@ -347,7 +347,7 @@ test.describe('ICE arrest city map', () => {
           lng: -121.4944,
           label: 'Sacramento, CA',
           precision: 'approximate',
-          source: 'vercel-ip',
+          source: 'cloudflare-ip',
         }),
       })
     );
@@ -568,7 +568,7 @@ test.describe('ICE arrest city map', () => {
           lng: -121.4944,
           label: 'Sacramento, CA',
           precision: 'approximate',
-          source: 'vercel-ip',
+          source: 'cloudflare-ip',
         }),
       })
     );
@@ -585,7 +585,7 @@ test.describe('ICE arrest city map', () => {
     await expect.poll(() => new URL(page.url()).searchParams.has('pin')).toBe(false);
   });
 
-  test('reads Cloudflare location headers and ignores forged Vercel headers on the geo route', async ({
+  test('reads Cloudflare location headers and ignores location headers from any other provider', async ({
     request,
   }) => {
     const response = await request.get('/api/geo', {
@@ -609,11 +609,11 @@ test.describe('ICE arrest city map', () => {
 
     const spoofed = await request.get('/api/geo', {
       headers: {
-        'x-vercel-ip-country': 'US',
-        'x-vercel-ip-country-region': 'CA',
-        'x-vercel-ip-city': 'Sacramento',
-        'x-vercel-ip-latitude': '38.5816',
-        'x-vercel-ip-longitude': '-121.4944',
+        'x-unknown-ip-country': 'US',
+        'x-unknown-ip-country-region': 'CA',
+        'x-unknown-ip-city': 'Sacramento',
+        'x-unknown-ip-latitude': '38.5816',
+        'x-unknown-ip-longitude': '-121.4944',
       },
     });
 
@@ -668,7 +668,7 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
       lng: -121.4944,
       label: 'Sacramento, CA',
       precision: 'approximate',
-      source: 'vercel-ip',
+      source: 'cloudflare-ip',
     });
     await page.goto('/ice-alerts');
 
@@ -757,7 +757,7 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
           lng: -121.4944,
           label: 'Sacramento, CA',
           precision: 'approximate',
-          source: 'vercel-ip',
+          source: 'cloudflare-ip',
         }),
       });
     });
@@ -794,7 +794,7 @@ test.describe('ICE Alert national rapid-response dashboard', () => {
       lng: -121.4944,
       label: 'Sacramento, CA',
       precision: 'approximate',
-      source: 'vercel-ip',
+      source: 'cloudflare-ip',
     });
     await page.goto('/ice-alerts?lat=39&lng=-98&z=7');
 

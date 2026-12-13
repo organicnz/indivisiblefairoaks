@@ -502,11 +502,11 @@ have to land together; either one alone reproduces the "the broadcast sender is
 not configured on this deployment" failure, which is safe — it queues nothing —
 but which also means no broadcast has ever gone out.
 
-This is the exact inverse of the mistake the audit exists to catch:
-`vercel env add` stores values as **Sensitive/Secret** by default, so pushing
+This is the exact inverse of the mistake the audit exists to catch: a CLI that
+writes env values can store them as **Sensitive/Secret** by default, so pushing
 this value the obvious way recreates the public-in-a-secret-store bug that
 `NEXT_PUBLIC_*` already caused twice. `scripts/secrets-registry.mjs` expects it in
-`vercel-var`.
+the host environment.
 
 No test sends through it: the CRM send paths refuse to run in an e2e build.
 
@@ -1034,7 +1034,7 @@ must be in the host `.env.local`: read it from Resend, add it to the developer
 file, and re-render the host
 (`bun scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.org`,
 then the copy step in [`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)).
-The Vercel store was removed on 2026-12-13, and `scripts/enable-resend-webhook.mjs`
+The hosted store was removed on 2026-12-13, and `scripts/enable-resend-webhook.mjs`
 no longer writes an environment anywhere: the host file above is the only path.
 The webhook stays disabled
 until the route is deployed, because an endpoint that answers 404 or 400 gets
@@ -1044,10 +1044,6 @@ when the live route answers
 **and** that the host has the secret, because an unset secret answers
 `Webhook secret not configured.` first.
 
-The legacy script addressed the Vercel project by id
-(`prj_8RtMjuARvtBuUnepj9oEVyovXyb5`, team `organicnz2222`). The local
-`.vercel/project.json` points at a stale project in another team, which is why
-the `vercel` CLI reports the codebase as unlinked.
 **At the apex cutover, `PATCH` the webhook's `endpoint` to the apex.**
 
 ## Each send carries an idempotency key

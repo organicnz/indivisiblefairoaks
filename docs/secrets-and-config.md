@@ -35,7 +35,7 @@ Secret scanning, push protection and Dependabot security updates are GitHub
 *settings*, not environment variables. They have no file in this repository, so
 no diff, lint or pre-commit hook can see them. All three were **off** until
 2026-12-01, on a public repository that holds a Supabase service-role key and a
-Vercel token, and nothing in the tree said so.
+hosted-platform token, and nothing in the tree said so.
 
 `scripts/check-github-security.mjs` reads `security_and_analysis` from the
 repository API and asserts the three are `enabled`. It runs in
@@ -96,8 +96,8 @@ one of them could see it:
 | All three `NEXT_PUBLIC_*` values held as GitHub **secrets** — withheld from fork `pull_request` runs, so a fork PR builds against empty config | `check-ci-env.mjs` rule 3 | rule 3 only parses workflow YAML. It cannot see the repository's store |
 | `SUPABASE_PROJECT_REF` declared `required: true`; the repository had **zero** variables set | `check-ci-env.mjs` rule 1 | same — YAML only |
 | 12 secrets in the edge project that no manifest declares and no function reads, including **`GITHUB_TOKEN`** | `check-edge-secrets.mjs` | source only. It cannot see the hosted project |
-| `VERCEL_TOKEN` held in the repository, referenced by **no workflow** | `check-ci-env.mjs` rule 2 | the gate checks manifest-vs-YAML, never manifest-vs-store |
-| The Vercel store's actual contents | *nothing* | `vercel env ls` needs a token with project env-read scope |
+| A hosted-platform token held in the repository, referenced by **no workflow** | `check-ci-env.mjs` rule 2 | the gate checks manifest-vs-YAML, never manifest-vs-store |
+| The hosted store's actual contents | *nothing* | its CLI needs a token with project env-read scope |
 
 `bun run secrets:audit` closes that gap. It is **read-only** — there is no mutation
 path in the tool, because a linter that can delete a live credential is a
@@ -110,23 +110,23 @@ Every probe returns a **status**, and `unreachable` is reported as its own findi
 class. It is never folded into an empty list.
 
 This is not theoretical caution. During development, with a token that cannot read
-the legacy project, back when Vercel served the app:
+the legacy project, back when a hosted platform served the app:
 
 ```
-$ vercel env ls
-> No Environment Variables found for organicnz2/indivisiblefairoaks   # exit 0
+$ platform env ls
+> No Environment Variables found for the project   # exit 0
 
-$ vercel whoami
-Error: Not authorized                                                  # exit 1
+$ platform whoami
+Error: Not authorized                              # exit 1
 ```
 
-`vercel env ls` **exits 0 and confidently reports an empty project** while the same
+The listing **exits 0 and confidently reports an empty project** while the same
 token is unauthorized. A reconciler that trusted the listing would have demanded
 that eleven correctly-configured production variables be created — confidently
 wrong, and actively inviting an operator to break a working system. The tool
 therefore runs an **authentication preflight before any enumeration** (`gh auth
-status`, `supabase projects list`, `vercel whoami`), and every store behind a
-failing preflight is reported UNKNOWN.
+status`, `supabase projects list`, the platform CLI's `whoami`), and every store
+behind a failing preflight is reported UNKNOWN.
 
 This is the same class of bug as the one the `supabase.yml` guard already documents:
 `supabase secrets list -o json` emits compact JSON, so a `grep '"name": "X"'`
@@ -185,7 +185,7 @@ no code reads it — which is exactly why it is pure liability.
 
 ---
 
-## 1. Host environment, and the legacy Vercel store
+## 1. Host environment
 
 The host's `.env.local` is the store that actually matters — a mistake here is a
 production incident, not a red pipeline. It is rendered from the developer file
@@ -193,10 +193,9 @@ by `scripts/render-backend-env.mjs --site-url=https://test.indivisiblefairoaks.o
 filtered to the contract in `scripts/env-contract.mjs`, and copied to the host at
 mode `600` (see [`ops/self-hosted-backend.md`](./ops/self-hosted-backend.md)).
 
-Vercel's environment store is **legacy**. Vercel stopped serving this app at
-the 2026-12-02 cutover, so `vercel env add` changes a store production does not
-read. It is
-still readable for the audit, and the tables below still describe the contract.
+The hosted platform's environment store was removed on 2026-12-13. The tables
+below describe the contract; the host `.env.local` is the only store production
+reads.
 
 ### Variables (Plain)
 
@@ -312,10 +311,10 @@ duplicate cannot drift unnoticed.
 
 Accepted in `scripts/secrets-baseline.json`, ordered by blast radius.
 
-### Historical: the Vercel environment (removed 2026-12-13)
+### Historical: the hosted environment (removed 2026-12-13)
 
-The Vercel project was emptied and then removed entirely. Its deploy lane went
-on 2026-12-07; the `vercel` devDependency, the env write script, the REST audit
+The hosted project was emptied and then removed entirely. Its deploy lane went
+on 2026-12-07; the CLI devDependency, the env write script, the REST audit
 client, the token and the platform's variables went on 2026-12-13. The host
 `.env.local`, rendered by `render-backend-env.mjs`, is the only environment the
 app reads.
@@ -364,8 +363,8 @@ worth rotating rather than merely deleting.
 
 **2026-11-04 — three of the orphans removed.** `CLOUDFLARE_API_TOKEN`,
 `CLOUDFLARE_DNS_ZONE_TOKEN` and `CLOUDFLARE_ZONE_ID` were unread by every
-function, workflow and script; they have now been removed from Vercel
-(development, preview and production), GitHub Actions, and the Supabase
+function, workflow and script; they have now been removed from the hosted
+platform (development, preview and production), GitHub Actions, and the Supabase
 edge store, and their baseline and registry entries dropped (#169).
 `CLOUDFLARE_DNS_ZONE_TOKEN` was the high-severity DNS-write token — its
 value is gone from every store, but revoking it in the Cloudflare

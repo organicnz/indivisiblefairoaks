@@ -27,10 +27,10 @@
  * ## Why it strips quotes
  *
  * A quoted value in a `.env` file means the value *without* the quotes, and
- * that is what Bun's own loader does. Two of the twenty-three keys in this
- * repository's `.env.local` are quoted — `VERCEL_TOKEN` and
- * `VERCEL_OIDC_TOKEN`, both API credentials — so a loader that does not strip
- * them hands the next script a token with literal quote characters on the
+ * that is what Bun's own loader does. Quoted API credentials were present in
+ * this repository's `.env.local` when the loader was written, so a loader that
+ * does not strip the quotes hands the next script a token with literal quote
+ * characters on the
  * end, and the failure is an authentication error that says nothing about
  * the cause.
  *

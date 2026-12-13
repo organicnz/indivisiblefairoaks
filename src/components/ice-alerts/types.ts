@@ -61,7 +61,7 @@ export type ApproximateGeoResponse =
       lng: number;
       label: string;
       precision: 'approximate';
-      source: 'vercel-ip' | 'cloudflare-ip';
+      source: 'cloudflare-ip';
     }
   | {
       available: false;

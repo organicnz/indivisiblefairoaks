@@ -215,7 +215,7 @@ quarantine object (if enabled) → triage → redaction and verification →
 second-person approval → sanitized public projection → cache/CDN → public map.
 Retention worker deletes raw rows and objects; a legal hold can stop deletion.
 
-**Shadow flows that must be designed, not ignored:** Vercel request logs,
+**Shadow flows that must be designed, not ignored:** host request logs,
 Supabase logs and backups, email provider message storage, Sentry breadcrumbs,
 PostHog events (session replay and autocapture disabled; named events only), browser autofill and local storage,
 moderator screenshots and downloads, support/ops chat, incident exports, and
@@ -577,7 +577,7 @@ reflected in the privacy notice and in an executable job.
 | Civil discovery/subpoena | Litigant seeking identities or media | Counsel; object to overbreadth; protective order; redact; notify |
 | Emergency disclosure request | Imminent death/serious physical harm | Director + counsel; minimum necessary; document; no routine "tip" channel |
 | Preservation letter | "Do not delete" | Hold immediately; suspend purge; confirm in writing; review periodically |
-| Vendor request | Supabase, Vercel, Resend, scanner, CAPTCHA | Vendor policy/notice; data map; counsel; the chapter cannot promise what a vendor holds |
+| Vendor request | Supabase, Resend, scanner, CAPTCHA | Vendor policy/notice; data map; counsel; the chapter cannot promise what a vendor holds |
 | Foreign request | Another country's authority | Counsel; MLAT/diplomatic process; do not produce directly |
 | Public records request | Not a government agency, but a funder/partner may ask | No obligation assumed; counsel; do not release personal data |
 | Gag/nondisclosure | NSL or sealed order | Counsel only; no staff speculation; document access |
@@ -763,7 +763,7 @@ control.
       and copyright issues, defamation/anti-SLAPP risk, CSAM/threat duties,
       breach notification, and legal-request handling.
 - [ ] Data map and retention schedule approved; each period has an owner.
-- [ ] Data-processing agreements/subprocessor review for Supabase, Vercel,
+- [ ] Data-processing agreements/subprocessor review for Supabase,
       Resend, error monitoring, CAPTCHA/scanner, and any analytics.
 - [ ] Legal-request runbook, outside-counsel contact, preservation template, and
       transparency policy approved.

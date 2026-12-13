@@ -3,7 +3,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { contactArb, containsRawContact } from '@/lib/__tests__/fixtures/ice-source-report-contact';
-import { visitorCdnProvider, visitorReportPlace } from '@/lib/geo/visitor-place';
+import { visitorReportPlace } from '@/lib/geo/visitor-place';
 import { sourceReportPlace, sourceReportPlaceLabel } from '@/lib/ice-source-report-place';
 import {
   DEFAULT_ICE_SOURCE_REPORT_FILTERS,
@@ -300,11 +300,10 @@ describe('visitorReportPlace', () => {
     expect(
       visitorReportPlace(
         new Headers({
-          'x-vercel-ip-country': 'US',
-          'x-vercel-ip-country-region': 'CA',
-          'x-vercel-ip-city': 'Fair%20Oaks',
-        }),
-        'vercel-ip'
+          'cf-ipcountry': 'US',
+          'cf-region-code': 'CA',
+          'cf-ipcity': 'Fair%20Oaks',
+        })
       )
     ).toMatchObject({ stateCode: 'CA', city: 'Fair Oaks' });
     expect(
@@ -313,30 +312,23 @@ describe('visitorReportPlace', () => {
           'cf-ipcountry': 'US',
           'cf-region-code': 'NY',
           'cf-ipcity': 'New York',
-        }),
-        'cloudflare-ip'
+        })
       )
     ).toMatchObject({ stateCode: 'NY', city: 'New York' });
     expect(
-      visitorReportPlace(
-        new Headers({ 'cf-ipcountry': 'CA', 'cf-region-code': 'BC' }),
-        'cloudflare-ip'
-      )
+      visitorReportPlace(new Headers({ 'cf-ipcountry': 'CA', 'cf-region-code': 'BC' }))
     ).toBeNull();
-    expect(visitorReportPlace(new Headers(), 'cloudflare-ip')).toBeNull();
+    expect(visitorReportPlace(new Headers())).toBeNull();
   });
 
-  it('selects the location provider from the runtime, not a spoofable request header', () => {
-    expect(visitorCdnProvider({})).toBe('cloudflare-ip');
-    expect(visitorCdnProvider({ VERCEL: '1' })).toBe('vercel-ip');
+  it('ignores location headers from any other provider', () => {
     expect(
       visitorReportPlace(
         new Headers({
-          'x-vercel-ip-country': 'US',
-          'x-vercel-ip-country-region': 'CA',
-          'x-vercel-ip-city': 'Sacramento',
-        }),
-        'cloudflare-ip'
+          'x-unknown-ip-country': 'US',
+          'x-unknown-ip-country-region': 'CA',
+          'x-unknown-ip-city': 'Sacramento',
+        })
       )
     ).toBeNull();
   });
