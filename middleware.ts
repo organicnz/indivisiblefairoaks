@@ -1,5 +1,11 @@
 import { createServerClient } from '@supabase/ssr';
 import { type NextRequest, NextResponse } from 'next/server';
+import { createContentRedirectLookup } from '@/lib/content-redirect-cache';
+import {
+  contentRedirectSlug,
+  fetchContentRedirect,
+  redirectDestinationFor,
+} from '@/lib/content-redirects';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 
 /**
@@ -43,6 +49,23 @@ import { getSafeNextPath } from '@/lib/safe-redirect';
  * rename — it is a choice between the Edge runtime and Node.js, and the
  * answer is not "Node.js" without a reason.
  *
+ * ## The one public reason to run here: renamed CMS pages
+ *
+ * A renamed page must answer a real `308` on its old slug. The `[slug]` route
+ * is PPR: its static shell is sent with a `200` before the streamed body runs,
+ * so a `permanentRedirect` in the body cannot change the status. Measured on
+ * this route, the body redirect returned `200` with the Not Found view. The
+ * decision has to happen before the shell, which means here.
+ *
+ * The matcher therefore includes one-segment paths. The auth work stays behind
+ * the same gate as before: a public path is resolved or passed through before
+ * `getUser()` is called, so no cookie work and no auth round trip is added. The
+ * blocking work for a public path is one PostgREST call, and only for a slug
+ * that is not already a route, legacy path or copy region. Results — including
+ * "no redirect" — are kept in a small per-instance cache for two seconds, which
+ * bounds the cost of a warm instance while keeping an editor's rename visible
+ * almost immediately, without a rebuild.
+ *
  * ## Do not add `export const runtime` here
  *
  * Next.js accepts only `'edge'` and `'nodejs'` in a segment config. Adding it
@@ -50,7 +73,56 @@ import { getSafeNextPath } from '@/lib/safe-redirect';
  * differs between environments fails at the first request rather than at the
  * build.
  */
+const FIXTURE_SOURCE = 'e2e-renamed-page';
+const FIXTURE_DESTINATION = 'e2e-renamed-destination';
+const lookupRenamedPage = createContentRedirectLookup({
+  read: (slug) =>
+    fetchContentRedirect(slug, {
+      url: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
+      key: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? '',
+    }),
+});
+
+/**
+ * The destination for a renamed page, or null when this is not an alias.
+ *
+ * The browser suite proves the middleware's real 308 without writing to the
+ * shared content table. Its destination goes through the same policy as a real
+ * answer, so a broken validator fails that spec rather than being skipped by a
+ * hardcoded string.
+ */
+async function renamedPageDestination(slug: string): Promise<string | null> {
+  if (process.env.NEXT_E2E_BUILD === 'true' && slug === FIXTURE_SOURCE) {
+    return redirectDestinationFor(slug, FIXTURE_DESTINATION);
+  }
+  return lookupRenamedPage(slug);
+}
+
 export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const isGated =
+    pathname === '/account' ||
+    pathname.startsWith('/account/') ||
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/') ||
+    pathname === '/login' ||
+    pathname === '/auth/mfa';
+
+  if (!isGated) {
+    const slug = contentRedirectSlug(pathname);
+    if (slug) {
+      const destination = await renamedPageDestination(slug);
+      if (destination) {
+        const target = new URL(`/${destination}`, request.url);
+        // The old URL's query is often what made it useful (`?utm=…`,
+        // `?page=2`). Dropping it changes the destination the reader asked for.
+        target.search = request.nextUrl.search;
+        return NextResponse.redirect(target, 308);
+      }
+    }
+    return NextResponse.next();
+  }
+
   let response = NextResponse.next({
     request: {
       headers: request.headers,
@@ -83,8 +155,6 @@ export async function middleware(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  const { pathname } = request.nextUrl;
 
   // The *full* original URL, not just the path.
   //
@@ -131,14 +201,18 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Run ONLY on the paths middleware actually gates (auth redirects). Every
-  // other request — CDN-served static shells, /api (incl. Stripe webhooks),
-  // images, OG graphics — skips middleware entirely and costs zero function
-  // CPU. Session refresh on general navigation is handled client-side by
+  // Auth runs only on the paths it gates. `/account`, `/admin`, `/login` and
+  // `/auth/mfa` skip the public alias lookup in code and go straight to the
+  // session check; every other one-segment path may be a renamed CMS page.
+  // Multi-segment paths and `_next` are not matched: a CMS page is one segment.
+  // A one-segment asset can match; `contentRedirectSlug` rejects a dot and a
+  // non-slug shape before any database call.
+  //
+  // Session refresh on general navigation is handled client-side by
   // supabase-js autoRefreshToken; middleware re-syncs on gated surfaces.
   //
   // `/auth/mfa` was added for the bounce above, not for session refresh: the
   // challenge is the one step-up surface, and leaving it ungated meant a stale
   // AAL claim there survived until the *next* protected page load threw it out.
-  matcher: ['/account/:path*', '/admin/:path*', '/login', '/auth/mfa'],
+  matcher: ['/account/:path*', '/admin/:path*', '/login', '/auth/mfa', '/:slug'],
 };

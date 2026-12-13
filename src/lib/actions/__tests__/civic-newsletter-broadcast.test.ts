@@ -31,6 +31,15 @@ const {
         })),
       };
     }
+    if (table === 'content_redirects') {
+      return {
+        select: vi.fn(() => ({
+          order: vi.fn(() => ({
+            range: vi.fn(async () => ({ data: [], error: null })),
+          })),
+        })),
+      };
+    }
     return {
       select: vi.fn(() => ({
         eq: vi.fn(() => ({

@@ -15,6 +15,7 @@ export const APP_TABLES = new Set([
   'contact_submissions',
   'content',
   'content_media',
+  'content_redirects',
   'content_revisions',
   'crm_activities',
   'crm_broadcast_recipients',

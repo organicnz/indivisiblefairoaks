@@ -83,6 +83,7 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'header-content.spec.ts': 0.8,
   'newsletter-filter.spec.ts': 0.9,
   'api-health.spec.ts': 0.7,
+  'renamed-page-redirect.spec.ts': 0.5,
   // One wildcard navigation, one intercepted OTP request. Locally measured
   // within the 3–5 s band; 4.0 keeps the shard arithmetic conservative.
   'auth-redirect-origin.spec.ts': 4.0,
@@ -235,12 +236,14 @@ export function assertAdminSessionSpecs(specSources: ReadonlyMap<string, string>
  * config checks coverage on load and throws instead of silently dropping it.
  */
 export const SHARD_SPECS: Record<number, readonly string[]> = {
-  // 90.5 s — the expensive ICE sweep, four cheap navigation/link checks and
-  // the account-entry flow (which signs in itself and needs no setup project).
+  // 91.0 s — the expensive ICE sweep, four cheap navigation/link checks, the
+  // renamed-page redirect and the account-entry flow (which signs in itself
+  // and needs no setup project).
   1: [
     'ice-alerts.spec.ts',
     'primary-nav-order.spec.ts',
     'api-health.spec.ts',
+    'renamed-page-redirect.spec.ts',
     'header-content.spec.ts',
     'newsletter-filter.spec.ts',
     'account-entry.spec.ts',
