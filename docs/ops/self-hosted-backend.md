@@ -259,15 +259,19 @@ ssh organic@macbook-omarchy-intel \
 
 `scripts/deploy-host.sh`:
 
-1. refuses a dirty checkout, a missing env file, or an env file with no value
-   for `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`,
-   `SUPABASE_SECRET_KEY` or `CRON_SECRET`;
-2. fetches `origin/main` and checks out that exact commit detached;
-3. copies the canonical env at mode `600` and installs the three Quadlets;
-4. tags the running image `:rollback`, builds, and pins the new digest;
-5. restarts both units and waits for `/api/health` to report `ok` and the commit;
-6. restores the previous digest and restarts if health fails;
-7. checks `/`, `/news`, `/newsletters` and `/admin/content` on the public origin.
+1. refuses a dirty checkout; a missing env file; a file whose mode is not
+   `600`; a malformed line; a CI-only switch; and a missing, empty or non-https
+   required value;
+2. holds a `flock` on `~/.config/indivisible/deploy.lock`, so a second deploy
+   cannot interleave;
+3. fetches `origin/main` and checks out that exact commit detached;
+4. copies the canonical env atomically at mode `600` and installs the three
+   Quadlets;
+5. tags the running image `:rollback`, builds, and pins the new digest;
+6. restarts both units and waits for `/api/health` to report `ok` and the commit;
+7. restores the previous digest and the previous env copy, then restarts, if
+   health, a restart or a page check fails;
+8. checks `/`, `/news`, `/newsletters` and `/admin/content` on the public origin.
 
 The image build replaces no host files; the old container keeps serving until
 the restart. The checkout's `.env.local` is gitignored, so the clean-tree gate
