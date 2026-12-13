@@ -86,7 +86,7 @@ export function useVisualEditContentWriter() {
       } catch {
         // Fall back.
       }
-      return options ? await saveContent(payload, options) : await saveContent(payload);
+      return saveContent(payload, options);
     },
     []
   );

@@ -149,10 +149,10 @@ export function useContentEditorSave({
             : {}),
         },
       };
-      // Only pass the override when the author chose it. A trailing `undefined`
-      // is a different call shape to every existing caller and every test that
-      // pins the action's arguments.
-      const result = options ? await saveContent(payload, options) : await saveContent(payload);
+      // One call shape. `options` is undefined unless the author chose the
+      // banner's escape hatch, and the action treats an absent override as
+      // "checked" — so there is no second branch here to keep in step.
+      const result = await saveContent(payload, options);
       if (result.success) {
         // Adopt the version the trigger just wrote, so the next autosave
         // compares against this save rather than against the one before it.
@@ -265,9 +265,7 @@ export function useContentEditorSave({
         return;
       }
 
-      const result = options
-        ? await setContentStatus(initial.id, next, options)
-        : await setContentStatus(initial.id, next);
+      const result = await setContentStatus(initial.id, next, options);
       if (!result.success) {
         toast.error(result.error);
         return;

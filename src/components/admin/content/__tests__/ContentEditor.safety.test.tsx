@@ -202,7 +202,7 @@ describe('The editor cannot silently lose, unpublish, or misreport a page', () =
       chooseStatus('draft');
     });
 
-    expect(setContentStatus).toHaveBeenCalledWith(7, 'draft');
+    expect(setContentStatus).toHaveBeenCalledWith(7, 'draft', undefined);
   });
 
   it('applies a chosen status immediately, not 2.5s later', async () => {
@@ -227,7 +227,7 @@ describe('The editor cannot silently lose, unpublish, or misreport a page', () =
       chooseStatus('publish');
     });
 
-    expect(setContentStatus).toHaveBeenCalledWith(7, 'publish');
+    expect(setContentStatus).toHaveBeenCalledWith(7, 'publish', undefined);
   });
 
   it('carries unsaved work out with a status change, not the status alone', async () => {
@@ -281,7 +281,7 @@ describe('The editor cannot silently lose, unpublish, or misreport a page', () =
     });
 
     expect(statusSelect().value).toBe('draft');
-    expect(setContentStatus).toHaveBeenCalledWith(7, 'draft');
+    expect(setContentStatus).toHaveBeenCalledWith(7, 'draft', undefined);
   });
 
   it('reports a failed status change rather than leaving the dropdown to explain', async () => {

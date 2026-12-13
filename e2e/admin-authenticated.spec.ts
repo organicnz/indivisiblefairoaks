@@ -654,6 +654,69 @@ test.describe('admin surfaces with a seeded session', () => {
     expect(await editable.locator('p, ul, li, script, style').count()).toBe(0);
   });
 
+  test('a Markdown paste becomes blocks and keeps its inline marks', async ({ page }) => {
+    await page.goto('/admin/content/new?type=post');
+    const blocks = page.getByRole('list', { name: 'Blog / news post content blocks' });
+    const paragraph = blocks
+      .locator('li[data-block-type="paragraph"] [contenteditable="true"]')
+      .first();
+    await expect(paragraph).toBeVisible({ timeout: 20_000 });
+    await paragraph.click();
+
+    // A Markdown source writes only the plain-text form of the clipboard. The
+    // shared parser has to read structure from those characters alone.
+    const markdown = [
+      '# Page title',
+      '',
+      'Read **bold**, *italic*, `code`, [news](/news) and [other](https://example.org/x).',
+      '',
+      '### Section',
+      '',
+      '- One',
+      '- Two',
+      '',
+      '> Quoted',
+      '',
+      '```ts',
+      'const x = 1;',
+      '```',
+      '',
+      '---',
+    ].join('\n');
+
+    expect(await pasteClipboard(paragraph, '', markdown)).toBe(true);
+
+    // The paste is one structural change, so the block list re-renders whole.
+    const headings = blocks.locator('li[data-block-type="heading"]');
+    await expect(headings).toHaveCount(2);
+    await expect(headings.nth(0)).toContainText('Page title');
+    await expect(headings.nth(1)).toContainText('Section');
+
+    const list = blocks.locator('li[data-block-type="bulletList"]');
+    await expect(list).toHaveCount(1);
+    await expect(list.locator('ul li')).toHaveCount(2);
+    await expect(list.locator('ul li').nth(1)).toHaveText('Two');
+
+    await expect(blocks.locator('li[data-block-type="quote"]')).toContainText('Quoted');
+    // A code block is a plain-text textarea, not a rich-text run.
+    await expect(blocks.locator('li[data-block-type="code"] textarea')).toHaveValue('const x = 1;');
+    await expect(blocks.locator('li[data-block-type="divider"]')).toHaveCount(1);
+
+    // The inline marks, and the one destination the rule keeps. The untrusted
+    // link keeps its words and loses its anchor.
+    const copy = blocks.locator('li[data-block-type="paragraph"]').first();
+    await expect(copy.locator('strong')).toHaveText('bold');
+    await expect(copy.locator('em')).toHaveText('italic');
+    await expect(copy.locator('code')).toHaveText('code');
+    await expect(copy.locator('a')).toHaveCount(1);
+    await expect(copy.locator('a')).toHaveAttribute('href', '/news');
+    await expect(copy).toContainText('and other.');
+    await expect(copy.locator('a[href*="example.org"]')).toHaveCount(0);
+
+    // Nothing was written: the document is still a new, unsaved post.
+    await expect(page).toHaveURL(/\/admin\/content\/new/);
+  });
+
   test('a list renders its items, splits at the caret and edits the selected item', async ({
     page,
   }) => {

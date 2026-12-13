@@ -105,7 +105,8 @@ describe('useVisualEditPersist', () => {
         body: '<p>serialized</p>',
         status: 'draft',
         expectedUpdatedAt: '2026-12-01T00:00:00Z',
-      })
+      }),
+      undefined
     );
     expect(result.saved).toEqual(
       expect.objectContaining({

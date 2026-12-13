@@ -6,6 +6,7 @@ import { unreachableContentSlugs } from '@/lib/content';
 import {
   type BrokenLinkReport,
   brokenInternalLinks,
+  brokenLinkError,
   type InternalLink,
   type LinkAttachment,
   normalizeHost,
@@ -42,6 +43,63 @@ export type LinkCheckClient = SupabaseClient<Database>;
 export type LinkCheckResult =
   | { success: true; data: BrokenLinkReport }
   | { success: false; error: string };
+
+/** What the gate allows, refuses, or could not decide. */
+export type LinkGateResult =
+  | { ok: true }
+  /** The report named missing destinations and no override was given. */
+  | { ok: false; kind: 'refused'; error: string }
+  /** The check itself could not run, so the write must not proceed. */
+  | { ok: false; kind: 'unreadable'; error: string };
+
+export interface LinkGateInput {
+  body: string | null | undefined;
+  /** The final stored status of the write. A draft is never checked. */
+  status: 'publish' | 'draft';
+  /**
+   * The author's one explicit escape hatch. Only a literal `true` counts: an
+   * omitted field, `false` or the string "true" leaves the rule in force.
+   */
+  allowBrokenLinks?: boolean;
+  /** The document being written, so a page that links to itself is not broken. */
+  ownSlug?: string;
+  /** Destinations printed into a bulletin but never anchored in its body. */
+  attachments?: readonly LinkAttachment[];
+  /** The verb in the refusal sentence: a saved row or a sent email. */
+  write?: 'save' | 'send';
+}
+
+/**
+ * The one publish gate.
+ *
+ * Every write that can put a body on the site calls this and nothing else:
+ * `saveContent` and `setContentStatus` for pages and posts, the bulletin save,
+ * the two broadcast sends and the bulletins API route. It owns the four
+ * decisions in one place so a caller cannot keep three of them and forget the
+ * fourth:
+ *
+ * 1. A draft is not checked. Its links may point at pages still being written.
+ * 2. A live body is compared against the known slugs and the attachments.
+ * 3. A read failure refuses the write; an unverified body must not go live.
+ * 4. A broken destination refuses unless the caller passed literal `true`.
+ *
+ * `kind` separates the author's decision from the checker's failure. The
+ * bulletin API answers 422 for the first and 500 for the second, so a caller
+ * can keep its status codes without repeating the rule.
+ */
+export async function enforceContentLinks(
+  adminClient: LinkCheckClient,
+  { body, status, allowBrokenLinks, ownSlug = '', attachments = [], write = 'save' }: LinkGateInput
+): Promise<LinkGateResult> {
+  if (status !== 'publish') return { ok: true };
+
+  const check = await checkContentLinksWithClient(adminClient, body ?? '', ownSlug, attachments);
+  if (!check.success) return { ok: false, kind: 'unreadable', error: check.error };
+  if (check.data.broken.length > 0 && allowBrokenLinks !== true) {
+    return { ok: false, kind: 'refused', error: brokenLinkError(check.data, write) };
+  }
+  return { ok: true };
+}
 
 /**
  * The hosts a link may use to mean "this site".

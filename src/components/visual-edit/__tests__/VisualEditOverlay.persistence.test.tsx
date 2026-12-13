@@ -665,7 +665,8 @@ describe('VisualEditOverlay — inline persistence and copy regions', () => {
         // Page mode has no loaded region row; the rendered element carried
         // the version the save must not overwrite.
         expectedUpdatedAt: '2026-10-03T00:00:00Z',
-      })
+      }),
+      undefined
     );
     // The successful write moves the element's version forward, so a second
     // inline edit in page mode is conditional on this write, not the old row.

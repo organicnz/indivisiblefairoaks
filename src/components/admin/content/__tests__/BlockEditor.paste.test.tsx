@@ -321,4 +321,116 @@ describe('BlockEditor clipboard paste', () => {
 
     expect(shape(lastBlocks(onChange))).toEqual(['Intro', 'One', 'Two']);
   });
+
+  /*
+   * Markdown arrives as the clipboard's plain-text form, because that is what
+   * a Markdown source writes. These drive the real paste event through the
+   * editor rather than calling the converter: the event dispatch, the block
+   * split, the model transition and the re-render are the parts a converter
+   * test cannot prove.
+   */
+  it('turns a Markdown paste into headings, lists, a quote, code and a divider', () => {
+    // An empty target is replaced rather than kept, so the paste is the whole
+    // document and every type below comes from the Markdown.
+    const onChange = render('<p></p>');
+    const editor = editableAt(container, 0);
+    placeCaret(editor, 0);
+
+    const markdown = [
+      '# Page title',
+      '',
+      'Read **bold**, *italic*, `code` and [news](/news).',
+      '',
+      '### Section',
+      '',
+      '- One',
+      '- Two',
+      '',
+      '> Quoted',
+      '',
+      '```ts',
+      'const x = 1;',
+      '```',
+      '',
+      '---',
+    ].join('\n');
+
+    act(() => {
+      editor.dispatchEvent(clipboardPaste('', markdown));
+    });
+
+    const blocks = lastBlocks(onChange);
+    expect(blocks.map((block) => block.type)).toEqual([
+      'heading',
+      'paragraph',
+      'heading',
+      'bulletList',
+      'quote',
+      'code',
+      'divider',
+      'paragraph',
+    ]);
+    expect(blocks[0]).toMatchObject({ type: 'heading', level: 2, html: 'Page title' });
+    expect(blocks[1]).toMatchObject({
+      type: 'paragraph',
+      html:
+        'Read <strong>bold</strong>, <em>italic</em>, <code>code</code> and ' +
+        '<a href="/news">news</a>.',
+    });
+    expect(blocks[2]).toMatchObject({ type: 'heading', level: 3, html: 'Section' });
+    expect(blocks[3]).toMatchObject({ type: 'bulletList', items: ['One', 'Two'] });
+    expect(blocks[4]).toMatchObject({ type: 'quote', html: 'Quoted' });
+    expect(blocks[5]).toMatchObject({ type: 'code', text: 'const x = 1;' });
+    // The divider has no editable, so the caret is in the trailing paragraph.
+    expect(blocks[7]).toMatchObject({ type: 'paragraph', html: '' });
+    const editables = container.querySelectorAll<HTMLElement>('[contenteditable="true"]');
+    expect(editables[editables.length - 1]?.textContent).toBe('');
+  });
+
+  it('keeps a Markdown paste inside a heading as one inline run', () => {
+    const onChange = render('<h2>Title</h2>');
+    const editor = editableAt(container, 0);
+    placeCaret(editor, 5);
+
+    act(() => {
+      editor.dispatchEvent(clipboardPaste('', '**Bold** and [news](/news)'));
+    });
+
+    const blocks = flush(onChange);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({
+      type: 'heading',
+      html: 'Title<strong>Bold</strong> and <a href="/news">news</a>',
+    });
+  });
+
+  it('does not emit a Markdown link to an untrusted destination', () => {
+    const onChange = render('<p>Note: </p>');
+    const editor = editableAt(container, 0);
+    placeCaret(editor, 6);
+
+    act(() => {
+      editor.dispatchEvent(clipboardPaste('', 'Read [this](https://example.org/x) now'));
+    });
+
+    const blocks = flush(onChange);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({ type: 'paragraph', html: 'Note: Read this now' });
+    expect(JSON.stringify(blocks)).not.toContain('example.org');
+    expect(editor.querySelector('a')).toBeNull();
+  });
+
+  it('leaves prose with a hash or a star as prose', () => {
+    const onChange = render('<p>Intro</p>');
+    const editor = editableAt(container, 0);
+    placeCaret(editor, 5);
+
+    act(() => {
+      editor.dispatchEvent(clipboardPaste('', 'Plan #1 and 2 * 3 stars\n\nSecond paragraph'));
+    });
+
+    const blocks = lastBlocks(onChange);
+    expect(shape(blocks)).toEqual(['Intro', 'Plan #1 and 2 * 3 stars', 'Second paragraph']);
+    expect(JSON.stringify(blocks)).not.toContain('<em>');
+  });
 });

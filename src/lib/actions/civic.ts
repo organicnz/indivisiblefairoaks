@@ -5,8 +5,8 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import { recordAdminAudit } from '@/lib/admin-audit';
 import { requireAdmin } from '@/lib/admin-auth';
-import { brokenLinkError, type LinkOverrideOptions } from '@/lib/content-links';
-import { checkContentLinksWithClient } from '@/lib/link-check';
+import type { LinkOverrideOptions } from '@/lib/content-links';
+import { enforceContentLinks } from '@/lib/link-check';
 import {
   type NewsletterInput,
   newsletterInputSchema,
@@ -393,24 +393,22 @@ export async function saveCivicNewsletter(
     }
 
     /*
-     * The server repeats the editor's rule before any write. A direct action
-     * caller never sees the banner, so a broken internal destination is refused
-     * here with the same named link and copy. The sole bypass is the caller's
-     * literal `allowBrokenLinks: true`, which the editor sends only from Save
-     * anyway. A failed check is refused too: an unverified bulletin must not go
-     * live through a path that could not see it.
+     * The shared gate, before any write. A direct action caller never sees the
+     * banner, so a broken internal destination is refused here with the same
+     * named link and copy. An empty own slug: a bulletin is not a `content`
+     * row — its page is `/newsletters/<slug>`, which the rule treats as a
+     * deeper route. Its slug would make `/<slug>` look like a known page.
      */
-    // A bulletin is not a `content` row: its page is `/newsletters/<slug>`,
-    // which the rule treats as a deeper route. Passing the bulletin slug as an
-    // own slug would make `/<slug>` look like a known page.
-    const linkCheck = await checkContentLinksWithClient(adminClient, payload.body, '', [
-      { url: payload.pdf_url, label: 'PDF' },
-      { url: payload.archive_url, label: 'Archive' },
-    ]);
-    if (!linkCheck.success) return fail(linkCheck.error);
-    if (linkCheck.data.broken.length > 0 && options?.allowBrokenLinks !== true) {
-      return fail(brokenLinkError(linkCheck.data, 'save'));
-    }
+    const gate = await enforceContentLinks(adminClient, {
+      body: payload.body,
+      status: 'publish',
+      allowBrokenLinks: options?.allowBrokenLinks,
+      attachments: [
+        { url: payload.pdf_url, label: 'PDF' },
+        { url: payload.archive_url, label: 'Archive' },
+      ],
+    });
+    if (!gate.ok) return fail(gate.error);
 
     const publishedAt = payload.published_at ?? new Date().toISOString();
     const row = {

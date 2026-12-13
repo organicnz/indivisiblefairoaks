@@ -2,8 +2,7 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { type NextRequest, NextResponse } from 'next/server';
 import { requireAdminApi } from '@/lib/admin-api-auth';
 import { recordAdminAudit } from '@/lib/admin-audit';
-import { brokenLinkError } from '@/lib/content-links';
-import { checkContentLinksWithClient } from '@/lib/link-check';
+import { enforceContentLinks } from '@/lib/link-check';
 import {
   newsletterInputSchema,
   normalizeNewsletterTopics,
@@ -177,27 +176,29 @@ export async function POST(req: NextRequest) {
     }
 
     /*
-     * A direct API call is a write path, so it runs the same server rule the
+     * A direct API call is a write path, so it runs the same server gate the
      * editor's Save action runs. The error names every missing destination; 422
-     * means the payload is well formed but the link rule refused it. No row, no
-     * audit entry and no cache invalidation happens before this point.
+     * means the payload is well formed but the link rule refused it, and 500
+     * means the check itself could not run. No row, no audit entry and no cache
+     * invalidation happens before this point.
+     *
+     * Empty own slug: the bulletin page is `/newsletters/<slug>`, not `/<slug>`,
+     * so the generated slug must not make a `/<slug>` link look known.
      */
-    // Empty own slug: the bulletin page is `/newsletters/<slug>`, not
-    // `/<slug>`, so the generated slug must not make a `/<slug>` link look known.
-    const linkCheck = await checkContentLinksWithClient(
-      auth.session.adminClient,
-      payload.body,
-      '',
-      [
+    const gate = await enforceContentLinks(auth.session.adminClient, {
+      body: payload.body,
+      status: 'publish',
+      allowBrokenLinks,
+      attachments: [
         { url: payload.pdf_url, label: 'PDF' },
         { url: payload.archive_url, label: 'Archive' },
-      ]
-    );
-    if (!linkCheck.success) {
-      return NextResponse.json({ error: linkCheck.error }, { status: 500 });
-    }
-    if (linkCheck.data.broken.length > 0 && !allowBrokenLinks) {
-      return NextResponse.json({ error: brokenLinkError(linkCheck.data, 'save') }, { status: 422 });
+      ],
+    });
+    if (!gate.ok) {
+      return NextResponse.json(
+        { error: gate.error },
+        { status: gate.kind === 'refused' ? 422 : 500 }
+      );
     }
 
     const row = {
