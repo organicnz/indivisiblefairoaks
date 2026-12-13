@@ -1,14 +1,14 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import {
+  type ContentInput,
   getContentBySlugForEdit,
   getContentForEdit,
   saveContent,
-  type ContentInput,
 } from '@/lib/actions/content';
 import { requireAdminApi } from '@/lib/admin-api-auth';
+import { adminApiFailureResponse } from '@/lib/admin-api-response';
 import { MAX_BODY_BYTES } from '@/lib/content';
 import { readJsonBodyWithLimit } from '@/lib/request-body';
-import { adminApiFailureResponse } from '@/lib/admin-api-response';
 
 /**
  * GET /api/visual-edit/content
@@ -64,7 +64,11 @@ export async function POST(req: NextRequest) {
         { status: body.code === 'too-large' ? 413 : 400 }
       );
     }
-    const result = await saveContent(body.value as ContentInput);
+    // The overlay sends this only after the author chooses the banner's
+    // escape hatch. A string, a number or an omitted value is not an override.
+    const allowBrokenLinks =
+      (body.value as { allowBrokenLinks?: unknown }).allowBrokenLinks === true;
+    const result = await saveContent(body.value as ContentInput, { allowBrokenLinks });
 
     if (!result.success) {
       return NextResponse.json({ error: result.error }, { status: 400 });

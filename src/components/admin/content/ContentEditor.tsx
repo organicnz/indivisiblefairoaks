@@ -104,8 +104,8 @@ export function ContentEditor({ initial, siteHost }: Props) {
     slug: fields.slug,
     enabled: Boolean(initial.id),
     live: fields.status === 'publish',
-    publish: (next) => void save.handleSetStatus(next),
-    save: () => void save.handleSave(),
+    publish: (next, options) => void save.handleSetStatus(next, options),
+    save: (options) => void save.handleSave(undefined, options),
     onPendingChange: setLinkGatePending,
   });
 
@@ -188,7 +188,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
         saving={saving}
         onDiscardRecovery={discardRecovery}
         onAcceptRecovery={acceptRecovery}
-        onRetrySave={() => void save.handleSave()}
+        onRetrySave={() => void linkCheck.requestSave()}
       />
 
       <LinkGateWarning

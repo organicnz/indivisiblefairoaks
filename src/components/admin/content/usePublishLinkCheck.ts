@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { type LinkGateIntent, useLinkGate } from '@/components/admin/editorial/useLinkGate';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 
 /** The content editor's name for the shared intent, kept for its call sites. */
 export type LinkCheckIntent = LinkGateIntent;
@@ -19,9 +20,9 @@ interface Params {
   /** A published document is live on every write, not only on the transition. */
   live: boolean;
   /** The guarded publish path. Called with the state the author chose. */
-  publish: (next: 'publish' | 'draft') => void;
+  publish: (next: 'publish' | 'draft', options?: LinkOverrideOptions) => void;
   /** The guarded manual save path, with no status change. */
-  save: () => void;
+  save: (options?: LinkOverrideOptions) => void;
   /**
    * Whether a write is waiting on the author. The save session holds autosave
    * while this is true: a stopped save leaves the document dirty, and the idle
@@ -35,9 +36,11 @@ interface Params {
  *
  * A link matters when it is live. Two writes reach a live page: the
  * draft-to-publish transition, and any manual save of a document that is
- * already published. Both are checked. Autosave is not: it exists to be
- * uneventful, and a gate that can stop it would turn every idle pause into a
- * question. Taking a page down is not checked either.
+ * already published. Both are checked. Autosave is not run through this
+ * interactive gate: it exists to be uneventful, and a question on every idle
+ * pause is not a gate. The server still checks a write that leaves a page live,
+ * so an autosave that introduces a dead link is refused and surfaces as a
+ * failed save. Taking a page down is not checked either.
  *
  * The check, the banner state and the held write live in `useLinkGate`, which
  * the bulletin modal and the in-page visual editor also drive. This hook adds
@@ -79,7 +82,11 @@ export function usePublishLinkCheck({
         publishRef.current(next);
         return;
       }
-      void gate.request('publish', () => publishRef.current(next));
+      void gate.request(
+        'publish',
+        () => publishRef.current(next),
+        () => publishRef.current(next, { allowBrokenLinks: true })
+      );
     },
     [enabled, gate]
   );
@@ -91,7 +98,11 @@ export function usePublishLinkCheck({
       saveRef.current();
       return;
     }
-    void gate.request('save', () => saveRef.current());
+    void gate.request(
+      'save',
+      () => saveRef.current(),
+      () => saveRef.current({ allowBrokenLinks: true })
+    );
   }, [enabled, gate, live]);
 
   return {

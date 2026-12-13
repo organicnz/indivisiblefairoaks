@@ -74,13 +74,13 @@ paragraphs. The broadcast email reduces the block HTML to plain text through
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
 | Link rule | `src/lib/content-links.ts` | Which site links in a body point at a path that does not resolve. Pure, no imports. |
 | Link check action | `src/lib/actions/content-links.ts` | The editor's entry point: the signed-in admin client plus the same report the server paths return. |
-| Link check — **server authority** | `src/lib/link-check.ts` | Reads the published slugs and checks the body plus the bulletin's internal PDF/archive URLs. The bulletin save action, both send actions and `POST /api/civic/newsletters` call it; the only bypass is a literal `allowBrokenLinks: true` (`allow_broken_links: true` in the API body). |
+| Link check — **server authority** | `src/lib/link-check.ts` | Reads the published slugs and checks the body plus the bulletin's internal PDF/archive URLs. `saveContent` and `setContentStatus` run it for every write that leaves a page live; the bulletin save action, both send actions and `POST /api/civic/newsletters` run it too. The only bypass is a literal `allowBrokenLinks: true` (`allow_broken_links: true` in the bulletin API body). |
 | Redirects — **renamed pages** | `supabase/migrations/20261213150000_content_redirects.sql`, `src/lib/content-redirects.ts`, `src/lib/content-redirect-cache.ts`, `middleware.ts` | The trigger records an old slug when a page is renamed; middleware sends a 308 to a live destination before the PPR shell; the server link check applies the same source and destination policy. |
 | Link gate — **the gate** | `src/components/admin/editorial/useLinkGate.ts` | The one check, in-flight guard, held write, escape hatch and fail-open rule. Every editor drives it; none keeps a copy. |
 | Link gate — the banner | `src/components/admin/editorial/LinkGateWarning.tsx` | The destinations that stopped the write, with **Publish anyway** / **Save anyway** / **Send anyway**. |
-| Link gate — content editor policy | `.../usePublishLinkCheck.ts` | Which content-editor writes are checked: publish, and a manual save of a live row. |
+| Link gate — content editor policy | `.../usePublishLinkCheck.ts` | Which content-editor writes are checked: publish, and a manual save of a live row. The action checks the stored body again, so a direct call gets the same answer. |
 | Link gate — bulletin policy | `.../CivicNewsletterEditorModal.tsx`, `.../NewsletterBroadcastDialog.tsx` | Every bulletin save, including a future schedule, plus the test email and the subscriber send, with the internal PDF and archive URLs. The server actions and API route enforce the same rule. A scheduled issue publishes unattended; an email cannot be recalled. |
-| Link gate — overlay policy | `src/components/visual-edit/visual-edit-link-gate.ts` | Which overlay writes are checked: publication, save of a live row, page settings that publish, and Connect creating the document's first row. Pure. |
+| Link gate — overlay policy | `src/components/visual-edit/visual-edit-link-gate.ts` | Which overlay writes are checked: publication, save of a live row, page settings that publish, and Connect creating the document's first row. Pure; the action checks every live write again. |
 
 The bulletin runs the same gate at three moments: every save, the test email,
 and the subscriber send. A scheduled save is checked because the issue will go
@@ -88,14 +88,18 @@ live with no author present; a test email is checked because it is the copy the
 list will receive. The banner names the write — **Save anyway** or **Send
 anyway** — and the override runs the held write.
 
-The editors are the preview; `src/lib/link-check.ts` is the authority. It
-checks the body and the internal PDF/archive URLs on every save, test email and
-subscriber send, even when a caller bypasses the dialog. A broken destination
-is refused with the same named paths. The one override is
-`allowBrokenLinks: true` from **Save anyway** / **Send anyway**, or
-`allow_broken_links: true` in the API body; an omitted value never bypasses.
-A check that cannot read the slugs or verify an internal upload fails closed:
-the write is refused and the author retries.
+The editors are the preview; `src/lib/link-check.ts` is the authority.
+`saveContent` and `setContentStatus` run it whenever a write leaves a content
+row published, so a direct action call, the visual-edit API or a future surface
+cannot put a dead link live. The bulletin save, test email and subscriber send
+run it too, with the internal PDF and archive URLs, even when a caller bypasses
+the dialog. A broken destination is refused with the same named paths. The one
+override is `allowBrokenLinks: true` from **Save anyway** / **Publish anyway**
+/ **Send anyway**, or `allow_broken_links: true` in the bulletin API body; an
+omitted value never bypasses. A check that cannot read the slugs or verify an
+internal upload fails closed on the server: the write is refused and the author
+retries. The browser gate still fails open and says so; the server is the
+backstop that does not.
 
 ### In-page visual editor modules
 
@@ -451,17 +455,21 @@ the idle timer and write the body it just refused. That is the same argument as
 the stale-version banner's missing dismiss — a control that only re-arms the
 write it stopped.
 
-Autosave is deliberately outside the gate — it exists to be uneventful, and a
-check that can stop it would turn every idle pause into a question. But it is
-**held** while a banner is up: a stopped save leaves the document dirty, so the
-idle timer would otherwise write the same body two seconds later behind a banner
-that says "Not saved". `useContentEditorSave` takes that pending flag and drops
-out of `useAutosave`'s `enabled`, which also cancels a timer already scheduled.
+Autosave is deliberately outside the interactive gate — the author is not asked
+a question on an idle pause. But it is **held** while a banner is up: a stopped
+save leaves the document dirty, so the idle timer would otherwise write the same
+body two seconds later behind a banner that says "Not saved".
+`useContentEditorSave` takes that pending flag and drops out of `useAutosave`'s
+`enabled`, which also cancels a timer already scheduled. The server rule still
+applies to a live row, so an autosave that introduces a dead link is refused and
+surfaces as a failed save, not as a live page.
 
 The Save button, Cmd/Ctrl+S and both publish controls all reach the gate. No
 control can be the one that skips it — that is the same rule the Status dropdown
 learned. Taking a page down never checks anything, and a revision restore writes
-directly: recovering an older version must not depend on the links inside it.
+with the explicit override: recovering an older version must not depend on the
+links inside it. The server repeats the rule on every live write, so a caller
+that never mounts an editor still cannot bypass it.
 
 **One gate, three editors.** The check, the in-flight guard, the held write and
 the banner live in `useLinkGate` and `LinkGateWarning`, and the content editor,
@@ -505,7 +513,8 @@ The rule (`src/lib/content-links.ts`) is pure and separate from the action:
 - **The document's own slug is known.** The check runs before the write, so a
   page that links to itself would otherwise be reported against the slug it is
   about to take. The form's slug is added to the set; every other draft slug
-  stays missing, because a link to a page with no live URL is broken.
+  stays missing, because a link to a page with no live URL is broken. A copy
+  region's `copy-…` slug is not a public page, so it is not added.
 
 The gate fails open, and says which happened. If the read fails or the action
 throws, the publish goes ahead and a toast says the check did not run. Refusing
@@ -521,12 +530,15 @@ The author can type while the check is in flight, and calling the pre-await
 closure would write the document as it was before those keystrokes. Pinned by
 `ContentEditor.links.test.tsx` and `content-links.test.ts`.
 
-Scope: every write that can reach a live page runs the same gate — the content
+Scope: every write that can reach a live page runs the same rule — the content
 editor, the in-page visual editor (including Connect, which publishes a row
 that did not exist) and the bulletin modal. Each surface keeps only the policy
 for *which* writes are checked; the rule, the in-flight guard, the held
-autosave and the banner are shared. Taking a page down, a scheduled
-bulletin and a restore are the deliberate exceptions listed above.
+autosave and the banner are shared. `saveContent` and `setContentStatus` repeat
+the rule on the server for any write that leaves a row published. The content
+list's Publish has no body to check, so a refusal there offers **Open page** and
+lands on the editor's banner, where the override lives. Taking a page down and a
+revision restore are the deliberate exceptions listed above.
 
 ### A renamed page keeps its old URL alive
 
@@ -1513,12 +1525,15 @@ handle used to be a decorative `<span>`.
 - `__tests__/ContentEditor.seo.test.tsx` — inputs render, preview shows them, save persists them
 - `__tests__/ContentList.publish-state.test.tsx` — View only when live, no draft URL, Preview says why
 - `src/lib/__tests__/content-links.test.ts` — the publish link rule: what counts as a site link, what is left alone, and what is reported
+- `src/lib/__tests__/content-actions.test.ts`, `content-concurrency.test.ts` — the server rule: a published body with a dead link is refused by `saveContent` and by `setContentStatus`, a draft is unchecked, a self-link resolves, and only the literal override writes the broken body
+- `src/lib/__tests__/visual-edit-edge-routes.test.ts` — the overlay's API forwards a literal `true` override and turns a string into no override
+- `__tests__/ContentList.publish-state.test.tsx` — a refused list publish offers **Open page**, so the editor's link override is reachable
 - `__tests__/ContentEditor.links.test.tsx` — the gate stops the write, names the page, resumes on **Publish anyway**, holds autosave, gates Cmd/Ctrl+S, and runs once for a double press
 - `src/components/admin/editorial/__tests__/useLinkGate.test.tsx` — the shared gate: holds the write and names the link, writes at once when links resolve, fails open with a toast, runs once for a double press, drops a held write on clear
 - `src/components/visual-edit/__tests__/visual-edit-link-gate.test.ts` — the overlay's pure policy: a draft publishes through the gate, Connect is always checked because it publishes the first row, taking a page down and a draft save do not, settings are checked when they publish
 - `src/components/visual-edit/__tests__/VisualEditOverlay.persistence.test.tsx`, `VisualEditOverlay.page-settings.test.tsx` — a page with no row and a dead link: Connect and a page-settings publish both run the check, hold the write, and **Publish anyway** writes the row
 - `src/components/admin/civic/__tests__/CivicNewsletterEditorModal.links.test.tsx` — a live bulletin save is held and named, **Save anyway** writes it, a scheduled bulletin is not checked, and a double submit runs once
-- `e2e/link-gate.spec.ts` — the banner in a real browser: a bulletin save with a dead link, plus the content editor's Publish and the overlay's publish toggle behind the opt-in page write
+- `e2e/link-gate.spec.ts` — the banner in a real browser: a bulletin save with a dead link, plus the content editor's Publish and the overlay's publish toggle behind the opt-in page write; **Publish anyway** is the only path that writes, because the server refuses the unchecked body
 - `src/lib/__tests__/image-size.test.ts` — header parsing against **real encodings** (fixtures produced with `sips` / `cwebp`, expected values taken from the OS decoder, so a hand-written header cannot agree with a mistaken idea of the format), plus the marker walk and the WebP container's rejection paths
 - `src/lib/__tests__/blocks.test.ts` — the sanitizer-parity property, and that an image's measured dimensions survive sanitize and parse back
 - `src/lib/__tests__/content-concurrency.test.ts` — the `updated_at` precondition: refuses without writing, returns the version the trigger wrote, three consecutive saves all succeed, and a null claim uses `.is()`

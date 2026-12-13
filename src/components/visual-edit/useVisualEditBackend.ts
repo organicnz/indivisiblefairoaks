@@ -7,6 +7,7 @@ import { getCRMEdgeFunctionHealth } from '@/lib/actions/crm';
 import { getVisualPageContext } from '@/lib/actions/visual';
 import { type Block, nextBlockId, serializeBlocks } from '@/lib/blocks';
 import { describeOversizedBody } from '@/lib/content';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 import { extractBlocksFromDOM } from '@/lib/visual-edit/extract-blocks-from-dom';
 import type { BackendStatus, BackendSummary, VisualPageContext } from '@/types/unified';
 import type { VisualEditDocumentLoadApi } from './useVisualEditDocumentLoad';
@@ -58,32 +59,37 @@ export function useVisualEditBackendHealth(scope: {
 
 /** Save through the edge endpoint, falling back to the server action. */
 export function useVisualEditContentWriter() {
-  return useCallback(async (payload: Parameters<typeof saveContent>[0]) => {
-    try {
-      const response = await fetch('/api/visual-edit/content', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (response.ok) {
-        const json = await response.json();
-        if (json.success && json.data) return { success: true as const, data: json.data };
-      }
-      if (response.status >= 400 && response.status < 500 && response.status !== 404) {
-        let message = `Save failed (${response.status})`;
-        try {
+  return useCallback(
+    async (payload: Parameters<typeof saveContent>[0], options?: LinkOverrideOptions) => {
+      const requestBody =
+        options?.allowBrokenLinks === true ? { ...payload, allowBrokenLinks: true } : payload;
+      try {
+        const response = await fetch('/api/visual-edit/content', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody),
+        });
+        if (response.ok) {
           const json = await response.json();
-          if (json?.error) message = json.error;
-        } catch {
-          // Keep the status message.
+          if (json.success && json.data) return { success: true as const, data: json.data };
         }
-        return { success: false as const, error: message };
+        if (response.status >= 400 && response.status < 500 && response.status !== 404) {
+          let message = `Save failed (${response.status})`;
+          try {
+            const json = await response.json();
+            if (json?.error) message = json.error;
+          } catch {
+            // Keep the status message.
+          }
+          return { success: false as const, error: message };
+        }
+      } catch {
+        // Fall back.
       }
-    } catch {
-      // Fall back.
-    }
-    return await saveContent(payload);
-  }, []);
+      return options ? await saveContent(payload, options) : await saveContent(payload);
+    },
+    []
+  );
 }
 
 export interface InitializePageScope {
@@ -104,7 +110,7 @@ export interface InitializePageScope {
 
 /** Connect a rendered document to a CMS row. */
 export function useInitializeVisualPage(scope: InitializePageScope) {
-  return async () => {
+  return async (options?: LinkOverrideOptions) => {
     const slug = scope.documentSlug ?? 'home';
     const refusal = scope.describeUnsaveable();
     if (refusal) {
@@ -132,14 +138,24 @@ export function useInitializeVisualPage(scope: InitializePageScope) {
     }
     scope.setSaving(true);
     try {
-      const result = await scope.save({ title, slug, body, type: 'page', status: 'publish' });
+      const result = await scope.save(
+        { title, slug, body, type: 'page', status: 'publish' },
+        options
+      );
       if (result.success && result.data) {
         toast.success(`Page "${title}" connected to Supabase CMS!`);
         scope.load.allowSameDocumentReload();
         await scope.load.load();
         scope.refresh();
       } else {
-        toast.error('Failed to initialize page in Supabase CMS');
+        // A refused override still has the server's reason: the destination
+        // that went missing between the check and the write. Do not replace it
+        // with a generic failure the author cannot act on.
+        toast.error(
+          'error' in result && result.error
+            ? result.error
+            : 'Failed to initialize page in Supabase CMS'
+        );
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Error initializing page');

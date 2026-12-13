@@ -467,7 +467,9 @@ describe('VisualEditOverlay — inline persistence and copy regions', () => {
       publishAnyway?.click();
     });
 
-    expect(saveContent).toHaveBeenCalledWith(expect.objectContaining({ status: 'publish' }));
+    expect(saveContent).toHaveBeenCalledWith(expect.objectContaining({ status: 'publish' }), {
+      allowBrokenLinks: true,
+    });
   });
 
   it('routes table text to the composer instead of an unsavable inline editor', async () => {

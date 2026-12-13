@@ -289,23 +289,69 @@ describe('setContentStatus', () => {
     expect(row.status).toBe('draft');
   });
 
+  it('refuses to publish a body whose link points at a missing page', async () => {
+    row.body = '<p>Read <a href="/retired-notice-2099">the notice</a>.</p>';
+
+    const result = await setContentStatus(7, 'publish');
+
+    expect(result).toMatchObject({
+      success: false,
+      error: expect.stringContaining('/retired-notice-2099'),
+    });
+    expect(row.status).toBe('draft');
+  });
+
+  it('publishes that body only with the explicit override', async () => {
+    row.body = '<p>Read <a href="/retired-notice-2099">the notice</a>.</p>';
+
+    const result = await setContentStatus(7, 'publish', { allowBrokenLinks: true });
+
+    expect(result).toMatchObject({ success: true });
+    expect(row.status).toBe('publish');
+  });
+
+  it('refuses to publish when the link check itself cannot run', async () => {
+    requireAdmin.mockResolvedValue({
+      adminUserId: 'admin-user-123',
+      adminEmail: 'organizer@example.org',
+      mfaLevel: 'aal2',
+      adminClient: createMockAdminClient({
+        content: {
+          rows: [row],
+          errors: [{ kind: 'eq', column: 'status', error: { message: 'links offline' } }],
+        },
+        admin_audit_log: { rows: auditRows },
+      }),
+    });
+
+    const result = await setContentStatus(7, 'publish');
+
+    expect(result).toMatchObject({
+      success: false,
+      error: expect.stringContaining('links offline'),
+    });
+    expect(row.status).toBe('draft');
+  });
+
   it('fails rather than reporting success when the write matched no row', async () => {
     // The row is read successfully, then deleted, then written. Without
     // `.select()` on the UPDATE the write is invisible and this returns
     // `success: true` — and the author is told the page was published.
     //
-    // The row is emptied on the *second* `from('content')` call, which is the
-    // write. Emptying it on the first would make the existence check fail, and
-    // the test would pass while proving nothing about the write.
-    let calls = 0;
+    // The row is emptied on the *third* `from('content')` call, which is the
+    // write: existence read, link check, then the update. Counted per table, not
+    // per client call, because the link check also reads `content_redirects`.
+    // Emptying it on the first would make the existence check fail, and the test
+    // would pass while proving nothing about the write.
+    let contentCalls = 0;
     const client = createMockAdminClient({
       content: { rows: [row], onUpdate: touchUpdatedAt() },
       admin_audit_log: { rows: auditRows },
     });
     const build = client.from;
     client.from = vi.fn((table: string) => {
-      calls += 1;
-      if (table === 'content' && calls === 2) {
+      if (table === 'content') contentCalls += 1;
+      if (table === 'content' && contentCalls === 3) {
         for (const key of Object.keys(row)) delete row[key];
       }
       return build(table);

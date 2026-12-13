@@ -2,6 +2,7 @@
 
 import { useCallback } from 'react';
 import type { Block } from '@/lib/blocks';
+import type { LinkOverrideOptions } from '@/lib/content-links';
 import type { VisualContentRow } from '@/types/unified';
 import { adoptPersistedWrite } from './adoptPersistedWrite';
 import type { useVisualEditContentWriter } from './useVisualEditBackend';
@@ -66,9 +67,16 @@ export function useVisualEditPersistDocument(scope: VisualEditPersistDocumentSco
       newBlocks: Block[],
       successMessage?: string,
       toastOptions?: { action?: { label: string; onClick: () => void } },
-      statusOverride?: 'publish' | 'draft'
+      statusOverride?: 'publish' | 'draft',
+      options?: LinkOverrideOptions
     ) => {
-      const result = await persistDocument(newBlocks, successMessage, toastOptions, statusOverride);
+      const result = await persistDocument(
+        newBlocks,
+        successMessage,
+        toastOptions,
+        statusOverride,
+        options
+      );
       if (!result.success || result.stale || !result.saved) return result;
       scope.adopt.setContentRow((previous) => adoptPersistedWrite(previous, result.saved!));
       scope.adopt.setPageStatus(result.saved.status);
