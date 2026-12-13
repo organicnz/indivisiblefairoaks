@@ -431,6 +431,69 @@ describe('Civic Newsletters Edge API Route (/api/civic/newsletters)', () => {
     expect(audits).toHaveLength(0);
   });
 
+  it('POST answers 500, and writes nothing, when the link check cannot run', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({
+          newsletters: { rows },
+          admin_audit_log: { rows: audits },
+          // The redirect read is part of the slug set the gate needs. A failure
+          // is not evidence the links are fine, so the write must not happen.
+          content_redirects: { rows: [], error: { message: 'redirects down' } },
+        })
+      )
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+        body: '<p>An ordinary summary.</p>',
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    // 500, not 422: the author has nothing to fix, and the API says the check
+    // itself failed rather than blaming a destination.
+    expect(res.status).toBe(500);
+    const json = await res.json();
+    expect(json.error).toContain('Could not check links');
+    expect(rows).toHaveLength(0);
+    expect(audits).toHaveLength(0);
+  });
+
+  it('POST does not treat a string "true" as the allow_broken_links override', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({ newsletters: { rows }, admin_audit_log: { rows: audits } })
+      )
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+        body: '<p>Read <a href="/not-a-page">the plan</a>.</p>',
+        // Only a literal boolean is the documented escape hatch. A string from
+        // a hand-written request must leave the rule in force.
+        allow_broken_links: 'true',
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    expect(res.status).toBe(422);
+    expect(rows).toHaveLength(0);
+    expect(audits).toHaveLength(0);
+  });
+
   it('POST writes with the explicit allow_broken_links override', async () => {
     const rows: Record<string, unknown>[] = [];
     requireAdminApi.mockResolvedValue(
