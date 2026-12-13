@@ -1,12 +1,12 @@
 /**
- * Declared contract for the app's runtime environment.
+ * Declared contract for the app's runtime environment on the host.
  *
- * The contract is consumed twice: `scripts/render-backend-env.mjs` renders the
- * host's `.env.local` from it, and the read-only audit compares the legacy
- * Vercel store against it. The name predates the move to the self-hosted host —
- * the host is the store that serves requests now.
+ * The contract has two consumers: `scripts/render-backend-env.mjs` renders the
+ * host's `.env.local` from it, and `scripts/check-env-contract.mjs` proves the
+ * code reads every entry. The live audit compares the same contract against
+ * the stores, including the host file.
  *
- * There are three other stores:
+ * The other stores are:
  *
  *   1. GitHub Actions       → scripts/ci-env.mjs
  *   2. Supabase edge secrets → supabase/functions/secrets.manifest.mjs
@@ -14,16 +14,14 @@
  *
  * A mistake here is a production incident rather than a red pipeline. It is
  * also the hardest store to audit from the repository, which is why the
- * contract is declared here and checked offline against the code by
- * `scripts/check-vercel-env.mjs`.
+ * contract is declared here and checked offline against the code.
  *
- * ## secrets vs vars in Vercel
+ * ## secrets vs vars
  *
- * Vercel splits these explicitly, and the same rule as GitHub applies: a
- * `NEXT_PUBLIC_*` value is inlined into the client bundle at build time and is
- * readable by every visitor. It is configuration, not a credential, and belongs
- * under "Plain"/vars. Anything under "Secret" that is a NEXT_PUBLIC_* value has
- * been un-protected in the only sense that matters.
+ * The same rule as GitHub applies: a `NEXT_PUBLIC_*` value is inlined into the
+ * client bundle at build time and is readable by every visitor. It is
+ * configuration, not a credential. A value in `SECRETS` is read only by the
+ * server or the build, and never carries that prefix.
  *
  * The exposure surface is worth being precise about: the repository is private,
  * but the *built JavaScript* is served to the public. A Stripe secret key placed
@@ -35,29 +33,31 @@ export const VARS = {
   // Build identity for `/api/health`. Neither is set anywhere: `next.config.ts`
   // computes both when it is evaluated at build time and inlines them into the
   // server bundle. Declared here so the contract check knows the reads are
-  // intentional, with `required: false` so nobody is told to configure them and
-  // a note that says what a value in Vercel would (not) do.
+  // intentional, with `required: false` so nobody is told to configure them.
   DEPLOYMENT_COMMIT_SHA: {
     required: false,
     note:
-      'Computed by next.config.ts at build (VERCEL_GIT_COMMIT_SHA, falling back ' +
-      'to GITHUB_SHA). Do not set in Vercel — the build value wins and a value ' +
-      'there would be ignored.',
+      'Computed by next.config.ts at build (GITHUB_SHA in the image build). Do ' +
+      'not set it on the host — the build value wins and a value there would be ' +
+      'ignored.',
   },
   DEPLOYMENT_BUILT_AT: {
     required: false,
     note:
-      'The build clock, inlined by next.config.ts. Do not set in Vercel — it ' +
+      'The build clock, inlined by next.config.ts. Do not set it on the host — it ' +
       'describes when the artifact was built, not when a request arrived.',
   },
+  // Kept because the geo route still recognises a Vercel-shaped request. No
+  // request takes that path on the current host: Cloudflare sets cf-* headers,
+  // which win, and forged x-vercel-ip-* headers are ignored (e2e covers it).
   VERCEL: {
     required: false,
     example: '1',
     note:
-      'Set automatically by the Vercel platform; never configure it by hand. ' +
-      'The geo route uses it to choose x-vercel-ip-* headers only on Vercel. ' +
-      'Absent on the self-hosted Cloudflare backend, which selects cf-* ' +
-      'headers instead and ignores client-supplied Vercel location headers.',
+      'Set by the Vercel platform only, never by hand. The geo route uses it to ' +
+      'choose x-vercel-ip-* headers. Absent on the self-hosted Cloudflare ' +
+      'backend, which selects cf-* headers instead and ignores client-supplied ' +
+      'Vercel location headers.',
   },
   NEXT_PUBLIC_SITE_URL: {
     required: true,
@@ -145,7 +145,7 @@ export const VARS = {
     example: 'mailto:contact@indivisiblefairoaks.org',
     note:
       'VAPID contact subject. An address, not a credential; it is sent in the ' +
-      'JWT, so it belongs in Vercel Plain rather than Secret.',
+      'signed JWT, so it is a var rather than a secret.',
   },
 }
 
@@ -202,7 +202,7 @@ export const SECRETS = {
     example: 'sntryu_…',
     note:
       'Build-time only: the Sentry Next.js plugin uploads source maps with ' +
-      'it during Vercel builds. Never inlined, never read by runtime code — ' +
+      'it during production builds. Never inlined, never read by runtime code — ' +
       'its only reader is next.config.ts, which next.config callers outside ' +
       'src/ do not show to the offline checker, so this entry documents a ' +
       'deliberate exception to the "declared but unread" rule rather than ' +
@@ -211,8 +211,8 @@ export const SECRETS = {
 }
 
 /**
- * Set only in CI, never in the Vercel project. Listed so a checker can assert
- * they are NOT configured in Vercel — a stray production value here would route
+ * Set only in CI, never on the host. Listed so a checker can assert they are
+ * NOT configured in production — a stray production value here would route
  * real contact submissions into a test harness.
  */
 export const CI_ONLY = {

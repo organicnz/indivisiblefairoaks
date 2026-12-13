@@ -325,9 +325,9 @@ request after a restart would otherwise pay the cold render.
 
 ## Environment
 
-The env is a whitelist of the contract in `scripts/vercel-env.mjs`; Vercel
-tokens and E2E admin credentials are not copied. Present: the two public
-Supabase values, the Supabase service key, the VAPID pair and subject,
+The env is a whitelist of the contract in `scripts/env-contract.mjs`; E2E
+admin credentials and developer-only tokens are not copied. Present: the two
+public Supabase values, the Supabase service key, the VAPID pair and subject,
 `CRON_SECRET`, and `NEXT_PUBLIC_SITE_URL`
 (`https://test.indivisiblefairoaks.org`).
 

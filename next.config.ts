@@ -97,7 +97,7 @@ const removedCommerceRedirects = [
 ];
 
 // True only for the throwaway bundle CI builds for the browser suite
-// (see the comment on `nextConfig` below). Never true on Vercel.
+// (see the comment on `nextConfig` below). Never true in a production build.
 const isE2EBuild = process.env.NEXT_E2E_BUILD === 'true';
 
 const nextConfig: NextConfig = {
@@ -111,11 +111,10 @@ const nextConfig: NextConfig = {
   // What `/api/health` reports as the running artifact. Both are computed when
   // this config is evaluated at build time and inlined into the server bundle,
   // so they describe the build that is serving rather than the process that
-  // happens to answer the request. `VERCEL_GIT_COMMIT_SHA` is a Vercel system
-  // variable; `GITHUB_SHA` covers the CI/e2e bundle. A local build says
-  // `unknown`, which is the honest answer.
+  // happens to answer the request. `GITHUB_SHA` is passed as a build argument
+  // by the Containerfile; a local build says `unknown`, the honest answer.
   env: {
-    DEPLOYMENT_COMMIT_SHA: process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GITHUB_SHA ?? 'unknown',
+    DEPLOYMENT_COMMIT_SHA: process.env.GITHUB_SHA ?? 'unknown',
     DEPLOYMENT_BUILT_AT: new Date().toISOString(),
   },
   // Bundle the Sentry SDK instead of leaving it as a server external.
@@ -123,8 +122,8 @@ const nextConfig: NextConfig = {
   // The SDK externalizes itself when the build runs under Bun (see
   // `getServerExternalPackagesPatch` in @sentry/nextjs): Next resolves bundled
   // packages without the `bun` export condition, so the SDK asks Bun to resolve
-  // its own entry at run time instead. On Vercel that external is emitted as
-  // `externalRequire("@sentry/nextjs")`, which the file tracer cannot follow —
+  // its own entry at run time instead. In a traced production bundle that
+  // external is emitted as `externalRequire("@sentry/nextjs")`, which the tracer cannot follow —
   // the package is left out of the function and every request fails with
   // "Failed to load external module @sentry/nextjs". The SDK skips the
   // externalization when the package is in `transpilePackages`, which is the
@@ -132,7 +131,7 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@sentry/nextjs'],
   partialPrefetching: true,
   // The self-hosted Podman image opts into Next's standalone output with
-  // NEXT_STANDALONE=1. Normal builds (Vercel, e2e, and `bun run start`) keep
+  // NEXT_STANDALONE=1. Normal builds (e2e and `bun run start`) keep
   // the supported `next start` path, which Next rejects when `output` is set
   // globally to standalone.
   output: process.env.NEXT_STANDALONE === '1' ? 'standalone' : undefined,
@@ -147,7 +146,7 @@ const nextConfig: NextConfig = {
   // skip the redundant type check, skip the Sentry wrapper entirely, and cap
   // build workers to fit the container (`experimental.cpus` is what
   // getNumberOfWorkers reads; the default otherwise follows host CPUs the
-  // container does not have). Production builds (Vercel and local) keep all
+  // container does not have). Production builds (the image and local) keep all
   // three. See .github/workflows/ci.yml.
   compress: !isE2EBuild,
   staticPageGenerationTimeout: 180,
@@ -318,7 +317,7 @@ export default isE2EBuild
   : withSentryConfig(nextConfig, {
       org: 'organicnz',
       project: 'indivisiblefairoaks-web',
-      // Build-time source-map upload. The token is a CI/Vercel secret, never
+      // Build-time source-map upload. The token is a CI/host secret, never
       // inlined. E2e builds never reach this wrapper (see above), so a bundle
       // that is never deployed never uploads maps under the release its
       // production twin uses.
@@ -327,7 +326,7 @@ export default isE2EBuild
       silent: !process.env.CI,
       // Build-time instrumentation keeps `@sentry/server-runtime-injection`
       // external so its `Module.register()` hook can resolve from its real
-      // node_modules location. Vercel's tracer does not include that external
+      // node_modules location. The file tracer does not include that external
       // either, so it would fail the same way the SDK itself did. Nothing in
       // this app relies on the instrumented database drivers; the runtime
       // hooks that remain are enough.

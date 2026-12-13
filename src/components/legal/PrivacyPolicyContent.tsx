@@ -88,10 +88,10 @@ export function PrivacyPolicyContent() {
 
       <h2>Service providers</h2>
       <p>
-        The site runs on Vercel, stores data with Supabase, and may use privacy-conscious analytics
-        and error monitoring. These providers process data on the chapter&apos;s behalf so the site
-        can function. Embedded YouTube videos are loaded only when you choose to play them, and
-        YouTube&apos;s own privacy policy applies once you do.
+        The site runs on a self-hosted server, stores data with Supabase, and may use
+        privacy-conscious analytics and error monitoring. These providers process data on the
+        chapter&apos;s behalf so the site can function. Embedded YouTube videos are loaded only when
+        you choose to play them, and YouTube&apos;s own privacy policy applies once you do.
       </p>
 
       <h2>Cookies and browser storage</h2>

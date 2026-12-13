@@ -5,7 +5,9 @@
 > removed, and production is the self-hosted Podman host
 > ([`self-hosted-backend.md`](./self-hosted-backend.md)). The 402 described below
 > cannot occur for this repository any more; the document is kept as the record.
-> To prove recovery, use the host check in `Confirm recovery` below.
+> The last Vercel dependency and store were removed on 2026-12-13, so the
+> account block no longer affects any check. To prove recovery, use the host
+> check in `Confirm recovery` below.
 
 This runbook covers the case where the post-deploy smoke check reaches Vercel
 but never reaches the application, because Vercel has disabled the deployment

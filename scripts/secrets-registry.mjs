@@ -6,7 +6,7 @@
  * The project has three declared contracts, each excellent at answering
  * "does the manifest agree with the code":
  *
- *   - `scripts/vercel-env.mjs`                 → host environment contract
+ *   - `scripts/env-contract.mjs`               → host environment contract
  *   - `scripts/ci-env.mjs`                     → GitHub Actions
  *   - `supabase/functions/secrets.manifest.mjs` → Edge Functions
  *
@@ -140,7 +140,6 @@ export const ROTATION_INTERVALS = {
   SUPABASE_ACCESS_TOKEN: 90,
   SUPABASE_READ_ONLY_ACCESS_TOKEN: 90,
   SUPABASE_DB_PASSWORD: 90,
-  VERCEL_TOKEN: 90,
   GH_AUDIT_TOKEN: 90,
   RUNNERS_TOKEN: 90,
 };
@@ -149,8 +148,8 @@ export const ROTATION_INTERVALS = {
  * Every secret and config value the audit knows about, keyed by name.
  *
  * `stores` lists every store a value is legitimately expected in. More than one
- * is normal and correct: `SUPABASE_SECRET_KEY` is required in both the Vercel
- * project and the GitHub store (the WALL-E refresh job), because they are two
+ * is normal and correct: `SUPABASE_SECRET_KEY` is required both on the host and
+ * in the GitHub store (the WALL-E refresh job), because they are two
  * independent runtimes.
  *
  * A value found in a store not listed here is reported as `misfiled`. It is not
@@ -167,14 +166,14 @@ export const REGISTRY = {
   // `NEXT_PUBLIC_*` name is classified `public` and lives in a vars store.
 
   // Build identity, inlined by `next.config.ts` and served publicly by
-  // `/api/health`. Declared in `vercel-env.mjs` so the contract check knows the
-  // reads are intentional, but in no store: every store's value would be
+  // `/api/health`. Declared in `env-contract.mjs` so the contract check knows
+  // the reads are intentional, but in no store: every store's value would be
   // ignored, and a stale one there would look authoritative.
   DEPLOYMENT_COMMIT_SHA: {
     exposure: EXPOSURE.public,
     owner: OWNERS['app-runtime'],
     stores: [],
-    note: 'Computed at build; set in no store. The commit Vercel built.',
+    note: 'Computed at build; set in no store. The commit the image was built from.',
   },
   DEPLOYMENT_BUILT_AT: {
     exposure: EXPOSURE.public,
@@ -188,14 +187,14 @@ export const REGISTRY = {
     stores: [],
     note:
       'Platform-injected Vercel marker, set in no operator store. Selects ' +
-      'x-vercel-ip-* location headers on Vercel; absent on the self-hosted ' +
+      'x-vercel-ip-* location headers when present; absent on the self-hosted ' +
       'Cloudflare backend, which selects cf-* headers instead.',
   },
 
   NEXT_PUBLIC_SITE_URL: {
     exposure: EXPOSURE.public,
     owner: OWNERS['app-runtime'],
-    stores: ['vercel-var', 'github-var'],
+    stores: ['local', 'github-var'],
     note:
       'The apex-cutover variable. A non-apex value makes the build emit ' +
       '`noindex, nofollow` site-wide, so a wrong value here is an SEO ' +
@@ -204,18 +203,18 @@ export const REGISTRY = {
   NEXT_PUBLIC_SUPABASE_URL: {
     exposure: EXPOSURE.public,
     owner: OWNERS['app-runtime'],
-    stores: ['vercel-var', 'github-var'],
+    stores: ['local', 'github-var'],
   },
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: {
     exposure: EXPOSURE.public,
     owner: OWNERS['app-runtime'],
-    stores: ['vercel-var', 'github-var'],
+    stores: ['local', 'github-var'],
     note: 'Anon-role. Safe to publish *because* of what the RLS policies allow it to do.',
   },
   RESEND_FROM_EMAIL: {
     exposure: EXPOSURE.public,
     owner: OWNERS.commerce,
-    stores: ['vercel-var', 'edge-secret', 'github-var'],
+    stores: ['local', 'edge-secret', 'github-var'],
     note:
       'An address, not a credential. Readable in delivered mail headers, so it ' +
       'is not a secret even though it is operationally sensitive. Was held as a ' +
@@ -224,7 +223,7 @@ export const REGISTRY = {
   ADMIN_ORDER_EMAIL: {
     exposure: EXPOSURE.public,
     owner: OWNERS.commerce,
-    stores: ['vercel-var', 'edge-secret', 'github-var'],
+    stores: ['local', 'edge-secret', 'github-var'],
   },
   BACKEND_VERIFY_EMAIL: {
     exposure: EXPOSURE.public,
@@ -235,12 +234,12 @@ export const REGISTRY = {
   CONTACT_RATE_LIMIT_MAX: {
     exposure: EXPOSURE.public,
     owner: OWNERS['app-runtime'],
-    stores: ['vercel-var'],
+    stores: ['local'],
   },
   NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: {
     exposure: EXPOSURE.public,
     owner: OWNERS['app-runtime'],
-    stores: ['vercel-var'],
+    stores: ['local'],
     note:
       'PostHog event analytics project token. Inlined into the client bundle, so ' +
       'it is configuration rather than a credential. Deliberately NOT in ' +
@@ -250,7 +249,7 @@ export const REGISTRY = {
   NEXT_PUBLIC_VAPID_PUBLIC_KEY: {
     exposure: EXPOSURE.public,
     owner: OWNERS['app-runtime'],
-    stores: ['vercel-var'],
+    stores: ['local'],
     note:
       'Web Push applicationServerKey. Public by construction and shipped to every ' +
       'browser; the private half is VAPID_PRIVATE_KEY.',
@@ -258,13 +257,13 @@ export const REGISTRY = {
   VAPID_SUBJECT: {
     exposure: EXPOSURE.public,
     owner: OWNERS['app-runtime'],
-    stores: ['vercel-var'],
+    stores: ['local'],
     note: 'mailto: contact for VAPID. Appears in the signed JWT sent to push services.',
   },
   NEXT_PUBLIC_SENTRY_DSN: {
     exposure: EXPOSURE.public,
     owner: OWNERS['app-runtime'],
-    stores: ['vercel-var'],
+    stores: ['local'],
     note:
       'Error-monitoring DSN for the indivisiblefairoaks-web project. Public by ' +
       'construction — the client SDK ships it in the bundle. Deliberately NOT ' +
@@ -279,7 +278,7 @@ export const REGISTRY = {
   SUPABASE_SECRET_KEY: {
     exposure: EXPOSURE.privileged,
     owner: OWNERS['repo-maintainer'],
-    stores: ['vercel-secret', 'github-secret'],
+    stores: ['local', 'github-secret'],
     note:
       'Bypasses RLS on the entire database. Stored in GitHub for the scheduled ' +
       'WALL-E refresh workflow and the E2E job that renders admin pages with ' +
@@ -289,12 +288,12 @@ export const REGISTRY = {
   RESEND_API_KEY: {
     exposure: EXPOSURE.server,
     owner: OWNERS.commerce,
-    stores: ['vercel-secret', 'edge-secret', 'github-secret'],
+    stores: ['local', 'edge-secret', 'github-secret'],
   },
   RESEND_WEBHOOK_SECRET: {
     exposure: EXPOSURE.server,
     owner: OWNERS.commerce,
-    stores: ['vercel-secret'],
+    stores: ['local'],
     note:
       'Verifies Resend delivery-event signatures on /api/webhooks/resend. ' +
       'Possession lets an attacker forge bounce/complaint events and suppress ' +
@@ -304,7 +303,7 @@ export const REGISTRY = {
   VAPID_PRIVATE_KEY: {
     exposure: EXPOSURE.server,
     owner: OWNERS['app-runtime'],
-    stores: ['vercel-secret'],
+    stores: ['local'],
     note:
       'Web Push private key for ICE surge alerts. Possession can sign push ' +
       'messages for the paired public key but cannot read subscriber email or ' +
@@ -313,10 +312,9 @@ export const REGISTRY = {
   CRON_SECRET: {
     exposure: EXPOSURE.server,
     owner: OWNERS['app-runtime'],
-    // GitHub carries it so the dispatch-only ops workflow can write it to
-    // Vercel while the self-hosted fleet is unavailable; Vercel serves the
-    // routes and Vault lets pg_cron send the same bearer token.
-    stores: ['vercel-secret', 'vault', 'github-secret'],
+    // GitHub carries it so the dispatch-only ops workflow can re-seed it.
+    // Vault lets pg_cron send the same bearer token.
+    stores: ['local', 'vault', 'github-secret'],
     note:
       'Bearer token for the five-minute surge notification and ICE crawl ' +
       'routes. It authorizes sending to confirmed subscribers and starting ' +
@@ -334,7 +332,7 @@ export const REGISTRY = {
   CRM_BROADCAST_FUNCTION_URL: {
     exposure: EXPOSURE.server,
     owner: OWNERS.platform,
-    stores: ['vercel-var'],
+    stores: ['local'],
     note:
       'Background broadcast sender. Absent, a chapter-wide send fails with an ' +
       'explicit "sender is not configured" error rather than delivering inside a ' +
@@ -386,34 +384,6 @@ export const REGISTRY = {
       'A project ref is a hostname, not a credential. Must be a *variable*: the ' +
       'deploy workflow needs it on fork PRs, where secrets are withheld.',
   },
-  VERCEL_PROJECT_ID: {
-    exposure: EXPOSURE.public,
-    owner: OWNERS.platform,
-    stores: ['github-var'],
-    note:
-      'A project identifier, not a credential. Must be a *variable*: the audit ' +
-      'addresses the project through the REST API on runners where `vercel link` ' +
-      'state cannot exist, and needs this to do so.',
-  },
-  VERCEL_ORG_ID: {
-    exposure: EXPOSURE.public,
-    owner: OWNERS.platform,
-    stores: ['github-var'],
-    note:
-      'A team identifier, not a credential. Scopes the API read alongside the ' +
-      'project ID for tokens that span multiple teams.',
-  },
-  VERCEL_TOKEN: {
-    exposure: EXPOSURE.privileged,
-    owner: OWNERS.platform,
-    stores: ['github-secret'],
-    note:
-      'Vercel deploy token. Held in the repository from 2026-09-04 with no consumer ' +
-      'until the live audit was built — a credential in a store, referenced by ' +
-      'nothing, discoverable only by opening a dashboard. ' +
-      '`.github/workflows/secret-audit.yml` is now that consumer: it is the only way to ' +
-      'read the legacy Vercel environment, which no longer serves requests.',
-  },
   RUNNERS_TOKEN: {
     exposure: EXPOSURE.privileged,
     owner: OWNERS.platform,
@@ -444,7 +414,7 @@ export const REGISTRY = {
   SENTRY_AUTH_TOKEN: {
     exposure: EXPOSURE.privileged,
     owner: OWNERS.platform,
-    stores: ['github-secret', 'vercel-secret'],
+    stores: ['github-secret', 'local'],
   },
 
   /**
@@ -577,7 +547,7 @@ export const REGISTRY = {
   ICE_DISCOVERY_AUTO_PUBLISH: {
     exposure: EXPOSURE.server,
     owner: OWNERS['edge-runtime'],
-    stores: ['edge-secret', 'vercel-var'],
+    stores: ['edge-secret', 'local'],
     note:
       'Publication switch, not a credential. Default false: discovery intake writes drafts, and the human rights gate still applies.',
   },
@@ -681,8 +651,6 @@ export const QUARANTINE = {
 
 /** Every store the audit knows how to probe. @type {Record<string, StoreMeta>} */
 export const STORES = {
-  'vercel-var': { label: 'Vercel — Plain', cli: 'vercel env ls', split: true, public: true },
-  'vercel-secret': { label: 'Vercel — Secret', cli: 'vercel env ls', split: true, public: false },
   'github-secret': { label: 'GitHub — Secrets', cli: 'gh secret list', split: true, public: false },
   'github-var': { label: 'GitHub — Variables', cli: 'gh variable list', split: true, public: true },
   'edge-secret': {
@@ -697,7 +665,10 @@ export const STORES = {
     public: null,
   },
   'edge-platform': { label: 'Supabase — platform-injected', cli: '(not settable)', split: false, public: null },
-  local: { label: 'Local .env.local', cli: '(file)', split: false, public: false },
+  // The host's .env.local. It holds both public config and server secrets, so
+  // there is no public/private split to enforce here; `.env.local` is the file
+  // `scripts/render-backend-env.mjs` writes and the one that serves requests.
+  local: { label: 'Host — .env.local', cli: '(file)', split: false, public: null },
   vault: { label: 'Supabase Vault', cli: 'psql', split: false, public: false },
 };
 

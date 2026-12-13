@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Authoritative live audit of all four secret stores.
+ * Authoritative live audit of every secret store the project uses.
  *
  *   bun scripts/secrets-audit.mjs             # live reconcile (needs CLIs + auth)
  *   bun scripts/secrets-audit.mjs --offline   # contract-only, no network
@@ -11,7 +11,7 @@
  * ## The gap this closes
  *
  * Three offline checkers already guard the declared contracts:
- * `check-vercel-env.mjs`, `check-ci-env.mjs`, `check-edge-secrets.mjs`. Each is
+ * `check-env-contract.mjs`, `check-ci-env.mjs`, `check-edge-secrets.mjs`. Each is
  * good at one thing — proving the manifest agrees with the source. None of them
  * can see a dashboard, so none of them can answer the question that actually
  * bites: *is the value there, in the right store, classified correctly, owned by
@@ -72,40 +72,17 @@
  * date they did.
  */
 
-import { resolve } from 'node:path';
 import { runOrThrow } from './bun-exec.mjs';
 import {
   auditRegistryConsistency,
   buildDeclared,
   fingerprint,
-  parseVercelTable,
   reconcile,
   SEVERITY_ORDER,
   summarize,
 } from './secrets-reconciler.mjs';
 import { STORES } from './secrets-registry.mjs';
-import { probeEnv as readVercelEnv } from './vercel-api.mjs';
 
-/**
- * The Vercel CLI is a Node program: its bin carries a `#!/usr/bin/env node`
- * shebang, and this project has no Node runtime. Spawning `vercel` directly
- * therefore fails with ENOENT — the bare name resolves to the lockfile's
- * `node_modules/.bin/vercel` shim, whose interpreter does not exist.
- *
- * Bun ignores shebangs when it is handed a file, so the same CLI runs on
- * Bun's runtime unchanged (verified: `bun node_modules/vercel/dist/vc.js
- * --version` reports the pinned version). The path is resolved from the
- * local install rather than from PATH, so the CLI that answers the audit is
- * the version the lockfile pins — and a missing install is reported as
- * UNKNOWN, never as a clean store.
- */
-async function runVercelCli(args) {
-  const cli = resolve('node_modules/vercel/dist/vc.js');
-  if (!(await Bun.file(cli).exists())) {
-    throw new Error('vercel CLI is not installed locally (run `bun install`) and the REST API path was unavailable');
-  }
-  return runOrThrow(['bun', cli, ...args]);
-}
 const argv = process.argv.slice(2);
 const OFFLINE = argv.includes('--offline');
 const JSON_OUT = argv.includes('--json');
@@ -179,53 +156,6 @@ async function probeEdge() {
   }
 }
 
-async function probeVercelApi(projectId, teamId, token) {
-  // Moved to scripts/vercel-api.mjs so every Vercel read in the repository
-  // shares one client and one explanation of why the CLI is not an option.
-  // Behaviour is unchanged: same endpoint, same classification.
-  return await readVercelEnv(projectId, teamId, token);
-}
-
-async function probeVercel() {
-  const results = [];
-  // Prefer the API when the project is addressed explicitly. Fall back to the
-  // CLI — and its link state — for a local checkout that never sets these.
-  const api =
-    typeof Bun.env.VERCEL_PROJECT_ID === 'string' &&
-    Bun.env.VERCEL_PROJECT_ID.length > 0 &&
-    typeof Bun.env.VERCEL_TOKEN === 'string' &&
-    Bun.env.VERCEL_TOKEN.length > 0
-      ? {
-          projectId: Bun.env.VERCEL_PROJECT_ID,
-          teamId:
-            typeof Bun.env.VERCEL_ORG_ID === 'string' &&
-            Bun.env.VERCEL_ORG_ID.length > 0
-              ? Bun.env.VERCEL_ORG_ID
-              : '',
-          token: Bun.env.VERCEL_TOKEN,
-        }
-      : null;
-  for (const [store, expected] of [
-    ['vercel-var', 'plain'],
-    ['vercel-secret', 'secret'],
-  ]) {
-    try {
-      const names = api
-        ? await probeVercelApi(api.projectId, api.teamId, api.token)
-        : parseVercelTable((await runVercelCli(['env', 'ls'])).stdout);
-      results.push({ store, status: 'ok', names: names[expected] ?? [], all: names });
-    } catch (err) {
-      results.push({
-        store,
-        status: 'unreachable',
-        names: null,
-        detail: firstLine(err.stderr) || firstLine(err.message) || 'vercel read failed',
-      });
-    }
-  }
-  return results;
-}
-
 async function probeLocal() {
   let source;
   try {
@@ -242,7 +172,7 @@ function firstLine(v) {
   const line = String(v)
     .split('\n')
     .map((l) => l.trim())
-    .find((l) => l && !/^(Vercel CLI|Supabase CLI|Authenticated to|Logged in)/i.test(l));
+    .find((l) => l && !/^(Supabase CLI|Authenticated to|Logged in)/i.test(l));
   return line ?? null;
 }
 
@@ -269,9 +199,6 @@ async function audit() {
   if (!STORE_FILTER) STORE_FILTER = null;
 
   const probes = [await probeGithub('secret'), await probeGithub('var'), await probeEdge()];
-  if (!STORE_FILTER || STORE_FILTER.startsWith('vercel')) {
-    probes.push(...(await probeVercel()));
-  }
   if (!NO_LOCAL) probes.push(await probeLocal());
 
   return Promise.all(probes).then((results) => {

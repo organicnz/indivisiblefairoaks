@@ -4,7 +4,9 @@
 > app. Production is the self-hosted Podman host behind the Cloudflare tunnel
 > ([self-hosted-backend.md](./ops/self-hosted-backend.md)); the `vercel-deploy`
 > job in `ci.yml` and the `deploy-vercel.yml` / `ops-vercel-production.yml`
-> workflows were removed in the same change. This document is retained as the
+> workflows were removed in the same change. The `vercel` devDependency, the
+> env write script and the REST audit client were removed on 2026-12-13, so the
+> Vercel-only sections below are history. This document is retained as the
 > record of the split it established, and the required-check list in §6 is still
 > parsed by `scripts/check-required-checks.mjs`.
 
