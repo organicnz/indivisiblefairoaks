@@ -76,6 +76,8 @@ a private HTML shape or a special-case save path.
 | Visual block inspectors | `src/components/visual-edit/composer/content/` | The visual composer's inspector presentations, selected through the same `BLOCK_MODULES` entry as the inline editor. |
 | Mini-preview | `src/components/visual-edit/composer/content/BlockPreview.tsx` | The block-shape renderer used by `DevicePreviewFrame`; the device chrome no longer owns every preview branch. |
 | Shared reader | `src/components/editorial/EditorialBody.tsx` | One public/preview body renderer: sanitized block HTML or legacy plain-text paragraphs. |
+| Article reader | `src/components/content/ContentReader.tsx` | The title block, hero, body and back link for a public post/article and the draft preview. The preview supplies its own image element; it does not copy the reading layout. |
+| Hero frame | `src/components/content/ContentHeroFrame.tsx` | The one reserved 16:9 frame shared by the public `next/image` hero and the preview's plain-image fallback. |
 | Bulletin issue body | `src/components/newsletters/NewsletterIssueBody.tsx` | The article panel shared by the public bulletin page and the editor's Issue preview: the full-issue label, summary fallback and summary-only note live here. |
 | Body boundary | `src/lib/editorial-body.ts` | Block detection, legacy plain-text-to-block conversion for edit, and plain-text reduction for the broadcast email. |
 | Shared panel | `src/components/admin/editorial/EditorialPanel.tsx` | The card and heading primitives used by the content and settings panels. |

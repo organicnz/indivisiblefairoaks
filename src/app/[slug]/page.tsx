@@ -1,11 +1,9 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import NotFoundPage from '@/app/not-found';
-import { ContentBackLink } from '@/components/content/ContentBackLink';
 import { ContentHero } from '@/components/content/ContentHero';
-import { ContentPageHeader } from '@/components/content/ContentPageHeader';
 import { ContentPageSkeleton } from '@/components/content/ContentPageSkeleton';
-import { EditorialBody } from '@/components/editorial/EditorialBody';
+import { ContentReader } from '@/components/content/ContentReader';
 import { ROBOTS, siteUrl } from '@/config/site';
 import { contentTypeModule } from '@/lib/content-types';
 import { isCopyRegionSlug } from '@/lib/copy-regions';
@@ -168,24 +166,18 @@ async function ContentBody({ params }: { params: Promise<{ slug: string }> }) {
           dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
         />
       )}
-      <div className="site-shell site-shell--prose relative z-10">
-        <ContentPageHeader
-          title={content.title}
-          createdAt={content.created_at}
-          dataPoints={dataPoints}
-          showPublishedDate={isArticle}
-        />
-
-        {/* The hero is a fixed aspect frame so an arbitrary CMS upload cannot
-            introduce layout shift. */}
-        {heroSrc && <ContentHero src={heroSrc} priority={isArticle} />}
-
-        {/* One reader for every authored body. `EditorialBody` delegates block
-            HTML to `ContentSurface` (the composer's own surface) and keeps the
-            visual-edit root marker on the public page. */}
-        <EditorialBody body={content.body || ''} visualEditRoot />
-        {isArticle && <ContentBackLink dataPoints={dataPoints} />}
-      </div>
+      {/* One reader for every authored article: the public page and the draft
+          preview render the same title, hero frame, body and back link. */}
+      <ContentReader
+        className="relative z-10"
+        title={content.title}
+        createdAt={content.created_at}
+        dataPoints={dataPoints}
+        isArticle={isArticle}
+        body={content.body || ''}
+        visualEditRoot
+        hero={heroSrc ? <ContentHero src={heroSrc} priority={isArticle} /> : undefined}
+      />
     </div>
   );
 }

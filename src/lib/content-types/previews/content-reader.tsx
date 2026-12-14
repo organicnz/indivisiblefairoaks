@@ -1,9 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { ContentBackLink } from '@/components/content/ContentBackLink';
-import { ContentPageHeader } from '@/components/content/ContentPageHeader';
-import { EditorialBody } from '@/components/editorial/EditorialBody';
+import { ContentHeroFrame } from '@/components/content/ContentHeroFrame';
+import { ContentReader } from '@/components/content/ContentReader';
 import { contentTypeModule } from '../index';
 import type { ContentTypeReader } from '../types';
 import type { ContentPreviewInput } from './types';
@@ -38,29 +37,26 @@ export function ContentReaderPreview({ input, reader }: ContentReaderPreviewProp
   const untitledLabel = `Untitled ${typeModule.singular}`;
 
   return (
-    <div className="site-shell site-shell--prose py-12">
-      <ContentPageHeader
-        title={input.title || untitledLabel}
-        createdAt={input.createdAt}
-        dataPoints={{}}
-        showPublishedDate={reader === 'article'}
-      />
-
-      {showHero && (
-        <div className="mb-12 aspect-[16/9] w-full overflow-hidden rounded-3xl bg-surface-muted shadow-lg">
-          {/* biome-ignore lint/performance/noImgElement: mirrors the public hero frame; a CMS upload has no intrinsic size and the reserved aspect box is what keeps the two layouts in agreement */}
-          <img
-            src={input.featuredImage}
-            alt=""
-            className="h-full w-full object-cover"
-            onError={() => setFailedFor(input.featuredImage)}
-          />
-        </div>
-      )}
-
-      <EditorialBody body={input.body} />
-
-      {reader === 'article' && <ContentBackLink dataPoints={{}} />}
-    </div>
+    <ContentReader
+      className="py-12"
+      title={input.title || untitledLabel}
+      createdAt={input.createdAt}
+      dataPoints={{}}
+      isArticle={reader === 'article'}
+      body={input.body}
+      hero={
+        showHero ? (
+          <ContentHeroFrame variant="preview">
+            {/* biome-ignore lint/performance/noImgElement: mirrors the public hero frame; a CMS upload has no intrinsic size and the reserved aspect box is what keeps the two layouts in agreement */}
+            <img
+              src={input.featuredImage}
+              alt=""
+              className="h-full w-full object-cover"
+              onError={() => setFailedFor(input.featuredImage)}
+            />
+          </ContentHeroFrame>
+        ) : undefined
+      }
+    />
   );
 }

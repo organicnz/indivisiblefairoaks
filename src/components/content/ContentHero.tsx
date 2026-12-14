@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import { ContentHeroFrame } from './ContentHeroFrame';
 
 type ContentHeroProps = {
   src: string;
@@ -7,7 +8,7 @@ type ContentHeroProps = {
 
 export function ContentHero({ src, priority }: ContentHeroProps) {
   return (
-    <div className="relative mb-12 aspect-[16/9] w-full overflow-hidden border border-border bg-surface-muted">
+    <ContentHeroFrame>
       <Image
         src={src}
         alt=""
@@ -16,6 +17,6 @@ export function ContentHero({ src, priority }: ContentHeroProps) {
         className="object-cover"
         priority={priority}
       />
-    </div>
+    </ContentHeroFrame>
   );
 }
