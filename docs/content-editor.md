@@ -72,6 +72,8 @@ a private HTML shape or a special-case save path.
 | Block surfaces | `src/lib/blocks/surfaces.ts` | The one per-surface composition: page, blog/news post, action, event and bulletin issue each declare the block types their menus offer and whether they can open the composer. A block added to `INSERTABLE_BLOCK_TYPES` reaches every surface without a second edit. |
 | Block UI modules | `src/components/editor/blocks/block-modules.tsx` | One registry per leaf type. Each entry attaches the miniature preview, the inline editor used by pages, posts and bulletins, and the visual composer's inspector to that type's definition. |
 | Block field presets | `src/components/editor/blocks/fields/` | One label, input, notice, code and callout-tone control used by both presentations. `inline` and `inspector` presets choose classes and copy, not field behaviour. Button, image, code and callout modules compose these fields, so neither surface carries a second copy. |
+| Rich-text canvas | `src/components/editor/blocks/rich-text/RichTextCanvas.tsx` | One header, frame, toolbar strip, edit body and footer for paragraphs, headings, quotes, callouts and lists. `inline` and `inspector` presets select the chrome. The inline adapter passes the document region and compact link popover; the inspector passes its raw-HTML toggle and form toolbar as explicit slots. |
+| Table canvas | `src/components/editor/blocks/table/TableEditorCanvas.tsx` | One owner for table read, normalization, add, delete, move and cell writes. `inline` renders the compact toolbar and grid; `inspector` adds the column and row studios, drag reorder and raw CSV mode. Both use `EditorTableCell` and the same `table-ops` calls. |
 | Block icons | `src/components/editor/blocks/block-icons.ts` | One icon map shared by the slash menu and the visual navigator. |
 | Inline block editors | `src/components/admin/content/blocks/` | The markup for each inline presentation. They are selected only through `BLOCK_MODULES`; a surface does not keep its own type list. |
 | Visual block inspectors | `src/components/visual-edit/composer/content/` | The visual composer's inspector presentations, selected through the same `BLOCK_MODULES` entry as the inline editor. |
@@ -330,17 +332,23 @@ inspector button, image, code and callout modules therefore compose the same
 components. The inspector adds a media picker and quick civic routes as
 presets, not as a second field set.
 
-The rich-text canvas and the table studio remain surface-specific. Inline text
-editing follows the document's caret and block keyboard rules; the inspector
-uses a form field with its own raw-HTML escape hatch. Both use the shared
-`Editor.InlineToolbar` and link dialog. Tables use the same `table-ops` and
-`EditorTableCell` in both surfaces, with a compact inline grid and a fuller
-composer studio. A change to either shared rule still reaches both.
+The rich-text canvas and table studio are shared too.
+`RichTextCanvas` owns the header, frame, toolbar strip, edit body and footer;
+the preset selects the chrome. The inline adapter supplies the document region
+and compact link popover, while the inspector supplies its raw-HTML toggle and
+form toolbar. Those are explicit slots, not a second copy of the frame. Lists
+render through the same canvas.
+
+`TableEditorCanvas` owns normalization, add, delete, move and cell writes for
+both surfaces. The inline preset keeps the compact toolbar and grid; the
+inspector preset adds the column and row studios, drag reorder and raw CSV
+mode. Both call the same `table-ops` and use `EditorTableCell`. The per-surface
+files are adapters that pass a preset and the model write.
 
 Table rows and columns are edited through one module too.
 `src/lib/blocks/table-ops.ts` owns add, delete and move for both axes, including
-the ragged-row padding the serializer applies. The inline table editor and the
-composer's table studio call it for every structural edit; both surfaces can
+the ragged-row padding the serializer applies. `TableEditorCanvas` calls it for
+every structural edit on both surfaces; both can
 delete any column but the last, and any row, so a writer never has to blank a row
 or rebuild a table to remove one cell. The inline editor renders the normalized
 table, so a short header cannot hide a real cell from its controls. The composer

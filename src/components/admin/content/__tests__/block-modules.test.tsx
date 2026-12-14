@@ -284,6 +284,64 @@ describe('content block module wiring', () => {
     expect(container.textContent).toContain(INSPECTOR_COPY[block.type]);
   });
 
+  it('renders the one rich-text canvas in the inline and inspector surfaces', () => {
+    renderBlock({ id: 'canvas-inline', type: 'paragraph', html: 'Canvas copy' });
+    expect(
+      container.querySelector('[data-testid="rich-text-canvas"][data-surface="inline"]')
+    ).not.toBeNull();
+
+    act(() => {
+      root.render(
+        <LeafContentStudio
+          currentBlock={{ id: 'canvas-inspector', type: 'paragraph', html: 'Canvas copy' }}
+          setCurrentBlock={vi.fn()}
+        />
+      );
+    });
+    expect(
+      container.querySelector('[data-testid="rich-text-canvas"][data-surface="inspector"]')
+    ).not.toBeNull();
+  });
+
+  it('renders the one rich-text canvas for a list in both surfaces', () => {
+    const list: ContentBlock = {
+      id: 'list-canvas',
+      type: 'bulletList',
+      items: ['Vote', 'Organize'],
+    };
+    renderBlock(list);
+    expect(
+      container.querySelector('[data-testid="rich-text-canvas"][data-surface="inline"]')
+    ).not.toBeNull();
+
+    act(() => {
+      root.render(<LeafContentStudio currentBlock={list} setCurrentBlock={vi.fn()} />);
+    });
+    expect(
+      container.querySelector('[data-testid="rich-text-canvas"][data-surface="inspector"]')
+    ).not.toBeNull();
+  });
+
+  it('renders the one table canvas in the inline and inspector surfaces', () => {
+    const table: ContentBlock = {
+      id: 'table-canvas',
+      type: 'table',
+      head: ['Name', 'Role'],
+      rows: [['Erin', 'Lead']],
+    };
+    renderBlock(table);
+    expect(
+      container.querySelector('[data-testid="table-editor-canvas"][data-surface="inline"]')
+    ).not.toBeNull();
+
+    act(() => {
+      root.render(<LeafContentStudio currentBlock={table} setCurrentBlock={vi.fn()} />);
+    });
+    expect(
+      container.querySelector('[data-testid="table-editor-canvas"][data-surface="inspector"]')
+    ).not.toBeNull();
+  });
+
   it('renders both button text fields through the shared shell', () => {
     renderBlock({ id: 'button-text', type: 'button', label: 'Join us', href: '/contact' });
 

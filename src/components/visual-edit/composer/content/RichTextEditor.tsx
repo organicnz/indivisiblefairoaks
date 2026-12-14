@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { Editor, useLinkEntryDialog } from '@/components/editor';
+import { RichTextCanvas } from '@/components/editor/blocks/rich-text';
 import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import { stripTags } from '@/lib/blocks';
 import { countEditorialWords } from '@/lib/editorial-metrics';
@@ -464,59 +465,52 @@ export function RichTextBlockEditor({
   }, []);
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <span id={labelId} className="block font-bold text-slate-300">
-          {label}
-        </span>
+    <RichTextCanvas
+      surface="inspector"
+      id={id}
+      label={label}
+      labelId={labelId}
+      value={value}
+      onChange={onChange}
+      raw={raw}
+      rawRows={VARIANT_ROWS[variant]}
+      headerAction={
         <RawModeToggle
           raw={raw}
           ariaLabel={raw ? 'Edit visually' : 'Edit raw HTML'}
           title={raw ? 'Return to the visual editor' : 'Edit the saved HTML directly'}
           onToggle={() => setRaw((current) => !current)}
         />
-      </div>
-
-      {raw ? (
-        <textarea
-          id={id}
-          aria-label={`${label} as HTML`}
-          rows={VARIANT_ROWS[variant]}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          spellCheck={false}
-          className="w-full rounded-xl border border-white/10 bg-white/5 p-3 font-mono text-[11px] text-white placeholder:text-white/40 focus:border-accent-gold/50 focus:outline-none focus:ring-1 focus:ring-accent-gold/40"
+      }
+      toolbar={
+        <RichTextToolbar
+          getEditor={() => editorRef.current}
+          onCommit={(editor) => onChange(editor.innerHTML)}
+          actionsRef={actionsRef}
         />
-      ) : (
-        <div className="overflow-hidden rounded-xl border border-white/10 bg-white/5 transition-colors focus-within:border-accent-gold/50 focus-within:ring-1 focus-within:ring-accent-gold/30">
-          <RichTextToolbar
-            getEditor={() => editorRef.current}
-            onCommit={(editor) => onChange(editor.innerHTML)}
-            actionsRef={actionsRef}
-          />
-          <div className="p-3">
-            <EditableInline
-              id={id}
-              value={value}
-              onChange={onChange}
-              ariaLabelledBy={labelId}
-              placeholder={placeholder}
-              className={VARIANT_STYLES[variant]}
-              minHeightClassName="min-h-16"
-              editorRef={editorRef}
-              onFormatShortcut={handleShortcut}
-            />
-          </div>
-        </div>
-      )}
-
-      <p className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
-        <span>
-          {words} {words === 1 ? 'word' : 'words'} · {chars} {chars === 1 ? 'char' : 'chars'}
-        </span>
-        <span>{raw ? 'Raw HTML' : 'Visual editor'}</span>
-      </p>
-    </div>
+      }
+      editable={
+        <EditableInline
+          id={id}
+          value={value}
+          onChange={onChange}
+          ariaLabelledBy={labelId}
+          placeholder={placeholder}
+          className={VARIANT_STYLES[variant]}
+          minHeightClassName="min-h-16"
+          editorRef={editorRef}
+          onFormatShortcut={handleShortcut}
+        />
+      }
+      stats={
+        <>
+          <span>
+            {words} {words === 1 ? 'word' : 'words'} · {chars} {chars === 1 ? 'char' : 'chars'}
+          </span>
+          <span>{raw ? 'Raw HTML' : 'Visual editor'}</span>
+        </>
+      }
+    />
   );
 }
 
@@ -710,177 +704,174 @@ export function RichTextListEditor({
   );
 
   return (
-    <fieldset id={id} aria-labelledby={labelId} className="m-0 min-w-0 space-y-2 border-0 p-0">
-      <div className="flex items-center justify-between gap-2">
-        <span id={labelId} className="block font-bold text-slate-300">
-          {label}
-        </span>
+    <RichTextCanvas
+      surface="inspector"
+      id={id}
+      label={label}
+      labelId={labelId}
+      value={safeItems.join('\n')}
+      onChange={(next) => update(next.split('\n'))}
+      raw={raw}
+      rawRows={Math.max(4, safeItems.length + 1)}
+      rawAriaLabel="List items as HTML, one per line"
+      rootProps={{ role: 'group', 'aria-labelledby': labelId }}
+      headerAction={
         <RawModeToggle
           raw={raw}
           ariaLabel={raw ? 'Edit list visually' : 'Edit list items as HTML'}
           title={raw ? 'Return to the visual list editor' : 'Edit the list items as HTML'}
           onToggle={() => setRaw((current) => !current)}
         />
-      </div>
-
-      {raw ? (
-        <textarea
-          id={`${id}-raw`}
-          aria-label="List items as HTML, one per line"
-          rows={Math.max(4, safeItems.length + 1)}
-          value={safeItems.join('\n')}
-          onChange={(event) => update(event.target.value.split('\n'))}
-          spellCheck={false}
-          className="w-full rounded-xl border border-white/10 bg-white/5 p-3 font-mono text-[11px] text-white placeholder:text-white/40 focus:border-accent-gold/50 focus:outline-none focus:ring-1 focus:ring-accent-gold/40"
+      }
+      toolbar={
+        <RichTextToolbar
+          getEditor={getActiveEditor}
+          onCommit={commitEditor}
+          actionsRef={actionsRef}
         />
-      ) : (
-        <div className="overflow-hidden rounded-xl border border-white/10 bg-white/5 transition-colors focus-within:border-accent-gold/50 focus-within:ring-1 focus-within:ring-accent-gold/30">
-          <RichTextToolbar
-            getEditor={getActiveEditor}
-            onCommit={commitEditor}
-            actionsRef={actionsRef}
-          />
-          <div className="space-y-2 p-3">
-            <ul
-              ref={listRef}
-              className={`m-0 space-y-1.5 pl-5 text-sm leading-relaxed text-slate-100 ${
-                ordered ? 'list-decimal' : 'list-disc'
-              }`}
-            >
-              {safeItems.map((item, index) => (
-                <li
-                  key={itemKeys[index]}
-                  onDragOver={(event) => {
-                    if (draggingIndex === null || draggingIndex === index) return;
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = 'move';
-                    if (dragOverIndex !== index) setDragOverIndex(index);
-                  }}
-                  onDragLeave={(event) => {
-                    if (event.currentTarget.contains(event.relatedTarget as Node)) return;
-                    if (dragOverIndex === index) setDragOverIndex(null);
-                  }}
-                  onDrop={(event) => {
-                    if (draggingIndex === null || draggingIndex === index) return;
-                    event.preventDefault();
-                    moveItem(draggingIndex, index);
-                    setDraggingIndex(null);
-                    setDragOverIndex(null);
-                  }}
-                  className={`rounded-lg transition-[background-color,box-shadow,opacity] duration-150 ${
-                    dragOverIndex === index
-                      ? 'bg-accent-gold/10 ring-1 ring-accent-gold/60'
-                      : draggingIndex === index
-                        ? 'opacity-40'
-                        : ''
-                  }`}
-                >
-                  <div className="flex items-start gap-1.5 p-0.5">
-                    {safeItems.length > 1 && (
-                      <span
-                        draggable
-                        aria-hidden
-                        title={`Drag list item ${index + 1} to reorder`}
-                        onDragStart={(event) => {
-                          setDraggingIndex(index);
-                          event.dataTransfer.effectAllowed = 'move';
-                          event.dataTransfer.setData('text/plain', String(index));
-                        }}
-                        onDragEnd={() => {
-                          setDraggingIndex(null);
-                          setDragOverIndex(null);
-                        }}
-                        className="mt-1 cursor-grab select-none text-slate-400 hover:text-white active:cursor-grabbing touch-manipulation"
-                      >
-                        <GripVertical size={12} />
-                      </span>
-                    )}
-                    <EditableInline
-                      value={item}
-                      onChange={(html) => setItem(index, html)}
-                      ariaLabel={`List item ${index + 1}`}
-                      dataListIndex={index}
-                      placeholder={index === 0 ? 'Write the first item…' : undefined}
-                      onFormatShortcut={(command) => actionsRef.current?.applyCommand(command)}
-                      onEnter={(event) => handleEnter(event, index)}
-                      onBackspace={(event) => handleBackspace(event, index)}
-                      className="min-w-0 flex-1 text-sm leading-relaxed text-slate-100"
-                    />
-                    {safeItems.length > 1 && (
-                      <div className="mt-0.5 flex shrink-0 items-center gap-0.5">
-                        <button
-                          type="button"
-                          aria-label={`Move list item ${index + 1} up`}
-                          title={`Move list item ${index + 1} up`}
-                          disabled={index === 0}
-                          onClick={() => moveItem(index, index - 1)}
-                          className="inline-flex size-5 items-center justify-center rounded text-slate-400 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
-                        >
-                          <ChevronUp size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Move list item ${index + 1} down`}
-                          title={`Move list item ${index + 1} down`}
-                          disabled={index === safeItems.length - 1}
-                          onClick={() => moveItem(index, index + 1)}
-                          className="inline-flex size-5 items-center justify-center rounded text-slate-400 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
-                        >
-                          <ChevronDown size={11} />
-                        </button>
-                      </div>
-                    )}
-                    {confirmDelete && safeItems.length > 1 && stripTags(item).trim().length > 0 ? (
-                      <ConfirmAction
-                        label={`Remove list item ${index + 1}`}
-                        message={`Delete list item ${index + 1}?`}
-                        confirmLabel="Delete"
-                        cancelLabel="Cancel"
-                        danger
-                        idleClassName="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded text-slate-400 transition-colors hover:bg-rose-500/20 hover:text-rose-200 cursor-pointer"
-                        onConfirm={() => removeItem(index)}
-                      >
-                        <Trash2 size={11} />
-                      </ConfirmAction>
-                    ) : (
+      }
+      editable={
+        <div className="space-y-2">
+          <ul
+            ref={listRef}
+            className={`m-0 space-y-1.5 pl-5 text-sm leading-relaxed text-slate-100 ${
+              ordered ? 'list-decimal' : 'list-disc'
+            }`}
+          >
+            {safeItems.map((item, index) => (
+              <li
+                key={itemKeys[index]}
+                onDragOver={(event) => {
+                  if (draggingIndex === null || draggingIndex === index) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'move';
+                  if (dragOverIndex !== index) setDragOverIndex(index);
+                }}
+                onDragLeave={(event) => {
+                  if (event.currentTarget.contains(event.relatedTarget as Node)) return;
+                  if (dragOverIndex === index) setDragOverIndex(null);
+                }}
+                onDrop={(event) => {
+                  if (draggingIndex === null || draggingIndex === index) return;
+                  event.preventDefault();
+                  moveItem(draggingIndex, index);
+                  setDraggingIndex(null);
+                  setDragOverIndex(null);
+                }}
+                className={`rounded-lg transition-[background-color,box-shadow,opacity] duration-150 ${
+                  dragOverIndex === index
+                    ? 'bg-accent-gold/10 ring-1 ring-accent-gold/60'
+                    : draggingIndex === index
+                      ? 'opacity-40'
+                      : ''
+                }`}
+              >
+                <div className="flex items-start gap-1.5 p-0.5">
+                  {safeItems.length > 1 && (
+                    <span
+                      draggable
+                      aria-hidden
+                      title={`Drag list item ${index + 1} to reorder`}
+                      onDragStart={(event) => {
+                        setDraggingIndex(index);
+                        event.dataTransfer.effectAllowed = 'move';
+                        event.dataTransfer.setData('text/plain', String(index));
+                      }}
+                      onDragEnd={() => {
+                        setDraggingIndex(null);
+                        setDragOverIndex(null);
+                      }}
+                      className="mt-1 cursor-grab select-none text-slate-400 hover:text-white active:cursor-grabbing touch-manipulation"
+                    >
+                      <GripVertical size={12} />
+                    </span>
+                  )}
+                  <EditableInline
+                    value={item}
+                    onChange={(html) => setItem(index, html)}
+                    ariaLabel={`List item ${index + 1}`}
+                    dataListIndex={index}
+                    placeholder={index === 0 ? 'Write the first item…' : undefined}
+                    onFormatShortcut={(command) => actionsRef.current?.applyCommand(command)}
+                    onEnter={(event) => handleEnter(event, index)}
+                    onBackspace={(event) => handleBackspace(event, index)}
+                    className="min-w-0 flex-1 text-sm leading-relaxed text-slate-100"
+                  />
+                  {safeItems.length > 1 && (
+                    <div className="mt-0.5 flex shrink-0 items-center gap-0.5">
                       <button
                         type="button"
-                        aria-label={`Remove list item ${index + 1}`}
-                        title={
-                          safeItems.length <= 1
-                            ? 'A list needs at least one item'
-                            : `Remove list item ${index + 1}`
-                        }
-                        disabled={safeItems.length <= 1}
-                        onClick={() => removeItem(index)}
-                        className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded text-slate-400 transition-colors hover:bg-rose-500/20 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
+                        aria-label={`Move list item ${index + 1} up`}
+                        title={`Move list item ${index + 1} up`}
+                        disabled={index === 0}
+                        onClick={() => moveItem(index, index - 1)}
+                        className="inline-flex size-5 items-center justify-center rounded text-slate-400 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
                       >
-                        <Trash2 size={11} />
+                        <ChevronUp size={11} />
                       </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              onClick={() => addItem()}
-              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-bold text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <Plus size={11} />
-              <span>Add list item</span>
-            </button>
-          </div>
+                      <button
+                        type="button"
+                        aria-label={`Move list item ${index + 1} down`}
+                        title={`Move list item ${index + 1} down`}
+                        disabled={index === safeItems.length - 1}
+                        onClick={() => moveItem(index, index + 1)}
+                        className="inline-flex size-5 items-center justify-center rounded text-slate-400 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+                      >
+                        <ChevronDown size={11} />
+                      </button>
+                    </div>
+                  )}
+                  {confirmDelete && safeItems.length > 1 && stripTags(item).trim().length > 0 ? (
+                    <ConfirmAction
+                      label={`Remove list item ${index + 1}`}
+                      message={`Delete list item ${index + 1}?`}
+                      confirmLabel="Delete"
+                      cancelLabel="Cancel"
+                      danger
+                      idleClassName="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded text-slate-400 transition-colors hover:bg-rose-500/20 hover:text-rose-200 cursor-pointer"
+                      onConfirm={() => removeItem(index)}
+                    >
+                      <Trash2 size={11} />
+                    </ConfirmAction>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`Remove list item ${index + 1}`}
+                      title={
+                        safeItems.length <= 1
+                          ? 'A list needs at least one item'
+                          : `Remove list item ${index + 1}`
+                      }
+                      disabled={safeItems.length <= 1}
+                      onClick={() => removeItem(index)}
+                      className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded text-slate-400 transition-colors hover:bg-rose-500/20 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => addItem()}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-bold text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <Plus size={11} />
+            <span>Add list item</span>
+          </button>
         </div>
-      )}
-
-      <p className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
-        <span>
-          {stats.words} {stats.words === 1 ? 'word' : 'words'} · {stats.chars}{' '}
-          {stats.chars === 1 ? 'char' : 'chars'}
-        </span>
-        <span>{raw ? 'Raw HTML, one item per line' : 'Visual editor'}</span>
-      </p>
-    </fieldset>
+      }
+      stats={
+        <>
+          <span>
+            {stats.words} {stats.words === 1 ? 'word' : 'words'} · {stats.chars}{' '}
+            {stats.chars === 1 ? 'char' : 'chars'}
+          </span>
+          <span>{raw ? 'Raw HTML, one item per line' : 'Visual editor'}</span>
+        </>
+      }
+    />
   );
 }

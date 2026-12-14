@@ -3,6 +3,7 @@
 import type { ClipboardEvent, FormEvent, HTMLAttributes, KeyboardEvent } from 'react';
 import { Editor, type EditorInlineRegionApi } from '@/components/editor';
 import { CalloutToneField } from '@/components/editor/blocks/fields';
+import { RichTextCanvas } from '@/components/editor/blocks/rich-text';
 import { type HeadingLevel, INSERTABLE_HEADING_LEVELS } from '@/lib/blocks';
 import { BlockTypeMenu } from '../BlockTypeMenu';
 import { InlineToolbar } from '../InlineToolbar';
@@ -24,8 +25,8 @@ const INLINE_CLASS =
  *
  * They differ in root element and one control, not in editing: all four store
  * inline HTML and use the same toolbar, link popover, caret handling and undo
- * intent. Registering the same component for four types keeps one implementation
- * of that behaviour while preserving each type's markup.
+ * intent. The shared `RichTextCanvas` owns the frame and chrome; this adapter
+ * supplies the block document's region and compact link popover.
  */
 export function TextBlockEditor({
   block,
@@ -67,8 +68,27 @@ export function TextBlockEditor({
       onFocus: onDismissLinkNotice,
     };
 
+    const editable =
+      block.type === 'paragraph' ? (
+        <div className="cw-editor-canvas">
+          <p {...editableProps} />
+        </div>
+      ) : block.type === 'heading' ? (
+        <div className="cw-editor-canvas">
+          <HeadingTag level={block.level} {...editableProps} />
+        </div>
+      ) : block.type === 'quote' ? (
+        <blockquote className="cw-quote cw-editor-canvas">
+          <p {...editableProps} />
+        </blockquote>
+      ) : (
+        <div className={`cw-callout cw-callout--${block.tone} cw-editor-canvas`}>
+          <p {...editableProps} />
+        </div>
+      );
+
     return (
-      <div {...region.getRegionProps()} className="rounded-xl">
+      <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <BlockTypeMenu block={block} onPick={onPickBlock} />
           {block.type === 'heading' && (
@@ -109,38 +129,23 @@ export function TextBlockEditor({
             />
           )}
         </div>
-        <InlineToolbar
-          onApply={region.apply}
-          onOpenLinkEditor={onOpenLinkEditor}
-          onCloseLinkEditor={onCloseLinkEditor}
-          onApplyLink={onApplyLink}
-          onRemoveLink={onRemoveLink}
-          linkEditorOpen={linkEditorOpen}
-          linkEditorHref={linkEditorHref}
-          linkNotice={linkNotice}
+        <RichTextCanvas
+          surface="inline"
+          rootProps={region.getRegionProps()}
+          toolbar={
+            <InlineToolbar
+              onApply={region.apply}
+              onOpenLinkEditor={onOpenLinkEditor}
+              onCloseLinkEditor={onCloseLinkEditor}
+              onApplyLink={onApplyLink}
+              onRemoveLink={onRemoveLink}
+              linkEditorOpen={linkEditorOpen}
+              linkEditorHref={linkEditorHref}
+              linkNotice={linkNotice}
+            />
+          }
+          editable={editable}
         />
-        {/* The block classes live on a wrapper so the editable element keeps
-            only the editor's own focus and padding styling. */}
-        {block.type === 'paragraph' && (
-          <div className="cw-editor-canvas">
-            <p {...editableProps} />
-          </div>
-        )}
-        {block.type === 'heading' && (
-          <div className="cw-editor-canvas">
-            <HeadingTag level={block.level} {...editableProps} />
-          </div>
-        )}
-        {block.type === 'quote' && (
-          <blockquote className="cw-quote cw-editor-canvas">
-            <p {...editableProps} />
-          </blockquote>
-        )}
-        {block.type === 'callout' && (
-          <div className={`cw-callout cw-callout--${block.tone} cw-editor-canvas`}>
-            <p {...editableProps} />
-          </div>
-        )}
       </div>
     );
   };
