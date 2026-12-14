@@ -424,6 +424,48 @@ describe('CivicNewsletterEditorModal', () => {
     expect(document.body.textContent).toContain('1 long sentence');
   });
 
+  it('shows an inline URL error and blocks a save until the URL is valid', async () => {
+    await act(async () => {
+      root.render(
+        <CivicNewsletterEditorModal
+          isOpen={true}
+          onClose={vi.fn()}
+          newsletter={newsletter}
+          onSaved={vi.fn()}
+        />
+      );
+    });
+
+    const pdf = document.querySelector<HTMLInputElement>('#civic-news-pdf-url');
+    if (!pdf) throw new Error('PDF field did not render');
+
+    await act(async () => {
+      setInputValue(pdf, 'ftp://example.org/bulletin.pdf');
+    });
+
+    const error = document.querySelector<HTMLElement>('#civic-news-pdf-url-error');
+    expect(error?.textContent).toContain('Use a full http:// or https:// link');
+    expect(pdf.getAttribute('aria-invalid')).toBe('true');
+    const save = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Save changes'
+    );
+    expect(save?.disabled).toBe(true);
+
+    await act(async () => {
+      document.querySelector('form')?.requestSubmit();
+      await Promise.resolve();
+    });
+    expect(saveNewsletter).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('Use a full http:// or https:// link');
+
+    await act(async () => {
+      setInputValue(pdf, 'https://example.org/bulletin.pdf');
+    });
+    expect(document.querySelector('#civic-news-pdf-url-error')).toBeNull();
+    expect(pdf.getAttribute('aria-invalid')).toBeNull();
+    expect(save?.disabled).toBe(false);
+  });
+
   it('refuses an issue longer than the limit even through keyboard submit', async () => {
     const tooLong = { ...newsletter, body: 'x'.repeat(NEWSLETTER_LIMITS.body + 1) };
     await act(async () => {

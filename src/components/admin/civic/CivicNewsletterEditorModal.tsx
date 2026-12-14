@@ -96,12 +96,19 @@ export function CivicNewsletterEditorModal({
   sendTestRef.current = save.handleSendTest;
   const requestSave = useCallback(() => {
     if (linkGate.busy()) return;
+    // The same schema that disables the button also names the field error. Check
+    // it before the link gate, so an invalid URL is reported immediately and a
+    // keyboard submit never runs a link check for a save that cannot happen.
+    if (validationError) {
+      session.setError(validationError);
+      return;
+    }
     void linkGate.request(
       'save',
       () => void submitRef.current(),
       () => void submitRef.current({ allowBrokenLinks: true })
     );
-  }, [linkGate]);
+  }, [linkGate, session, validationError]);
   const requestSendTest = useCallback(() => {
     if (linkGate.busy() || linkGate.pending || !canSendTest) return;
     void linkGate.request(

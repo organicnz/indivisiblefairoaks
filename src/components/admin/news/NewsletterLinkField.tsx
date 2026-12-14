@@ -1,6 +1,7 @@
 import { Archive, FileText } from 'lucide-react';
 import type { ComponentType } from 'react';
-import { NEWSLETTER_LIMITS } from '@/lib/newsletters';
+import { NEWSLETTER_LIMITS, newsletterUrlError } from '@/lib/newsletters';
+import { cn } from '@/lib/utils';
 import { NewsFieldHeader } from './NewsFieldHeader';
 
 type NewsletterLinkFieldName = 'pdf' | 'archive';
@@ -47,6 +48,9 @@ type NewsletterLinkFieldProps = {
 export function NewsletterLinkField({ field, value, onChange }: NewsletterLinkFieldProps) {
   const config = LINK_FIELDS[field];
   const Icon = config.icon;
+  const error = newsletterUrlError(value);
+  const errorId = `${config.id}-error`;
+  const describedBy = error ? `${errorId} ${config.id}-help` : `${config.id}-help`;
 
   return (
     <div data-testid="newsletter-link-field" data-field={field}>
@@ -65,10 +69,21 @@ export function NewsletterLinkField({ field, value, onChange }: NewsletterLinkFi
           onChange={(event) => onChange(event.target.value)}
           maxLength={NEWSLETTER_LIMITS.url}
           placeholder={config.placeholder}
-          aria-describedby={`${config.id}-help`}
-          className="min-h-10 w-full rounded-sm border border-border bg-background py-2 pl-9 pr-3 text-xs font-medium transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+          className={cn(
+            'min-h-10 w-full rounded-sm border bg-background py-2 pl-9 pr-3 text-xs font-medium transition-colors focus:outline-none focus:ring-2',
+            error
+              ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
+              : 'border-border focus:border-primary focus:ring-primary/30'
+          )}
         />
       </div>
+      {error ? (
+        <p id={errorId} role="alert" className="mt-1 text-[10px] font-semibold text-rose-600">
+          {error}
+        </p>
+      ) : null}
       <p
         id={`${config.id}-help`}
         className="mt-1 text-[10px] leading-relaxed text-muted-foreground"

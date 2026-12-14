@@ -65,6 +65,19 @@ const optionalNewsletterUrl = z
     { message: 'Use a full http:// or https:// link' }
   );
 
+/**
+ * The inline error for one optional bulletin URL, using the server's rule.
+ *
+ * The PDF and archive inputs show this immediately, and `validateNewsletterDraft`
+ * still runs the same schema before a write. A field error and a blocked save
+ * therefore cannot disagree about what a valid URL is.
+ */
+export function newsletterUrlError(value: string | null | undefined): string | null {
+  const parsed = optionalNewsletterUrl.safeParse(value ?? null);
+  if (parsed.success) return null;
+  return parsed.error.issues[0]?.message ?? 'Use a full http:// or https:// link';
+}
+
 export const newsletterInputSchema = z.object({
   /** Optional override; the action derives one from the title when omitted. */
   slug: z.string().trim().max(NEWSLETTER_LIMITS.slug).optional(),
