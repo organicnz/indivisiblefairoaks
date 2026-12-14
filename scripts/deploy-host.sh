@@ -219,13 +219,22 @@ if podman container exists indivisible-web; then
   PREV_DIGEST=$(podman image inspect "$PREV_IMAGE" --format '{{.Digest}}' 2>/dev/null || true)
 fi
 
+# Rootless Podman refuses a build on a named network ("cannot use networks as
+# rootless"), so the build uses the host network. The build-time server reads
+# the internal data-plane URL, and the gateway is published on the host's
+# loopback; rewrite that one line for the build secret only. The runtime
+# EnvironmentFile keeps the container-network name.
+BUILD_ENV=$(mktemp)
+sed 's#http://indivisible-gateway:8000#http://127.0.0.1:8000#' .env.local > "$BUILD_ENV"
+chmod 600 "$BUILD_ENV"
 podman build \
-  --network=indivisible.network \
-  --secret id=env,src=.env.local \
+  --network=host \
+  --secret id=env,src="$BUILD_ENV" \
   --build-arg GITHUB_SHA="$SHA" \
   -t "$IMAGE:$SHA" \
   -t "$IMAGE:latest" \
   -f Containerfile .
+rm -f "$BUILD_ENV"
 
 DIGEST=$(podman image inspect "$IMAGE:$SHA" --format '{{.Digest}}')
 TMP_CONF="$DIGEST_FILE.tmp"
