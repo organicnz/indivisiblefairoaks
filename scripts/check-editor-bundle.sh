@@ -51,13 +51,21 @@ esac
 ASSET_PATH="/_next/${CHUNK#/app/.next/}"
 SITE_URL=${SITE_URL%/}
 
-if ! BODY=$(curl -fsS --max-time 15 "$SITE_URL$ASSET_PATH" 2>/dev/null); then
-  echo "editor bundle check: $ASSET_PATH is not served by $SITE_URL" >&2
-  exit 1
-fi
+# The web unit restarts before the tunnel reconnects. Retry the public fetch
+# instead of failing on the first 502/404 from the edge, exactly as the page
+# checks do after this script returns.
+SERVED=0
+for _ in $(seq 1 15); do
+  if BODY=$(curl -fsS --max-time 15 "$SITE_URL$ASSET_PATH" 2>/dev/null) &&
+    printf '%s' "$BODY" | grep -qF -- "$MARKER"; then
+    SERVED=1
+    break
+  fi
+  sleep 2
+done
 
-if ! printf '%s' "$BODY" | grep -qF -- "$MARKER"; then
-  echo "editor bundle check: served $ASSET_PATH does not contain $MARKER" >&2
+if [ "$SERVED" -ne 1 ]; then
+  echo "editor bundle check: $ASSET_PATH is not served with $MARKER by $SITE_URL" >&2
   exit 1
 fi
 
