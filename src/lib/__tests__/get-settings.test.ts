@@ -6,7 +6,10 @@ const mocks = vi.hoisted(() => ({
   createServerClient: vi.fn(),
 }));
 
-vi.mock('next/headers', () => ({ cookies: mocks.cookies }));
+vi.mock('next/headers', () => ({
+  cookies: mocks.cookies,
+  headers: async () => new Headers({ 'x-forwarded-proto': 'https' }),
+}));
 vi.mock('@supabase/ssr', () => ({ createServerClient: mocks.createServerClient }));
 
 const originalEnv = {

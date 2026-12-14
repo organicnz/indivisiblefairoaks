@@ -202,6 +202,22 @@ export const REGISTRY = {
     stores: ['local', 'github-var'],
     note: 'Anon-role. Safe to publish *because* of what the RLS policies allow it to do.',
   },
+  FUNCTION_PORT: {
+    exposure: EXPOSURE.server,
+    owner: OWNERS['edge-runtime'],
+    stores: [],
+    note:
+      'Listener port for the host one-process-per-function runtime. Set in the ' +
+      'container unit, not a secret store; absent under the hosted runtime.',
+  },
+  SUPABASE_INTERNAL_URL: {
+    exposure: EXPOSURE.server,
+    owner: OWNERS['app-runtime'],
+    stores: ['local'],
+    note:
+      'Origin of the host-local data gateway on the Podman network. Not a ' +
+      'credential; server-only because a browser cannot resolve that host.',
+  },
   RESEND_FROM_EMAIL: {
     exposure: EXPOSURE.public,
     owner: OWNERS.commerce,

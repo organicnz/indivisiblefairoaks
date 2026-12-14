@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import { readJsonBodyWithLimit } from '@/lib/request-body';
 import { env } from '@/lib/env';
 import { errorFingerprint, errorReportSchema } from '@/lib/error-report';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
+import { readJsonBodyWithLimit } from '@/lib/request-body';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 
 const MAX_JSON_BODY_BYTES = 16_384;
 
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
   };
 
   try {
-    const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/error_reports`, {
+    const res = await fetch(`${supabaseServerUrl()}/rest/v1/error_reports`, {
       method: 'POST',
       headers: {
         apikey: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,

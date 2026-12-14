@@ -44,6 +44,10 @@ const serverSchema = publicSchema.extend({
   DEPLOYMENT_COMMIT_SHA: z.string().min(1).default('unknown'),
   DEPLOYMENT_BUILT_AT: z.string().min(1).default('unknown'),
   SUPABASE_SECRET_KEY: z.string().min(1).optional(),
+  // Server-side origin of the local data gateway. Optional so a local dev
+  // checkout can keep using the public proxy, but the host build sets it so
+  // server reads never leave the machine.
+  SUPABASE_INTERNAL_URL: z.string().url().optional().catch(undefined),
   // Contact notifications: test/ops overrides (defaults are derived in-code).
   CONTACT_FUNCTION_URL: z.string().url().optional(),
   // Background broadcast sender. Required before a chapter-wide send will work;

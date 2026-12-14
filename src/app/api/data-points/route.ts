@@ -6,6 +6,7 @@ import { recordAdminAudit } from '@/lib/admin-audit';
 import { env } from '@/lib/env';
 import { readJsonBodyWithLimit } from '@/lib/request-body';
 import { createPublicClient } from '@/lib/supabase-server';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 import {
   isRetiredFederalCopyKey,
   type PublicDataPointRow,
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     const key = searchParams.get('key')?.slice(0, 120);
 
     // 1. In non-test environments, attempt to fetch from the deployed Supabase Edge Function
-    const edgeBase = env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '');
+    const edgeBase = supabaseServerUrl();
     const edgeKey = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
     if (process.env.NODE_ENV !== 'test' && edgeBase && edgeKey) {

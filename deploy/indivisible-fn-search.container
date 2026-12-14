@@ -1,0 +1,35 @@
+# Local data plane — edge function `search`.
+#
+# The functions call Deno.serve at module load, so each one gets its own small
+# runtime instead of sharing a process and colliding on a port. Caddy routes
+# /functions/v1/search here; the function sees the path it always saw.
+[Unit]
+Description=Indivisible edge function search
+After=network-online.target indivisible-db.service
+Wants=network-online.target
+Requires=indivisible-db.service
+
+[Container]
+Image=docker.io/denoland/deno:2.5.0
+ContainerName=indivisible-fn-search
+Network=indivisible.network
+EnvironmentFile=/home/organic/.config/indivisible/data.env
+EnvironmentFile=/home/organic/.config/indivisible/app.env
+Environment=FUNCTION_PORT=9000
+Environment=DENO_DIR=/deno-dir
+Volume=%h/dev/indivisiblefairoaks/supabase/functions:/functions:ro,Z
+Volume=indivisible-deno-cache:/deno-dir:Z,U
+WorkingDir=/functions
+Exec=deno run --allow-all --no-check --config /functions/deno.json /functions/search/index.ts
+NoNewPrivileges=true
+LogDriver=json-file
+LogOpt=max-size=10m
+LogOpt=max-file=3
+
+[Service]
+Restart=always
+TimeoutStartSec=180
+MemoryMax=384M
+
+[Install]
+WantedBy=default.target

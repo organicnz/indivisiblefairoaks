@@ -45,7 +45,7 @@ interface DataPointRow {
   updated_at?: string
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve({ port: Number(Deno.env.get('FUNCTION_PORT') ?? 8000) }, async (req: Request) => {
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
     return new Response(null, {

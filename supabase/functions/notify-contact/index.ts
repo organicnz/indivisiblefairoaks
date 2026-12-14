@@ -299,4 +299,4 @@ app.post('*', async (c) => {
   return c.json({ ok: true, emailed: true, copied })
 })
 
-Deno.serve((req) => app.fetch(req))
+Deno.serve({ port: Number(Deno.env.get('FUNCTION_PORT') ?? 8000) }, (req) => app.fetch(req))

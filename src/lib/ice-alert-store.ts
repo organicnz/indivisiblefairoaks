@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { env } from '@/lib/env';
 import type { RapidSurge } from '@/lib/ice-rapid-surges';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 
 export type IceAlertPushSubscription = {
   endpoint: string;
@@ -58,9 +59,7 @@ type SubscriberInsert = {
   confirmation_sent_at: string | null;
 };
 
-type SubscriberUpdate = Partial<
-  Omit<IceAlertSubscriber, 'id' | 'created_at'>
->;
+type SubscriberUpdate = Partial<Omit<IceAlertSubscriber, 'id' | 'created_at'>>;
 
 type SurgeEventInsert = {
   surge_key: string;
@@ -147,7 +146,7 @@ type IceAlertDatabase = {
 export type IceAlertStore = SupabaseClient<IceAlertDatabase>;
 
 export function getIceAlertStore(): IceAlertStore | null {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = supabaseServerUrl();
   const key = env.SUPABASE_SECRET_KEY;
   if (!url || !key) return null;
 
@@ -185,10 +184,7 @@ export async function consumeIceAlertRateLimits(
   };
 }
 
-export async function findSubscriberByEmail(
-  store: IceAlertStore,
-  email: string
-) {
+export async function findSubscriberByEmail(store: IceAlertStore, email: string) {
   const { data, error } = await store
     .from('ice_alert_subscribers')
     .select('*')
@@ -198,10 +194,7 @@ export async function findSubscriberByEmail(
   return data;
 }
 
-export async function findSubscriberById(
-  store: IceAlertStore,
-  id: string
-) {
+export async function findSubscriberById(store: IceAlertStore, id: string) {
   const { data, error } = await store
     .from('ice_alert_subscribers')
     .select('*')
@@ -211,10 +204,7 @@ export async function findSubscriberById(
   return data;
 }
 
-export async function insertSubscriber(
-  store: IceAlertStore,
-  row: SubscriberInsert
-) {
+export async function insertSubscriber(store: IceAlertStore, row: SubscriberInsert) {
   const { data, error } = await store
     .from('ice_alert_subscribers')
     .insert(row)
@@ -224,11 +214,7 @@ export async function insertSubscriber(
   return data;
 }
 
-export async function updateSubscriber(
-  store: IceAlertStore,
-  id: string,
-  patch: SubscriberUpdate
-) {
+export async function updateSubscriber(store: IceAlertStore, id: string, patch: SubscriberUpdate) {
   const { data, error } = await store
     .from('ice_alert_subscribers')
     .update({ ...patch, updated_at: new Date().toISOString() })
@@ -331,10 +317,7 @@ export async function deleteSubscribers(store: IceAlertStore, ids: string[]) {
   }
 }
 
-export async function listConfirmedSubscribers(
-  store: IceAlertStore,
-  limit = 500
-) {
+export async function listConfirmedSubscribers(store: IceAlertStore, limit = 500) {
   const { data, error } = await store
     .from('ice_alert_subscribers')
     .select('*')
@@ -350,10 +333,7 @@ export async function listConfirmedSubscribers(
  * Returns events that are new or still pending. Existing rows whose
  * `notified_at` is set are intentionally skipped.
  */
-export async function claimSurgeEvents(
-  store: IceAlertStore,
-  surges: RapidSurge[]
-) {
+export async function claimSurgeEvents(store: IceAlertStore, surges: RapidSurge[]) {
   if (surges.length === 0) return [];
 
   const keys = surges.map((surge) => surge.key);
@@ -394,11 +374,7 @@ export async function claimSurgeEvents(
   return pending ?? [];
 }
 
-export async function markSurgeNotified(
-  store: IceAlertStore,
-  key: string,
-  deliveryCount: number
-) {
+export async function markSurgeNotified(store: IceAlertStore, key: string, deliveryCount: number) {
   const { error } = await store
     .from('ice_alert_surge_events')
     .update({

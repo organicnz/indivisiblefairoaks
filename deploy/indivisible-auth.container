@@ -1,0 +1,54 @@
+# Local data plane — GoTrue auth. Replaces Supabase Auth.
+#
+# Passwords are bcrypt hashes carried over from the hosted auth schema. JWTs
+# are signed with this host's secret; the anon and service keys in `data.env`
+# are signed with the same one. TOTP is enabled so the admin gate keeps its
+# second factor.
+[Unit]
+Description=Indivisible local auth (GoTrue)
+After=network-online.target indivisible-db.service
+Wants=network-online.target
+Requires=indivisible-db.service
+
+[Container]
+Image=docker.io/supabase/gotrue:v2.199.0
+ContainerName=indivisible-auth
+Network=indivisible.network
+EnvironmentFile=/home/organic/.config/indivisible/data.env
+Environment=GOTRUE_API_HOST=0.0.0.0
+Environment=GOTRUE_API_PORT=9999
+Environment=GOTRUE_DB_DRIVER=postgres
+Environment=GOTRUE_SITE_URL=https://test.indivisiblefairoaks.org
+Environment=API_EXTERNAL_URL=https://test.indivisiblefairoaks.org/api/supabase/auth/v1
+Environment=GOTRUE_API_EXTERNAL_URL=https://test.indivisiblefairoaks.org/api/supabase/auth/v1
+Environment=GOTRUE_URI_ALLOW_LIST=https://test.indivisiblefairoaks.org/**,https://indivisiblefairoaks.org/**,https://www.indivisiblefairoaks.org/**
+Environment=GOTRUE_JWT_EXP=3600
+Environment=GOTRUE_JWT_AUD=authenticated
+Environment=GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated
+Environment=GOTRUE_JWT_ADMIN_ROLES=service_role
+Environment=GOTRUE_DISABLE_SIGNUP=false
+Environment=GOTRUE_MAILER_AUTOCONFIRM=false
+Environment=GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED=true
+Environment=GOTRUE_EXTERNAL_EMAIL_ENABLED=true
+Environment=GOTRUE_SMTP_MAX_FREQUENCY=1s
+Environment=GOTRUE_RATE_LIMIT_EMAIL_SENT=30
+Environment=GOTRUE_MFA_TOTP_ENROLL_ENABLED=true
+Environment=GOTRUE_MFA_TOTP_VERIFY_ENABLED=true
+Environment=GOTRUE_MFA_PHONE_ENROLL_ENABLED=false
+Environment=GOTRUE_MFA_PHONE_VERIFY_ENABLED=false
+Environment=GOTRUE_SECURITY_CAPTCHA_ENABLED=false
+Environment=GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED=true
+Environment=GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL=10
+PublishPort=127.0.0.1:9999:9999
+NoNewPrivileges=true
+LogDriver=json-file
+LogOpt=max-size=10m
+LogOpt=max-file=3
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target

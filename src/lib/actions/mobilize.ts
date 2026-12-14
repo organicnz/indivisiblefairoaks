@@ -7,6 +7,7 @@ import { type AdminAuditEntry, recordAdminAudit } from '@/lib/admin-audit';
 import { type AdminSession, requireAdmin } from '@/lib/admin-auth';
 import { env } from '@/lib/env';
 import { rateLimit } from '@/lib/rate-limit';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 import {
   buildMobilizeEventsQuery,
   buildMobilizeEventUrl,
@@ -835,7 +836,7 @@ export async function runMobilizeSyncNow(): Promise<MobilizeActionResult<Record<
       return fail(`A sync was requested recently. Try again in ${gate.retryAfterSec}s.`);
     }
 
-    const baseUrl = env.NEXT_PUBLIC_SUPABASE_URL;
+    const baseUrl = supabaseServerUrl();
     const secret = env.SUPABASE_SECRET_KEY;
     if (!secret) {
       return fail('SUPABASE_SECRET_KEY is not configured, so the sync function cannot be called.');

@@ -17,6 +17,8 @@ set -euo pipefail
 
 REPO="${REPO:-$HOME/dev/indivisiblefairoaks}"
 ENV_FILE="${ENV_FILE:-$HOME/.config/indivisible/app.env}"
+DATA_ENV="${DATA_ENV:-$HOME/.config/indivisible/data.env}"
+BACKUP_DIR="${BACKUP_DIR:-$HOME/.config/indivisible/backups}"
 QUADLET_DIR="${QUADLET_DIR:-$HOME/.config/containers/systemd}"
 IMAGE="localhost/indivisible-web"
 DIGEST_FILE="$QUADLET_DIR/indivisible-web.container.d/50-image.conf"
@@ -77,6 +79,9 @@ command -v curl >/dev/null || die "curl is not installed"
 command -v flock >/dev/null || die "flock is not installed"
 [ -d "$REPO/.git" ] || die "no checkout at $REPO"
 [ -f "$ENV_FILE" ] || die "missing host env $ENV_FILE (the source of truth)"
+[ -f "$DATA_ENV" ] || die "missing local data-plane env $DATA_ENV"
+[ -f "$BACKUP_DIR/supabase-hosted.pgcustom" ] ||
+  die "missing hosted dump $BACKUP_DIR/supabase-hosted.pgcustom (the revert artifact)"
 
 mkdir -p "$(dirname "$LOCK_FILE")"
 exec 9>"$LOCK_FILE"
@@ -87,6 +92,8 @@ test -z "$(git status --porcelain)" || die "checkout is dirty; commit or remove 
 
 MODE=$(stat -c %a "$ENV_FILE")
 [ "$MODE" = "600" ] || die "$ENV_FILE is mode $MODE; run: chmod 600 $ENV_FILE"
+MODE=$(stat -c %a "$DATA_ENV")
+[ "$MODE" = "600" ] || die "$DATA_ENV is mode $MODE; run: chmod 600 $DATA_ENV"
 
 if grep -Evq '^[[:space:]]*(#.*)?$|^[A-Z_][A-Z0-9_]*=' "$ENV_FILE"; then
   die "$ENV_FILE has a line that is not a comment or NAME=value"
@@ -98,9 +105,13 @@ for forbidden in NEXT_E2E_BUILD CONTACT_SUBMISSION_TEST_MODE CONTACT_FUNCTION_UR
   fi
 done
 
-for key in NEXT_PUBLIC_SITE_URL NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY CRON_SECRET; do
+for key in NEXT_PUBLIC_SITE_URL NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY SUPABASE_INTERNAL_URL CRON_SECRET; do
   grep -q "^${key}=." "$ENV_FILE" || die "$ENV_FILE has no value for $key"
 done
+
+if sed -n 's/^NEXT_PUBLIC_SUPABASE_URL=//p' "$ENV_FILE" | tail -1 | grep -q 'supabase\.co'; then
+  die "$ENV_FILE still points at hosted Supabase; the browser URL must be the site's /api/supabase proxy"
+fi
 
 SITE_URL=$(sed -n 's/^NEXT_PUBLIC_SITE_URL=//p' "$ENV_FILE" | tail -1)
 SITE_URL=${SITE_URL%\"}
@@ -134,6 +145,70 @@ install -m 644 \
   deploy/indivisible-cloudflared.container \
   "$QUADLET_DIR/"
 
+install -m 644 deploy/Caddyfile deploy/init-db.sql "$HOME/.config/indivisible/"
+install -m 644 \
+  deploy/indivisible-db.container \
+  deploy/indivisible-auth.container \
+  deploy/indivisible-rest.container \
+  deploy/indivisible-storage.container \
+  deploy/indivisible-gateway.container \
+  deploy/indivisible-fn-*.container \
+  "$QUADLET_DIR/"
+
+systemctl --user daemon-reload || die "daemon-reload failed"
+systemctl --user start indivisible-network.service || die "network start failed"
+systemctl --user start indivisible-db.service || die "db start failed"
+
+for _ in $(seq 1 60); do
+  podman exec indivisible-db pg_isready -U postgres -d postgres >/dev/null 2>&1 && break
+  sleep 2
+done
+podman exec indivisible-db pg_isready -U postgres -d postgres >/dev/null 2>&1 ||
+  die "local Postgres did not accept connections"
+
+# A fresh host has an empty database. Restore the hosted dump once, before
+# auth and storage run their own boot migrations. The dump is the same artifact
+# kept for a revert, so the deploy and the recovery path cannot drift apart.
+if [ "$(podman exec indivisible-db psql -U postgres -d postgres -At \
+  -c "SELECT to_regclass('public.content') IS NOT NULL")" != "t" ]; then
+  echo "deploy-host: empty database, restoring $BACKUP_DIR/supabase-hosted.pgcustom"
+  podman exec -i indivisible-db pg_restore -U postgres -d postgres \
+    --no-owner --no-acl --clean --if-exists \
+    < "$BACKUP_DIR/supabase-hosted.pgcustom" || die "dump restore failed"
+fi
+
+podman exec -i indivisible-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+  < deploy/post-restore-grants.sql || die "grant sync failed"
+
+for unit in auth rest storage gateway; do
+  systemctl --user start "indivisible-$unit.service" || die "$unit start failed"
+done
+
+for unit in deploy/indivisible-fn-*.container; do
+  name=$(basename "$unit" .container)
+  # Twelve units pull/start together. A blocking start waits for each unit's
+  # readiness timeout when one crash-loops, so queue them and let the web
+  # health gate below be the deploy's readiness signal.
+  systemctl --user start --no-block "$name.service" ||
+    echo "deploy-host: $name did not start" >&2
+done
+
+wait_for_data() {
+  local code
+  for _ in $(seq 1 60); do
+    if podman exec indivisible-db pg_isready -U postgres -d postgres >/dev/null 2>&1 &&
+      curl -fsS --max-time 5 http://127.0.0.1:9999/health >/dev/null 2>&1; then
+      code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8000/rest/v1/ || true)
+      if [ "$code" = "200" ]; then return 0; fi
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+wait_for_data || die "local data plane did not become healthy"
+echo "deploy-host: local data plane healthy"
+
 if [ -f "$DIGEST_FILE" ]; then
   PREV_CONF=$(mktemp)
   cp -p "$DIGEST_FILE" "$PREV_CONF"
@@ -145,6 +220,7 @@ if podman container exists indivisible-web; then
 fi
 
 podman build \
+  --network=indivisible.network \
   --secret id=env,src=.env.local \
   --build-arg GITHUB_SHA="$SHA" \
   -t "$IMAGE:$SHA" \
@@ -175,6 +251,10 @@ done
 [ "$healthy" -eq 1 ] || die "health check failed for $SHA"
 
 echo "deploy-host: health ok, commit $SHA"
+
+curl -fsS --max-time 5 http://127.0.0.1:9999/health >/dev/null || die "local auth health failed"
+curl -fsS --max-time 5 http://127.0.0.1:8000/storage/v1/status >/dev/null || die "local storage health failed"
+echo "deploy-host: local auth and storage healthy"
 
 CHECK_CODE=000
 check_page() {

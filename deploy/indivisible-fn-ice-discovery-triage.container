@@ -1,0 +1,35 @@
+# Local data plane — edge function `ice-discovery-triage`.
+#
+# The functions call Deno.serve at module load, so each one gets its own small
+# runtime instead of sharing a process and colliding on a port. Caddy routes
+# /functions/v1/ice-discovery-triage here; the function sees the path it always saw.
+[Unit]
+Description=Indivisible edge function ice-discovery-triage
+After=network-online.target indivisible-db.service
+Wants=network-online.target
+Requires=indivisible-db.service
+
+[Container]
+Image=docker.io/denoland/deno:2.5.0
+ContainerName=indivisible-fn-ice-discovery-triage
+Network=indivisible.network
+EnvironmentFile=/home/organic/.config/indivisible/data.env
+EnvironmentFile=/home/organic/.config/indivisible/app.env
+Environment=FUNCTION_PORT=9000
+Environment=DENO_DIR=/deno-dir
+Volume=%h/dev/indivisiblefairoaks/supabase/functions:/functions:ro,Z
+Volume=indivisible-deno-cache:/deno-dir:Z,U
+WorkingDir=/functions
+Exec=deno run --allow-all --no-check --config /functions/deno.json /functions/ice-discovery-triage/index.ts
+NoNewPrivileges=true
+LogDriver=json-file
+LogOpt=max-size=10m
+LogOpt=max-file=3
+
+[Service]
+Restart=always
+TimeoutStartSec=180
+MemoryMax=384M
+
+[Install]
+WantedBy=default.target

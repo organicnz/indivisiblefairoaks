@@ -8,8 +8,16 @@ every Indivisible container. The public host is
 Tunnel; the apex and `www` still 302 to Google Sites and are deliberately
 untouched.
 
-The hosted Supabase project is unchanged. This is the real database, not a
-staging copy.
+The data plane is local too: Postgres, GoTrue auth, PostgREST and Storage run
+as host-managed Podman units on the same machine. The browser reaches them
+through this site's `/api/supabase` proxy; server code reaches the gateway at
+`http://indivisible-gateway:8000` on the Podman network. The old hosted
+Supabase project is retained only as the source of the migration dump and the
+saved `app.env.hosted-backup`; nothing in the serving path contacts it.
+
+The only off-host edges are outbound mail (GoTrue sends through Resend SMTP)
+and public DNS/TLS (Cloudflare proxies the tunnel). Neither stores content or
+authenticates an admin.
 
 ## Status (2026-12-12)
 
@@ -22,6 +30,17 @@ staging copy.
   effective capabilities, `PidsLimit=100`.
 - `indivisible-cloudflared` — active, four registered tunnel connections,
   ingress `http://indivisible-web:3000`.
+- `indivisible-db` — Postgres 17 (`supabase/postgres`), 127.0.0.1:5432, volume
+  `indivisible-db-data`; holds the restored hosted dump.
+- `indivisible-auth` — GoTrue v2.199.0, 127.0.0.1:9999, same `auth.users`,
+  bcrypt hashes and MFA rows as the hosted project.
+- `indivisible-rest` — PostgREST v12.2.12, 127.0.0.1:3000, RLS unchanged.
+- `indivisible-storage` — Storage API v1.109.2, 127.0.0.1:5000, file backend in
+  `indivisible-storage-data`; objects copied from the hosted buckets.
+- `indivisible-gateway` — Caddy 2.10, 127.0.0.1:8000, routes `/auth/v1`,
+  `/rest/v1`, `/storage/v1` and each `/functions/v1/<name>`.
+- `indivisible-fn-*` — one Deno 2.5 container per edge function; Caddy routes
+  each function's path to its own listener on 9000.
 - The Oracle `backend` app stack was removed on 2026-12-12. Foodshare,
   Supabase, and the ghrunner fleet were not touched.
 - Apex and `www` still 302 to Google Sites.
@@ -54,8 +73,11 @@ has not been tested by physically closing the lid.
 
 ## Container layout
 
-`deploy/indivisible.network`, `deploy/indivisible-web.container` and
-`deploy/indivisible-cloudflared.container` are the canonical Quadlet files.
+`deploy/indivisible.network`, `deploy/indivisible-web.container`,
+`deploy/indivisible-cloudflared.container`, the five data-plane Quadlets
+(`db`, `auth`, `rest`, `storage`, `gateway`) and one
+`deploy/indivisible-fn-<name>.container` per edge function are the canonical
+Quadlet files.
 They live on the host at `~/.config/containers/systemd/`; the systemd Quadlet
 generator creates the services, and its `default.target.wants` links start them
 at boot. The live image is pinned by digest in
@@ -215,7 +237,15 @@ the app env, and an image. To rebuild a fresh host:
 
    The host owns that file from then on. The deploy copies it into the checkout.
 
-4. Run the host deploy. It builds the image, pins the digest and starts the
+4. Create the local data-plane env and restore the dump. The deploy expects
+   `~/.config/indivisible/data.env` (mode `600`) and
+   `~/.config/indivisible/backups/supabase-hosted.pgcustom`. The db unit mounts
+   `deploy/init-db.sql` for the Supabase roles; the deploy restores the dump
+   once, when `public.content` does not exist, then applies
+   `deploy/post-restore-grants.sql`. The generated JWT secret, anon key and
+   service key live only in `data.env`.
+
+5. Run the host deploy. It builds the image, pins the digest and starts the
    units:
 
    ```bash
@@ -223,7 +253,7 @@ the app env, and an image. To rebuild a fresh host:
      'cd ~/dev/indivisiblefairoaks && bash scripts/deploy-host.sh'
    ```
 
-5. Enable linger and start the units:
+6. Enable linger and start the units:
 
    ```bash
    ssh organic@macbook-omarchy-intel 'loginctl enable-linger organic
@@ -305,21 +335,24 @@ Absent, and their consequences:
 | `SENTRY_AUTH_TOKEN` | No source-map upload during the build. |
 | `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | PostHog journey events are off. |
 
-The app uses the hosted Supabase project; content and admin actions are real,
-not sandboxed.
+The two Supabase values now point at the local stack:
+`NEXT_PUBLIC_SUPABASE_URL=https://test.indivisiblefairoaks.org/api/supabase`,
+the publishable key is the locally signed anon JWT from `data.env`, and
+`SUPABASE_SECRET_KEY` is the locally signed service JWT. `SUPABASE_INTERNAL_URL`
+is `http://indivisible-gateway:8000` so server reads never leave the machine.
+The old hosted values are kept in `app.env.hosted-backup` for a one-deploy
+revert. Content and admin actions are real, not sandboxed.
 
 ## Auth email quota
 
-Magic links are sent by the hosted Supabase Auth service, not by this
-container. The project-wide ceiling is `rate_limit_email_sent`. The built-in
-sender is limited to 2 emails per hour, and that ceiling does not always rise
-when custom SMTP is configured, so verify the value instead of assuming it. A
-`429 over_email_send_rate_limit` with `email rate limit exceeded` is that
-hourly quota, not a broken SMTP server; the same code with `you can only
-request this after N seconds` is the per-address cooldown. Raise the ceiling
-at Authentication → Rate Limits (or `PATCH /v1/projects/<ref>/config/auth`
-with `rate_limit_email_sent`), then wait for the current window before
-retrying. The login form names both cases, mirrors the server's per-address
+Magic links are sent by the local GoTrue container through Resend SMTP; this
+is the only outbound call in the auth path. The ceiling is
+`GOTRUE_RATE_LIMIT_EMAIL_SENT` (30 per hour in the Quadlet) and
+`GOTRUE_SMTP_MAX_FREQUENCY` (1s). A `429 over_email_send_rate_limit` with
+`email rate limit exceeded` is that hourly quota, not a broken SMTP server;
+the same code with `you can only request this after N seconds` is the
+per-address cooldown. Change the env value in `data.env` and restart
+`indivisible-auth.service` to adjust it. The login form names both cases, mirrors the server's per-address
 cooldown as a conservative site-wide pause across reloads (a successful send
 starts it; the deadline is in localStorage, with no address stored), keeps
 password sign-in available for the hourly quota, and preserves a safe intended

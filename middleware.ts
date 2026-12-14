@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { type NextRequest, NextResponse } from 'next/server';
+import { AUTH_COOKIE_NAME } from '@/lib/auth-cookie-name';
 import { createContentRedirectLookup } from '@/lib/content-redirect-cache';
 import {
   contentRedirectSlug,
@@ -136,6 +137,15 @@ export async function middleware(request: NextRequest) {
   }
 
   const supabase = createServerClient(supabaseUrl, supabaseKey, {
+    // Must match the browser and Node server clients. Without this the
+    // middleware derives `sb-<host>-auth-token`, misses the session cookie and
+    // bounces a freshly signed-in admin from /admin back to /login forever.
+    cookieOptions: {
+      name: AUTH_COOKIE_NAME,
+      path: '/',
+      sameSite: 'lax',
+      secure: request.nextUrl.protocol === 'https:',
+    },
     cookies: {
       getAll() {
         return request.cookies.getAll();

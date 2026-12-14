@@ -1,11 +1,23 @@
 import { createBrowserClient } from '@supabase/ssr';
+import { AUTH_COOKIE_NAME } from '@/lib/auth-cookie-name';
 import type { Database } from '@/types/supabase';
+
+export { AUTH_COOKIE_NAME };
 
 export const createClient = () => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) throw new Error('Supabase env vars not configured');
-  return createBrowserClient<Database>(url, key);
+  return createBrowserClient<Database>(url, key, {
+    cookieOptions: {
+      name: AUTH_COOKIE_NAME,
+      path: '/',
+      sameSite: 'lax',
+      // A Secure cookie on the e2e server's http://127.0.0.1 is dropped by the
+      // browser; follow the page origin so both transports work.
+      secure: typeof window !== 'undefined' && window.location.protocol === 'https:',
+    },
+  });
 };
 
 /**

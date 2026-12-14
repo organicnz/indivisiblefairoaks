@@ -31,6 +31,15 @@ RLS. Never expose them to a client. The plural variable is a JSON dictionary
 keyed by key name; `ice-scan` accepts its values on the `apikey` header because
 new `sb_secret_` keys are not JWTs and cannot be checked by `verify_jwt`.
 
+## Host-local container listener
+
+Only the host's one-container-per-function runtime reads this. The hosted
+platform supplies the listener itself, so the value is absent there.
+
+```
+FUNCTION_PORT=9000
+```
+
 ---
 
 ## Operator-managed

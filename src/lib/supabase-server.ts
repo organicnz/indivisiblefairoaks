@@ -1,8 +1,18 @@
 import { createServerClient as createSupabaseServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { cache } from 'react';
+import { AUTH_COOKIE_NAME } from '@/lib/auth-cookie-name';
 import { fetchWithTimeout } from '@/lib/service-fetch';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 import type { Database } from '@/types/supabase';
+
+export { AUTH_COOKIE_NAME };
+
+const authCookieOptions = {
+  name: AUTH_COOKIE_NAME,
+  path: '/',
+  sameSite: 'lax' as const,
+};
 
 // Every public read goes through this fetch. Without a deadline, a Supabase
 // network stall holds the whole page open even though the query's caller has a
@@ -11,7 +21,7 @@ const serviceFetch = ((input: RequestInfo | URL, init?: RequestInit) =>
   fetchWithTimeout(input, init)) as typeof fetch;
 
 export const createServerClient = async () => {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseUrl = supabaseServerUrl();
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
@@ -23,8 +33,13 @@ export const createServerClient = async () => {
   }
 
   const cookieStore = await cookies();
+  const requestHeaders = await headers();
+  // Follow the request, not NODE_ENV: the e2e build runs in production mode
+  // on http://127.0.0.1, and a Secure cookie there is silently dropped.
+  const secure = (requestHeaders.get('x-forwarded-proto') ?? 'http') === 'https';
 
   return createSupabaseServerClient<Database>(supabaseUrl, supabaseKey, {
+    cookieOptions: { ...authCookieOptions, secure },
     cookies: {
       getAll() {
         return cookieStore.getAll();
@@ -50,7 +65,7 @@ export const createServerClient = async () => {
  * Ideal for public data fetches (products, categories) to avoid stale JWT issues.
  */
 export const createPublicClient = () => {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseUrl = supabaseServerUrl();
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
@@ -74,7 +89,7 @@ export const createPublicClient = () => {
  */
 export const createAdminClient = async () => {
   const serviceRoleKey = process.env.SUPABASE_SECRET_KEY;
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseUrl = supabaseServerUrl();
 
   if (!serviceRoleKey) {
     throw new Error('SUPABASE_SECRET_KEY is not configured — admin operations will fail');

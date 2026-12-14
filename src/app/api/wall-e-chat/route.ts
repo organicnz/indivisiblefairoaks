@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { clientIp } from '@/lib/rate-limit';
 import { readJsonBodyWithLimit } from '@/lib/request-body';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 
 const MAX_REQUEST_BYTES = 32_000;
 // The edge function can spend up to 12s on its primary provider and another 12s
@@ -10,7 +11,7 @@ const FUNCTION_TIMEOUT_MS = 30_000;
 export const maxDuration = 30;
 
 export async function POST(request: Request) {
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const base = supabaseServerUrl();
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!base || !key) {
     return NextResponse.json({ error: 'Chat is temporarily unavailable.' }, { status: 503 });
@@ -19,8 +20,7 @@ export async function POST(request: Request) {
   if (!body.ok) {
     return NextResponse.json(
       {
-        error:
-          body.code === 'too-large' ? 'Please send a shorter question.' : 'Invalid request.',
+        error: body.code === 'too-large' ? 'Please send a shorter question.' : 'Invalid request.',
       },
       { status: body.code === 'too-large' ? 413 : 400 }
     );

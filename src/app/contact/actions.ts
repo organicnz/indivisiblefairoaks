@@ -7,6 +7,7 @@ import { env } from '@/lib/env';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
 import { containsSpamKeyword } from '@/lib/sanitize';
 import { createServerClient } from '@/lib/supabase-server';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 
 export type EmailStatus = 'sent' | 'failed' | 'not-requested';
 
@@ -36,7 +37,7 @@ export type ContactResult =
  */
 function notifyUrl(): string {
   if (isE2EMode()) return env.CONTACT_FUNCTION_URL ?? '';
-  return env.CONTACT_FUNCTION_URL ?? `${env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/notify-contact`;
+  return env.CONTACT_FUNCTION_URL ?? `${supabaseServerUrl()}/functions/v1/notify-contact`;
 }
 
 async function invokeNotify(id: number): Promise<{ emailed: boolean; copied: boolean }> {

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isE2EMode } from '@/lib/e2e-mode';
 import { env } from '@/lib/env';
 import { runIceWatchdog } from '@/lib/ice-watchdog-run';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 
 // The pass makes several sequential REST reads and writes, each with a 5s
 // timeout. Thirty seconds was tight for a slow database; fifty-five covers the
@@ -44,7 +45,7 @@ export async function POST(req: Request) {
 
   try {
     const result = await runIceWatchdog({
-      supabaseUrl: env.NEXT_PUBLIC_SUPABASE_URL,
+      supabaseUrl: supabaseServerUrl(),
       serviceKey,
     });
     return json(result, result.ok ? 200 : 500);

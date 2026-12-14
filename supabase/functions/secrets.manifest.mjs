@@ -73,6 +73,13 @@ export const FUNCTION_SECRETS = {
   // URL prefix). It is currently mis-defaulted in code to the apex, which 302s
   // to the legacy Google Site — see env.example.md.
   _shared: {
+    // Host-local container port. Not a hosted secret: the same code runs under
+    // the Supabase runtime (which supplies the listener) and under one Deno
+    // container per function on the host, where each must bind its own port.
+    FUNCTION_PORT: {
+      verify: false,
+      note: 'Host container listener port; absent under the hosted edge runtime.',
+    },
     APP_URL: {
       verify: true,
       note:

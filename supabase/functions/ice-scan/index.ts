@@ -927,7 +927,7 @@ function parseLimit(value: string | null) {
   return Math.min(INTAKE_MAX, Math.max(1, Math.floor(parsed)));
 }
 
-Deno.serve(async (request) => {
+Deno.serve({ port: Number(Deno.env.get('FUNCTION_PORT') ?? 8000) }, async (request) => {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders() });
   }

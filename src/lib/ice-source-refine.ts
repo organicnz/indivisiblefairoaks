@@ -1,4 +1,5 @@
 import { env } from '@/lib/env';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 import {
   isAttributedSourceDigest,
   isSafeSourceDigest,
@@ -262,7 +263,7 @@ export async function refineSourceReportWithAi(
   const text = cleanSourceTextFallback(input.text);
   if (text.length < 40 || text.length > MAX_AI_REFINE_CHARS) return null;
 
-  const base = env.NEXT_PUBLIC_SUPABASE_URL;
+  const base = supabaseServerUrl();
   const key = env.SUPABASE_SECRET_KEY ?? env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!base || !key) return null;
 
@@ -341,7 +342,7 @@ export async function refineSourceTextWithAiOutcome(
     return { kind: 'unusable-answer' };
   }
 
-  const base = env.NEXT_PUBLIC_SUPABASE_URL;
+  const base = supabaseServerUrl();
   const key = env.SUPABASE_SECRET_KEY ?? env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!base || !key) return { kind: 'no-answer', status: null };
 

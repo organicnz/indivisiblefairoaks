@@ -133,7 +133,7 @@ function eventIdFromRsvpUrl(url: string | null): string | null {
   return match ? match[1] : null
 }
 
-Deno.serve(async (request) => {
+Deno.serve({ port: Number(Deno.env.get('FUNCTION_PORT') ?? 8000) }, async (request) => {
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   if (!SUPABASE_URL || !SERVICE_KEY || !isAuthorized(request)) {
     return json({ error: 'Unauthorized.' }, 401)
