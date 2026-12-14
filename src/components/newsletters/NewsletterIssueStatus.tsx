@@ -1,11 +1,9 @@
-import { hasNewsletterFullIssue } from '@/lib/newsletters';
+import type { NewsletterIssuePresentation } from '@/lib/newsletters';
 import { cn } from '@/lib/utils';
 
 type NewsletterIssueStatusProps = {
   dateLabel: string;
-  body?: string | null;
-  pdfUrl?: string | null;
-  archiveUrl?: string | null;
+  issue: NewsletterIssuePresentation;
   className?: string;
 };
 
@@ -14,21 +12,11 @@ type NewsletterIssueStatusProps = {
  * full issue or only its summary.
  *
  * The public detail masthead, the editor's Issue preview and the `/news`
- * latest-bulletin callout used to ask `hasNewsletterFullIssue` separately, or
- * not at all. A preview could therefore say nothing while the page said "Full
- * issue", and a future surface could pick the other wording. The rule stays in
- * `src/lib/newsletters.ts`; this module owns the presentation both surfaces
- * render, so "summary" cannot mean two things.
+ * latest-bulletin callout all render this row. The label itself comes from
+ * `newsletterIssuePresentation`, so this component cannot disagree with the
+ * body panel or the callout about the same record.
  */
-export function NewsletterIssueStatus({
-  dateLabel,
-  body,
-  pdfUrl,
-  archiveUrl,
-  className,
-}: NewsletterIssueStatusProps) {
-  const hasFullIssue = hasNewsletterFullIssue({ body, pdfUrl, archiveUrl });
-
+export function NewsletterIssueStatus({ dateLabel, issue, className }: NewsletterIssueStatusProps) {
   return (
     <div className={cn('flex flex-wrap items-center gap-x-4 gap-y-2', className)}>
       <span className="civic-section-index">{dateLabel}</span>
@@ -36,7 +24,7 @@ export function NewsletterIssueStatus({
         data-testid="newsletter-issue-status"
         className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
       >
-        {hasFullIssue ? 'Full issue' : 'Issue summary'}
+        {issue.statusLabel}
       </span>
     </div>
   );

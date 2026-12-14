@@ -14,6 +14,7 @@ import {
   serializeBlocks,
 } from '@/lib/blocks';
 import { CONTENT_TYPE_MODULES, contentTypeModule } from '@/lib/content-types';
+import { newsletterIssuePresentation } from '@/lib/newsletters';
 
 const saveContent = vi.hoisted(() => vi.fn());
 const setContentStatus = vi.hoisted(() => vi.fn());
@@ -318,7 +319,13 @@ describe('the three authored surfaces save through their real editors', () => {
     );
 
     await act(async () => {
-      root.render(<NewsletterIssueBody description={NEWSLETTER.description} body={payload.body} />);
+      root.render(
+        <NewsletterIssueBody
+          issue={newsletterIssuePresentation({ body: payload.body })}
+          description={NEWSLETTER.description}
+          body={payload.body}
+        />
+      );
     });
     const issue = document.querySelector('[data-testid="newsletter-issue-body"]');
     expect(issue).not.toBeNull();

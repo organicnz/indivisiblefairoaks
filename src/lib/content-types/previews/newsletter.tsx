@@ -5,10 +5,9 @@ import { useState } from 'react';
 import { NewsletterCardBody } from '@/components/newsletters/NewsletterCardBody';
 import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFooter';
 import { NewsletterIssueBody } from '@/components/newsletters/NewsletterIssueBody';
-import { NewsletterIssueStatus } from '@/components/newsletters/NewsletterIssueStatus';
-import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
+import { NewsletterIssueHeader } from '@/components/newsletters/NewsletterIssueHeader';
 import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
-import { buildNewsletterCardExcerpt } from '@/lib/news-text';
+import { newsletterIssuePresentation } from '@/lib/newsletters';
 import { cn } from '@/lib/utils';
 import type { PreviewRendererProps } from './types';
 
@@ -21,7 +20,9 @@ type PreviewView = 'card' | 'issue';
  * gained a full issue page. An author could write headings, images and buttons
  * into the issue body and never see them as a reader would. Both views render
  * the same components the public surfaces do; the toggle changes which public
- * artifact is on screen, not how it is rendered.
+ * artifact is on screen, not how it is rendered. The Issue view uses the shared
+ * `NewsletterIssueHeader`, so it cannot keep a second copy of the public
+ * masthead or a different summary crop.
  */
 export function NewsletterPreview({ input }: PreviewRendererProps) {
   const [view, setView] = useState<PreviewView>('card');
@@ -30,9 +31,8 @@ export function NewsletterPreview({ input }: PreviewRendererProps) {
   const { dateLabel, title, description, body, pdfUrl, archiveUrl, topics, scheduled, query } =
     input;
   const isCard = view === 'card';
-  // The public masthead prints this same crop, so the preview cannot show a
-  // summary the page will cut at a different word.
-  const cardDescription = buildNewsletterCardExcerpt(description);
+  // One presentation drives the header status, the body label and the card CTA.
+  const issue = newsletterIssuePresentation({ body, pdfUrl, archiveUrl });
 
   return (
     <aside
@@ -89,34 +89,24 @@ export function NewsletterPreview({ input }: PreviewRendererProps) {
             topics={topics}
             query={query}
           />
-          <NewsletterCardFooter body={body} pdfUrl={pdfUrl} archiveUrl={archiveUrl} />
+          <NewsletterCardFooter issue={issue} pdfUrl={pdfUrl} archiveUrl={archiveUrl} />
         </div>
       ) : (
         <div data-testid="newsletter-issue-preview" className="mt-3 space-y-3">
-          <div className="civic-page border-b border-border pb-4">
-            <NewsletterIssueStatus
-              dateLabel={dateLabel || NEWSLETTER_CARD_COPY.dateFallback}
-              body={body}
-              pdfUrl={pdfUrl}
-              archiveUrl={archiveUrl}
-            />
-            <h3 className="mt-2 font-display text-2xl font-semibold leading-snug tracking-[-0.02em]">
-              {title || NEWSLETTER_CARD_COPY.titleFallback}
-            </h3>
-            {cardDescription ? (
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                {cardDescription}
-              </p>
-            ) : null}
-            <NewsletterTopicPills topics={topics} variant="preview" />
-          </div>
+          <NewsletterIssueHeader
+            variant="preview"
+            dateLabel={dateLabel || NEWSLETTER_CARD_COPY.dateFallback}
+            title={title || NEWSLETTER_CARD_COPY.titleFallback}
+            description={description}
+            topics={topics}
+            issue={issue}
+          />
 
           <NewsletterIssueBody
             variant="preview"
+            issue={issue}
             description={description}
             body={body}
-            pdfUrl={pdfUrl}
-            archiveUrl={archiveUrl}
           />
         </div>
       )}

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
 import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFooter';
 import { NewsletterPreview } from '@/lib/content-types/previews/newsletter';
+import { newsletterIssuePresentation } from '@/lib/newsletters';
 import type { NewsletterRow } from '@/lib/queries/civic';
 
 vi.mock('@/hooks/useDataPoints', () => ({
@@ -63,7 +64,9 @@ describe('NewsletterCardFooter', () => {
 
   const renderFooter = async (body: string, href?: string) => {
     await act(async () => {
-      root.render(<NewsletterCardFooter body={body} href={href} />);
+      root.render(
+        <NewsletterCardFooter issue={newsletterIssuePresentation({ body })} href={href} />
+      );
     });
   };
 

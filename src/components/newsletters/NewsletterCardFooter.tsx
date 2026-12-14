@@ -3,11 +3,12 @@
 import { Archive, ArrowRight, FileText } from 'lucide-react';
 import Link from 'next/link';
 import { DataPoint } from '@/components/ui/DataPoint';
-import { hasNewsletterFullIssue } from '@/lib/newsletters';
+import type { NewsletterIssuePresentation } from '@/lib/newsletters';
 import { NEWSLETTER_CARD_COPY } from './newsletter-card-copy';
 
 type NewsletterCardFooterProps = {
-  body?: string | null;
+  /** The shared issue presentation; its full-issue state chooses the CTA branch. */
+  issue: NewsletterIssuePresentation;
   pdfUrl?: string | null;
   archiveUrl?: string | null;
   /** The public card links to the issue; the editor preview renders the same markup without a destination. */
@@ -21,12 +22,12 @@ type NewsletterCardFooterProps = {
  * The public archive card and the editor preview used to decide "full issue or
  * summary" and the PDF / archive labels separately, which is how the preview
  * ended up saying "Read summary" and "PDF / archive link" while readers saw
- * "Read Summary" and separate PDF / Archive links. The state rule and the copy
- * live here now; `href` decides whether the call to action is a link or a
- * non-interactive preview span.
+ * "Read Summary" and separate PDF / Archive links. The state comes from
+ * `newsletterIssuePresentation`; `href` decides whether the call to action is a
+ * link or a non-interactive preview span.
  */
 export function NewsletterCardFooter({
-  body,
+  issue,
   pdfUrl,
   archiveUrl,
   href,
@@ -34,11 +35,10 @@ export function NewsletterCardFooter({
 }: NewsletterCardFooterProps) {
   const pdf = pdfUrl?.trim() || null;
   const archive = archiveUrl?.trim() || null;
-  const hasFullIssue = hasNewsletterFullIssue({ body, pdfUrl: pdf, archiveUrl: archive });
 
   const cta = (
     <>
-      {hasFullIssue ? (
+      {issue.hasFullIssue ? (
         <DataPoint name="news.read_bulletin" as="span" initialData={dataPoints}>
           {NEWSLETTER_CARD_COPY.readFullIssue}
         </DataPoint>

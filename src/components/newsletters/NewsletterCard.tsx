@@ -5,6 +5,7 @@ import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { NewsletterCardBody } from '@/components/newsletters/NewsletterCardBody';
 import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFooter';
 import { DataPoint } from '@/components/ui/DataPoint';
+import { newsletterIssuePresentation } from '@/lib/newsletters';
 import type { NewsletterRow } from '@/lib/queries/civic';
 
 type NewsletterCardProps = {
@@ -24,6 +25,12 @@ export function NewsletterCard({
   onDelete,
   searchQuery,
 }: NewsletterCardProps) {
+  const issue = newsletterIssuePresentation({
+    body: newsletter.body,
+    pdfUrl: newsletter.pdf_url,
+    archiveUrl: newsletter.archive_url,
+  });
+
   const adminActions = isAdmin ? (
     <div className="ml-1 inline-flex items-center gap-2 border border-border bg-surface-muted px-2 py-0.5">
       <button
@@ -69,7 +76,7 @@ export function NewsletterCard({
       />
 
       <NewsletterCardFooter
-        body={newsletter.body}
+        issue={issue}
         pdfUrl={newsletter.pdf_url}
         archiveUrl={newsletter.archive_url}
         href={`/newsletters/${newsletter.slug}`}

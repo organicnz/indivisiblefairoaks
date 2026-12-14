@@ -2,10 +2,10 @@
  * The bulletin copy shared by the archive card, the editor preview and the
  * detail masthead eyebrow.
  *
- * They used to keep separate copies: the preview said "Chapter bulletin" and
- * "Read summary", while the public card said "Chapter Bulletin" and
- * "Read Summary". One source keeps casing and wording identical on every
- * surface, and the footer component below owns the states that choose them.
+ * The card CTA labels stay direct constants because `check-data-points.mjs`
+ * compares the editable `news.read_bulletin` fallback with its seed. The state
+ * that chooses between them comes from `newsletterIssuePresentation`; the
+ * wording is not a second copy of that rule.
  */
 export const NEWSLETTER_CARD_COPY = {
   tag: 'Chapter Bulletin',

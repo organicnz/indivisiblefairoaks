@@ -124,27 +124,53 @@ export type NewsletterInput = z.input<typeof newsletterInputSchema>;
 export type NewsletterPayload = z.output<typeof newsletterInputSchema>;
 
 /**
- * Whether a bulletin has a reader destination beyond its summary card.
+ * The one bulletin issue presentation.
  *
- * The public page's masthead label, the card's "Read full issue" CTA and the
- * issue preview must answer this the same way. A body of only whitespace is not
- * a full issue; a PDF or archive link is, even when the body is empty.
+ * The masthead status row, the issue body panel, the archive card CTA and the
+ * `/news` latest-bulletin callout all ask the same questions: does this record
+ * carry a readable body, does it carry a file, and does that add up to a full
+ * issue? They used to answer separately, which is how the page's status and the
+ * preview's body label could disagree. This derivation is the single owner of
+ * that rule and of the labels that follow from it. Components receive the
+ * result; they never call a full-issue predicate themselves.
+ *
+ * A body of only whitespace or `<p></p>` is not a full issue. A PDF or archive
+ * link is, even when the body is empty. The panel label still follows readable
+ * body copy rather than file presence: an empty body with a PDF attached is an
+ * issue summary in the panel, and the file links sit below it on the page.
  */
 const MEDIA_BODY = /<(?:img|iframe|video|audio|embed|table|figure)\b/i;
 
-export function hasNewsletterFullIssue(input: {
+export interface NewsletterIssuePresentation {
+  hasReadableBody: boolean;
+  hasFile: boolean;
+  hasFullIssue: boolean;
+  statusLabel: 'Full issue' | 'Issue summary';
+  bodyLabel: 'The full issue' | 'Issue summary';
+  bodyHeading: 'From the chapter' | 'What this issue covers';
+  calloutCta: 'Read the latest bulletin' | 'Read the latest summary';
+}
+
+export function newsletterIssuePresentation(input: {
   body?: string | null;
   pdfUrl?: string | null;
   archiveUrl?: string | null;
-}): boolean {
+}): NewsletterIssuePresentation {
   const body = input.body?.trim() ?? '';
-  // The block serializer writes `<p></p>` for an empty document. Treating
-  // markup as text would label a blank panel "The full issue" and hide both
-  // the summary fallback and the "archived as a summary" note.
   const hasReadableBody =
     Boolean(body) && (Boolean(editorialBodyPlainText(body)) || MEDIA_BODY.test(body));
+  const hasFile = Boolean(input.pdfUrl?.trim() || input.archiveUrl?.trim());
+  const hasFullIssue = hasReadableBody || hasFile;
 
-  return hasReadableBody || Boolean(input.pdfUrl?.trim() || input.archiveUrl?.trim());
+  return {
+    hasReadableBody,
+    hasFile,
+    hasFullIssue,
+    statusLabel: hasFullIssue ? 'Full issue' : 'Issue summary',
+    bodyLabel: hasReadableBody ? 'The full issue' : 'Issue summary',
+    bodyHeading: hasReadableBody ? 'From the chapter' : 'What this issue covers',
+    calloutCta: hasFullIssue ? 'Read the latest bulletin' : 'Read the latest summary',
+  };
 }
 
 export type NewsletterPublicationState = 'published' | 'scheduled';

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NewsletterDetailPage, { generateMetadata } from '@/app/newsletters/[slug]/page';
+import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
 import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
 import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
 import { LONG_BULLETIN_SUMMARY } from '@/lib/__tests__/fixtures/newsletter-summary';
@@ -192,6 +193,51 @@ describe('NewsletterDetailPage', () => {
     expect(container.querySelector('.cw h2')?.textContent).toBe('This month');
     expect(container.querySelector('.cw a[href="/events"]')?.textContent).toBe('an event');
     expect(container.querySelector('script')).toBeNull();
+  });
+
+  it('renders the same 220-character masthead crop in the page and the preview', async () => {
+    const longDescription = LONG_BULLETIN_SUMMARY;
+    getBulletin.mockResolvedValue({ ...bulletin, description: longDescription });
+
+    const page = await NewsletterDetailPage({
+      params: Promise.resolve({ slug: bulletin.slug }),
+    });
+    await act(async () => {
+      root.render(
+        <>
+          {page}
+          <EditorPreview
+            input={{
+              previewKey: 'newsletter',
+              dateLabel: bulletin.date_label,
+              title: bulletin.title,
+              description: longDescription,
+              body: bulletin.body,
+              pdfUrl: '',
+              archiveUrl: '',
+              topics: bulletin.topics,
+              scheduled: false,
+            }}
+          />
+        </>
+      );
+    });
+
+    act(() => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="newsletter-preview-issue"]')
+        ?.click();
+    });
+
+    const expected = buildNewsletterCardExcerpt(longDescription);
+    const publicSummary = container.querySelector('section .mt-6 p')?.textContent;
+    const preview = container.querySelector('[data-testid="newsletter-issue-preview"]');
+    const previewSummary = preview?.firstElementChild?.querySelector('p')?.textContent;
+
+    expect(publicSummary).toBe(expected);
+    expect(previewSummary).toBe(expected);
+    expect(expected.length).toBeLessThanOrEqual(NEWSLETTER_CARD_EXCERPT_LENGTH + 1);
+    expect(expected).not.toContain('rideshare pickup corner');
   });
 
   it('publishes canonical article metadata for the detail route', async () => {

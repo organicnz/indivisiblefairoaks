@@ -1,15 +1,13 @@
-import { Archive, ArrowLeft, FileText, Newspaper } from 'lucide-react';
+import { Archive, ArrowLeft, FileText } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { MASTHEAD_INTRO, MASTHEAD_TITLE, PageMasthead } from '@/components/layout/PageMasthead';
 import { NewsletterIssueBody } from '@/components/newsletters/NewsletterIssueBody';
-import { NewsletterIssueStatus } from '@/components/newsletters/NewsletterIssueStatus';
-import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
+import { NewsletterIssueHeader } from '@/components/newsletters/NewsletterIssueHeader';
 import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
 import { ROBOTS } from '@/config/site';
 import { metaDescription, pageMetadata } from '@/lib/metadata';
-import { buildNewsletterCardExcerpt } from '@/lib/news-text';
+import { newsletterIssuePresentation } from '@/lib/newsletters';
 import { getDataPointsForKeys, getNewsletterBySlug } from '@/lib/queries/civic';
 
 type NewsletterDetailPageProps = {
@@ -51,33 +49,24 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
   const body = newsletter.body?.trim() || '';
   const pdfUrl = newsletter.pdf_url?.trim() || null;
   const archiveUrl = newsletter.archive_url?.trim() || null;
+  // One presentation drives the shared header status, the body label and the
+  // file panel. No child recomputes the full-issue rule.
+  const issue = newsletterIssuePresentation({ body, pdfUrl, archiveUrl });
   // Read the same tag as the cards; the shared copy is the fallback. Use the
   // card's emptiness rule so a whitespace-only value cannot blank the eyebrow.
   const tag = newsCopy['news.bulletin_tag'];
   const eyebrow = tag && tag.trim() !== '' ? tag : NEWSLETTER_CARD_COPY.tag;
-  // The masthead is the shared card excerpt. The issue body below deliberately
-  // keeps the full summary: with no full issue, it is the reader's only complete
-  // record. The eyebrow and masthead are the surfaces that must match the cards.
-  const cardDescription = buildNewsletterCardExcerpt(newsletter.description);
 
   return (
     <div className="civic-page w-full min-h-screen bg-background pb-20 text-foreground pt-(--header-clearance)">
-      <PageMasthead
+      <NewsletterIssueHeader
+        variant="page"
         eyebrow={eyebrow}
-        icon={Newspaper}
-        title={<h1 className={MASTHEAD_TITLE}>{newsletter.title}</h1>}
-        intro={cardDescription ? <p className={MASTHEAD_INTRO}>{cardDescription}</p> : undefined}
-        meta={
-          <div className="space-y-3">
-            <NewsletterIssueStatus
-              dateLabel={newsletter.date_label}
-              body={body}
-              pdfUrl={pdfUrl}
-              archiveUrl={archiveUrl}
-            />
-            <NewsletterTopicPills topics={newsletter.topics} />
-          </div>
-        }
+        title={newsletter.title}
+        dateLabel={newsletter.date_label}
+        description={newsletter.description}
+        topics={newsletter.topics}
+        issue={issue}
       />
 
       <div className="site-shell site-shell--reading py-12">
@@ -91,12 +80,7 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
 
         <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <article className="min-w-0">
-            <NewsletterIssueBody
-              description={newsletter.description}
-              body={body}
-              pdfUrl={pdfUrl}
-              archiveUrl={archiveUrl}
-            />
+            <NewsletterIssueBody issue={issue} description={newsletter.description} body={body} />
 
             <div className="mt-8 border-t border-border pt-6">
               <Link
@@ -116,7 +100,7 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
                 Take it with you
               </h2>
 
-              {pdfUrl || archiveUrl ? (
+              {issue.hasFile ? (
                 <div className="mt-4 space-y-2">
                   {pdfUrl ? (
                     <a

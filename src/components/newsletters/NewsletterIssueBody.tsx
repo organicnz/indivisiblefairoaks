@@ -1,16 +1,16 @@
 import { EditorialBody } from '@/components/editorial/EditorialBody';
 import { SECTION_TITLE } from '@/components/layout/PageMasthead';
-import { hasNewsletterFullIssue } from '@/lib/newsletters';
+import type { NewsletterIssuePresentation } from '@/lib/newsletters';
 import { cn } from '@/lib/utils';
 
 type NewsletterIssueBodyProps = {
+  issue: NewsletterIssuePresentation;
   description?: string | null;
   body?: string | null;
-  pdfUrl?: string | null;
-  archiveUrl?: string | null;
   /**
    * The public page uses the full article panel; the editor's narrow preview
-   * column uses the compact variant. The state rule and the copy stay here.
+   * column uses the compact variant. The label and heading come from the shared
+   * presentation, so the two variants cannot disagree.
    */
   variant?: 'page' | 'preview';
   className?: string;
@@ -21,26 +21,19 @@ type NewsletterIssueBodyProps = {
  *
  * This is the article panel on `/newsletters/[slug]`, and the editor preview
  * renders the same component so an author can read the issue body before
- * publishing. The full issue label, the summary fallback and the "archived as a
- * summary" note used to live only in the route; the preview would have been a
- * second, less honest reader.
+ * publishing. The full-issue label, the summary fallback and the "archived as a
+ * summary" note are driven by `newsletterIssuePresentation`; this component
+ * does not decide them again.
  */
 export function NewsletterIssueBody({
+  issue,
   description,
   body,
-  pdfUrl,
-  archiveUrl,
   variant = 'page',
   className,
 }: NewsletterIssueBodyProps) {
   const issueBody = body?.trim() ?? '';
   const summary = description?.trim() ?? '';
-  // The panel label follows readable body copy, not the presence of a file: an
-  // empty block body with a PDF attached is still an issue summary in this
-  // panel, and the file links sit below it on the public page.
-  const hasIssueBody = hasNewsletterFullIssue({ body: issueBody });
-  const hasFile = Boolean(pdfUrl?.trim() || archiveUrl?.trim());
-  const hasFullIssue = hasIssueBody || hasFile;
   const preview = variant === 'preview';
 
   return (
@@ -57,18 +50,16 @@ export function NewsletterIssueBody({
           className
         )}
       >
-        <p className="civic-section-index">{hasIssueBody ? 'The full issue' : 'Issue summary'}</p>
-        <h2 className={cn('mt-2', SECTION_TITLE)}>
-          {hasIssueBody ? 'From the chapter' : 'What this issue covers'}
-        </h2>
+        <p className="civic-section-index">{issue.bodyLabel}</p>
+        <h2 className={cn('mt-2', SECTION_TITLE)}>{issue.bodyHeading}</h2>
 
-        {hasIssueBody ? (
+        {issue.hasReadableBody ? (
           <EditorialBody body={issueBody} />
         ) : summary ? (
           <p className="mt-5 break-words text-base leading-8 text-muted-foreground">{summary}</p>
         ) : null}
 
-        {!hasFullIssue ? (
+        {!issue.hasFullIssue ? (
           <p className="mt-6 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground">
             This bulletin is archived as a summary. No full issue text or file is attached to this
             record yet.
