@@ -23,7 +23,6 @@ import { readJsonBody, RequestBodyTooLargeError } from '../_shared/request-body.
 const REQUIRED_ENV: [string, string | undefined][] = [
   ['SUPABASE_URL', Deno.env.get('SUPABASE_URL')],
   ['SUPABASE_SERVICE_ROLE_KEY', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')],
-  ['RESEND_API_KEY', Deno.env.get('RESEND_API_KEY')],
 ]
 
 for (const [name, value] of REQUIRED_ENV) {
@@ -34,7 +33,10 @@ for (const [name, value] of REQUIRED_ENV) {
 
 const SUPABASE_URL = REQUIRED_ENV[0][1]!
 const SUPABASE_SERVICE_ROLE_KEY = REQUIRED_ENV[1][1]!
-const RESEND_API_KEY = REQUIRED_ENV[2][1]!
+// Mail is the one off-host dependency here. A missing key must not crash the
+// unit: the submission stays unclaimed, the request fails closed with 503, and
+// a later retry sends it after the key is configured.
+const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY') ?? ''
 
 const FROM_EMAIL = Deno.env.get('RESEND_FROM_EMAIL') ?? 'contact@indivisiblefairoaks.org'
 const TO_EMAIL = Deno.env.get('ADMIN_ORDER_EMAIL') ?? 'contact@indivisiblefairoaks.org'
@@ -156,6 +158,11 @@ app.post('*', async (c) => {
   const id = payload.id
   if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
     return c.json({ error: 'Valid numeric submission id required' }, 400)
+  }
+
+  if (!RESEND_API_KEY) {
+    console.error('[contact] RESEND_API_KEY is not configured; leaving the submission unclaimed')
+    return c.json({ ok: false, error: 'email_not_configured' }, 503)
   }
 
   // Atomic claim: exactly one caller ever wins this row. Concurrent triggers,
