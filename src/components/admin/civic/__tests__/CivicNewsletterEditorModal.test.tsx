@@ -451,8 +451,22 @@ describe('CivicNewsletterEditorModal', () => {
     );
     expect(save?.disabled).toBe(true);
 
+    const sendTest = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Send test'
+    );
+    expect(sendTest?.disabled).toBe(true);
+
+    // The advertised Cmd/Ctrl+Enter shortcut goes through the same guard, not
+    // only the form's submit event.
     await act(async () => {
-      document.querySelector('form')?.requestSubmit();
+      document.querySelector('form')?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          metaKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
       await Promise.resolve();
     });
     expect(saveNewsletter).not.toHaveBeenCalled();
@@ -464,6 +478,16 @@ describe('CivicNewsletterEditorModal', () => {
     expect(document.querySelector('#civic-news-pdf-url-error')).toBeNull();
     expect(pdf.getAttribute('aria-invalid')).toBeNull();
     expect(save?.disabled).toBe(false);
+
+    // The archive field shares the same component and rule, so prove it blocks
+    // too rather than relying on the PDF case alone.
+    const archive = document.querySelector<HTMLInputElement>('#civic-news-archive-url');
+    if (!archive) throw new Error('archive field did not render');
+    await act(async () => setInputValue(archive, 'mailto:archive@example.org'));
+    expect(document.querySelector('#civic-news-archive-url-error')?.textContent).toContain(
+      'Use a full http:// or https:// link'
+    );
+    expect(save?.disabled).toBe(true);
   });
 
   it('refuses an issue longer than the limit even through keyboard submit', async () => {

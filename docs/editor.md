@@ -130,7 +130,7 @@ outside its layer, and an inherited `none` would make the visible panel inert.
 | `NewsletterReaderFields` | full issue body | 100,000 graphemes; uses `BlockDocumentEditor`; a legacy plain-text row opens as paragraph blocks, and the measured count blocks save above the server ceiling |
 | `IceReportModeration` | public summary | 30–400 graphemes; counts and enforces the same stripped text the server validates |
 | `ContentSeoFields` | SEO meta description | 200-grapheme ceiling with the existing 155 warning; the meta title stays native |
-| `NewsletterLinkField` | PDF and archive URLs | inline error from the same schema that blocks the bulletin save; the field is marked invalid until the URL is absolute HTTP(S) |
+| `NewsletterLinkField` | PDF and archive URLs | inline error from the same schema that blocks both the bulletin save and the test send; the field is marked invalid until the URL is absolute HTTP(S) |
 | `ContentExcerptField` | card summary generated action | the generated text is committed through the root, so an over-limit candidate is refused |
 | `ComposerBlockForm` | email text, quote, callout | no limit; email variant; block updates preserved |
 | `CivicEventEditorModal` | description/agenda | no limit; shared picker |

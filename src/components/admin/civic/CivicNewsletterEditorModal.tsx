@@ -111,12 +111,19 @@ export function CivicNewsletterEditorModal({
   }, [linkGate, session, validationError]);
   const requestSendTest = useCallback(() => {
     if (linkGate.busy() || linkGate.pending || !canSendTest) return;
+    // Send test is a write of the same document: an invalid URL that disables
+    // Save must not leave this second action enabled. The shared schema names
+    // the error, and the field shows it inline.
+    if (validationError) {
+      session.setError(validationError);
+      return;
+    }
     void linkGate.request(
       'send',
       () => void sendTestRef.current(),
       () => void sendTestRef.current({ allowBrokenLinks: true })
     );
-  }, [canSendTest, linkGate]);
+  }, [canSendTest, linkGate, session, validationError]);
 
   // A new opening starts with no discard question. The draft and baseline reset
   // belongs to the editor hook; this is the dialog's own state only.
@@ -347,7 +354,12 @@ export function CivicNewsletterEditorModal({
                 type="button"
                 onClick={requestSendTest}
                 disabled={
-                  saving || sendingTest || linkGate.checking || linkGate.pending || !canSendTest
+                  saving ||
+                  sendingTest ||
+                  linkGate.checking ||
+                  linkGate.pending ||
+                  !canSendTest ||
+                  Boolean(validationError)
                 }
                 title="Send this draft only to your signed-in admin address"
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-border px-4 py-2 text-xs font-bold text-foreground transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
