@@ -1025,10 +1025,12 @@ canonical URL, every `og:url`, `sitemap.xml`, `robots.txt`, and all JSON-LD
   commas for the same reason and reports a concatenated value as drift,
   because the corrupted result *looks* configured while rejecting every
   callback — strictly worse than an obviously empty list.
-- **`otp_disabled` is not evidence that auth email is off.** Auth email *is*
-  configured (`smtp.resend.com:465`, user `resend`, sender and admin address
-  set) and the mailer path authenticates — a live `AUTH LOGIN` against the relay
-  returns 235. GoTrue answers `otp_disabled` for an address that has no account,
+- **`otp_disabled` is not evidence that auth email is off.** The hosted
+  Supabase project keeps a configured auth mailer (`smtp.resend.com:465`, user
+  `resend`, sender and admin address set), and in that project the mailer path
+  authenticates. On the self-hosted Omarchy host, `GOTRUE_SMTP_PASS` and
+  `RESEND_API_KEY` are empty, so magic-link and contact mail are disabled there;
+  see `docs/ops/self-hosted-backend.md`. GoTrue answers `otp_disabled` for an address that has no account,
   because confirming it either way would enumerate users, so a probe using a
   synthetic address "proves" nothing either way. An earlier revision of this file
   asserted the opposite on exactly that evidence; it takes a real account to

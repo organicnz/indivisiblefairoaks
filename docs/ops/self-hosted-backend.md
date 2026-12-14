@@ -17,9 +17,11 @@ saved `app.env.hosted-backup`; nothing in the serving path contacts it. The
 hosted `Supabase` workflow is manual-dispatch only, so a normal merge cannot
 write to the frozen rollback project.
 
-The only off-host edges are outbound mail (GoTrue sends through Resend SMTP)
-and public DNS/TLS (Cloudflare proxies the tunnel). Neither stores content or
-authenticates an admin.
+The single off-host application edge is outbound mail: GoTrue sends magic
+links and the app sends contact mail through Resend SMTP. It is disabled on this
+host until the owner supplies a mail key. Public DNS/TLS is the platform edge
+(Cloudflare proxies the tunnel); it stores no content and authenticates no
+admin.
 
 ## Status (2026-12-14, cutover)
 
@@ -29,6 +31,12 @@ authenticates an admin.
   faqs 7, data points 850, auth users 10, storage objects 818.
 - A seeded admin signed in through the live form, answered the TOTP challenge and
   reached `/admin/crm` with a session; no redirect loop.
+- The shared block editor was exercised on this host through the real admin UI.
+  A draft post and a scheduled bulletin each authored all eleven block types,
+  saved, reloaded with every field and the block order identical, then published.
+  The post rendered on `/news` and its article URL, the bulletin on
+  `/newsletters` and its issue URL, from the host's Postgres and storage. The test
+  rows were removed and the counts returned to the values above.
 - The public bundle contains no project hostname (`mojsubkqjdruhpxbzgme`); the
   only `supabase.co` strings are the auth SDK's vendor allow-list and a form
   placeholder. The runtime env has no hosted URL or key.
@@ -141,19 +149,21 @@ cron and remain undecryptable; they are not in any serving path.
 
 ## Mail is not configured on this host
 
+Magic-link and contact mail are disabled pending a user-supplied mail key.
 There is no SMTP password and no Resend key in the host env. GoTrue's
 magic-link path is disabled, and `notify-contact` answers
 `503 {"error":"email_not_configured"}` instead of crash-looping. Password plus
 TOTP sign-in works and is what the admin check exercises. Add
-`GOTRUE_SMTP_PASS` and `RESEND_API_KEY` to the host env to enable mail; this is
-the one off-host dependency that needs a credential from the owner.
+`GOTRUE_SMTP_PASS` and `RESEND_API_KEY` to the host env to enable mail. This is
+the single known off-host application edge that needs a credential from the
+owner; public DNS/TLS is handled by Cloudflare and is not an app dependency.
 
 ## Off-host edges, and only these
 
 | Edge | Why it stays off-host | Evidence |
 |---|---|---|
-| Outbound mail | GoTrue sends magic links and the app sends contact/order mail through Resend SMTP. | `GOTRUE_SMTP_HOST` in the auth unit points at Resend; a 535/421 in `podman logs indivisible-auth` is a mail fault, not a data-plane fault. |
-| Public DNS and TLS | Cloudflare answers `test.indivisiblefairoaks.org` and terminates TLS in front of the tunnel. | `getent hosts test.indivisiblefairoaks.org` returns Cloudflare addresses; the tunnel ingress is `http://indivisible-web:3000`. |
+| Outbound mail (disabled) | When enabled, GoTrue sends magic links and the app sends contact mail through Resend SMTP. There is no mail key on this host, so both paths are off. | `GOTRUE_SMTP_PASS` and `RESEND_API_KEY` are empty; `notify-contact` returns `503 email_not_configured`. |
+| Public DNS and TLS (platform) | Cloudflare answers `test.indivisiblefairoaks.org` and terminates TLS in front of the tunnel. | `getent hosts test.indivisiblefairoaks.org` returns Cloudflare addresses; the tunnel ingress is `http://indivisible-web:3000`. |
 
 No other request leaves the host. Content reads and writes use PostgREST and
 Postgres on the Podman network, auth uses the local GoTrue, storage uses the
@@ -354,8 +364,10 @@ ssh organic@macbook-omarchy-intel \
 6. restarts both units and waits for `/api/health` to report `ok` and the commit;
 7. restores the previous digest and the previous env copy, then restarts, if
    health, a restart or a page check fails;
-8. checks `/`, `/news`, `/newsletters` and `/admin/content` on the public origin,
-   retrying for 30 seconds while the tunnel reconnects.
+8. checks `/`, `/news`, `/newsletters`, `/login` and the admin editor routes
+   (`/admin/content`, `/admin/content/new?type=post`, `/admin/news`) on the public
+   origin, retrying for 30 seconds while the tunnel reconnects. The admin routes
+   may answer 307 to `/login`; a 500 from a broken editor route fails the deploy.
 
 The image build replaces no host files; the old container keeps serving until
 the restart. The checkout's `.env.local` is gitignored, so the clean-tree gate
@@ -398,8 +410,9 @@ revert. Content and admin actions are real, not sandboxed.
 
 ## Auth email quota
 
-Magic links are sent by the local GoTrue container through Resend SMTP; this
-is the only outbound call in the auth path. The ceiling is
+When mail is enabled, magic links are sent by the local GoTrue container
+through Resend SMTP; this is the only outbound call in the auth path. It is off
+on this host until a mail key is supplied. The ceiling is
 `GOTRUE_RATE_LIMIT_EMAIL_SENT` (30 per hour in the Quadlet) and
 `GOTRUE_SMTP_MAX_FREQUENCY` (1s). A `429 over_email_send_rate_limit` with
 `email rate limit exceeded` is that hourly quota, not a broken SMTP server;
@@ -510,8 +523,8 @@ lifted.
 - [ ] `podman logs indivisible-cloudflared` shows four connections and the
       `indivisible-web:3000` ingress
 - [ ] apex and `www` still 302 to Google Sites
-- [ ] `bash scripts/deploy-host.sh` printed `DEPLOY OK` and the four pages
-      answered 200, 200, 200 and 307
+- [ ] `bash scripts/deploy-host.sh` printed `DEPLOY OK`; `/`, `/news` and
+      `/newsletters` answered 200 and the three admin routes answered 307
 - [ ] the archive smoke passes with the deployed SHA when run from a workstation
       checkout (`bun scripts/smoke-archive-2026.mjs --site-url=… --expect-sha=…`)
 - [ ] `bun scripts/check-ice-invariant.mjs --site-url=https://test.indivisiblefairoaks.org` passes

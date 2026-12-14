@@ -280,6 +280,24 @@ done
 [ "$functions_running" -eq 12 ] || die "only $functions_running/12 function units are running"
 echo "deploy-host: 12 function units running"
 
+# Cron reads its URLs and keys from Vault. A re-created secret with the wrong
+# key still exists in `vault.secrets` but decrypts to null, and every job then
+# fails at runtime. Check the secrets cron actually reads, plus a recent-failure
+# window, so a broken Vault or scheduler stops the deploy instead of a stale
+# health response passing it.
+vault_readable=$(podman exec indivisible-db psql -U postgres -d postgres -At \
+  -c "select count(*) from vault.decrypted_secrets where name in ('ice_alert_app_url','ice_alert_cron_secret','ice_scan_service_key','mobilize_project_url','mobilize_service_key','supabase_functions_url') and decrypted_secret is not null")
+[ "$vault_readable" -eq 6 ] || die "only $vault_readable/6 cron Vault secrets decrypt"
+
+cron_jobs=$(podman exec indivisible-db psql -U postgres -d postgres -At \
+  -c 'select count(*) from cron.job where active')
+[ "$cron_jobs" -gt 0 ] || die "no active cron jobs"
+
+cron_failures=$(podman exec indivisible-db psql -U postgres -d postgres -At \
+  -c "select count(*) from cron.job_run_details where status = 'failed' and start_time > now() - interval '30 minutes'")
+[ "$cron_failures" -eq 0 ] || die "$cron_failures cron job(s) failed in the last 30 minutes"
+echo "deploy-host: Vault and cron healthy ($cron_jobs active jobs)"
+
 # The restore must not silently truncate live content. counts.txt is written
 # with the dump; a smaller content table is data loss, not a schema change.
 if [ -f "$BACKUP_DIR/counts.txt" ]; then
@@ -296,7 +314,7 @@ check_page() {
   local page=$1
   local allowed
   case "$page" in
-    /admin/content) allowed="200 302 307" ;;
+    /admin/content|/admin/news|/admin/content/new\?type=post) allowed="200 302 307" ;;
     *) allowed="200" ;;
   esac
   for _ in $(seq 1 15); do
@@ -309,7 +327,7 @@ check_page() {
   return 1
 }
 
-for page in / /news /newsletters /admin/content; do
+for page in / /news /newsletters /login /admin/content /admin/news '/admin/content/new?type=post'; do
   check_page "$page" || die "$page answered $CHECK_CODE"
   echo "deploy-host: $page $CHECK_CODE"
 done
