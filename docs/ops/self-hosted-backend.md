@@ -21,7 +21,7 @@ authenticates an admin.
 
 ## Status (2026-12-14, cutover)
 
-- Public `https://test.indivisiblefairoaks.org/` — HTTP 200 through Cloudflare, commit `222cae9`.
+- Public `https://test.indivisiblefairoaks.org/` — HTTP 200 through Cloudflare; `/api/health` names the deployed commit.
 - `/api/health` — `database: up` against `indivisible-db`; `/news`, `/newsletters` and `/about` — 200.
 - Restored rows match the pre-cutover dump: content 15, newsletters 4, events 7,
   faqs 7, data points 850, auth users 10, storage objects 818.
