@@ -297,6 +297,49 @@ describe('content block module wiring', () => {
     expect(container.textContent?.split('Destination')).toHaveLength(2);
   });
 
+  it('uses the one field shell in the inspector button editor', () => {
+    const block: ContentBlock = {
+      id: 'button-shell',
+      type: 'button',
+      label: 'Join us',
+      href: '/contact',
+    };
+    act(() => {
+      root.render(<LeafContentStudio currentBlock={block} setCurrentBlock={vi.fn()} />);
+    });
+
+    const fields = container.querySelectorAll<HTMLElement>('[data-testid="block-text-field"]');
+    expect(fields).toHaveLength(2);
+    expect(fields[0]?.dataset.surface).toBe('inspector');
+    expect(fields[0]?.textContent).toContain('Button Label');
+    expect(fields[1]?.textContent).toContain('Destination URL');
+    expect(inputFor('button-label')?.value).toBe('Join us');
+    expect(inputFor('button-destination')?.value).toBe('/contact');
+  });
+
+  it('uses the one field shell in the inspector image editor', () => {
+    const block: ContentBlock = {
+      id: 'image-shell',
+      type: 'image',
+      src: '/rally.jpg',
+      alt: 'Rally photo',
+      caption: 'Crowd at the rally',
+      width: null,
+      height: null,
+    };
+    act(() => {
+      root.render(<LeafContentStudio currentBlock={block} setCurrentBlock={vi.fn()} />);
+    });
+
+    const fields = container.querySelectorAll<HTMLElement>('[data-testid="block-text-field"]');
+    expect(fields).toHaveLength(2);
+    expect(fields[0]?.dataset.surface).toBe('inspector');
+    expect(fields[0]?.textContent).toContain('Alt Text');
+    expect(fields[1]?.textContent).toContain('Caption');
+    expect(inputFor('image-alt')?.value).toBe('Rally photo');
+    expect(inputFor('image-caption')?.value).toBe('Crowd at the rally');
+  });
+
   it('renders both image text fields through the shared shell', () => {
     renderBlock({
       id: 'image-text',
