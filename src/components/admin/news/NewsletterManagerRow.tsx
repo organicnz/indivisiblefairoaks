@@ -56,15 +56,9 @@ export function NewsletterManagerRow({
           <h4 className="text-sm font-bold text-foreground transition-colors group-hover:text-primary">
             <HighlightedText text={newsletter.title} query={searchQuery} />
           </h4>
-          {newsletter.description ? (
-            <div className="mt-1 max-w-xl">
-              <NewsletterSummary
-                variant="admin"
-                text={newsletter.description}
-                query={searchQuery}
-              />
-            </div>
-          ) : null}
+          <div className="mt-1 max-w-xl">
+            <NewsletterSummary variant="admin" text={newsletter.description} query={searchQuery} />
+          </div>
           <NewsletterTopicPills topics={newsletter.topics} query={searchQuery} variant="admin" />
         </div>
       </div>
