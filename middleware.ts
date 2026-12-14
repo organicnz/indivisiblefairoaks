@@ -130,7 +130,10 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  // The middleware runs inside the web container, so it can use the same
+  // container-network gateway as the server components. Falling back to the
+  // public proxy keeps a local `next dev` working without data.env.
+  const supabaseUrl = process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!supabaseUrl || !supabaseKey) {
     throw new Error('Missing Supabase environment variables for middleware');
