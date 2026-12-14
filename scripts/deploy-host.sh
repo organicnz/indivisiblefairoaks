@@ -41,7 +41,7 @@ die() {
 
 cleanup() {
   rm -f "${TMP_ENV:-}" "${TMP_CONF:-}" "${PREV_ENV:-}" "${PREV_CONF:-}" \
-    "$REPO/.env.local.tmp" "$DIGEST_FILE.tmp"
+    "$REPO/.env.local.tmp" "$DIGEST_FILE.tmp" "$KEY_FILE.tmp"
 }
 
 rollback() {
@@ -141,19 +141,36 @@ TMP_ENV=""
 
 # pgsodium's root key is not in the data volume. It must survive a container
 # recreation, or every Vault row becomes undecryptable. Generate one only when
-# the database volume does not exist yet; an existing database without its key
+# the database volume is confirmed absent; an existing database without its key
 # is a recovery decision, not something this script may make silently.
-if [ ! -f "$KEY_FILE" ]; then
-  if podman volume inspect indivisible-db-data >/dev/null 2>&1; then
+if podman volume exists indivisible-db-data; then
+  VOLUME_EXISTS=1
+else
+  rc=$?
+  [ "$rc" -eq 1 ] || die "cannot determine whether indivisible-db-data exists (podman exit $rc)"
+  VOLUME_EXISTS=0
+fi
+
+if [ -f "$KEY_FILE" ]; then
+  KEY=$(podman unshare cat "$KEY_FILE") || die "cannot read $KEY_FILE"
+else
+  [ "$VOLUME_EXISTS" -eq 0 ] ||
     die "$KEY_FILE is missing but the database volume exists; restore the pgsodium key before deploying"
-  fi
-  (umask 077; head -c 32 /dev/urandom | od -A n -t x1 | tr -d ' \n' > "$KEY_FILE")
+  TMP_KEY="$KEY_FILE.tmp"
+  (umask 077; head -c 32 /dev/urandom | od -A n -t x1 | tr -d ' \n' > "$TMP_KEY")
+  KEY=$(cat "$TMP_KEY")
+  [[ "$KEY" =~ ^[0-9a-f]{64}$ ]] || die "generated key at $TMP_KEY is not 64-character lowercase hex"
+  mv "$TMP_KEY" "$KEY_FILE"
   echo "deploy-host: generated pgsodium root key at $KEY_FILE"
 fi
-# The container's postgres user is not the bind mount's owner under rootless
-# mapping, so the key must be readable inside the container on this
-# single-user host. The file is still outside the checkout and the image.
-chmod 644 "$KEY_FILE"
+
+[[ "$KEY" =~ ^[0-9a-f]{64}$ ]] || die "$KEY_FILE is not a 64-character lowercase hex key"
+
+# The database runs as container uid 100/gid 101, which rootless Podman maps
+# to host subordinate ids. The key is readable only by that user: the deploy
+# itself works through `podman unshare`, so the host login cannot read it.
+podman unshare chown 100:101 "$KEY_FILE" || die "cannot set $KEY_FILE ownership"
+podman unshare chmod 600 "$KEY_FILE" || die "cannot set $KEY_FILE mode"
 
 mkdir -p "$QUADLET_DIR" "$(dirname "$DIGEST_FILE")"
 install -m 644 \

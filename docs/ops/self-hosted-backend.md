@@ -150,10 +150,13 @@ cron and remain undecryptable; they are not in any serving path.
 The root key itself lives outside the data volume. `indivisible-db` mounts
 `~/.config/indivisible/pgsodium_root.key` read-only at
 `/etc/postgresql-custom/pgsodium_root.key`; the deploy generates it only when
-the database volume does not exist, and refuses to replace it when the volume
-does. Back up that file with the data volume: if it is lost, every Vault row
-becomes undecryptable and the six functional secrets must be deleted and
-recreated with `vault.create_secret`, as above.
+the database volume is confirmed absent, validates it as 64 lowercase hex
+characters, and refuses to start when the volume exists without a valid key.
+The key is owned by the container's `postgres` user (container uid 100) and is
+mode `600`; the deploy reads and changes it through `podman unshare`, so the
+host login cannot read it. Back up that file with the data volume: if it is
+lost, every Vault row becomes undecryptable and the six functional secrets
+must be deleted and recreated with `vault.create_secret`, as above.
 
 ## Mail is not configured on this host
 
@@ -323,6 +326,11 @@ Quadlets, data-plane units and image come from the deploy. To rebuild a fresh ho
    ssh organic@macbook-omarchy-intel \
      'cd ~/dev/indivisiblefairoaks && bash scripts/deploy-host.sh'
    ```
+
+   A fresh host generates a new pgsodium root key, so the restored hosted Vault
+   ciphertext cannot decrypt. The deploy stops at its Vault check with `0/6`.
+   Delete and recreate the six functional secrets with `vault.create_secret`
+   (see "Restored Vault and cron"), then run the deploy again.
 
 6. Enable linger and start the units:
 
