@@ -12,7 +12,9 @@ export const createClient = () => {
       name: AUTH_COOKIE_NAME,
       path: '/',
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      // A Secure cookie on the e2e server's http://127.0.0.1 is dropped by the
+      // browser; follow the page origin so both transports work.
+      secure: typeof window !== 'undefined' && window.location.protocol === 'https:',
     },
   });
 };

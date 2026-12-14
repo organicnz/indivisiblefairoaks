@@ -16,7 +16,9 @@ const authCookieOptions = {
   name: AUTH_COOKIE_NAME,
   path: '/',
   sameSite: 'lax' as const,
-  secure: process.env.NODE_ENV === 'production',
+  // Follow the public origin, not NODE_ENV: the e2e build runs in production
+  // mode on http://127.0.0.1, and a Secure cookie there is silently dropped.
+  secure: process.env.NEXT_PUBLIC_SITE_URL?.startsWith('https://') ?? false,
 };
 
 // Every public read goes through this fetch. Without a deadline, a Supabase
