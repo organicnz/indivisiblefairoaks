@@ -19,11 +19,19 @@ The only off-host edges are outbound mail (GoTrue sends through Resend SMTP)
 and public DNS/TLS (Cloudflare proxies the tunnel). Neither stores content or
 authenticates an admin.
 
-## Status (2026-12-12)
+## Status (2026-12-14, cutover)
 
-- Public `https://test.indivisiblefairoaks.org/` — HTTP 200 through Cloudflare.
-- `/api/health` — `ok`, database up, the deployed commit, crawl `stale` (the
-  known ICE watchdog quota failure, issue #235; it is not caused by this host).
+- Public `https://test.indivisiblefairoaks.org/` — HTTP 200 through Cloudflare, commit `222cae9`.
+- `/api/health` — `database: up` against `indivisible-db`; `/news`, `/newsletters` and `/about` — 200.
+- Restored rows match the pre-cutover dump: content 15, newsletters 4, events 7,
+  faqs 7, data points 850, auth users 10, storage objects 818.
+- A seeded admin signed in through the live form, answered the TOTP challenge and
+  reached `/admin/crm` with a session; no redirect loop.
+- The public bundle contains no project hostname (`mojsubkqjdruhpxbzgme`); the
+  only `supabase.co` strings are the auth SDK's vendor allow-list and a form
+  placeholder. The runtime env has no hosted URL or key.
+- `/api/health` also reports crawl `stale` (the known ICE watchdog quota
+  failure, issue #235; it is not caused by this host).
 - Private `https://macbook-omarchy-intel.tailnet-7aa4.ts.net:2222/` — HTTP 200, tailnet
   only.
 - `indivisible-web` — healthy, 127.0.0.1:3001 → 3000, read-only, uid 1001, zero
@@ -118,6 +126,20 @@ separate decision.
 `test` is public and noindex (`robots.txt` is `Disallow: /`). It has no
 Cloudflare Access policy. `/admin` and `/account` redirect to `/login`.
 
+## Off-host edges, and only these
+
+| Edge | Why it stays off-host | Evidence |
+|---|---|---|
+| Outbound mail | GoTrue sends magic links and the app sends contact/order mail through Resend SMTP. | `GOTRUE_SMTP_HOST` in the auth unit points at Resend; a 535/421 in `podman logs indivisible-auth` is a mail fault, not a data-plane fault. |
+| Public DNS and TLS | Cloudflare answers `test.indivisiblefairoaks.org` and terminates TLS in front of the tunnel. | `getent hosts test.indivisiblefairoaks.org` returns Cloudflare addresses; the tunnel ingress is `http://indivisible-web:3000`. |
+
+No other request leaves the host. Content reads and writes use PostgREST and
+Postgres on the Podman network, auth uses the local GoTrue, storage uses the
+local Storage API and volume, and server-side reads use
+`http://indivisible-gateway:8000`. The old Supabase project is not in any path;
+it is kept only as the dump source and as `app.env.hosted-backup` for a
+one-deploy revert.
+
 ## Private Tailscale host
 
 `tailscale serve` proxies the loopback web port to the tailnet:
@@ -192,12 +214,19 @@ From the checkout on the host:
 ```bash
 SHA=$(git rev-parse HEAD)
 cd /home/organic/dev/indivisiblefairoaks
+# Rootless Podman cannot build on a named network. Use the host network and
+# point the build-time server at the gateway's loopback port; the runtime env
+# keeps the container-network name.
+BUILD_ENV=$(mktemp)
+sed 's#http://indivisible-gateway:8000#http://127.0.0.1:8000#' .env.local > "$BUILD_ENV"
 podman build \
-  --secret id=env,src=.env.local \
+  --network=host \
+  --secret id=env,src="$BUILD_ENV" \
   --build-arg GITHUB_SHA="$SHA" \
   -t localhost/indivisible-web:"$SHA" \
   -t localhost/indivisible-web:latest \
   -f Containerfile .
+rm -f "$BUILD_ENV"
 podman image inspect localhost/indivisible-web:"$SHA" --format '{{.Digest}}'
 ```
 
@@ -208,8 +237,8 @@ supported non-container path.
 
 ## First-time install
 
-The deploy section assumes the host already has the Quadlets, the tunnel token,
-the app env, and an image. To rebuild a fresh host:
+The deploy section assumes the host has the tunnel token and the app env; the
+Quadlets, data-plane units and image come from the deploy. To rebuild a fresh host:
 
 1. Clone the checkout. The deploy installs the Quadlets and creates the
    directories it needs:
@@ -237,7 +266,9 @@ the app env, and an image. To rebuild a fresh host:
 
    The host owns that file from then on. The deploy copies it into the checkout.
 
-4. Create the local data-plane env and restore the dump. The deploy expects
+4. Create the local data-plane env and restore the dump. The deploy installs
+   the network, web, tunnel, five data-plane and twelve function Quadlets, then
+   expects
    `~/.config/indivisible/data.env` (mode `600`) and
    `~/.config/indivisible/backups/supabase-hosted.pgcustom`. The db unit mounts
    `deploy/init-db.sql` for the Supabase roles; the deploy restores the dump

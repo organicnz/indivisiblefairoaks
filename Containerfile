@@ -3,7 +3,10 @@
 # Build from the repository root on the backend, with the deployment env
 # supplied as a build secret so it never lands in an image layer:
 #
-#   podman build --secret id=env,src=.env.local \
+# Rootless Podman cannot build on a named network, so use --network=host and
+# point SUPABASE_INTERNAL_URL at http://127.0.0.1:8000 for the build secret.
+#
+#   podman build --network=host --secret id=env,src=.env.local \
 #     --build-arg GITHUB_SHA="$(git rev-parse HEAD)" \
 #     -t localhost/indivisible-web:latest -f Containerfile .
 #
