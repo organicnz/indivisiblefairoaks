@@ -186,6 +186,9 @@ done
 
 for unit in deploy/indivisible-fn-*.container; do
   name=$(basename "$unit" .container)
+  # A unit that hit systemd's start limit stays failed even after its cause is
+  # fixed. Clear that state so a redeploy can bring it back without an operator.
+  systemctl --user reset-failed "$name.service" 2>/dev/null || true
   # Twelve units pull/start together. A blocking start waits for each unit's
   # readiness timeout when one crash-loops, so queue them and let the web
   # health gate below be the deploy's readiness signal.
