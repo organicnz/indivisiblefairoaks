@@ -1,5 +1,5 @@
 import { createServerClient as createSupabaseServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { cache } from 'react';
 import { fetchWithTimeout } from '@/lib/service-fetch';
 import { supabaseServerUrl } from '@/lib/supabase-url';
@@ -16,9 +16,6 @@ const authCookieOptions = {
   name: AUTH_COOKIE_NAME,
   path: '/',
   sameSite: 'lax' as const,
-  // Follow the public origin, not NODE_ENV: the e2e build runs in production
-  // mode on http://127.0.0.1, and a Secure cookie there is silently dropped.
-  secure: process.env.NEXT_PUBLIC_SITE_URL?.startsWith('https://') ?? false,
 };
 
 // Every public read goes through this fetch. Without a deadline, a Supabase
@@ -40,9 +37,13 @@ export const createServerClient = async () => {
   }
 
   const cookieStore = await cookies();
+  const requestHeaders = await headers();
+  // Follow the request, not NODE_ENV: the e2e build runs in production mode
+  // on http://127.0.0.1, and a Secure cookie there is silently dropped.
+  const secure = (requestHeaders.get('x-forwarded-proto') ?? 'http') === 'https';
 
   return createSupabaseServerClient<Database>(supabaseUrl, supabaseKey, {
-    cookieOptions: authCookieOptions,
+    cookieOptions: { ...authCookieOptions, secure },
     cookies: {
       getAll() {
         return cookieStore.getAll();
