@@ -17,7 +17,6 @@ export interface BlockEditorPreset {
   errorClass: string;
   warningClass: string;
   sourceClass: string;
-  codeLabelClass: string;
   codeInputClass: string;
 }
 
@@ -30,7 +29,6 @@ export const BLOCK_EDITOR_PRESETS: Record<BlockEditorSurface, BlockEditorPreset>
     errorClass: 'mt-2 text-xs font-medium text-accent-red',
     warningClass: 'mt-2 text-[11px] font-medium text-accent-gold',
     sourceClass: '',
-    codeLabelClass: 'block text-xs font-medium text-muted-foreground',
     codeInputClass:
       'w-full rounded-lg border border-border bg-secondary px-3 py-2 font-mono text-sm text-ink-on-dark focus-visible:ring-2 focus-visible:ring-primary',
   },
@@ -42,7 +40,6 @@ export const BLOCK_EDITOR_PRESETS: Record<BlockEditorSurface, BlockEditorPreset>
     errorClass: 'text-[11px] font-medium text-accent-red',
     warningClass: 'text-[11px] font-medium text-accent-gold',
     sourceClass: 'space-y-3',
-    codeLabelClass: 'block text-slate-300 font-bold',
     codeInputClass:
       'w-full rounded-xl border border-white/10 bg-slate-900 p-3 text-emerald-400 placeholder:text-white/40 focus:border-accent-gold/50 focus:outline-none font-mono text-[11px]',
   },

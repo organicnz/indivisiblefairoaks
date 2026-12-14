@@ -43,7 +43,7 @@ export function ImageBlockFields({
 
   return (
     <div className="space-y-3">
-      <div className={preset.sourceClass}>{source}</div>
+      {surface === 'inspector' ? <div className={preset.sourceClass}>{source}</div> : source}
       <div className={preset.fieldsClass}>
         <BlockTextField
           field="image-alt"

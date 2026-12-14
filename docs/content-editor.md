@@ -71,7 +71,7 @@ a private HTML shape or a special-case save path.
 | Block-module contract | `src/components/editor/blocks/block-module-registry.ts` | The shared, exhaustive `LeafBlockType` registry. A missing module is a type error, so a block cannot appear on one authoring surface and nowhere else. |
 | Block surfaces | `src/lib/blocks/surfaces.ts` | The one per-surface composition: page, blog/news post, action, event and bulletin issue each declare the block types their menus offer and whether they can open the composer. A block added to `INSERTABLE_BLOCK_TYPES` reaches every surface without a second edit. |
 | Block UI modules | `src/components/editor/blocks/block-modules.tsx` | One registry per leaf type. Each entry attaches the miniature preview, the inline editor used by pages, posts and bulletins, and the visual composer's inspector to that type's definition. |
-| Block field presets | `src/components/editor/blocks/fields/` | One label, input, notice and code control used by both presentations. `inline` and `inspector` presets choose classes and copy, not field behaviour. Button, image and code modules compose these fields, so neither surface carries a second copy. |
+| Block field presets | `src/components/editor/blocks/fields/` | One label, input, notice, code and callout-tone control used by both presentations. `inline` and `inspector` presets choose classes and copy, not field behaviour. Button, image, code and callout modules compose these fields, so neither surface carries a second copy. |
 | Block icons | `src/components/editor/blocks/block-icons.ts` | One icon map shared by the slash menu and the visual navigator. |
 | Inline block editors | `src/components/admin/content/blocks/` | The markup for each inline presentation. They are selected only through `BLOCK_MODULES`; a surface does not keep its own type list. |
 | Visual block inspectors | `src/components/visual-edit/composer/content/` | The visual composer's inspector presentations, selected through the same `BLOCK_MODULES` entry as the inline editor. |
@@ -321,13 +321,21 @@ bulletins, and the visual composer's inspector to the same definition. `BlockBod
 slash menu gets its labels and icons from the same metadata. A block type cannot
 exist in one surface and be missing from another without a type error.
 
-The registry has two presentations of one block model, not two editors.
+The registry has two presentations of one block model.
 `src/components/editor/blocks/fields/` owns the controls they share: text
-fields, the link and alt-text notices, and the code textarea. A surface preset
-selects the classes and label wording; the field name still selects the copy
-and rule from `block-field-specs.ts`. The inline and inspector button, image
-and code modules therefore compose the same components. The inspector adds a
-media picker and quick civic routes as presets, not as a second field set.
+fields, the link and alt-text notices, the code textarea and the callout tone
+control. A surface preset selects the classes and label wording; the field name
+still selects the copy and rule from `block-field-specs.ts`. The inline and
+inspector button, image, code and callout modules therefore compose the same
+components. The inspector adds a media picker and quick civic routes as
+presets, not as a second field set.
+
+The rich-text canvas and the table studio remain surface-specific. Inline text
+editing follows the document's caret and block keyboard rules; the inspector
+uses a form field with its own raw-HTML escape hatch. Both use the shared
+`Editor.InlineToolbar` and link dialog. Tables use the same `table-ops` and
+`EditorTableCell` in both surfaces, with a compact inline grid and a fuller
+composer studio. A change to either shared rule still reaches both.
 
 Table rows and columns are edited through one module too.
 `src/lib/blocks/table-ops.ts` owns add, delete and move for both axes, including

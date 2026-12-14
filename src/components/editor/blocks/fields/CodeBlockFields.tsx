@@ -25,7 +25,7 @@ export function CodeBlockFields({ surface, value, onChange, id }: CodeBlockField
   return (
     <>
       {surface === 'inspector' ? (
-        <label htmlFor={fieldId} className={preset.codeLabelClass}>
+        <label htmlFor={fieldId} className="block text-slate-300 font-bold">
           Code Snippet
         </label>
       ) : null}

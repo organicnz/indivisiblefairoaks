@@ -11,7 +11,6 @@ export interface BlockTextFieldProps {
   surface: BlockEditorSurface;
   /** The caller's label target, when it has one. */
   id?: string;
-  className?: string;
 }
 
 /**
@@ -27,7 +26,6 @@ export function BlockTextField({
   onChange,
   surface,
   id: explicitId,
-  className,
 }: BlockTextFieldProps) {
   const generatedId = useId();
   const id = explicitId ?? generatedId;
@@ -42,7 +40,7 @@ export function BlockTextField({
       data-field={field}
       data-surface={surface}
       htmlFor={id}
-      className={className ? `${preset.labelClass} ${className}` : preset.labelClass}
+      className={preset.labelClass}
     >
       {label}
       <input

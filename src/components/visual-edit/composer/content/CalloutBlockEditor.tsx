@@ -1,5 +1,6 @@
 'use client';
 
+import { CalloutToneField } from '@/components/editor/blocks/fields';
 import type { Block } from '@/lib/blocks';
 import { RichTextBlockEditor } from './RichTextEditor';
 
@@ -16,24 +17,11 @@ export function CalloutBlockEditor({
 }: CalloutBlockEditorProps) {
   return (
     <div className="space-y-3">
-      <span className="block text-slate-300 font-bold">Callout Tone</span>
-      <div className="flex gap-2">
-        {(['info', 'action', 'warning'] as const).map((tone) => (
-          <button
-            key={tone}
-            type="button"
-            onClick={() => setCurrentBlock({ ...currentBlock, tone })}
-            aria-pressed={currentBlock.tone === tone}
-            className={`flex-1 py-1.5 rounded-lg font-bold border capitalize transition-colors ${
-              currentBlock.tone === tone
-                ? 'bg-accent-gold text-ink-strong border-accent-gold font-black'
-                : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-            }`}
-          >
-            {tone}
-          </button>
-        ))}
-      </div>
+      <CalloutToneField
+        surface="inspector"
+        tone={currentBlock.tone}
+        onChange={(tone) => setCurrentBlock({ ...currentBlock, tone })}
+      />
       {/*
         A callout stores the same inline HTML as a paragraph, so it gets the same
         editor. The old textarea exposed the stored tags to the writer and had

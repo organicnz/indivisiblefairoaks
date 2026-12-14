@@ -238,6 +238,17 @@ describe('content block module wiring', () => {
     });
   };
 
+  const setTextareaValue = (textarea: HTMLTextAreaElement, value: string) => {
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLTextAreaElement.prototype,
+      'value'
+    )?.set;
+    act(() => {
+      setter?.call(textarea, value);
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
   it.each(SAMPLE_BLOCKS)('renders the $type inline module through BlockBody', (block) => {
     act(() => {
       root.render(
@@ -338,6 +349,79 @@ describe('content block module wiring', () => {
     expect(fields[1]?.textContent).toContain('Caption');
     expect(inputFor('image-alt')?.value).toBe('Rally photo');
     expect(inputFor('image-caption')?.value).toBe('Crowd at the rally');
+  });
+
+  it('sends inspector button field edits as full block updates', () => {
+    const block: ContentBlock = {
+      id: 'button-edit',
+      type: 'button',
+      label: 'Join us',
+      href: '/contact',
+    };
+    const setCurrentBlock = vi.fn();
+    act(() => {
+      root.render(<LeafContentStudio currentBlock={block} setCurrentBlock={setCurrentBlock} />);
+    });
+
+    const label = inputFor('button-label');
+    const destination = inputFor('button-destination');
+    if (!label || !destination) throw new Error('button fields did not render');
+
+    setInputValue(label, 'Join the team');
+    expect(setCurrentBlock).toHaveBeenLastCalledWith({ ...block, label: 'Join the team' });
+
+    setInputValue(destination, '/join');
+    expect(setCurrentBlock).toHaveBeenLastCalledWith({ ...block, href: '/join' });
+  });
+
+  it('sends inspector image field edits as full block updates', () => {
+    const block: ContentBlock = {
+      id: 'image-edit',
+      type: 'image',
+      src: '/rally.jpg',
+      alt: 'Rally photo',
+      caption: 'Crowd at the rally',
+      width: null,
+      height: null,
+    };
+    const setCurrentBlock = vi.fn();
+    act(() => {
+      root.render(<LeafContentStudio currentBlock={block} setCurrentBlock={setCurrentBlock} />);
+    });
+
+    const alt = inputFor('image-alt');
+    const caption = inputFor('image-caption');
+    if (!alt || !caption) throw new Error('image fields did not render');
+
+    setInputValue(alt, 'Crowd holding signs');
+    expect(setCurrentBlock).toHaveBeenLastCalledWith({ ...block, alt: 'Crowd holding signs' });
+
+    setInputValue(caption, 'Fair Oaks rally');
+    expect(setCurrentBlock).toHaveBeenLastCalledWith({ ...block, caption: 'Fair Oaks rally' });
+  });
+
+  it('edits code text through the shared field in both surfaces', () => {
+    const block: ContentBlock = { id: 'code-edit', type: 'code', text: 'bun run test' };
+    const onUpdate = renderBlock(block);
+    const inlineArea = container.querySelector<HTMLTextAreaElement>('textarea');
+    if (!inlineArea) throw new Error('inline code field did not render');
+
+    setTextareaValue(inlineArea, 'bun run build');
+    expect(onUpdate).toHaveBeenCalledWith(
+      'code-edit',
+      { text: 'bun run build' },
+      'type:text:code-edit'
+    );
+
+    const setCurrentBlock = vi.fn();
+    act(() => {
+      root.render(<LeafContentStudio currentBlock={block} setCurrentBlock={setCurrentBlock} />);
+    });
+    const inspectorArea = container.querySelector<HTMLTextAreaElement>('textarea');
+    if (!inspectorArea) throw new Error('inspector code field did not render');
+
+    setTextareaValue(inspectorArea, 'bun run check');
+    expect(setCurrentBlock).toHaveBeenLastCalledWith({ ...block, text: 'bun run check' });
   });
 
   it('renders both image text fields through the shared shell', () => {

@@ -2,12 +2,8 @@
 
 import type { ClipboardEvent, FormEvent, HTMLAttributes, KeyboardEvent } from 'react';
 import { Editor, type EditorInlineRegionApi } from '@/components/editor';
-import {
-  CALLOUT_TONES,
-  type CalloutTone,
-  type HeadingLevel,
-  INSERTABLE_HEADING_LEVELS,
-} from '@/lib/blocks';
+import { CalloutToneField } from '@/components/editor/blocks/fields';
+import { type HeadingLevel, INSERTABLE_HEADING_LEVELS } from '@/lib/blocks';
 import { BlockTypeMenu } from '../BlockTypeMenu';
 import { InlineToolbar } from '../InlineToolbar';
 import type { InlineBlockEditorProps } from './editor-props';
@@ -104,24 +100,13 @@ export function TextBlockEditor({
             </label>
           )}
           {block.type === 'callout' && (
-            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              Tone
-              <select
-                value={block.tone}
-                onChange={(e) =>
-                  onUpdate(block.id, { tone: e.target.value as CalloutTone } as Partial<
-                    typeof block
-                  >)
-                }
-                className="rounded-lg border border-border bg-surface-card px-2 py-1 text-xs focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {CALLOUT_TONES.map((tone) => (
-                  <option key={tone} value={tone}>
-                    {tone[0].toUpperCase() + tone.slice(1)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <CalloutToneField
+              surface="inline"
+              tone={block.tone}
+              onChange={(tone) =>
+                onUpdate(block.id, { tone } as Partial<typeof block>, `type:tone:${block.id}`)
+              }
+            />
           )}
         </div>
         <InlineToolbar
