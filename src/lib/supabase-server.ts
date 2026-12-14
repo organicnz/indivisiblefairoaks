@@ -1,17 +1,13 @@
 import { createServerClient as createSupabaseServerClient } from '@supabase/ssr';
 import { cookies, headers } from 'next/headers';
 import { cache } from 'react';
+import { AUTH_COOKIE_NAME } from '@/lib/auth-cookie-name';
 import { fetchWithTimeout } from '@/lib/service-fetch';
 import { supabaseServerUrl } from '@/lib/supabase-url';
 import type { Database } from '@/types/supabase';
 
-/**
- * One cookie name for the session, independent of the origin each client uses.
- * The browser talks to the public /api/supabase proxy and the server talks to
- * the gateway directly; without a fixed name the two would derive different
- * `sb-<host>-auth-token` keys and never see the same session.
- */
-export const AUTH_COOKIE_NAME = 'sb-indivisible-auth-token';
+export { AUTH_COOKIE_NAME };
+
 const authCookieOptions = {
   name: AUTH_COOKIE_NAME,
   path: '/',

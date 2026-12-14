@@ -186,7 +186,11 @@ done
 
 for unit in deploy/indivisible-fn-*.container; do
   name=$(basename "$unit" .container)
-  systemctl --user start "$name.service" || echo "deploy-host: $name did not start" >&2
+  # Twelve units pull/start together. A blocking start waits for each unit's
+  # readiness timeout when one crash-loops, so queue them and let the web
+  # health gate below be the deploy's readiness signal.
+  systemctl --user start --no-block "$name.service" ||
+    echo "deploy-host: $name did not start" >&2
 done
 
 wait_for_data() {

@@ -1,7 +1,8 @@
 import { createBrowserClient } from '@supabase/ssr';
+import { AUTH_COOKIE_NAME } from '@/lib/auth-cookie-name';
 import type { Database } from '@/types/supabase';
 
-export const AUTH_COOKIE_NAME = 'sb-indivisible-auth-token';
+export { AUTH_COOKIE_NAME };
 
 export const createClient = () => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
