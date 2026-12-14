@@ -1,8 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { env } from '@/lib/env';
 
-export const dynamic = 'force-dynamic';
-
 /**
  * Same-origin proxy to the local data-plane gateway.
  *

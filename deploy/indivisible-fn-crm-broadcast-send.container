@@ -10,7 +10,7 @@ Wants=network-online.target
 Requires=indivisible-db.service
 
 [Container]
-Image=docker.io/denoland/deno:2.1.4
+Image=docker.io/denoland/deno:2.5.0
 ContainerName=indivisible-fn-crm-broadcast-send
 Network=indivisible.network
 EnvironmentFile=/home/organic/.config/indivisible/data.env

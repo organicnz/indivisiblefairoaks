@@ -184,6 +184,11 @@ for unit in auth rest storage gateway; do
   systemctl --user start "indivisible-$unit.service" || die "$unit start failed"
 done
 
+for unit in deploy/indivisible-fn-*.container; do
+  name=$(basename "$unit" .container)
+  systemctl --user start "$name.service" || echo "deploy-host: $name did not start" >&2
+done
+
 wait_for_data() {
   local code
   for _ in $(seq 1 60); do
