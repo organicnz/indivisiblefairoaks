@@ -341,14 +341,15 @@ and compact link popover, while the inspector supplies its raw-HTML toggle and
 form toolbar. Those are explicit slots, not a second copy of the frame. Lists
 render through the same canvas.
 
-Every inline leaf adapter delegates its chrome to `InlineBlockFrame`. The frame
-owns the block-type menu and the card or writing layout; an adapter passes its
-fields or canvas, its preset and its model write. `UnsupportedBlockFields` owns
-both presentations of preserved markup — the inline read-only card and the
-inspector textarea — so neither adapter describes the block on its own. The
-image inspector's upload refusal is `BlockFieldNotice`, the same alert the
-inline image field renders, and both source controls share
-`MediaSelectionControl`.
+Every card and writing inline adapter delegates its chrome to
+`InlineBlockFrame`. The frame owns the block-type menu and the card or writing
+layout; an adapter passes its fields or canvas, its preset and its model write.
+Two layouts stay outside it and both say why: the divider is one `<hr>` and a
+menu, and preserved markup delegates to `UnsupportedBlockFields`, which owns
+both presentations — the inline read-only card and the inspector textarea — so
+neither adapter describes the block on its own. The image inspector's upload
+refusal is `BlockFieldNotice`, the same alert the inline image field renders,
+and both source controls share `MediaSelectionControl`.
 
 `TableEditorCanvas` owns normalization, add, delete, move and cell writes for
 both surfaces. The inline preset keeps the compact toolbar and grid; the
@@ -356,13 +357,16 @@ inspector preset adds the column and row studios, drag reorder and raw CSV
 mode. Both call the same `table-ops` and use `EditorTableCell`. The per-surface
 files are adapters that pass a preset and the model write.
 
-`RowEditorCanvas` is the same shape for a row. It owns the column cards, the
-column add, remove, reorder and merge rule, the nested block rows, the drag and
-arrow-key reorder, the delete confirmation and the add-block menu. The menu's
-labels come from `blockDefinitionView`, the same definitions the slash menu and
-the type menu read. `RowBlockEditor` is a thin adapter over the row and the
-studio's writes; the content editor's `RowBlockCard` stays a read-only summary
-because that surface sends nested-block editing to the composer.
+`RowEditorCanvas` is the same shape for a row. It owns the section, the column
+add button, the focus handoff after a removal, and the column/block drag state.
+`RowColumnCard` owns one column's header, reorder, remove and add-block menu;
+`RowBlockRow` owns one nested block's handle, reorder, delete confirmation and
+leaf disclosure. `moveRowColumn` and `updateRowLeaf` are pure transforms in
+`src/lib/blocks/create.ts`, beside `rowColumnRemovalTarget`. The menu's labels
+come from `blockDefinitionView`, the same definitions the slash menu and the
+type menu read. `RowBlockEditor` is a thin adapter over the row and the studio's
+writes; the content editor's `RowBlockCard` stays a read-only summary because
+that surface sends nested-block editing to the composer.
 
 Table rows and columns are edited through one module too.
 `src/lib/blocks/table-ops.ts` owns add, delete and move for both axes, including

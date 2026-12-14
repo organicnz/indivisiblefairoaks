@@ -83,6 +83,50 @@ export function rowColumnRemovalTarget(
 }
 
 /**
+ * Move one column and keep every column's blocks with it.
+ *
+ * Returns `null` for a move that would not change the row, so the caller can
+ * skip the write and the undo step instead of committing an identical row.
+ */
+export function moveRowColumn(
+  columns: readonly RowColumn[],
+  fromIndex: number,
+  toIndex: number
+): RowColumn[] | null {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= columns.length ||
+    toIndex >= columns.length
+  ) {
+    return null;
+  }
+  const next = [...columns];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
+/**
+ * Replace one nested leaf block by id.
+ *
+ * A leaf editor cannot produce a row, so `next` is a `ContentBlock`; every
+ * other column is returned untouched, which is what keeps an edit inside one
+ * column from re-rendering — or losing the identity of — the rest of the row.
+ */
+export function updateRowLeaf(
+  columns: readonly RowColumn[],
+  blockId: string,
+  next: ContentBlock
+): RowColumn[] {
+  return columns.map((column) => ({
+    ...column,
+    blocks: column.blocks.map((child) => (child.id === blockId ? next : child)),
+  }));
+}
+
+/**
  * How much starter copy a new block carries.
  *
  * `sample` seeds example text for the visual composer, where a block is added

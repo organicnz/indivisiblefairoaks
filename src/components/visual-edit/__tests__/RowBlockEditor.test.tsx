@@ -89,6 +89,32 @@ describe('RowBlockEditor', () => {
     expect(onRemoveColumn).toHaveBeenCalledWith(0);
   });
 
+  it('offers the shared block labels in the add-block menu', async () => {
+    await act(async () => {
+      root.render(
+        <RowBlockEditor
+          currentBlock={sampleRow}
+          setCurrentBlock={vi.fn()}
+          onAddColumn={vi.fn()}
+          onRemoveColumn={vi.fn()}
+          onAddBlock={vi.fn()}
+          onReorderBlock={vi.fn()}
+          onRemoveBlock={vi.fn()}
+        />
+      );
+    });
+
+    // One block inventory: the row menu reads the same definitions as the
+    // slash menu and the type menu, so an author sees one name per block.
+    const labels = [...container.querySelectorAll('select option')].map((option) =>
+      option.textContent?.trim()
+    );
+    expect(labels).toContain('Text');
+    expect(labels).toContain('Bulleted list');
+    expect(labels).toContain('Call to action');
+    expect(labels).not.toContain('Paragraph');
+  });
+
   it('requires confirmation before deleting a child block inside a column', async () => {
     const onRemoveBlock = vi.fn();
 
