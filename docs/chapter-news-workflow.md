@@ -1,6 +1,6 @@
 # Publishing chapter news
 
-This is the chapter-editor workflow for Erin's ongoing news submissions. It covers the two editorial paths on the site, how to publish safely, and what to check afterward. The admin entry point is `/admin/news`; both paths require an admin account. `/news` is article-first: published posts lead the page, followed by the bulletin callout, meeting materials, the action-alert subscription, and national resources.
+This is the chapter-editor workflow for Erin's ongoing news submissions. It covers the two editorial paths on the site, how to publish safely, and what to check afterward. The admin entry point is `/admin/news`; both paths require an admin account. `/news` is article-first: published posts lead the page, followed by the latest-bulletin callout, meeting materials, the action-alert subscription, and national resources. The callout features the newest published bulletin — with its date, summary and full-issue/summary status — so the page still links to current chapter work before the first post exists. It falls back to a general archive description when the chapter has no bulletins.
 
 ## Choose the right format
 

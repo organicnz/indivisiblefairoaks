@@ -4,12 +4,12 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { MASTHEAD_INTRO, MASTHEAD_TITLE, PageMasthead } from '@/components/layout/PageMasthead';
 import { NewsletterIssueBody } from '@/components/newsletters/NewsletterIssueBody';
+import { NewsletterIssueStatus } from '@/components/newsletters/NewsletterIssueStatus';
 import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
 import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
 import { ROBOTS } from '@/config/site';
 import { metaDescription, pageMetadata } from '@/lib/metadata';
 import { buildNewsletterCardExcerpt } from '@/lib/news-text';
-import { hasNewsletterFullIssue } from '@/lib/newsletters';
 import { getDataPointsForKeys, getNewsletterBySlug } from '@/lib/queries/civic';
 
 type NewsletterDetailPageProps = {
@@ -51,7 +51,6 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
   const body = newsletter.body?.trim() || '';
   const pdfUrl = newsletter.pdf_url?.trim() || null;
   const archiveUrl = newsletter.archive_url?.trim() || null;
-  const hasFullIssue = hasNewsletterFullIssue({ body, pdfUrl, archiveUrl });
   // Read the same tag as the cards; the shared copy is the fallback. Use the
   // card's emptiness rule so a whitespace-only value cannot blank the eyebrow.
   const tag = newsCopy['news.bulletin_tag'];
@@ -70,12 +69,12 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
         intro={cardDescription ? <p className={MASTHEAD_INTRO}>{cardDescription}</p> : undefined}
         meta={
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <span className="civic-section-index">{newsletter.date_label}</span>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                {hasFullIssue ? 'Full issue' : 'Issue summary'}
-              </span>
-            </div>
+            <NewsletterIssueStatus
+              dateLabel={newsletter.date_label}
+              body={body}
+              pdfUrl={pdfUrl}
+              archiveUrl={archiveUrl}
+            />
             <NewsletterTopicPills topics={newsletter.topics} />
           </div>
         }

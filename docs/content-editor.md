@@ -79,6 +79,7 @@ a private HTML shape or a special-case save path.
 | Article reader | `src/components/content/ContentReader.tsx` | The title block, hero, body and back link for a public post/article and the draft preview. The preview supplies its own image element; it does not copy the reading layout. |
 | Hero frame | `src/components/content/ContentHeroFrame.tsx` | The one reserved 16:9 frame shared by the public `next/image` hero and the preview's plain-image fallback. |
 | Bulletin issue body | `src/components/newsletters/NewsletterIssueBody.tsx` | The article panel shared by the public bulletin page and the editor's Issue preview: the full-issue label, summary fallback and summary-only note live here. |
+| Bulletin issue status | `src/components/newsletters/NewsletterIssueStatus.tsx` | The date label and Full issue / Issue summary row, shared by the public bulletin masthead, the editor's Issue preview and the `/news` latest-bulletin callout. The state rule stays in `hasNewsletterFullIssue`. |
 | Body boundary | `src/lib/editorial-body.ts` | Block detection, legacy plain-text-to-block conversion for edit, and plain-text reduction for the broadcast email. |
 | Shared panel | `src/components/admin/editorial/EditorialPanel.tsx` | The card and heading primitives used by the content and settings panels. |
 | Auto slug | `src/components/admin/editorial/useAutoSlug.ts` | The shared title-to-slug rule. Derive until the author edits the field; a stored row starts touched, so a title edit never renames a live URL. The content editor and the bulletin modal both run it. |

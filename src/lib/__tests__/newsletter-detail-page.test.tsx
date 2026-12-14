@@ -92,6 +92,9 @@ describe('NewsletterDetailPage', () => {
     });
 
     expect(container.textContent).toContain('Summer Action Bulletin');
+    expect(container.querySelector('[data-testid="newsletter-issue-status"]')?.textContent).toBe(
+      'Full issue'
+    );
     expect(container.querySelector('[data-testid="newsletter-issue-body"]')).not.toBeNull();
     expect(container.textContent).toContain('First paragraph of the full issue.');
     expect(container.textContent).toContain('Second paragraph with the action list.');

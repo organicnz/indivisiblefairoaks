@@ -5,8 +5,10 @@ import { useState } from 'react';
 import { NewsletterCardBody } from '@/components/newsletters/NewsletterCardBody';
 import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFooter';
 import { NewsletterIssueBody } from '@/components/newsletters/NewsletterIssueBody';
+import { NewsletterIssueStatus } from '@/components/newsletters/NewsletterIssueStatus';
 import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
 import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
+import { buildNewsletterCardExcerpt } from '@/lib/news-text';
 import { cn } from '@/lib/utils';
 import type { PreviewRendererProps } from './types';
 
@@ -28,6 +30,9 @@ export function NewsletterPreview({ input }: PreviewRendererProps) {
   const { dateLabel, title, description, body, pdfUrl, archiveUrl, topics, scheduled, query } =
     input;
   const isCard = view === 'card';
+  // The public masthead prints this same crop, so the preview cannot show a
+  // summary the page will cut at a different word.
+  const cardDescription = buildNewsletterCardExcerpt(description);
 
   return (
     <aside
@@ -89,10 +94,20 @@ export function NewsletterPreview({ input }: PreviewRendererProps) {
       ) : (
         <div data-testid="newsletter-issue-preview" className="mt-3 space-y-3">
           <div className="civic-page border-b border-border pb-4">
-            <p className="civic-section-index">{dateLabel || NEWSLETTER_CARD_COPY.dateFallback}</p>
+            <NewsletterIssueStatus
+              dateLabel={dateLabel || NEWSLETTER_CARD_COPY.dateFallback}
+              body={body}
+              pdfUrl={pdfUrl}
+              archiveUrl={archiveUrl}
+            />
             <h3 className="mt-2 font-display text-2xl font-semibold leading-snug tracking-[-0.02em]">
               {title || NEWSLETTER_CARD_COPY.titleFallback}
             </h3>
+            {cardDescription ? (
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                {cardDescription}
+              </p>
+            ) : null}
             <NewsletterTopicPills topics={topics} variant="preview" />
           </div>
 

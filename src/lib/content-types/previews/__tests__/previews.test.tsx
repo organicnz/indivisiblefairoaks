@@ -140,6 +140,11 @@ describe('shared editor preview', () => {
     expect(cardButton?.getAttribute('aria-pressed')).toBe('false');
     expect(document.querySelector('[aria-label="Public issue preview"]')).not.toBeNull();
     expect(issue?.textContent).toContain('Summer Bulletin');
+    // The preview header mirrors the public masthead summary and status.
+    expect(issue?.textContent).toContain('Summer organizing update.');
+    expect(issue?.querySelector('[data-testid="newsletter-issue-status"]')?.textContent).toBe(
+      'Full issue'
+    );
     expect(issue?.textContent).toContain('The full issue');
     expect(issue?.textContent).toContain('From the chapter');
     expect(issue?.textContent).toContain('This month');
@@ -150,6 +155,22 @@ describe('shared editor preview', () => {
     act(() => cardButton?.click());
     expect(document.querySelector('[aria-label="Public archive preview"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="newsletter-issue-preview"]')).toBeNull();
+  });
+
+  it('crops the issue-preview summary exactly like the public masthead', () => {
+    render({ ...newsletterInput, description: LONG_BULLETIN_SUMMARY });
+
+    act(() =>
+      document.querySelector<HTMLButtonElement>('[data-testid="newsletter-preview-issue"]')?.click()
+    );
+
+    const issue = document.querySelector('[data-testid="newsletter-issue-preview"]');
+    const summary = issue?.firstElementChild?.querySelector('p');
+    const expected = buildNewsletterCardExcerpt(LONG_BULLETIN_SUMMARY);
+
+    expect(summary?.textContent).toBe(expected);
+    expect(expected.length).toBeLessThanOrEqual(NEWSLETTER_CARD_EXCERPT_LENGTH + 1);
+    expect(summary?.textContent).not.toContain('rideshare pickup corner');
   });
 
   it('shows the summary branch of the issue preview when no full issue exists', () => {
@@ -166,7 +187,9 @@ describe('shared editor preview', () => {
     );
 
     const issue = document.querySelector('[data-testid="newsletter-issue-preview"]');
-    expect(issue?.textContent).toContain('Issue summary');
+    expect(issue?.querySelector('[data-testid="newsletter-issue-status"]')?.textContent).toBe(
+      'Issue summary'
+    );
     expect(issue?.textContent).toContain('What this issue covers');
     expect(issue?.textContent).toContain('Only the summary is available for this bulletin.');
     expect(issue?.textContent).toContain('archived as a summary');

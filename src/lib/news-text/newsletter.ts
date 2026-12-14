@@ -56,6 +56,43 @@ export function sortNewsletters<T extends NewsletterTextFields>(items: readonly 
 }
 
 /**
+ * The newest bulletin a reader can open, or the first archive row when every
+ * row predates `published_at` (legacy rows carry no timestamp).
+ *
+ * `/news` features this row, and the editor preview never runs this rule: it
+ * shows the draft. `/news` reads through `getNewsletters()`, which already
+ * hides a scheduled row; a caller that reads the table without that filter
+ * passes `now` so a future issue cannot be announced before it opens. Ties
+ * fall back to archive order, so two rows with the same instant resolve the
+ * way the archive lists them.
+ *
+ * `now` is optional rather than defaulted to `Date.now()`: this runs while
+ * `/news` prerenders, and reading the clock there fails the production build.
+ */
+export function selectLatestNewsletter<
+  T extends NewsletterTextFields & { published_at?: string | null },
+>(items: readonly T[], now?: number): T | null {
+  const ordered = sortNewsletters(items);
+  let latest: T | null = null;
+  let latestTime = Number.NEGATIVE_INFINITY;
+
+  for (const item of ordered) {
+    const time = item.published_at ? Date.parse(item.published_at) : Number.NaN;
+    if (!Number.isFinite(time) || (now !== undefined && time > now)) continue;
+    if (time > latestTime) {
+      latest = item;
+      latestTime = time;
+    }
+  }
+
+  // The fallback is the first undated row, never the first row blindly. A list
+  // that holds only future-dated bulletins has no readable issue yet, and
+  // returning one would announce a scheduled issue — the exact case `now` is
+  // passed to prevent.
+  return latest ?? ordered.find((item) => !item.published_at) ?? null;
+}
+
+/**
  * Replace the edited row and remove a stale slug after a rename.
  *
  * Both the public archive and the admin manager previously carried their own

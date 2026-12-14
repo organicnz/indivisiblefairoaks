@@ -7,7 +7,8 @@ import { InteractivePostsList } from '@/components/ui/InteractivePostsList';
 import { MeetingMaterials } from '@/components/ui/MeetingMaterials';
 import { siteUrl } from '@/config/site';
 import { pageMetadata } from '@/lib/metadata';
-import { getDataPoints } from '@/lib/queries/civic';
+import { selectLatestNewsletter } from '@/lib/news-text';
+import { getDataPoints, getNewsletters } from '@/lib/queries/civic';
 import { getPublishedPosts } from '@/lib/queries/content';
 
 export const metadata: Metadata = pageMetadata({
@@ -19,9 +20,10 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default async function NewsPage() {
-  const [postsRows, dataPoints] = await Promise.all([
+  const [postsRows, dataPoints, newsletters] = await Promise.all([
     getPublishedPosts().catch(() => []),
     getDataPoints('news'),
+    getNewsletters().catch(() => []),
   ]);
 
   return (
@@ -32,8 +34,8 @@ export default async function NewsPage() {
         {/* News leads the page. Everything below is supporting chapter material. */}
         <InteractivePostsList initialPosts={postsRows} />
 
-        {/* Newsletter archive lives on its own page; keep one clear route to it. */}
-        <NewslettersCallout />
+        {/* The archive lives on its own page; the newest real issue is the route to it. */}
+        <NewslettersCallout latest={selectLatestNewsletter(newsletters)} />
 
         {/* Meeting Reviews, Minutes & Printable Handouts */}
         <MeetingMaterials />

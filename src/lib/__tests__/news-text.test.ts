@@ -22,6 +22,7 @@ import {
   resolveNewsQuery,
   searchNewsletters,
   searchNewsPosts,
+  selectLatestNewsletter,
   sortNewsletters,
   splitNewsTextHighlights,
   tidyNewsText,
@@ -264,6 +265,54 @@ describe('news and newsletter text processing', () => {
     ];
     expect(sortNewsletters(input).map((item) => item.title)).toEqual(['Pinned', 'alpha', 'Zebra']);
     expect(input.map((item) => item.title)).toEqual(['Zebra', 'alpha', 'Pinned']);
+  });
+
+  it('features the newest published bulletin, skipping a future-dated one', () => {
+    const rows = [
+      { ...newsletter, title: 'Pinned fallback', sort_order: 1, published_at: null },
+      {
+        ...newsletter,
+        title: 'June issue',
+        sort_order: 20,
+        published_at: '2026-06-01T00:00:00.000Z',
+      },
+      {
+        ...newsletter,
+        title: 'July issue',
+        sort_order: 10,
+        published_at: '2026-07-01T00:00:00.000Z',
+      },
+      {
+        ...newsletter,
+        title: 'Scheduled issue',
+        sort_order: 5,
+        published_at: '2026-12-01T00:00:00.000Z',
+      },
+    ];
+    const now = Date.parse('2026-08-01T00:00:00.000Z');
+
+    // Publication time wins over display order; the scheduled row is not yet live.
+    expect(selectLatestNewsletter(rows, now)?.title).toBe('July issue');
+    // A legacy undated row is visible, so it is the fallback when no dated row
+    // has been published yet; archive order decides between such rows.
+    expect(
+      selectLatestNewsletter([{ ...newsletter, title: 'Only row', published_at: null }], now)?.title
+    ).toBe('Only row');
+    // A future-only list has no readable issue: its fallback must not bypass
+    // the visibility check and announce a scheduled bulletin.
+    expect(
+      selectLatestNewsletter(
+        [
+          {
+            ...newsletter,
+            title: 'Future issue',
+            published_at: '2030-01-01T00:00:00.000Z',
+          },
+        ],
+        now
+      )
+    ).toBeNull();
+    expect(selectLatestNewsletter([])).toBeNull();
   });
 
   it('replaces a renamed row instead of leaving the old slug behind', () => {
