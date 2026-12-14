@@ -2,7 +2,7 @@
 
 import { useRef } from 'react';
 import { BLOCK_IMAGE_FIELD_COPY } from '@/components/editor/blocks/block-field-specs';
-import { ImageBlockFields } from '@/components/editor/blocks/fields';
+import { BlockFieldNotice, ImageBlockFields } from '@/components/editor/blocks/fields';
 import { useImageDimensionsProbe } from '@/components/editor/blocks/use-image-dimensions-probe';
 import { useImageUpload } from '@/components/editor/blocks/use-image-upload';
 import {
@@ -20,6 +20,15 @@ export interface ImageBlockEditorProps {
   imageCaptionId?: string;
 }
 
+/**
+ * The visual composer's image inspector.
+ *
+ * The alt text, caption and alt rule are `ImageBlockFields`; the upload and
+ * library triggers are `MediaSelectionControl`; an upload refusal is
+ * `BlockFieldNotice`, the same alert the inline field renders. The source URL
+ * and the manual size pair stay inspector presets because the inline field
+ * shows a drop zone instead.
+ */
 export function ImageBlockEditor({
   currentBlock,
   setCurrentBlock,
@@ -121,9 +130,9 @@ export function ImageBlockEditor({
             />
 
             {uploadError && (
-              <p role="alert" className="text-[11px] font-medium text-accent-red">
+              <BlockFieldNotice surface="inspector" testId="block-image-upload-error" tone="error">
                 {uploadError}
-              </p>
+              </BlockFieldNotice>
             )}
           </>
         }

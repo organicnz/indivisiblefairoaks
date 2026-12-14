@@ -3,16 +3,22 @@
 import { BLOCK_IMAGE_FIELD_COPY } from '@/components/editor/blocks/block-field-specs';
 import { ImageBlockFields } from '@/components/editor/blocks/fields';
 import type { Block } from '@/lib/blocks';
-import { BlockTypeMenu } from '../BlockTypeMenu';
 import { ContentImageInput } from '../ContentImageInput';
+import { InlineBlockFrame } from './BlockFrame';
 import type { InlineBlockEditorProps } from './editor-props';
 
+/**
+ * The inline image adapter.
+ *
+ * The frame and block menu come from `InlineBlockFrame`, the alt text, caption
+ * and alt rule from `ImageBlockFields`, and the upload transaction from
+ * `ContentImageInput`. This file supplies only the model write.
+ */
 export function ImageBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockEditorProps) {
   if (block.type !== 'image') return null;
 
   return (
-    <div className="rounded-xl border border-border bg-surface-muted p-3">
-      <BlockTypeMenu block={block} onPick={onPickBlock} />
+    <InlineBlockFrame block={block} onPick={onPickBlock}>
       <ImageBlockFields
         surface="inline"
         src={block.src}
@@ -52,6 +58,6 @@ export function ImageBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockEd
           />
         }
       />
-    </div>
+    </InlineBlockFrame>
   );
 }

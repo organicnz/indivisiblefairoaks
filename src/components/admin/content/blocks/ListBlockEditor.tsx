@@ -3,14 +3,15 @@
 import { Editor, type EditorInlineRegionApi } from '@/components/editor';
 import { RichTextCanvas } from '@/components/editor/blocks/rich-text';
 import type { Block } from '@/lib/blocks';
-import { BlockTypeMenu } from '../BlockTypeMenu';
 import { InlineToolbar } from '../InlineToolbar';
+import { InlineBlockFrame } from './BlockFrame';
 import type { InlineBlockEditorProps } from './editor-props';
 
 /**
  * A list is one block with several contentEditables.
  *
- * The shared `RichTextCanvas` owns the frame and toolbar strip. This adapter
+ * The shared `InlineBlockFrame` owns the block menu and the writing layout, the
+ * shared `RichTextCanvas` owns the frame and toolbar strip, and this adapter
  * supplies the document region, the compact link popover and the list items.
  * The toolbar applies to whichever item holds the selection.
  */
@@ -36,8 +37,7 @@ export function ListBlockEditor({
 
   const ListTag = block.type === 'orderedList' ? 'ol' : 'ul';
   const renderListRegion = (region: EditorInlineRegionApi) => (
-    <div className="space-y-1">
-      <BlockTypeMenu block={block} onPick={onPickBlock} />
+    <InlineBlockFrame preset="plain" block={block} onPick={onPickBlock}>
       <RichTextCanvas
         surface="inline"
         rootProps={region.getRegionProps()}
@@ -82,7 +82,7 @@ export function ListBlockEditor({
           </ListTag>
         }
       />
-    </div>
+    </InlineBlockFrame>
   );
 
   return <Editor.InlineRegion ref={registerRegion}>{renderListRegion}</Editor.InlineRegion>;

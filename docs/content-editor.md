@@ -71,9 +71,11 @@ a private HTML shape or a special-case save path.
 | Block-module contract | `src/components/editor/blocks/block-module-registry.ts` | The shared, exhaustive `LeafBlockType` registry. A missing module is a type error, so a block cannot appear on one authoring surface and nowhere else. |
 | Block surfaces | `src/lib/blocks/surfaces.ts` | The one per-surface composition: page, blog/news post, action, event and bulletin issue each declare the block types their menus offer and whether they can open the composer. A block added to `INSERTABLE_BLOCK_TYPES` reaches every surface without a second edit. |
 | Block UI modules | `src/components/editor/blocks/block-modules.tsx` | One registry per leaf type. Each entry attaches the miniature preview, the inline editor used by pages, posts and bulletins, and the visual composer's inspector to that type's definition. |
-| Block field presets | `src/components/editor/blocks/fields/` | One label, input, notice, code and callout-tone control used by both presentations. `inline` and `inspector` presets choose classes and copy, not field behaviour. Button, image, code and callout modules compose these fields, so neither surface carries a second copy. |
+| Block field presets | `src/components/editor/blocks/fields/` | One label, input, notice, code, callout-tone and preserved-markup control used by both presentations. `inline` and `inspector` presets choose classes and copy, not field behaviour. Button, image, code, callout and unsupported modules compose these fields, so neither surface carries a second copy. |
+| Inline adapter frame | `src/components/admin/content/blocks/BlockFrame.tsx` | The one block-type menu and wrapper for the inline leaf adapters. `card` wraps image, button, code and table; `plain` wraps paragraph, heading, quote, callout and list, with optional controls beside the menu. An adapter supplies fields, a canvas and a model write only. |
 | Rich-text canvas | `src/components/editor/blocks/rich-text/RichTextCanvas.tsx` | One header, frame, toolbar strip, edit body and footer for paragraphs, headings, quotes, callouts and lists. `inline` and `inspector` presets select the chrome. The inline adapter passes the document region and compact link popover; the inspector passes its raw-HTML toggle and form toolbar as explicit slots. |
 | Table canvas | `src/components/editor/blocks/table/TableEditorCanvas.tsx` | One owner for table read, normalization, add, delete, move and cell writes. `inline` renders the compact toolbar and grid; `inspector` adds the column and row studios, drag reorder and raw CSV mode. Both use `EditorTableCell` and the same `table-ops` calls. |
+| Row canvas | `src/components/visual-edit/composer/content/RowEditorCanvas.tsx` | One owner for the editable row: column cards, column add, remove, reorder and the merge rule, the nested block rows with drag and arrow-key reorder, delete confirmation and the add-block menu. The menu labels come from the shared block definitions. `RowBlockEditor` passes the row and the studio's model writes; the inline editor's `RowBlockCard` remains the read-only summary, because that surface cannot edit nested blocks. |
 | Block icons | `src/components/editor/blocks/block-icons.ts` | One icon map shared by the slash menu and the visual navigator. |
 | Inline block editors | `src/components/admin/content/blocks/` | The markup for each inline presentation. They are selected only through `BLOCK_MODULES`; a surface does not keep its own type list. |
 | Visual block inspectors | `src/components/visual-edit/composer/content/` | The visual composer's inspector presentations, selected through the same `BLOCK_MODULES` entry as the inline editor. |
@@ -339,11 +341,28 @@ and compact link popover, while the inspector supplies its raw-HTML toggle and
 form toolbar. Those are explicit slots, not a second copy of the frame. Lists
 render through the same canvas.
 
+Every inline leaf adapter delegates its chrome to `InlineBlockFrame`. The frame
+owns the block-type menu and the card or writing layout; an adapter passes its
+fields or canvas, its preset and its model write. `UnsupportedBlockFields` owns
+both presentations of preserved markup — the inline read-only card and the
+inspector textarea — so neither adapter describes the block on its own. The
+image inspector's upload refusal is `BlockFieldNotice`, the same alert the
+inline image field renders, and both source controls share
+`MediaSelectionControl`.
+
 `TableEditorCanvas` owns normalization, add, delete, move and cell writes for
 both surfaces. The inline preset keeps the compact toolbar and grid; the
 inspector preset adds the column and row studios, drag reorder and raw CSV
 mode. Both call the same `table-ops` and use `EditorTableCell`. The per-surface
 files are adapters that pass a preset and the model write.
+
+`RowEditorCanvas` is the same shape for a row. It owns the column cards, the
+column add, remove, reorder and merge rule, the nested block rows, the drag and
+arrow-key reorder, the delete confirmation and the add-block menu. The menu's
+labels come from `blockDefinitionView`, the same definitions the slash menu and
+the type menu read. `RowBlockEditor` is a thin adapter over the row and the
+studio's writes; the content editor's `RowBlockCard` stays a read-only summary
+because that surface sends nested-block editing to the composer.
 
 Table rows and columns are edited through one module too.
 `src/lib/blocks/table-ops.ts` owns add, delete and move for both axes, including

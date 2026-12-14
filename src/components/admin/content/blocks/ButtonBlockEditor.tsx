@@ -2,15 +2,18 @@
 
 import { ButtonBlockFields } from '@/components/editor/blocks/fields';
 import type { Block } from '@/lib/blocks';
-import { BlockTypeMenu } from '../BlockTypeMenu';
+import { InlineBlockFrame } from './BlockFrame';
 import type { InlineBlockEditorProps } from './editor-props';
 
+/**
+ * The inline button adapter. The frame and menu are shared; the label,
+ * destination and publish-time link rule come from `ButtonBlockFields`.
+ */
 export function ButtonBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockEditorProps) {
   if (block.type !== 'button') return null;
 
   return (
-    <div className="rounded-xl border border-border bg-surface-muted p-3">
-      <BlockTypeMenu block={block} onPick={onPickBlock} />
+    <InlineBlockFrame block={block} onPick={onPickBlock}>
       <ButtonBlockFields
         surface="inline"
         label={block.label}
@@ -22,6 +25,6 @@ export function ButtonBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockE
           onUpdate(block.id, { href } as Partial<Block>, `type:href:${block.id}`)
         }
       />
-    </div>
+    </InlineBlockFrame>
   );
 }

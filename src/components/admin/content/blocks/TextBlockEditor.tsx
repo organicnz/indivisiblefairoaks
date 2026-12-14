@@ -5,8 +5,8 @@ import { Editor, type EditorInlineRegionApi } from '@/components/editor';
 import { CalloutToneField } from '@/components/editor/blocks/fields';
 import { RichTextCanvas } from '@/components/editor/blocks/rich-text';
 import { type HeadingLevel, INSERTABLE_HEADING_LEVELS } from '@/lib/blocks';
-import { BlockTypeMenu } from '../BlockTypeMenu';
 import { InlineToolbar } from '../InlineToolbar';
+import { InlineBlockFrame } from './BlockFrame';
 import type { InlineBlockEditorProps } from './editor-props';
 
 const HEADING_LEVEL_NAMES: Record<number, string> = {
@@ -88,47 +88,52 @@ export function TextBlockEditor({
       );
 
     return (
-      <div className="space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <BlockTypeMenu block={block} onPick={onPickBlock} />
-          {block.type === 'heading' && (
-            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              Level
-              <select
-                value={String(block.level)}
-                onChange={(e) =>
-                  onUpdate(block.id, {
-                    level: Number(e.target.value) as HeadingLevel,
-                  } as Partial<typeof block>)
-                }
-                className="rounded-lg border border-border bg-surface-card px-2 py-1 text-xs focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {/* A legacy H5/H6 stays selectable even though new blocks stop
+      <InlineBlockFrame
+        preset="plain"
+        block={block}
+        onPick={onPickBlock}
+        controls={
+          <>
+            {block.type === 'heading' && (
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                Level
+                <select
+                  value={String(block.level)}
+                  onChange={(e) =>
+                    onUpdate(block.id, {
+                      level: Number(e.target.value) as HeadingLevel,
+                    } as Partial<typeof block>)
+                  }
+                  className="rounded-lg border border-border bg-surface-card px-2 py-1 text-xs focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  {/* A legacy H5/H6 stays selectable even though new blocks stop
                     at H4; hiding its current level would make the control lie
                     about the block it is editing. */}
-                {[
-                  ...INSERTABLE_HEADING_LEVELS,
-                  ...(INSERTABLE_HEADING_LEVELS.includes(block.level) ? [] : [block.level]),
-                ]
-                  .sort((a, b) => a - b)
-                  .map((level) => (
-                    <option key={level} value={String(level)}>
-                      {HEADING_LEVEL_NAMES[level]}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
-          {block.type === 'callout' && (
-            <CalloutToneField
-              surface="inline"
-              tone={block.tone}
-              onChange={(tone) =>
-                onUpdate(block.id, { tone } as Partial<typeof block>, `type:tone:${block.id}`)
-              }
-            />
-          )}
-        </div>
+                  {[
+                    ...INSERTABLE_HEADING_LEVELS,
+                    ...(INSERTABLE_HEADING_LEVELS.includes(block.level) ? [] : [block.level]),
+                  ]
+                    .sort((a, b) => a - b)
+                    .map((level) => (
+                      <option key={level} value={String(level)}>
+                        {HEADING_LEVEL_NAMES[level]}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {block.type === 'callout' && (
+              <CalloutToneField
+                surface="inline"
+                tone={block.tone}
+                onChange={(tone) =>
+                  onUpdate(block.id, { tone } as Partial<typeof block>, `type:tone:${block.id}`)
+                }
+              />
+            )}
+          </>
+        }
+      >
         <RichTextCanvas
           surface="inline"
           rootProps={region.getRegionProps()}
@@ -146,7 +151,7 @@ export function TextBlockEditor({
           }
           editable={editable}
         />
-      </div>
+      </InlineBlockFrame>
     );
   };
 

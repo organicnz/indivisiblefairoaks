@@ -5,9 +5,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BlockBody } from '@/components/admin/content/BlockBody';
 import { BLOCK_MODULES } from '@/components/editor/blocks/block-modules';
+import { BlockContentStudio } from '@/components/visual-edit/composer/BlockContentStudio';
 import { ImageBlockEditor } from '@/components/visual-edit/composer/content/ImageBlockEditor';
 import { LeafContentStudio } from '@/components/visual-edit/composer/content/LeafContentStudio';
 import {
+  type Block,
   type ContentBlock,
   createContentBlock,
   type LeafBlockType,
@@ -167,6 +169,20 @@ const INLINE_LABEL: Record<LeafBlockType, string> = {
   unsupported: 'Unsupported markup',
 };
 
+/** The frame preset each inline adapter declares, or `null` for a one-off layout. */
+const INLINE_FRAME_PRESET: Partial<Record<LeafBlockType, 'card' | 'plain'>> = {
+  paragraph: 'plain',
+  heading: 'plain',
+  bulletList: 'plain',
+  orderedList: 'plain',
+  quote: 'plain',
+  callout: 'plain',
+  image: 'card',
+  code: 'card',
+  table: 'card',
+  button: 'card',
+};
+
 const INSPECTOR_COPY: Record<LeafBlockType, string> = {
   paragraph: 'Paragraph',
   heading: 'Heading Level',
@@ -274,6 +290,16 @@ describe('content block module wiring', () => {
 
     if (block.type === 'divider') expect(container.querySelector('hr')).not.toBeNull();
     expect(container.textContent).toContain(INLINE_LABEL[block.type]);
+
+    // Every adapter that has a shared frame renders it, with the preset it
+    // declares. A surface that grew its own wrapper fails here.
+    const preset = INLINE_FRAME_PRESET[block.type];
+    const frame = container.querySelector<HTMLElement>('[data-testid="inline-block-frame"]');
+    if (preset) {
+      expect(frame?.dataset.preset).toBe(preset);
+    } else {
+      expect(frame).toBeNull();
+    }
   });
 
   it.each(SAMPLE_BLOCKS)('renders the $type visual module through LeafContentStudio', (block) => {
@@ -316,6 +342,59 @@ describe('content block module wiring', () => {
 
     act(() => {
       root.render(<LeafContentStudio currentBlock={list} setCurrentBlock={vi.fn()} />);
+    });
+    expect(
+      container.querySelector('[data-testid="rich-text-canvas"][data-surface="inspector"]')
+    ).not.toBeNull();
+  });
+
+  it('renders the shared preserved-markup fields in both surfaces', () => {
+    const block: ContentBlock = {
+      id: 'raw-shared',
+      type: 'unsupported',
+      html: '<dl><dt>Raw copy</dt></dl>',
+    };
+
+    renderBlock(block);
+    expect(
+      container.querySelector('[data-testid="unsupported-block-fields"][data-surface="inline"]')
+    ).not.toBeNull();
+
+    act(() => {
+      root.render(<LeafContentStudio currentBlock={block} setCurrentBlock={vi.fn()} />);
+    });
+    expect(
+      container.querySelector('[data-testid="unsupported-block-fields"][data-surface="inspector"]')
+    ).not.toBeNull();
+  });
+
+  it('renders the shared row canvas and its nested leaf editor', () => {
+    const row: Block = {
+      id: 'row-shared',
+      type: 'row',
+      columns: [
+        {
+          id: 'row-col-1',
+          blocks: [{ id: 'row-copy', type: 'paragraph', html: 'Left copy' }],
+        },
+        { id: 'row-col-2', blocks: [] },
+      ],
+    };
+
+    act(() => {
+      root.render(<BlockContentStudio currentBlock={row} setCurrentBlock={vi.fn()} />);
+    });
+
+    const canvas = container.querySelector<HTMLElement>('[data-testid="row-editor-canvas"]');
+    expect(canvas?.dataset.surface).toBe('inspector');
+    expect(container.querySelectorAll('[data-testid^="row-column-"]')).toHaveLength(2);
+
+    // The nested block opens through the same leaf inspector as a page-level
+    // block, so the row cannot grow a second copy of a block editor.
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Edit Left copy content"]')
+        ?.click();
     });
     expect(
       container.querySelector('[data-testid="rich-text-canvas"][data-surface="inspector"]')
@@ -896,6 +975,10 @@ describe('content block module wiring', () => {
     expect(uploadContentImage).not.toHaveBeenCalled();
     expect(setCurrentBlock).not.toHaveBeenCalled();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('SVG is not allowed');
+    // The refusal is the shared field notice, not a second alert markup.
+    expect(
+      container.querySelector('[data-testid="block-image-upload-error"]')?.textContent
+    ).toContain('SVG is not allowed');
   });
 
   it('does not write a finished upload onto the block selected after it started', async () => {
