@@ -11,13 +11,39 @@ civic copy and CRM email) use the smaller shared family in
 [`editor.md`](./editor.md). It is not the block model and does not serialize
 HTML; that separation is deliberate.
 
-The newsletter full issue is the exception: it uses this block model through
+The newsletter full issue uses this same block model through
 `BlockDocumentEditor`, and `EditorialBody` is the one public reader for pages,
 posts, newsletters and the draft preview. A legacy plain-text newsletter is
 converted to paragraph blocks on open by `editorialBodyToEditorHtml` (blank
 lines separate blocks; single newlines become `<br>`) and still renders as
 paragraphs. The broadcast email reduces the block HTML to plain text through
 `editorial-body.ts`, keeping table-cell separators and link destinations.
+
+## One admin editor surface, traced
+
+There is one body-editor component, not a page editor plus a post editor plus a
+bulletin editor. Every admin path that edits a stored body mounts the same
+`BlockDocumentEditor`:
+
+| Admin path | Content type | Editor shell | Mount | Surface |
+|---|---|---|---|---|
+| `/admin/content/new?type=post`, `/admin/content/[id]` | Blog / news post, including every news item | `ContentEditor` | `ContentEditorDocumentPanel` | `surfaceForContentType('post')` → `post` |
+| `/admin/news` → New bulletin / Edit | Newsletter issue | `CivicNewsletterEditorModal` | `NewsletterReaderFields` | `newsletter` |
+
+`BlockDocumentEditor` is the only module that renders `Editor.Document` and
+`BlockEditor` together. The guard in
+`src/components/admin/editorial/__tests__/shared-editor-surface.test.ts` scans
+the admin source and fails if another module mounts either one, imports
+`BlockEditor` directly, adds a raw `contentEditable` in the news or bulletin
+panels, or adds a post/newsletter branch inside the shared module. A new surface
+passes by importing `BlockDocumentEditor`.
+
+News items are not a second document type. The `post` module is labelled
+"Blog / news post" and `/news` and the article route read the same rows; there is
+no news-only editor to keep in sync. The one data adaptation is for legacy
+plain-text bulletin rows: `editorialBodyToEditorHtml` opens them as paragraph
+blocks on edit and `EditorialBody` still reads them as paragraphs. No type gets
+a private HTML shape or a special-case save path.
 
 ## Shape
 

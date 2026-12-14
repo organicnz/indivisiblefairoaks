@@ -7,6 +7,13 @@ import { BlockSurfaceProvider } from '@/components/editor/blocks/block-surface-c
 import { type BlockSurfaceId, surfaceById } from '@/lib/blocks/surfaces';
 
 /**
+ * The marker every shared-editor document carries and the deploy check scans
+ * for in the served client bundle. Keep this value in sync with
+ * `scripts/check-editor-bundle.sh`; a source-level test fails if they drift.
+ */
+export const SHARED_BLOCK_EDITOR_MARKER = 'shared-block-document-editor';
+
+/**
  * The block document surface, independent of a content type.
  *
  * The content editor needs undo intent, autosave and a ref; a newsletter needs
@@ -45,19 +52,21 @@ export function BlockDocumentEditor({
   const surface = surfaceById(surfaceId);
   return (
     <BlockSurfaceProvider surface={surface}>
-      <Editor.Document ref={documentRef} initialHtml={initialHtml} onChange={onChange}>
-        {({ blocks, update }) => (
-          <BlockEditor
-            blocks={blocks}
-            onChange={update}
-            // A surface that cannot compose never gets the link, even if a
-            // caller has a stale one for the row.
-            composeHref={surface.compose ? composeHref : null}
-            ariaLabel={ariaLabel ?? `${surface.label} content blocks`}
-            ariaDescribedBy={ariaDescribedBy}
-          />
-        )}
-      </Editor.Document>
+      <div className="contents" data-shared-block-editor={SHARED_BLOCK_EDITOR_MARKER}>
+        <Editor.Document ref={documentRef} initialHtml={initialHtml} onChange={onChange}>
+          {({ blocks, update }) => (
+            <BlockEditor
+              blocks={blocks}
+              onChange={update}
+              // A surface that cannot compose never gets the link, even if a
+              // caller has a stale one for the row.
+              composeHref={surface.compose ? composeHref : null}
+              ariaLabel={ariaLabel ?? `${surface.label} content blocks`}
+              ariaDescribedBy={ariaDescribedBy}
+            />
+          )}
+        </Editor.Document>
+      </div>
     </BlockSurfaceProvider>
   );
 }

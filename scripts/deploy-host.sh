@@ -268,6 +268,13 @@ curl -fsS --max-time 5 http://127.0.0.1:9999/health >/dev/null || die "local aut
 curl -fsS --max-time 5 http://127.0.0.1:8000/storage/v1/status >/dev/null || die "local storage health failed"
 echo "deploy-host: local auth and storage healthy"
 
+# A 307 on an admin route only proves the route handler answered. The editor is
+# a client component, so a missing or stale client chunk can still pass every
+# page probe. Read the shared-editor marker out of this image's built chunks,
+# then fetch the exact chunk from the public origin.
+bash "$REPO/scripts/check-editor-bundle.sh" "$IMAGE:$SHA" "$SITE_URL" ||
+  die "shared editor bundle check failed"
+
 # A unit can be queued yet still crash-loop (a missing mail key did exactly
 # this). Wait for all twelve containers, then fail the deploy rather than
 # reporting a stack that is not serving its functions.

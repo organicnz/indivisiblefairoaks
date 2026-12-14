@@ -367,7 +367,12 @@ ssh organic@macbook-omarchy-intel \
 8. checks `/`, `/news`, `/newsletters`, `/login` and the admin editor routes
    (`/admin/content`, `/admin/content/new?type=post`, `/admin/news`) on the public
    origin, retrying for 30 seconds while the tunnel reconnects. The admin routes
-   may answer 307 to `/login`; a 500 from a broken editor route fails the deploy.
+   may answer 307 to `/login`; a 500 from a broken editor route fails the deploy;
+9. runs `scripts/check-editor-bundle.sh` against the new image and the public
+   origin. It reads the `shared-block-document-editor` marker from the built
+   client chunks and fetches that exact chunk, so a server route that answers 307
+   while the editor asset is missing cannot pass. A failure rolls back the web
+   unit and the previous image digest.
 
 The image build replaces no host files; the old container keeps serving until
 the restart. The checkout's `.env.local` is gitignored, so the clean-tree gate
@@ -523,8 +528,9 @@ lifted.
 - [ ] `podman logs indivisible-cloudflared` shows four connections and the
       `indivisible-web:3000` ingress
 - [ ] apex and `www` still 302 to Google Sites
-- [ ] `bash scripts/deploy-host.sh` printed `DEPLOY OK`; `/`, `/news` and
-      `/newsletters` answered 200 and the three admin routes answered 307
+- [ ] `bash scripts/deploy-host.sh` printed `DEPLOY OK` and
+      `editor bundle check: served …`; `/`, `/news` and `/newsletters` answered
+      200 and the three admin routes answered 307
 - [ ] the archive smoke passes with the deployed SHA when run from a workstation
       checkout (`bun scripts/smoke-archive-2026.mjs --site-url=… --expect-sha=…`)
 - [ ] `bun scripts/check-ice-invariant.mjs --site-url=https://test.indivisiblefairoaks.org` passes

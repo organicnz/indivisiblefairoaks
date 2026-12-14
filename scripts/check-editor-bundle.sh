@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Verify that the built web image contains the shared editor and that the
+# deployed site serves the client chunk containing it.
+#
+# A server-only page probe cannot catch a broken client editor: the admin route
+# can answer 307 while the editor chunk is missing or stale. This check reads the
+# marker out of the image's built client chunks, then fetches that exact chunk
+# from the public origin, so a deploy cannot report success without a served
+# editor asset.
+set -euo pipefail
+
+MARKER="shared-block-document-editor"
+IMAGE="${1:-}"
+SITE_URL="${2:-}"
+
+if [ -z "$IMAGE" ] || [ -z "$SITE_URL" ]; then
+  echo "usage: $0 <image> <site-url>" >&2
+  exit 2
+fi
+
+command -v podman >/dev/null || {
+  echo "editor bundle check: podman is not installed" >&2
+  exit 1
+}
+command -v curl >/dev/null || {
+  echo "editor bundle check: curl is not installed" >&2
+  exit 1
+}
+
+# Read the chunk path from the image, not from the running container: the
+# container may still be on the previous image when this starts.
+CHUNK=$(podman run --rm --entrypoint sh "$IMAGE" -c '
+  grep -Rls --include="*.js" -- "$1" /app/.next/static 2>/dev/null | head -n 1
+' sh "$MARKER")
+
+if [ -z "$CHUNK" ]; then
+  echo "editor bundle check: no $MARKER marker in the built client chunks" >&2
+  exit 1
+fi
+
+case "$CHUNK" in
+  /app/_next/static/*) ;;
+  *)
+    echo "editor bundle check: unexpected chunk path $CHUNK" >&2
+    exit 1
+    ;;
+esac
+
+ASSET_PATH=${CHUNK#/app}
+SITE_URL=${SITE_URL%/}
+
+if ! BODY=$(curl -fsS --max-time 15 "$SITE_URL$ASSET_PATH" 2>/dev/null); then
+  echo "editor bundle check: $ASSET_PATH is not served by $SITE_URL" >&2
+  exit 1
+fi
+
+if ! printf '%s' "$BODY" | grep -qF -- "$MARKER"; then
+  echo "editor bundle check: served $ASSET_PATH does not contain $MARKER" >&2
+  exit 1
+fi
+
+echo "editor bundle check: served $ASSET_PATH"

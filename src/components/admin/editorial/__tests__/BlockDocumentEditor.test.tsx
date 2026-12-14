@@ -48,6 +48,10 @@ describe('BlockDocumentEditor', () => {
     // The surface travels with the document, so a test or an e2e can see which
     // composition the editor actually used.
     expect(container.querySelector('[data-block-surface="newsletter"]')).not.toBeNull();
+    // The deploy check greps the built client bundle for this exact marker.
+    expect(
+      container.querySelector('[data-shared-block-editor="shared-block-document-editor"]')
+    ).not.toBeNull();
   });
 
   it('serializes an edit through the document boundary', async () => {
