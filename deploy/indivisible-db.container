@@ -17,6 +17,9 @@ EnvironmentFile=/home/organic/.config/indivisible/data.env
 Environment=POSTGRES_DB=postgres
 Environment=POSTGRES_USER=postgres
 Volume=indivisible-db-data:/var/lib/postgresql/data:Z,U
+# pgsodium's root key lives outside the data volume. Without this mount a
+# recreated container generates a new key and every Vault row stops decrypting.
+Volume=/home/organic/.config/indivisible/pgsodium_root.key:/etc/postgresql-custom/pgsodium_root.key:ro,Z
 Volume=/home/organic/.config/indivisible/init-db.sql:/docker-entrypoint-initdb.d/00-supabase-roles.sql:ro,Z
 PublishPort=127.0.0.1:5432:5432
 ShmSize=256m

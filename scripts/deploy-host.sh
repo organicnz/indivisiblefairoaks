@@ -22,6 +22,7 @@ BACKUP_DIR="${BACKUP_DIR:-$HOME/.config/indivisible/backups}"
 QUADLET_DIR="${QUADLET_DIR:-$HOME/.config/containers/systemd}"
 IMAGE="localhost/indivisible-web"
 DIGEST_FILE="$QUADLET_DIR/indivisible-web.container.d/50-image.conf"
+KEY_FILE="$HOME/.config/indivisible/pgsodium_root.key"
 LOCK_FILE="$HOME/.config/indivisible/deploy.lock"
 HEALTH_URL="http://127.0.0.1:3001/api/health"
 
@@ -137,6 +138,22 @@ TMP_ENV="$REPO/.env.local.tmp"
 install -m 600 "$ENV_FILE" "$TMP_ENV"
 mv "$TMP_ENV" "$REPO/.env.local"
 TMP_ENV=""
+
+# pgsodium's root key is not in the data volume. It must survive a container
+# recreation, or every Vault row becomes undecryptable. Generate one only when
+# the database volume does not exist yet; an existing database without its key
+# is a recovery decision, not something this script may make silently.
+if [ ! -f "$KEY_FILE" ]; then
+  if podman volume inspect indivisible-db-data >/dev/null 2>&1; then
+    die "$KEY_FILE is missing but the database volume exists; restore the pgsodium key before deploying"
+  fi
+  (umask 077; head -c 32 /dev/urandom | od -A n -t x1 | tr -d ' \n' > "$KEY_FILE")
+  echo "deploy-host: generated pgsodium root key at $KEY_FILE"
+fi
+# The container's postgres user is not the bind mount's owner under rootless
+# mapping, so the key must be readable inside the container on this
+# single-user host. The file is still outside the checkout and the image.
+chmod 644 "$KEY_FILE"
 
 mkdir -p "$QUADLET_DIR" "$(dirname "$DIGEST_FILE")"
 install -m 644 \

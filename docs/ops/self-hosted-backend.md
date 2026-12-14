@@ -65,22 +65,22 @@ admin.
 
 ## Instance
 
-| Item | Value |
-|---|---|
-| Tailscale node | `macbook-omarchy-intel` (`100.93.127.25`) |
-| Host | Apple MacBook Pro 14,1, Omarchy Linux, x86_64, 4 vCPU, 7.6 GiB RAM |
-| Container runtime | Rootless Podman 6.2.1; Docker engine inactive, CLI present |
-| Checkout / build context | `/home/organic/dev/indivisiblefairoaks` |
-| Runtime | Bun 1.4.5 in images built from the checkout commit |
-| Build | Next.js 16 standalone; `/api/health` reports the commit and build time |
-| Image | `localhost/indivisible-web:<deployed SHA>` |
-| Image digest | from `podman image inspect`; pinned in `50-image.conf` |
-| Env source of truth | `~/.config/indivisible/app.env`, mode `600`; the deploy copies it into the checkout as `.env.local` |
-| Tunnel token env | `/home/organic/.config/indivisible/cloudflared.env`, mode `600` |
-| Network | `indivisible.network` / `indivisible-network.service` |
-| Web container | `indivisible-web` / `indivisible-web.service` |
-| Tunnel container | `indivisible-cloudflared` / `indivisible-cloudflared.service` |
-| Linger | `Linger=yes` for `organic` |
+| Item                     | Value                                                                                               |
+| ------------------------ | --------------------------------------------------------------------------------------------------- |
+| Tailscale node           | `macbook-omarchy-intel` (`100.93.127.25`)                                                           |
+| Host                     | Apple MacBook Pro 14,1, Omarchy Linux, x86_64, 4 vCPU, 7.6 GiB RAM                                  |
+| Container runtime        | Rootless Podman 6.2.1; Docker engine inactive, CLI present                                          |
+| Checkout / build context | `/home/organic/dev/indivisiblefairoaks`                                                             |
+| Runtime                  | Bun 1.4.5 in images built from the checkout commit                                                  |
+| Build                    | Next.js 16 standalone; `/api/health` reports the commit and build time                              |
+| Image                    | `localhost/indivisible-web:<deployed SHA>`                                                          |
+| Image digest             | from `podman image inspect`; pinned in `50-image.conf`                                              |
+| Env source of truth      | `~/.config/indivisible/app.env`, mode `600`; the deploy copies it into the checkout as `.env.local` |
+| Tunnel token env         | `/home/organic/.config/indivisible/cloudflared.env`, mode `600`                                     |
+| Network                  | `indivisible.network` / `indivisible-network.service`                                               |
+| Web container            | `indivisible-web` / `indivisible-web.service`                                                       |
+| Tunnel container         | `indivisible-cloudflared` / `indivisible-cloudflared.service`                                       |
+| Linger                   | `Linger=yes` for `organic`                                                                          |
 
 The host is a laptop. It stays awake on external power:
 `/etc/systemd/logind.conf.d/99-indivisible.conf` sets
@@ -147,6 +147,14 @@ secrets were deleted and recreated with `vault.create_secret`: the app URL
 cron secret and the two service keys. The Cloudflare-token rows are unused by
 cron and remain undecryptable; they are not in any serving path.
 
+The root key itself lives outside the data volume. `indivisible-db` mounts
+`~/.config/indivisible/pgsodium_root.key` read-only at
+`/etc/postgresql-custom/pgsodium_root.key`; the deploy generates it only when
+the database volume does not exist, and refuses to replace it when the volume
+does. Back up that file with the data volume: if it is lost, every Vault row
+becomes undecryptable and the six functional secrets must be deleted and
+recreated with `vault.create_secret`, as above.
+
 ## Mail is not configured on this host
 
 Magic-link and contact mail are disabled pending a user-supplied mail key.
@@ -160,10 +168,10 @@ owner; public DNS/TLS is handled by Cloudflare and is not an app dependency.
 
 ## Off-host edges, and only these
 
-| Edge | Why it stays off-host | Evidence |
-|---|---|---|
-| Outbound mail (disabled) | When enabled, GoTrue sends magic links and the app sends contact mail through Resend SMTP. There is no mail key on this host, so both paths are off. | `GOTRUE_SMTP_PASS` and `RESEND_API_KEY` are empty; `notify-contact` returns `503 email_not_configured`. |
-| Public DNS and TLS (platform) | Cloudflare answers `test.indivisiblefairoaks.org` and terminates TLS in front of the tunnel. | `getent hosts test.indivisiblefairoaks.org` returns Cloudflare addresses; the tunnel ingress is `http://indivisible-web:3000`. |
+| Edge                          | Why it stays off-host                                                                                                                                | Evidence                                                                                                                       |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Outbound mail (disabled)      | When enabled, GoTrue sends magic links and the app sends contact mail through Resend SMTP. There is no mail key on this host, so both paths are off. | `GOTRUE_SMTP_PASS` and `RESEND_API_KEY` are empty; `notify-contact` returns `503 email_not_configured`.                        |
+| Public DNS and TLS (platform) | Cloudflare answers `test.indivisiblefairoaks.org` and terminates TLS in front of the tunnel.                                                         | `getent hosts test.indivisiblefairoaks.org` returns Cloudflare addresses; the tunnel ingress is `http://indivisible-web:3000`. |
 
 No other request leaves the host. Content reads and writes use PostgREST and
 Postgres on the Podman network, auth uses the local GoTrue, storage uses the
@@ -397,13 +405,13 @@ service key, the VAPID pair and subject, `CRON_SECRET`, and
 
 Absent, and their consequences:
 
-| Missing name | Effect |
-|---|---|
-| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Contact and order email is not sent. |
-| `RESEND_WEBHOOK_SECRET` | `/api/webhooks/resend` rejects delivery events with 400. |
-| `NEXT_PUBLIC_SENTRY_DSN` | Sentry never initialises; no events are filed. |
-| `SENTRY_AUTH_TOKEN` | No source-map upload during the build. |
-| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | PostHog journey events are off. |
+| Missing name                          | Effect                                                   |
+| ------------------------------------- | -------------------------------------------------------- |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Contact and order email is not sent.                     |
+| `RESEND_WEBHOOK_SECRET`               | `/api/webhooks/resend` rejects delivery events with 400. |
+| `NEXT_PUBLIC_SENTRY_DSN`              | Sentry never initialises; no events are filed.           |
+| `SENTRY_AUTH_TOKEN`                   | No source-map upload during the build.                   |
+| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`   | PostHog journey events are off.                          |
 
 The two Supabase values now point at the local stack:
 `NEXT_PUBLIC_SUPABASE_URL=https://test.indivisiblefairoaks.org/api/supabase`,
