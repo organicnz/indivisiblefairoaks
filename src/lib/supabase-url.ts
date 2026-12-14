@@ -1,5 +1,3 @@
-import { env } from '@/lib/env';
-
 /**
  * Server-side origin for the data plane.
  *
@@ -14,5 +12,8 @@ import { env } from '@/lib/env';
  * the server.
  */
 export function supabaseServerUrl(): string {
-  return (env.SUPABASE_INTERNAL_URL ?? env.NEXT_PUBLIC_SUPABASE_URL).replace(/\/+$/, '');
+  // Read at call time: a request-scoped override (tests, an operator's shell)
+  // must win over the value the module saw at import.
+  const url = process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  return url.replace(/\/+$/, '');
 }
