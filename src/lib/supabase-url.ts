@@ -1,3 +1,5 @@
+import { env } from '@/lib/env';
+
 /**
  * Server-side origin for the data plane.
  *
@@ -12,8 +14,8 @@
  * the server.
  */
 export function supabaseServerUrl(): string {
-  // Read at call time: a request-scoped override (tests, an operator's shell)
-  // must win over the value the module saw at import.
-  const url = process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  // The host sets SUPABASE_INTERNAL_URL; the validated env is the fallback so
+  // a unit test can mock `@/lib/env` and still describe the server origin.
+  const url = process.env.SUPABASE_INTERNAL_URL || env.NEXT_PUBLIC_SUPABASE_URL || '';
   return url.replace(/\/+$/, '');
 }

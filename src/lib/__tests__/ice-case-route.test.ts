@@ -52,6 +52,7 @@ const SNAPSHOT = {
 
 const env = {
   url: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  internal: process.env.SUPABASE_INTERNAL_URL,
   key: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
 };
 
@@ -66,7 +67,7 @@ function edgeResponse(body: unknown, status = 200) {
 
 describe('POST /api/ice-case', () => {
   beforeEach(() => {
-    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://project.supabase.co';
+    process.env.SUPABASE_INTERNAL_URL = 'https://project.supabase.co';
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'test-publishable-key';
     vi.mocked(getIceHeatmapSnapshot).mockResolvedValue(SNAPSHOT);
   });
@@ -74,6 +75,8 @@ describe('POST /api/ice-case', () => {
   afterEach(() => {
     if (env.url === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     else process.env.NEXT_PUBLIC_SUPABASE_URL = env.url;
+    if (env.internal === undefined) delete process.env.SUPABASE_INTERNAL_URL;
+    else process.env.SUPABASE_INTERNAL_URL = env.internal;
     if (env.key === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
     else process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = env.key;
     vi.restoreAllMocks();
@@ -146,9 +149,7 @@ describe('POST /api/ice-case', () => {
   });
 
   it('passes through a rate-limit response from the edge function', async () => {
-    installFetchMock(
-      vi.fn().mockResolvedValue(edgeResponse({ error: 'Too many requests.' }, 429))
-    );
+    installFetchMock(vi.fn().mockResolvedValue(edgeResponse({ error: 'Too many requests.' }, 429)));
 
     const response = await POST(
       new Request('http://localhost/api/ice-case', {
