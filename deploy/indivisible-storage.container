@@ -1,0 +1,38 @@
+# Local data plane — Supabase Storage. Replaces the hosted media buckets.
+#
+# Files live on the host in a Podman volume; only metadata lives in Postgres.
+# Image transformation stays off: the app uses public URLs, not resized
+# variants, and imgproxy would add another service for no current caller.
+[Unit]
+Description=Indivisible local storage
+After=network-online.target indivisible-db.service indivisible-rest.service
+Wants=network-online.target
+Requires=indivisible-db.service indivisible-rest.service
+
+[Container]
+Image=docker.io/supabase/storage-api:v1.109.2
+ContainerName=indivisible-storage
+Network=indivisible.network
+EnvironmentFile=/home/organic/.config/indivisible/data.env
+Environment=STORAGE_BACKEND=file
+Environment=FILE_STORAGE_BACKEND_PATH=/var/lib/storage
+Environment=TENANT_ID=stub
+Environment=REGION=local
+Environment=GLOBAL_S3_BUCKET=stub
+Environment=ENABLE_IMAGE_TRANSFORMATION=false
+Environment=FILE_SIZE_LIMIT=52428800
+Environment=STORAGE_PORT=5000
+Volume=indivisible-storage-data:/var/lib/storage:Z,U
+PublishPort=127.0.0.1:5000:5000
+NoNewPrivileges=true
+LogDriver=json-file
+LogOpt=max-size=10m
+LogOpt=max-file=3
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+MemoryMax=768M
+
+[Install]
+WantedBy=default.target

@@ -34,6 +34,7 @@ import type {
   IceCrawlDiscoveryTriageConfidence,
   IceCrawlDiscoveryTriageRelevance,
 } from '@/lib/ice-crawl-types';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 
 export const TRIAGE_BATCH_SIZE = 25;
 export const TRIAGE_MAX_CANDIDATES = 200;
@@ -414,7 +415,7 @@ export function mergeTriageDecisions(
 async function requestAiTriage(
   rows: readonly TriageCandidate[]
 ): Promise<Map<string, AiTriageDecision> | null> {
-  const base = env.NEXT_PUBLIC_SUPABASE_URL;
+  const base = supabaseServerUrl();
   const key = env.SUPABASE_SECRET_KEY ?? env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!base || !key || rows.length === 0) return null;
 

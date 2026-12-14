@@ -322,7 +322,7 @@ function imageNotice(): string {
   return 'The FOIA extract contains no case photographs. City reference images, when available, come from Wikimedia Commons and are not case photos.'
 }
 
-Deno.serve(async (request) => {
+Deno.serve({ port: Number(Deno.env.get('FUNCTION_PORT') ?? 8000) }, async (request) => {
   const headers = corsHeaders()
   if (request.method === 'OPTIONS') return new Response(null, { headers })
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, headers)

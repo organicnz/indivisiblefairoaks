@@ -787,4 +787,4 @@ app.onError((err) => {
   })
 })
 
-Deno.serve(app.fetch)
+Deno.serve({ port: Number(Deno.env.get('FUNCTION_PORT') ?? 8000) }, app.fetch)

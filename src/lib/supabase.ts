@@ -1,11 +1,20 @@
 import { createBrowserClient } from '@supabase/ssr';
 import type { Database } from '@/types/supabase';
 
+export const AUTH_COOKIE_NAME = 'sb-indivisible-auth-token';
+
 export const createClient = () => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) throw new Error('Supabase env vars not configured');
-  return createBrowserClient<Database>(url, key);
+  return createBrowserClient<Database>(url, key, {
+    cookieOptions: {
+      name: AUTH_COOKIE_NAME,
+      path: '/',
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+    },
+  });
 };
 
 /**

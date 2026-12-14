@@ -2,7 +2,22 @@ import { createServerClient as createSupabaseServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers';
 import { cache } from 'react';
 import { fetchWithTimeout } from '@/lib/service-fetch';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 import type { Database } from '@/types/supabase';
+
+/**
+ * One cookie name for the session, independent of the origin each client uses.
+ * The browser talks to the public /api/supabase proxy and the server talks to
+ * the gateway directly; without a fixed name the two would derive different
+ * `sb-<host>-auth-token` keys and never see the same session.
+ */
+export const AUTH_COOKIE_NAME = 'sb-indivisible-auth-token';
+const authCookieOptions = {
+  name: AUTH_COOKIE_NAME,
+  path: '/',
+  sameSite: 'lax' as const,
+  secure: process.env.NODE_ENV === 'production',
+};
 
 // Every public read goes through this fetch. Without a deadline, a Supabase
 // network stall holds the whole page open even though the query's caller has a
@@ -11,7 +26,7 @@ const serviceFetch = ((input: RequestInfo | URL, init?: RequestInit) =>
   fetchWithTimeout(input, init)) as typeof fetch;
 
 export const createServerClient = async () => {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseUrl = supabaseServerUrl();
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
@@ -25,6 +40,7 @@ export const createServerClient = async () => {
   const cookieStore = await cookies();
 
   return createSupabaseServerClient<Database>(supabaseUrl, supabaseKey, {
+    cookieOptions: authCookieOptions,
     cookies: {
       getAll() {
         return cookieStore.getAll();
@@ -50,7 +66,7 @@ export const createServerClient = async () => {
  * Ideal for public data fetches (products, categories) to avoid stale JWT issues.
  */
 export const createPublicClient = () => {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseUrl = supabaseServerUrl();
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
@@ -74,7 +90,7 @@ export const createPublicClient = () => {
  */
 export const createAdminClient = async () => {
   const serviceRoleKey = process.env.SUPABASE_SECRET_KEY;
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseUrl = supabaseServerUrl();
 
   if (!serviceRoleKey) {
     throw new Error('SUPABASE_SECRET_KEY is not configured — admin operations will fail');

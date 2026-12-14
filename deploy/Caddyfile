@@ -1,0 +1,81 @@
+# Local data-plane gateway.
+#
+# The app's Supabase clients expect one origin with /auth/v1, /rest/v1,
+# /storage/v1 and /functions/v1. This routes each path to the local service,
+# stripping the prefix the way the hosted gateway did. Nothing here leaves the
+# host except the auth emails GoTrue sends through Resend.
+:8000 {
+	handle_path /auth/v1/* {
+		reverse_proxy indivisible-auth:9999
+	}
+
+	handle_path /rest/v1/* {
+		reverse_proxy indivisible-rest:3000
+	}
+
+	handle_path /storage/v1/* {
+		reverse_proxy indivisible-storage:5000
+	}
+
+	handle /functions/v1/data-points* {
+		uri strip_prefix /functions/v1/data-points
+		reverse_proxy indivisible-fn-data-points:9000
+	}
+
+	handle /functions/v1/notify-contact* {
+		uri strip_prefix /functions/v1/notify-contact
+		reverse_proxy indivisible-fn-notify-contact:9000
+	}
+
+	handle /functions/v1/search* {
+		uri strip_prefix /functions/v1/search
+		reverse_proxy indivisible-fn-search:9000
+	}
+
+	handle /functions/v1/wall-e-chat* {
+		uri strip_prefix /functions/v1/wall-e-chat
+		reverse_proxy indivisible-fn-wall-e-chat:9000
+	}
+
+	handle /functions/v1/ice-case-brief* {
+		uri strip_prefix /functions/v1/ice-case-brief
+		reverse_proxy indivisible-fn-ice-case-brief:9000
+	}
+
+	handle /functions/v1/ice-discovery-triage* {
+		uri strip_prefix /functions/v1/ice-discovery-triage
+		reverse_proxy indivisible-fn-ice-discovery-triage:9000
+	}
+
+	handle /functions/v1/ice-source-refine* {
+		uri strip_prefix /functions/v1/ice-source-refine
+		reverse_proxy indivisible-fn-ice-source-refine:9000
+	}
+
+	handle /functions/v1/ice-scan* {
+		uri strip_prefix /functions/v1/ice-scan
+		reverse_proxy indivisible-fn-ice-scan:9000
+	}
+
+	handle /functions/v1/crm-broadcast-send* {
+		uri strip_prefix /functions/v1/crm-broadcast-send
+		reverse_proxy indivisible-fn-crm-broadcast-send:9000
+	}
+
+	handle /functions/v1/sync-mobilize-events* {
+		uri strip_prefix /functions/v1/sync-mobilize-events
+		reverse_proxy indivisible-fn-sync-mobilize-events:9000
+	}
+
+	handle /functions/v1/walle-refresh* {
+		uri strip_prefix /functions/v1/walle-refresh
+		reverse_proxy indivisible-fn-walle-refresh:9000
+	}
+
+	handle /functions/v1/health* {
+		uri strip_prefix /functions/v1/health
+		reverse_proxy indivisible-fn-health:9000
+	}
+
+	respond "not found" 404
+}

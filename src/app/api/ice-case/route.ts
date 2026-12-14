@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { getIceHeatmapSnapshot } from '@/lib/queries/ice-heatmap';
 import { clientIp } from '@/lib/rate-limit';
 import { readJsonBodyWithLimit } from '@/lib/request-body';
-import { getIceHeatmapSnapshot } from '@/lib/queries/ice-heatmap';
+import { supabaseServerUrl } from '@/lib/supabase-url';
+
 const MAX_REQUEST_BYTES = 2_000;
 // The edge function can spend up to 10s on its primary provider, 10s on the
 // fallback and 6s on the Wikimedia image lookup in parallel.
@@ -62,11 +64,9 @@ export async function POST(request: Request) {
 
   const city = snapshot.cities[cityIndex];
   const rank = cityIndex + 1;
-  const sharePercent = Number(
-    ((city.count / snapshot.meta.mappedRecords) * 100).toFixed(1)
-  );
+  const sharePercent = Number(((city.count / snapshot.meta.mappedRecords) * 100).toFixed(1));
 
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const base = supabaseServerUrl();
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!base || !key) {
     return NextResponse.json(

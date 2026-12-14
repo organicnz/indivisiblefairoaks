@@ -1,0 +1,29 @@
+# Local data plane — gateway. Gives the app one origin with the hosted paths.
+#
+# The Next server reaches it at http://indivisible-gateway:8000 on the Podman
+# network. The browser reaches the same routes through /api/supabase on the
+# site, so no second public hostname or DNS record is needed.
+[Unit]
+Description=Indivisible local data gateway (Caddy)
+After=network-online.target indivisible-auth.service indivisible-rest.service indivisible-storage.service
+Wants=network-online.target
+Requires=indivisible-auth.service indivisible-rest.service indivisible-storage.service
+
+[Container]
+Image=docker.io/library/caddy:2.10-alpine
+ContainerName=indivisible-gateway
+Network=indivisible.network
+Volume=/home/organic/.config/indivisible/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+PublishPort=127.0.0.1:8000:8000
+NoNewPrivileges=true
+LogDriver=json-file
+LogOpt=max-size=10m
+LogOpt=max-file=3
+
+[Service]
+Restart=always
+TimeoutStartSec=60
+MemoryMax=256M
+
+[Install]
+WantedBy=default.target

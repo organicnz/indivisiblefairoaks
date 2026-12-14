@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { env } from '@/lib/env';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 
 export const REUNIFICATION_BUCKET = 'ice-reunification';
 export const REUNIFICATION_PHOTO_MAX_BYTES = 4 * 1024 * 1024;
@@ -88,7 +89,7 @@ type ReunificationDatabase = {
 export type ReunificationStore = SupabaseClient<ReunificationDatabase>;
 
 export function getReunificationStore(): ReunificationStore | null {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = supabaseServerUrl();
   const key = env.SUPABASE_SECRET_KEY;
   if (!url || !key) return null;
 
@@ -113,23 +114,15 @@ export function makeReferenceCode() {
 
 export function isReunificationUuid(value: string | null | undefined): value is string {
   return Boolean(
-    value &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+    value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
   );
 }
 
 export type ReunificationImageType = 'image/jpeg' | 'image/png' | 'image/webp';
 
 /** Detect by magic bytes, not the browser-supplied MIME label. */
-export function detectReunificationImage(
-  bytes: Uint8Array
-): ReunificationImageType | null {
-  if (
-    bytes.length >= 3 &&
-    bytes[0] === 0xff &&
-    bytes[1] === 0xd8 &&
-    bytes[2] === 0xff
-  ) {
+export function detectReunificationImage(bytes: Uint8Array): ReunificationImageType | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return 'image/jpeg';
   }
 
@@ -187,10 +180,7 @@ export async function uploadReunificationPhoto(
   return path;
 }
 
-export async function removeReunificationPhoto(
-  store: ReunificationStore,
-  path: string
-) {
+export async function removeReunificationPhoto(store: ReunificationStore, path: string) {
   await store.storage.from(REUNIFICATION_BUCKET).remove([path]);
 }
 
@@ -207,10 +197,7 @@ export async function insertReunificationRequest(
   return data;
 }
 
-export async function listExpiredReunificationRequests(
-  store: ReunificationStore,
-  limit = 100
-) {
+export async function listExpiredReunificationRequests(store: ReunificationStore, limit = 100) {
   const { data, error } = await store
     .from('ice_reunification_requests')
     .select('id, photo_path')
@@ -221,19 +208,13 @@ export async function listExpiredReunificationRequests(
   return data ?? [];
 }
 
-export async function deleteReunificationRequests(
-  store: ReunificationStore,
-  ids: string[]
-) {
+export async function deleteReunificationRequests(store: ReunificationStore, ids: string[]) {
   if (ids.length === 0) return;
   const { error } = await store.from('ice_reunification_requests').delete().in('id', ids);
   if (error) throw new Error(`reunification purge failed: ${error.message}`);
 }
 
-export async function findReunificationStatus(
-  store: ReunificationStore,
-  token: string
-) {
+export async function findReunificationStatus(store: ReunificationStore, token: string) {
   const { data, error } = await store
     .from('ice_reunification_requests')
     .select('reference_code, status, status_note, created_at, updated_at')

@@ -136,7 +136,7 @@ async function readCurrentEvents(client: SupabaseClient<any>, now: Date): Promis
   )
 }
 
-Deno.serve(async (request) => {
+Deno.serve({ port: Number(Deno.env.get('FUNCTION_PORT') ?? 8000) }, async (request) => {
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405)
   if (!SUPABASE_URL || !SERVICE_KEY || !isAuthorized(request)) {
     return json({ error: 'Unauthorized.' }, 401)

@@ -57,7 +57,17 @@ export const VARS = {
   },
   NEXT_PUBLIC_SUPABASE_URL: {
     required: true,
-    example: 'https://<project-ref>.supabase.co',
+    example: 'https://test.indivisiblefairoaks.org/api/supabase',
+    note:
+      'The browser origin. On the host this is the same-origin proxy, not a ' +
+      'Supabase project URL; the gateway is only on the Podman network.',
+  },
+  // Server-only: the Next server talks to the gateway directly instead of
+  // leaving through Cloudflare and coming back. Absent in cloud/dev checkouts,
+  // where the public URL is the only origin.
+  SUPABASE_INTERNAL_URL: {
+    required: false,
+    example: 'http://indivisible-gateway:8000',
   },
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: {
     required: true,

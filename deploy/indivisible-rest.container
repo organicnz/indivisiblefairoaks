@@ -1,0 +1,34 @@
+# Local data plane — PostgREST. Replaces Supabase's REST endpoint.
+#
+# It connects as `authenticator` and switches to `anon`, `authenticated` or
+# `service_role` from the JWT, exactly as the hosted endpoint did, so RLS and
+# every existing `.from()` query keep working unchanged.
+[Unit]
+Description=Indivisible local REST (PostgREST)
+After=network-online.target indivisible-db.service
+Wants=network-online.target
+Requires=indivisible-db.service
+
+[Container]
+Image=docker.io/postgrest/postgrest:v12.2.12
+ContainerName=indivisible-rest
+Network=indivisible.network
+EnvironmentFile=/home/organic/.config/indivisible/data.env
+Environment=PGRST_DB_SCHEMAS=public,graphql_public
+Environment=PGRST_DB_ANON_ROLE=anon
+Environment=PGRST_DB_EXTRA_SEARCH_PATH=public,extensions
+Environment=PGRST_SERVER_PORT=3000
+Environment=PGRST_DB_USE_LEGACY_GUCS=false
+PublishPort=127.0.0.1:3000:3000
+NoNewPrivileges=true
+LogDriver=json-file
+LogOpt=max-size=10m
+LogOpt=max-file=3
+
+[Service]
+Restart=always
+TimeoutStartSec=60
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target

@@ -47,6 +47,13 @@ const ROOTS = ['src/app/api', 'src/lib/actions'];
  * be fixed, while the guard stops new ones appearing.
  */
 export const AUDIT_EXEMPTIONS = new Map([
+  // Not a data mutation of its own: a transparent same-origin proxy to the
+  // local Supabase gateway. GoTrue, PostgREST and Storage authorize every
+  // request from the forwarded JWT and RLS; the proxy holds no credentials.
+  [
+    'src/app/api/supabase/[...path]/route.ts',
+    'transparent proxy; the upstream service authorizes writes from the JWT and RLS',
+  ],
   // Public endpoints authorized by a per-contact token, not an admin session.
   [
     'src/app/api/crm/unsubscribe/route.ts',

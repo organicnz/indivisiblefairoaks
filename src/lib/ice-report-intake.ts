@@ -9,6 +9,7 @@ import {
   stripReportHtml,
 } from '@/lib/ice-report-shared';
 import { US_STATE_CODES } from '@/lib/rapid-city-match';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 
 export type {
   IceReportIntakeRow,
@@ -98,7 +99,7 @@ type IceReportDatabase = {
 export type IceReportStore = SupabaseClient<IceReportDatabase>;
 
 export function getIceReportStore(): IceReportStore | null {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = supabaseServerUrl();
   const key = env.SUPABASE_SECRET_KEY;
   if (!url || !key) return null;
 

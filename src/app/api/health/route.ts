@@ -8,6 +8,7 @@ import {
   type ProviderThrottleRow,
   type WatchdogHeartbeatRow,
 } from '@/lib/ice-crawl-health';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 import { createTtlCache } from '@/lib/ttl-cache';
 
 /**
@@ -24,7 +25,7 @@ import { createTtlCache } from '@/lib/ttl-cache';
 async function readCrawlHealth(): Promise<IceCrawlHealthRow | null> {
   const key = env.SUPABASE_SECRET_KEY;
   if (!key) return null;
-  const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/ice_crawl_health?select=*`, {
+  const res = await fetch(`${supabaseServerUrl()}/rest/v1/ice_crawl_health?select=*`, {
     headers: {
       apikey: key,
       Authorization: `Bearer ${key}`,
@@ -61,7 +62,7 @@ async function readProviderCooling(): Promise<ProviderThrottleRow[]> {
   try {
     const until = encodeURIComponent(new Date().toISOString());
     const res = await fetch(
-      `${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/ice_provider_cooldowns?select=provider,kind,until,failures&until=gt.${until}&order=until.asc`,
+      `${supabaseServerUrl()}/rest/v1/ice_provider_cooldowns?select=provider,kind,until,failures&until=gt.${until}&order=until.asc`,
       {
         headers: { apikey: key, Authorization: `Bearer ${key}` },
         cache: 'no-store',
@@ -89,7 +90,7 @@ async function readWatchdogHeartbeat(): Promise<WatchdogHeartbeatRow | null> {
   const key = env.SUPABASE_SECRET_KEY;
   if (!key) return null;
   const res = await fetch(
-    `${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/ice_watchdog_state?select=last_run_at&id=eq.watchdog`,
+    `${supabaseServerUrl()}/rest/v1/ice_watchdog_state?select=last_run_at&id=eq.watchdog`,
     {
       headers: { apikey: key, Authorization: `Bearer ${key}` },
       cache: 'no-store',
@@ -122,7 +123,7 @@ export async function GET() {
   const watchdogPromise = readWatchdogHeartbeatCached.get().catch(() => null);
   let db: 'up' | 'degraded' | 'down' = 'down';
   try {
-    const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/events?select=slug&limit=1`, {
+    const res = await fetch(`${supabaseServerUrl()}/rest/v1/events?select=slug&limit=1`, {
       headers: {
         apikey: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
         Authorization: `Bearer ${env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}`,

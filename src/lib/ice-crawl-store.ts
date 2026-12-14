@@ -31,6 +31,7 @@ import {
   type IceSourceReportFilters,
   normalizeIceSourceReportQuery,
 } from '@/lib/ice-source-report-search';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 import {
   FEDERAL_NEWSROOM_URL_REGEX,
   FEDERAL_SOURCE_BLOCK_MESSAGE,
@@ -374,7 +375,7 @@ export type IceCrawlStore = SupabaseClient<IceCrawlDatabase>;
 export { DISCOVERY_SOURCE_LABEL, DISCOVERY_SOURCE_URL } from '@/lib/ice-crawl-constants';
 
 export function getIceCrawlStore(): IceCrawlStore | null {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = supabaseServerUrl();
   const key = env.SUPABASE_SECRET_KEY;
   if (!url || !key) return null;
 

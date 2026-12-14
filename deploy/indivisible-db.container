@@ -1,0 +1,39 @@
+# Local data plane — Postgres. Replaces the hosted Supabase database.
+#
+# The image is Supabase's Postgres build, so the roles, extensions (pg_cron,
+# pg_net, vault, pg_graphql) and helper functions the migrations use are
+# present. The schema and data come from the hosted dump on first install and
+# from the local migrations on a fresh host.
+[Unit]
+Description=Indivisible local Postgres
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=docker.io/supabase/postgres:17.12.0.006
+ContainerName=indivisible-db
+Network=indivisible.network
+EnvironmentFile=/home/organic/.config/indivisible/data.env
+Environment=POSTGRES_DB=postgres
+Environment=POSTGRES_USER=postgres
+Volume=indivisible-db-data:/var/lib/postgresql/data:Z,U
+Volume=/home/organic/.config/indivisible/init-db.sql:/docker-entrypoint-initdb.d/00-supabase-roles.sql:ro,Z
+PublishPort=127.0.0.1:5432:5432
+ShmSize=256m
+NoNewPrivileges=true
+HealthCmd=pg_isready -h 127.0.0.1 -U postgres -d postgres
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=18
+HealthStartPeriod=30s
+LogDriver=json-file
+LogOpt=max-size=10m
+LogOpt=max-file=3
+
+[Service]
+Restart=always
+TimeoutStartSec=180
+MemoryMax=2G
+
+[Install]
+WantedBy=default.target

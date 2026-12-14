@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { RapidFeedBase } from '@/components/ice-alerts/rapid-types';
 import { env } from '@/lib/env';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 
 /**
  * The public feed is assembled from upstream sources that this project does not
@@ -57,7 +58,7 @@ let loggedReadFailure = false;
 let loggedWriteFailure = false;
 
 function cacheStore(): IceRapidCacheStore | null {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = supabaseServerUrl();
   const key = env.SUPABASE_SECRET_KEY;
   if (!url || !key) return null;
 

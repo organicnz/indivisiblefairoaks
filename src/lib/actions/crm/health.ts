@@ -1,4 +1,5 @@
 import { env } from '@/lib/env';
+import { supabaseServerUrl } from '@/lib/supabase-url';
 import type { BackendStatus, EdgeFunctionHealth } from '@/types/unified';
 import { requireCRMAdmin } from './shared';
 
@@ -32,9 +33,7 @@ export async function getCRMEdgeFunctionHealth(): Promise<BackendStatus> {
     // 3. Probe Edge Function
     const functionUrl =
       env.CRM_BROADCAST_FUNCTION_URL ||
-      (env.NEXT_PUBLIC_SUPABASE_URL
-        ? `${env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/health`
-        : undefined);
+      (supabaseServerUrl() ? `${supabaseServerUrl()}/functions/v1/health` : undefined);
     if (functionUrl) {
       const probeUrl = functionUrl.endsWith('/health')
         ? functionUrl
