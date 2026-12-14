@@ -24,7 +24,7 @@ jobs:
           # NOTE: there are no SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY repo
           # secrets — reuse the canonical public URL + service-role secret.
           # The edge function accepts `Authorization: Bearer <service key>`.
-          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'https://test.indivisiblefairoaks.org' }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: |
           set -euo pipefail
@@ -32,7 +32,7 @@ jobs:
           test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "::error::SUPABASE_SECRET_KEY secret is empty"; exit 1; }
           HTTP=$(curl -s -o /tmp/walle-refresh.json -w '%{http_code}' \
             --retry 3 --retry-delay 5 \
-            -X POST "$SUPABASE_URL/functions/v1/walle-refresh" \
+            -X POST "$SUPABASE_URL/api/supabase/functions/v1/walle-refresh" \
             -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
             -H 'Content-Type: application/json' \
             -d '{}' || echo 000)

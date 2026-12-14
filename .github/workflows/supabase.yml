@@ -1,40 +1,17 @@
 name: Supabase
 
-# ── Dedicated Supabase delivery workflow ─────────────────────────────────────
-# ALL Supabase-project delivery (edge functions + migrations + post-deploy
-# verification) lives HERE — never in ci.yml. Canonical project:
-# https://supabase.com/dashboard/project/mojsubkqjdruhpxbzgme/
+# ── Hosted Supabase maintenance (manual only) ────────────────────────────────
+# Production no longer runs on hosted Supabase. The project is frozen as the
+# restore source for the self-hosted data plane, so a merge must not write to
+# it: functions, migrations and cron all live on the Omarchy host now, and the
+# host deploy is `scripts/deploy-host.sh`.
 #
-# Triggers:
-#   - push to main touching supabase/** or this workflow
-#   - manual dispatch (e.g. redeploy after a secret rotation)
+# Dispatch this workflow only to repair the retained rollback project itself.
 #
 # Runners: ubuntu-latest (GitHub-hosted x64). The self-hosted fleet is no longer
 # on the delivery path; see docs/ci-runners.md.
 
 on:
-  push:
-    # `mainDeploy` has no remote ref; see the note in ci.yml. Removed
-    # 2026-10-06.
-    branches: [main]
-    paths:
-      - 'supabase/**'
-      # A regenerated type file is the follow-up to a migration push. Without
-      # this path the workflow would never run on the commit that fixes the
-      # red type-freshness job below.
-      - 'src/types/supabase.ts'
-      - 'scripts/gen-types.mjs'
-      - 'scripts/check-supabase-types.mjs'
-      - 'scripts/supabase-access-token.mjs'
-      # The `schedule` job runs these against the live project, and they are the
-      # only place an installed cron row is validated. Without them here, a
-      # change to the check or the seed ships unexercised.
-      - 'scripts/check-ice-scan-health.mjs'
-      - 'scripts/check-ice-invariant.mjs'
-      - 'scripts/seed-ice-alert-cron.mjs'
-      - 'src/lib/ice-crawl-health.ts'
-      - 'src/lib/ice-invariant.ts'
-      - '.github/workflows/supabase.yml'
   workflow_dispatch:
 
 concurrency:

@@ -13,7 +13,9 @@ as host-managed Podman units on the same machine. The browser reaches them
 through this site's `/api/supabase` proxy; server code reaches the gateway at
 `http://indivisible-gateway:8000` on the Podman network. The old hosted
 Supabase project is retained only as the source of the migration dump and the
-saved `app.env.hosted-backup`; nothing in the serving path contacts it.
+saved `app.env.hosted-backup`; nothing in the serving path contacts it. The
+hosted `Supabase` workflow is manual-dispatch only, so a normal merge cannot
+write to the frozen rollback project.
 
 The only off-host edges are outbound mail (GoTrue sends through Resend SMTP)
 and public DNS/TLS (Cloudflare proxies the tunnel). Neither stores content or
@@ -125,6 +127,26 @@ separate decision.
 
 `test` is public and noindex (`robots.txt` is `Disallow: /`). It has no
 Cloudflare Access policy. `/admin` and `/account` redirect to `/login`.
+
+## Restored Vault and cron
+
+The dump carried `vault.secrets` encrypted with the hosted project's pgsodium
+key. A local Postgres cannot decrypt that ciphertext, and every `pg_cron` job
+that read a Vault URL failed with `invalid ciphertext` until the six functional
+secrets were deleted and recreated with `vault.create_secret`: the app URL
+(`http://indivisible-web:3000`), the functions URL
+(`http://indivisible-gateway:8000/functions/v1`), the Mobilize project URL, the
+cron secret and the two service keys. The Cloudflare-token rows are unused by
+cron and remain undecryptable; they are not in any serving path.
+
+## Mail is not configured on this host
+
+There is no SMTP password and no Resend key in the host env. GoTrue's
+magic-link path is disabled, and `notify-contact` answers
+`503 {"error":"email_not_configured"}` instead of crash-looping. Password plus
+TOTP sign-in works and is what the admin check exercises. Add
+`GOTRUE_SMTP_PASS` and `RESEND_API_KEY` to the host env to enable mail; this is
+the one off-host dependency that needs a credential from the owner.
 
 ## Off-host edges, and only these
 

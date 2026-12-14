@@ -268,6 +268,29 @@ curl -fsS --max-time 5 http://127.0.0.1:9999/health >/dev/null || die "local aut
 curl -fsS --max-time 5 http://127.0.0.1:8000/storage/v1/status >/dev/null || die "local storage health failed"
 echo "deploy-host: local auth and storage healthy"
 
+# A unit can be queued yet still crash-loop (a missing mail key did exactly
+# this). Wait for all twelve containers, then fail the deploy rather than
+# reporting a stack that is not serving its functions.
+functions_running=0
+for _ in $(seq 1 30); do
+  functions_running=$(podman ps --format '{{.Names}}' | grep -c '^indivisible-fn-' || true)
+  [ "$functions_running" -eq 12 ] && break
+  sleep 2
+done
+[ "$functions_running" -eq 12 ] || die "only $functions_running/12 function units are running"
+echo "deploy-host: 12 function units running"
+
+# The restore must not silently truncate live content. counts.txt is written
+# with the dump; a smaller content table is data loss, not a schema change.
+if [ -f "$BACKUP_DIR/counts.txt" ]; then
+  expected_content=$(awk '$1 == "public.content" { print $2 }' "$BACKUP_DIR/counts.txt")
+  actual_content=$(podman exec indivisible-db psql -U postgres -d postgres -At \
+    -c 'select count(*) from public.content')
+  if [ -n "$expected_content" ] && [ "$actual_content" -lt "$expected_content" ]; then
+    die "content count $actual_content is below the dump's $expected_content"
+  fi
+fi
+
 CHECK_CODE=000
 check_page() {
   local page=$1
