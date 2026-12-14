@@ -46,6 +46,28 @@ case "$CHUNK" in
     ;;
 esac
 
+# The admin editor routes are client-side panels, so their server-rendered
+# HTML is a loading shell. Next records the dynamic editor chunk in each
+# route's react-loadable manifest; require every editor route to reference the
+# same marked chunk.
+CHUNK_NAME=$(basename "$CHUNK")
+ROUTES=(
+  "/app/.next/server/app/admin/content/new/page/react-loadable-manifest.json"
+  "/app/.next/server/app/admin/content/[id]/page/react-loadable-manifest.json"
+  "/app/.next/server/app/admin/news/page/react-loadable-manifest.json"
+)
+if ! podman run --rm --entrypoint sh "$IMAGE" -c '
+  chunk=$1
+  shift
+  for manifest in "$@"; do
+    [ -f "$manifest" ] || exit 1
+    grep -qF -- "$chunk" "$manifest" || exit 1
+  done
+' sh "$CHUNK_NAME" "${ROUTES[@]}"; then
+  echo "editor bundle check: an admin editor route does not reference $CHUNK_NAME" >&2
+  exit 1
+fi
+
 # The standalone image keeps build output under /app/.next/static; the public
 # URL is /_next/static, so rewrite the prefix rather than strip it.
 ASSET_PATH="/_next/${CHUNK#/app/.next/}"
