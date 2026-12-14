@@ -39,14 +39,16 @@ if [ -z "$CHUNK" ]; then
 fi
 
 case "$CHUNK" in
-  /app/_next/static/*) ;;
+  /app/.next/static/*) ;;
   *)
     echo "editor bundle check: unexpected chunk path $CHUNK" >&2
     exit 1
     ;;
 esac
 
-ASSET_PATH=${CHUNK#/app}
+# The standalone image keeps build output under /app/.next/static; the public
+# URL is /_next/static, so rewrite the prefix rather than strip it.
+ASSET_PATH="/_next/${CHUNK#/app/.next/}"
 SITE_URL=${SITE_URL%/}
 
 if ! BODY=$(curl -fsS --max-time 15 "$SITE_URL$ASSET_PATH" 2>/dev/null); then
