@@ -43,7 +43,7 @@ export function NewsletterTopicPills({
   if (list.length === 0) return null;
 
   return (
-    <div className={cn(WRAPPER_STYLES[variant], className)}>
+    <div data-testid="newsletter-topic-pills" className={cn(WRAPPER_STYLES[variant], className)}>
       {list.map((topic, index) => (
         <span key={`${topic}-${index}`} className={CHIP_STYLES[variant]}>
           {variant === 'admin' ? <Tag size={9} aria-hidden="true" /> : null}

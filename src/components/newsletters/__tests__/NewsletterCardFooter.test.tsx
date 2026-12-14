@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
 import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFooter';
 import { NewsletterPreview } from '@/lib/content-types/previews/newsletter';
-import { newsletterIssuePresentation } from '@/lib/newsletters';
+import { newsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import type { NewsletterRow } from '@/lib/queries/civic';
 
 vi.mock('@/hooks/useDataPoints', () => ({

@@ -230,14 +230,29 @@ describe('NewsletterDetailPage', () => {
     });
 
     const expected = buildNewsletterCardExcerpt(longDescription);
-    const publicSummary = container.querySelector('section .mt-6 p')?.textContent;
+    const masthead = container.querySelector('section');
     const preview = container.querySelector('[data-testid="newsletter-issue-preview"]');
+    const publicSummary = masthead?.querySelector('.mt-6 p')?.textContent;
     const previewSummary = preview?.firstElementChild?.querySelector('p')?.textContent;
 
     expect(publicSummary).toBe(expected);
     expect(previewSummary).toBe(expected);
     expect(expected.length).toBeLessThanOrEqual(NEWSLETTER_CARD_EXCERPT_LENGTH + 1);
     expect(expected).not.toContain('rideshare pickup corner');
+
+    // The status row and topic chips come from the one shared composition, so
+    // both readers must print the same values, not only the same crop.
+    const status = (root: ParentNode | null | undefined) =>
+      root?.querySelector('[data-testid="newsletter-issue-status"]')?.textContent;
+    const topics = (root: ParentNode | null | undefined) =>
+      [...(root?.querySelectorAll('[data-testid="newsletter-topic-pills"] > span') ?? [])].map(
+        (chip) => chip.textContent
+      );
+
+    expect(status(masthead)).toBe('Full issue');
+    expect(status(preview)).toBe(status(masthead));
+    expect(topics(masthead)).toEqual(['Election Defense', 'Choir Actions']);
+    expect(topics(preview)).toEqual(topics(masthead));
   });
 
   it('publishes canonical article metadata for the detail route', async () => {

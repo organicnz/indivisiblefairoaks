@@ -1,4 +1,4 @@
-import type { NewsletterIssuePresentation } from '@/lib/newsletters';
+import type { NewsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import { cn } from '@/lib/utils';
 
 type NewsletterIssueStatusProps = {

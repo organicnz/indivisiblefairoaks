@@ -5,7 +5,7 @@ import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { NewsletterCardBody } from '@/components/newsletters/NewsletterCardBody';
 import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFooter';
 import { DataPoint } from '@/components/ui/DataPoint';
-import { newsletterIssuePresentation } from '@/lib/newsletters';
+import { newsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import type { NewsletterRow } from '@/lib/queries/civic';
 
 type NewsletterCardProps = {

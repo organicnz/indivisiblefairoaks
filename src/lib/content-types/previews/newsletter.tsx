@@ -7,7 +7,7 @@ import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFoo
 import { NewsletterIssueBody } from '@/components/newsletters/NewsletterIssueBody';
 import { NewsletterIssueHeader } from '@/components/newsletters/NewsletterIssueHeader';
 import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
-import { newsletterIssuePresentation } from '@/lib/newsletters';
+import { newsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import { cn } from '@/lib/utils';
 import type { PreviewRendererProps } from './types';
 

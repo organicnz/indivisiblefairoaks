@@ -1,6 +1,6 @@
 import { EditorialBody } from '@/components/editorial/EditorialBody';
 import { SECTION_TITLE } from '@/components/layout/PageMasthead';
-import type { NewsletterIssuePresentation } from '@/lib/newsletters';
+import type { NewsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import { cn } from '@/lib/utils';
 
 type NewsletterIssueBodyProps = {

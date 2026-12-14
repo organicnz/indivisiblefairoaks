@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   NEWSLETTER_LIMITS,
   newsletterInputSchema,
-  newsletterIssuePresentation,
   newsletterPublicationLabel,
   newsletterPublicationState,
   normalizeNewsletterTopics,
@@ -130,48 +129,6 @@ describe('newsletter contract', () => {
       topics: Array.from({ length: NEWSLETTER_LIMITS.topics + 1 }, (_, index) => `Topic ${index}`),
     });
     expect(parsed.success).toBe(false);
-  });
-
-  it('derives one issue presentation for the status, body and every CTA', () => {
-    expect(newsletterIssuePresentation({ body: '<p>Issue</p>' })).toMatchObject({
-      hasReadableBody: true,
-      hasFile: false,
-      hasFullIssue: true,
-      statusLabel: 'Full issue',
-      bodyLabel: 'The full issue',
-      bodyHeading: 'From the chapter',
-      calloutCta: 'Read the latest bulletin',
-    });
-
-    expect(newsletterIssuePresentation({ body: '<p></p>' })).toMatchObject({
-      hasReadableBody: false,
-      hasFile: false,
-      hasFullIssue: false,
-      statusLabel: 'Issue summary',
-      bodyLabel: 'Issue summary',
-      bodyHeading: 'What this issue covers',
-      calloutCta: 'Read the latest summary',
-    });
-
-    // A file makes the record a full issue but not a readable body: the panel
-    // label follows the body, while the status and CTAs follow the file.
-    expect(newsletterIssuePresentation({ pdfUrl: 'https://example.org/issue.pdf' })).toMatchObject({
-      hasReadableBody: false,
-      hasFile: true,
-      hasFullIssue: true,
-      statusLabel: 'Full issue',
-      bodyLabel: 'Issue summary',
-      calloutCta: 'Read the latest bulletin',
-    });
-
-    expect(
-      newsletterIssuePresentation({ body: '<p><img src="/issue.png" alt=""></p>' })
-    ).toMatchObject({ hasReadableBody: true, hasFullIssue: true });
-    expect(newsletterIssuePresentation({ body: '   ' }).hasFullIssue).toBe(false);
-    expect(
-      newsletterIssuePresentation({ archiveUrl: 'https://example.org/archive' }).hasFullIssue
-    ).toBe(true);
-    expect(newsletterIssuePresentation({}).hasFullIssue).toBe(false);
   });
 
   it('treats a future instant as scheduled and a past or null instant as published', () => {

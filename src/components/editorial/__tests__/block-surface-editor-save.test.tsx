@@ -14,7 +14,7 @@ import {
   serializeBlocks,
 } from '@/lib/blocks';
 import { CONTENT_TYPE_MODULES, contentTypeModule } from '@/lib/content-types';
-import { newsletterIssuePresentation } from '@/lib/newsletters';
+import { newsletterIssuePresentation } from '@/lib/newsletter-presentation';
 
 const saveContent = vi.hoisted(() => vi.fn());
 const setContentStatus = vi.hoisted(() => vi.fn());

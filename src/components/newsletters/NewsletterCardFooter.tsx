@@ -3,7 +3,7 @@
 import { Archive, ArrowRight, FileText } from 'lucide-react';
 import Link from 'next/link';
 import { DataPoint } from '@/components/ui/DataPoint';
-import type { NewsletterIssuePresentation } from '@/lib/newsletters';
+import type { NewsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import { NEWSLETTER_CARD_COPY } from './newsletter-card-copy';
 
 type NewsletterCardFooterProps = {

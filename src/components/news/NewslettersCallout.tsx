@@ -3,7 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { NewsletterIssueStatus } from '@/components/newsletters/NewsletterIssueStatus';
 import { buildNewsletterCardExcerpt } from '@/lib/news-text';
-import { newsletterIssuePresentation } from '@/lib/newsletters';
+import { newsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import type { NewsletterRow } from '@/lib/queries/civic';
 
 type NewslettersCalloutProps = {

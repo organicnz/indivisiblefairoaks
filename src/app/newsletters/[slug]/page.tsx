@@ -7,7 +7,7 @@ import { NewsletterIssueHeader } from '@/components/newsletters/NewsletterIssueH
 import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
 import { ROBOTS } from '@/config/site';
 import { metaDescription, pageMetadata } from '@/lib/metadata';
-import { newsletterIssuePresentation } from '@/lib/newsletters';
+import { newsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import { getDataPointsForKeys, getNewsletterBySlug } from '@/lib/queries/civic';
 
 type NewsletterDetailPageProps = {
