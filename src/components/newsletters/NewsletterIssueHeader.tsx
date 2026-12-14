@@ -1,9 +1,9 @@
 import { type LucideIcon, Newspaper } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { MASTHEAD_INTRO, MASTHEAD_TITLE, PageMasthead } from '@/components/layout/PageMasthead';
+import { MASTHEAD_TITLE, PageMasthead } from '@/components/layout/PageMasthead';
 import { NewsletterIssueStatus } from '@/components/newsletters/NewsletterIssueStatus';
+import { NewsletterSummary } from '@/components/newsletters/NewsletterSummary';
 import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
-import { buildNewsletterCardExcerpt } from '@/lib/news-text';
 import type { NewsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import { cn } from '@/lib/utils';
 
@@ -31,7 +31,7 @@ type NewsletterIssueHeaderProps = {
 type IssueHeaderContentProps = {
   title: string;
   dateLabel: string;
-  summary: string;
+  description?: string | null;
   topics?: readonly string[] | null;
   issue: NewsletterIssuePresentation;
   variant: HeaderVariant;
@@ -49,7 +49,7 @@ type IssueHeaderContentProps = {
 function IssueHeaderContent({
   title,
   dateLabel,
-  summary,
+  description,
   topics,
   issue,
   variant,
@@ -69,13 +69,7 @@ function IssueHeaderContent({
       >
         {title}
       </Heading>
-      {summary ? (
-        <div className={page ? 'mt-6 border-l-2 border-accent pl-4 sm:pl-5' : 'mt-2'}>
-          <p className={page ? MASTHEAD_INTRO : 'text-sm leading-relaxed text-muted-foreground'}>
-            {summary}
-          </p>
-        </div>
-      ) : null}
+      <NewsletterSummary variant={page ? 'masthead' : 'preview'} text={description} />
       <NewsletterTopicPills
         topics={topics}
         variant={page ? 'card' : 'preview'}
@@ -89,9 +83,9 @@ function IssueHeaderContent({
  * The one bulletin issue header.
  *
  * The public detail page and the editor's Issue preview render the same
- * `IssueHeaderContent`; only the page chrome around it differs. The public
- * 220-character summary crop is computed once here and passed into that
- * composition, so neither surface can print a different summary.
+ * `IssueHeaderContent`; only the page chrome around it differs. Both use the
+ * shared `NewsletterSummary`, so neither surface can print a different crop or
+ * paragraph markup.
  */
 export function NewsletterIssueHeader({
   title,
@@ -104,12 +98,11 @@ export function NewsletterIssueHeader({
   icon,
   className,
 }: NewsletterIssueHeaderProps) {
-  const summary = buildNewsletterCardExcerpt(description);
   const content = (
     <IssueHeaderContent
       title={title}
       dateLabel={dateLabel}
-      summary={summary}
+      description={description}
       topics={topics}
       issue={issue}
       variant={variant}

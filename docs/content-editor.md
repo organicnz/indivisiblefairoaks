@@ -82,6 +82,7 @@ a private HTML shape or a special-case save path.
 | Bulletin issue presentation | `src/lib/newsletter-presentation.ts` — `newsletterIssuePresentation()` | The reader-facing layer, separate from the write schema in `src/lib/newsletters.ts`. The one derivation of readable body, file presence, full-issue state and the labels that follow: status, body label/heading and `/news` callout CTA. Surfaces compute it once and pass it down; no component calls a full-issue predicate. The archive card chooses its editable CTA copy from the same state. |
 | Bulletin issue body | `src/components/newsletters/NewsletterIssueBody.tsx` | The article panel shared by the public bulletin page and the editor's Issue preview: the body label, heading, summary fallback and summary-only note come from the shared presentation. |
 | Bulletin issue status | `src/components/newsletters/NewsletterIssueStatus.tsx` | The date label and Full issue / Issue summary row, shared by the public bulletin header, the editor's Issue preview and the `/news` latest-bulletin callout. It renders the presentation's label and does not recompute it. |
+| Bulletin summary | `src/components/newsletters/NewsletterSummary.tsx` | The one rendered 220-character summary paragraph, shared by the archive card, the admin bulletin row, both issue headers and the `/news` callout. `buildNewsletterCardExcerpt` owns the crop; this component owns the paragraph, search highlight, `break-words` guard and a closed variant map for each surface's typography. A caller cannot add a visual clamp or choose a different length. |
 | Body boundary | `src/lib/editorial-body.ts` | Block detection, legacy plain-text-to-block conversion for edit, and plain-text reduction for the broadcast email. |
 | Shared panel | `src/components/admin/editorial/EditorialPanel.tsx` | The card and heading primitives used by the content and settings panels. |
 | Auto slug | `src/components/admin/editorial/useAutoSlug.ts` | The shared title-to-slug rule. Derive until the author edits the field; a stored row starts touched, so a title edit never renames a live URL. The content editor and the bulletin modal both run it. |
@@ -1245,12 +1246,13 @@ that styled itself differently would be a lie the author ships on.
 A content-row preview is a modal, not a route: the document may be unsaved,
 and a URL that renders unsaved work is a URL that can be shared by accident.
 The bulletin preview is inline because it previews the public archive card in
-the editor. The preview card, the public archive card and the admin bulletin
-row all render `NewsletterCardDescription`, and the editor preview receives the
-archive's active search. For the same search state, a summary over 220
-characters ends at the same word on every surface. The crop is
-`buildNewsletterCardExcerpt` and no surface adds a visual clamp: a clamp would
-cut the same summary at a different word when the column width changes. It also
+the editor. The preview card, the public archive card, the admin bulletin
+row, the public masthead, the editor's Issue preview and the `/news` callout all
+render `NewsletterSummary`, and the editor preview receives the archive's active
+search. For the same search state, a summary over 220 characters ends at the
+same word on every surface. The crop is `buildNewsletterCardExcerpt` and no
+surface adds a visual clamp: a clamp would cut the same summary at a different
+word when the column width changes. It also
 offers an Issue view,
 which renders `NewsletterIssueBody`, the same article panel the public detail
 page uses, so an author can read the full issue before publishing. The panel

@@ -2,7 +2,7 @@ import { ArrowRight, Mail } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { NewsletterIssueStatus } from '@/components/newsletters/NewsletterIssueStatus';
-import { buildNewsletterCardExcerpt } from '@/lib/news-text';
+import { NewsletterSummary } from '@/components/newsletters/NewsletterSummary';
 import { newsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import type { NewsletterRow } from '@/lib/queries/civic';
 
@@ -62,8 +62,6 @@ function LatestBulletinCallout({ newsletter }: { newsletter: NewsletterRow }) {
     pdfUrl: newsletter.pdf_url,
     archiveUrl: newsletter.archive_url,
   });
-  const excerpt = buildNewsletterCardExcerpt(newsletter.description);
-
   return (
     <CalloutShell
       actions={
@@ -87,9 +85,11 @@ function LatestBulletinCallout({ newsletter }: { newsletter: NewsletterRow }) {
           {newsletter.title}
         </h2>
         <NewsletterIssueStatus className="mt-2" dateLabel={newsletter.date_label} issue={issue} />
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground dark:text-ink-on-dark">
-          {excerpt || 'Open the issue for the complete bulletin.'}
-        </p>
+        <NewsletterSummary
+          variant="callout"
+          text={newsletter.description}
+          fallback="Open the issue for the complete bulletin."
+        />
       </div>
     </CalloutShell>
   );

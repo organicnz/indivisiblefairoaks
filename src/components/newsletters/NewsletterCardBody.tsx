@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { DataPoint } from '@/components/ui/DataPoint';
 import { HighlightedText } from '@/components/ui/HighlightedText';
-import { NewsletterCardDescription } from './NewsletterCardDescription';
+import { NewsletterSummary } from './NewsletterSummary';
 import { NewsletterTopicPills } from './NewsletterTopicPills';
 import { NEWSLETTER_CARD_COPY } from './newsletter-card-copy';
 
@@ -75,7 +75,12 @@ export function NewsletterCardBody({
         )}
       </h3>
 
-      <NewsletterCardDescription text={description} fallback={descriptionFallback} query={query} />
+      <NewsletterSummary
+        variant="card"
+        text={description}
+        fallback={descriptionFallback}
+        query={query}
+      />
       <NewsletterTopicPills topics={topics} query={query} />
     </div>
   );

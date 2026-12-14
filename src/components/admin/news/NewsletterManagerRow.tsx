@@ -2,7 +2,7 @@
 
 import { Clock3, Mail, Newspaper, Pencil, Trash2 } from 'lucide-react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
-import { NewsletterCardDescription } from '@/components/newsletters/NewsletterCardDescription';
+import { NewsletterSummary } from '@/components/newsletters/NewsletterSummary';
 import { NewsletterTopicPills } from '@/components/newsletters/NewsletterTopicPills';
 import { HighlightedText } from '@/components/ui/HighlightedText';
 import type { CivicNewsletterRecord } from '@/lib/actions/civic';
@@ -58,7 +58,11 @@ export function NewsletterManagerRow({
           </h4>
           {newsletter.description ? (
             <div className="mt-1 max-w-xl">
-              <NewsletterCardDescription text={newsletter.description} query={searchQuery} />
+              <NewsletterSummary
+                variant="admin"
+                text={newsletter.description}
+                query={searchQuery}
+              />
             </div>
           ) : null}
           <NewsletterTopicPills topics={newsletter.topics} query={searchQuery} variant="admin" />

@@ -61,6 +61,15 @@ describe('NewslettersCallout', () => {
     expect(archiveLink?.textContent).toContain('All bulletins');
   });
 
+  it('keeps the open prompt when the description has no visible text', () => {
+    render({ ...bulletin, description: '\u200B' });
+
+    expect(container.textContent).toContain('Open the issue for the complete bulletin.');
+    expect(container.querySelector('[data-testid="newsletter-summary"]')?.textContent).toBe(
+      'Open the issue for the complete bulletin.'
+    );
+  });
+
   it('says summary when the featured bulletin has no full issue', () => {
     render({ ...bulletin, body: '<p></p>', pdf_url: null, archive_url: null });
 
