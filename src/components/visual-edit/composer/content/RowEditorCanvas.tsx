@@ -8,10 +8,8 @@ import {
   type InsertableBlockType,
   MAX_ROW_COLUMNS,
   MIN_ROW_COLUMNS,
-  moveRowColumn,
   type RowBlock,
   rowColumnRemovalTarget,
-  updateRowLeaf,
 } from '@/lib/blocks';
 import { StudioSection } from '../ui';
 import { RowColumnCard } from './RowColumnCard';
@@ -25,7 +23,6 @@ function removeColumnLabel(columns: RowBlock['columns'], columnIndex: number): s
 
 export interface RowEditorCanvasProps {
   row: Extract<Block, { type: 'row' }>;
-  setCurrentBlock: (block: Block) => void;
   /** Append an empty column, keeping every existing column where it is. */
   onAddColumn: () => void;
   /** Remove the column at this position; the studio owns the merge. */
@@ -40,6 +37,10 @@ export interface RowEditorCanvasProps {
    */
   onReorderBlock: (columnIndex: number, blockId: string, targetIndex: number) => void;
   onRemoveBlock: (blockId: string) => void;
+  /** Move a column to a new position; the studio owns the model write. */
+  onMoveColumn: (fromIndex: number, toIndex: number) => void;
+  /** Replace one nested block; the studio owns the model write. */
+  onUpdateLeaf: (blockId: string, next: ContentBlock) => void;
 }
 
 /**
@@ -53,17 +54,18 @@ export interface RowEditorCanvasProps {
  * leaf editor, through the same component the page-level leaf uses.
  *
  * This shell owns state and composition only. `RowColumnCard` owns one column,
- * `RowBlockRow` owns one nested block, and `moveRowColumn`/`updateRowLeaf` are
- * pure model transforms. The surface adapter passes the row and its writes.
+ * `RowBlockRow` owns one nested block, and `BlockContentStudio` binds every
+ * model write. The surface adapter passes the row and those writes.
  */
 export function RowEditorCanvas({
   row,
-  setCurrentBlock,
   onAddColumn,
   onRemoveColumn,
   onAddBlock,
   onReorderBlock,
   onRemoveBlock,
+  onMoveColumn,
+  onUpdateLeaf,
 }: RowEditorCanvasProps) {
   const addBlockId = useId();
   const floorHintId = useId();
@@ -102,16 +104,6 @@ export function RowEditorCanvas({
       columnId: removal.focusColumnId,
     };
     onRemoveColumn(columnIndex);
-  };
-
-  const moveColumn = (fromIndex: number, toIndex: number) => {
-    const next = moveRowColumn(row.columns, fromIndex, toIndex);
-    if (!next) return;
-    setCurrentBlock({ ...row, columns: next });
-  };
-
-  const updateLeaf = (blockId: string, next: ContentBlock) => {
-    setCurrentBlock({ ...row, columns: updateRowLeaf(row.columns, blockId, next) });
   };
 
   return (
@@ -184,11 +176,11 @@ export function RowEditorCanvas({
               }}
               onColumnDrop={(columnIndex) => {
                 if (draggingColumnIndex === null) return;
-                moveColumn(draggingColumnIndex, columnIndex);
+                onMoveColumn(draggingColumnIndex, columnIndex);
                 setDraggingColumnIndex(null);
                 setDragOverColumnIndex(null);
               }}
-              onMoveColumn={moveColumn}
+              onMoveColumn={onMoveColumn}
               onRemoveColumn={removeColumn}
               onAddBlock={onAddBlock}
               addBlockId={addBlockId}
@@ -206,7 +198,7 @@ export function RowEditorCanvas({
                 if (editingLeafId === blockId) setEditingLeafId(null);
                 onRemoveBlock(blockId);
               }}
-              onLeafChange={updateLeaf}
+              onLeafChange={onUpdateLeaf}
             />
           ))}
         </div>

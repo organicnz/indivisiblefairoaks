@@ -55,7 +55,8 @@ describe('RowBlockEditor', () => {
       root.render(
         <RowBlockEditor
           currentBlock={listRow}
-          setCurrentBlock={vi.fn()}
+          onMoveColumn={vi.fn()}
+          onUpdateLeaf={vi.fn()}
           onAddColumn={vi.fn()}
           onRemoveColumn={vi.fn()}
           onAddBlock={vi.fn()}
@@ -74,7 +75,8 @@ describe('RowBlockEditor', () => {
       root.render(
         <RowBlockEditor
           currentBlock={sampleRow}
-          setCurrentBlock={vi.fn()}
+          onMoveColumn={vi.fn()}
+          onUpdateLeaf={vi.fn()}
           onAddColumn={vi.fn()}
           onRemoveColumn={vi.fn()}
           onAddBlock={vi.fn()}
@@ -97,7 +99,8 @@ describe('RowBlockEditor', () => {
       root.render(
         <RowBlockEditor
           currentBlock={sampleRow}
-          setCurrentBlock={vi.fn()}
+          onMoveColumn={vi.fn()}
+          onUpdateLeaf={vi.fn()}
           onAddColumn={vi.fn()}
           onRemoveColumn={onRemoveColumn}
           onAddBlock={vi.fn()}
@@ -124,7 +127,8 @@ describe('RowBlockEditor', () => {
       root.render(
         <RowBlockEditor
           currentBlock={sampleRow}
-          setCurrentBlock={vi.fn()}
+          onMoveColumn={vi.fn()}
+          onUpdateLeaf={vi.fn()}
           onAddColumn={vi.fn()}
           onRemoveColumn={vi.fn()}
           onAddBlock={vi.fn()}
@@ -152,7 +156,8 @@ describe('RowBlockEditor', () => {
       root.render(
         <RowBlockEditor
           currentBlock={sampleRow}
-          setCurrentBlock={vi.fn()}
+          onMoveColumn={vi.fn()}
+          onUpdateLeaf={vi.fn()}
           onAddColumn={vi.fn()}
           onRemoveColumn={vi.fn()}
           onAddBlock={vi.fn()}

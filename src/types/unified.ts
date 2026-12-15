@@ -68,8 +68,8 @@ export interface CopyRegionDefinition {
   label: string;
 }
 
-export type { BlockTemplate } from '@/components/visual-edit/BlockLibraryModal';
 export type { BreadcrumbBarProps } from '@/components/visual-edit/BreadcrumbBar';
+export type { BlockTemplate } from '@/components/visual-edit/block-library-templates';
 export type { CommandPaletteProps } from '@/components/visual-edit/CommandPalette';
 export type {
   AdvancedMotionStudioProps,

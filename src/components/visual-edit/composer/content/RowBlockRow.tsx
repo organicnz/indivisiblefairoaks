@@ -9,13 +9,12 @@ import { LeafContentStudio } from './LeafContentStudio';
  * A nested block's row label.
  *
  * The text is the point: two paragraphs in a column are indistinguishable when
- * both read "Paragraph", so a block with copy is named by its copy and only an
- * empty one falls back to its type. The fallback is the shared definition's
- * label, not a second type table.
+ * both read "Paragraph", so a block is named by its shared summary. An empty
+ * block says so in that summary ("Empty text block"); the type tag beside it
+ * names the block type.
  */
 function leafLabel(block: ContentBlock): string {
   const text = summaryLeafBlock(block).replace(/\s+/g, ' ').trim();
-  if (!text) return blockDefinitionView(block.type).label;
   return text.length > 48 ? `${text.slice(0, 48)}…` : text;
 }
 

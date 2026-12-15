@@ -361,8 +361,10 @@ files are adapters that pass a preset and the model write.
 add button, the focus handoff after a removal, and the column/block drag state.
 `RowColumnCard` owns one column's header, reorder, remove and add-block menu;
 `RowBlockRow` owns one nested block's handle, reorder, delete confirmation and
-leaf disclosure. `moveRowColumn` and `updateRowLeaf` are pure transforms in
-`src/lib/blocks/create.ts`, beside `rowColumnRemovalTarget`. The menu's labels
+leaf disclosure. `addRowColumn`, `removeRowColumn`, `addRowLeaf`,
+`reorderRowLeaf`, `removeRowLeaf`, `moveRowColumn` and `updateRowLeaf` are pure
+transforms in `src/lib/blocks/create.ts`, beside `rowColumnRemovalTarget`;
+`BlockContentStudio` binds all seven to the selected row. The menu's labels
 come from `blockDefinitionView`, the same definitions the slash menu and the
 type menu read. `RowBlockEditor` is a thin adapter over the row and the studio's
 writes; the content editor's `RowBlockCard` stays a read-only summary because
@@ -948,8 +950,8 @@ visible beside existing layout. The type, fields and serializer are identical.
 Rows are the one container. Their five edits — add or remove a column, add,
 reorder or remove a leaf — are pure functions beside the factory;
 `BlockContentStudio` only binds the selected row to them. The element library
-offers two- and three-column row starters, so a row does not have to begin as an
-empty grid from the command palette.
+offers two- and three-column row starters, so the column count is chosen at
+insertion rather than changed after.
 
 ### The block inventory, and the two rules the sanitizer imposes on it
 
@@ -961,7 +963,10 @@ ordering) from it and keeps no second list. `unsupported` is the twelfth and is
 deliberately *not* insertable: it is markup the model has no editor for (a
 definition list, something the migration left behind), preserved verbatim and
 rendered read-only, so that opening a page in the editor and saving it does not
-delete content it cannot represent.
+delete content it cannot represent. The parser preserves the wrapper; the
+render-time sanitizer has no allowlist entry for it, so its text survives and
+the wrapper is flattened. Copy is never lost, but unknown structure is not
+promised.
 
 ### Adding a block, or a surface
 

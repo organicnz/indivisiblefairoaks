@@ -2,7 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BLOCK_TEMPLATES, BlockLibraryModal } from '@/components/visual-edit/BlockLibraryModal';
+import { BlockLibraryModal } from '@/components/visual-edit/BlockLibraryModal';
+import { BLOCK_TEMPLATES } from '@/components/visual-edit/block-library-templates';
 import { type Block, validateLeafBlock } from '@/lib/blocks';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -70,13 +71,8 @@ describe('BlockLibraryModal', () => {
           block.columns.length
         );
         for (const column of block.columns) {
-          for (const child of column.blocks) {
-            const childResult = validateLeafBlock(child);
-            expect(
-              childResult.ok,
-              `${template.title}: ${childResult.ok ? '' : childResult.reason}`
-            ).toBe(true);
-          }
+          // The starters are empty grids; the author fills them in the composer.
+          expect(column.blocks, template.title).toEqual([]);
         }
         continue;
       }

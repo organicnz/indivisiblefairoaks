@@ -4,10 +4,13 @@ import {
   addRowColumn,
   addRowLeaf,
   type Block,
+  type ContentBlock,
   type InsertableBlockType,
+  moveRowColumn,
   removeRowColumn,
   removeRowLeaf,
   reorderRowLeaf,
+  updateRowLeaf,
 } from '@/lib/blocks';
 import {
   BlockTypeConverter,
@@ -110,15 +113,28 @@ export function BlockContentStudio({
     if (columns) setCurrentBlock({ ...currentBlock, columns });
   };
 
+  const moveColumn = (fromIndex: number, toIndex: number) => {
+    const columns = moveRowColumn(currentBlock.columns, fromIndex, toIndex);
+    if (columns) setCurrentBlock({ ...currentBlock, columns });
+  };
+
+  const updateLeaf = (blockId: string, next: ContentBlock) => {
+    setCurrentBlock({
+      ...currentBlock,
+      columns: updateRowLeaf(currentBlock.columns, blockId, next),
+    });
+  };
+
   return (
     <RowBlockEditor
       currentBlock={currentBlock}
-      setCurrentBlock={setCurrentBlock}
       onAddColumn={addColumn}
       onRemoveColumn={removeColumn}
       onAddBlock={addBlock}
       onReorderBlock={reorderBlock}
       onRemoveBlock={removeBlock}
+      onMoveColumn={moveColumn}
+      onUpdateLeaf={updateLeaf}
     />
   );
 }

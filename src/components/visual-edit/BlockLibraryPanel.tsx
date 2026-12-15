@@ -1,12 +1,8 @@
 'use client';
 
-import {
-  Layers,
-  Search,
-  X,
-} from 'lucide-react';
+import { Layers, Search, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
-import { BLOCK_TEMPLATES, type BlockTemplate } from './BlockLibraryModal';
+import { BLOCK_TEMPLATES, type BlockTemplate } from './block-library-templates';
 
 export interface BlockLibraryPanelProps {
   onInsertBlock: (template: BlockTemplate, targetIndex?: number) => void;
@@ -55,7 +51,12 @@ export function BlockLibraryPanel({
             <Layers size={15} />
           </div>
           <div>
-            <div id={titleId} role="heading" aria-level={3} className="text-xs font-bold text-white tracking-wide uppercase">
+            <div
+              id={titleId}
+              role="heading"
+              aria-level={3}
+              className="text-xs font-bold text-white tracking-wide uppercase"
+            >
               Visual Composer Element Library
             </div>
             <p id={descId} className="text-[10px] text-slate-400">

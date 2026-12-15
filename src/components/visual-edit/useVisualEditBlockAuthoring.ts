@@ -3,7 +3,7 @@
 import { toast } from 'sonner';
 import { type Block, createContentBlock, createRowBlock, nextBlockId } from '@/lib/blocks';
 import type { LinkOverrideOptions } from '@/lib/content-links';
-import type { BlockTemplate } from './BlockLibraryModal';
+import { type BlockTemplate, materializeTemplate } from './block-library-templates';
 import type { InlineEditSession } from './visual-edit-types';
 
 export interface VisualEditBlockAuthoringScope {
@@ -46,7 +46,7 @@ export function useVisualEditBlockAuthoring(scope: VisualEditBlockAuthoringScope
 
   const insertFromLibrary = (template: BlockTemplate, targetIndex?: number) => {
     if (scope.refuseDocumentMutation()) return;
-    const block = { id: nextBlockId(), ...template.createBlock() } as Block;
+    const block = materializeTemplate(template);
     const next = [...scope.blocksRef.current];
     let index = next.length;
     if (typeof targetIndex === 'number' && targetIndex >= 0 && targetIndex <= next.length) {

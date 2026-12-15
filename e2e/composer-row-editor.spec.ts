@@ -6,8 +6,8 @@ import { blockVisualEditorServerActions, captureVisualEditSaves } from './helper
 /**
  * The composer's row surface, clicked rather than modelled.
  *
- * The unit suite proves `moveRowColumn`, `updateRowLeaf` and
- * `rowColumnRemovalTarget` with plain objects. This spec drives the same
+ * The unit suite proves every row transform and `rowColumnRemovalTarget` with
+ * plain objects. This spec drives the same
  * operations through the rendered controls: insert a row from the command
  * palette, add blocks to a column, move one block, add a third column, move it
  * left, remove it and read the body the autosave would have written.

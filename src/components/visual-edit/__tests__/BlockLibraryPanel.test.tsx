@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BLOCK_TEMPLATES } from '@/components/visual-edit/BlockLibraryModal';
 import { BlockLibraryPanel } from '@/components/visual-edit/BlockLibraryPanel';
+import { BLOCK_TEMPLATES } from '@/components/visual-edit/block-library-templates';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
