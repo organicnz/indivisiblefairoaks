@@ -242,6 +242,58 @@ describe('inline table editor actions', () => {
     );
   });
 
+  it('derives pressed state and link availability from the shared selection format', () => {
+    render({
+      id: 'active-cell',
+      type: 'table',
+      head: ['Name'],
+      rows: [['<strong>Erin</strong> <mark>ready</mark> <a href="/events">events</a>']],
+    });
+    const cell = richCell('Row 1 column 1');
+    const placeCaret = (needle: string, offset: number) => {
+      act(() => cell.focus());
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node) {
+        const index = node.textContent?.indexOf(needle) ?? -1;
+        if (index >= 0) {
+          const range = document.createRange();
+          range.setStart(node, index + offset);
+          range.collapse(true);
+          const selection = window.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+          act(() => cell.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
+          return;
+        }
+        node = walker.nextNode();
+      }
+      throw new Error(`No text ${needle}`);
+    };
+
+    placeCaret('Erin', 2);
+    expect(button('Bold').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Highlight').getAttribute('aria-pressed')).toBe('false');
+
+    placeCaret('ready', 2);
+    expect(button('Highlight').getAttribute('aria-pressed')).toBe('false');
+    expect(button('Bold').getAttribute('aria-pressed')).toBe('false');
+
+    act(() => {
+      const range = document.createRange();
+      const text = cell.querySelector('a')?.firstChild;
+      if (!text) throw new Error('expected the cell link text');
+      range.selectNodeContents(text);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      cell.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    expect(button('Edit link').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Remove link')).toBeDefined();
+    expect(container.querySelector('button[aria-label="Insert link"]')).toBeNull();
+  });
+
   it('supports the shared bold, italic and link shortcuts in a cell', () => {
     const onUpdate = render({ id: 'shortcuts', type: 'table', head: ['Name'], rows: [['Erin']] });
     const cell = richCell('Row 1 column 1');

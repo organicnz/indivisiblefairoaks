@@ -20,10 +20,12 @@ const selectText = (element: HTMLElement, needle: string) => {
       const range = document.createRange();
       range.setStart(node, index);
       range.setEnd(node, index + needle.length);
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      act(() => {
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
       return;
     }
     node = walker.nextNode();
@@ -38,20 +40,22 @@ const setNativeValue = (input: HTMLInputElement, value: string) => {
 };
 
 const placeCaret = (element: HTMLElement, offset: number) => {
-  element.focus();
-  const range = document.createRange();
-  const text = element.firstChild;
-  if (text?.nodeType === Node.TEXT_NODE) {
-    range.setStart(text, Math.min(offset, text.textContent?.length ?? 0));
-    range.setEnd(text, Math.min(offset, text.textContent?.length ?? 0));
-  } else {
-    range.selectNodeContents(element);
-    range.collapse(true);
-  }
-  const selection = window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
-  element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  act(() => {
+    element.focus();
+    const range = document.createRange();
+    const text = element.firstChild;
+    if (text?.nodeType === Node.TEXT_NODE) {
+      range.setStart(text, Math.min(offset, text.textContent?.length ?? 0));
+      range.setEnd(text, Math.min(offset, text.textContent?.length ?? 0));
+    } else {
+      range.selectNodeContents(element);
+      range.collapse(true);
+    }
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
 };
 
 const press = (element: HTMLElement, key: string) => {
@@ -116,9 +120,11 @@ describe('BlockEditor list inline editing', () => {
       (button) => button.getAttribute('aria-label') === label
     );
 
+  const linkToggleButton = () => toolbarButton('Insert link') ?? toolbarButton('Edit link');
+
   const openLinkEditor = () => {
     act(() => {
-      toolbarButton('Add or edit link')?.dispatchEvent(
+      linkToggleButton()?.dispatchEvent(
         new MouseEvent('mousedown', { bubbles: true, cancelable: true })
       );
     });
@@ -146,7 +152,7 @@ describe('BlockEditor list inline editing', () => {
       'Inline Code',
       'Highlight',
       'Clear formatting',
-      'Add or edit link',
+      'Insert link',
     ]) {
       expect(toolbarButton(label)).toBeDefined();
     }
@@ -330,7 +336,7 @@ describe('BlockEditor list inline editing', () => {
     placeCaret(container.querySelector<HTMLElement>('p[contenteditable="true"]') as HTMLElement, 0);
 
     act(() => {
-      toolbarButton('Add or edit link')?.dispatchEvent(
+      linkToggleButton()?.dispatchEvent(
         new MouseEvent('mousedown', { bubbles: true, cancelable: true })
       );
     });

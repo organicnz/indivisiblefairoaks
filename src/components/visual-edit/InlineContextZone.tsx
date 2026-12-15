@@ -3,7 +3,7 @@
 import { Check, Copy, Database, LayoutTemplate, PenLine, SlidersHorizontal, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Editor } from '@/components/editor';
-import { INLINE_FORMAT_COMMANDS } from '@/components/editor/inline-commands';
+import { inlineLinkCommandOwner, inlineSurfaceState } from '@/components/editor/inline-commands';
 import { CivicGhostwriter } from './CivicGhostwriter';
 import type { InlineEditSession } from './VisualEditOverlay';
 import type { VisualEditorSidebarProps } from './VisualEditorSidebar';
@@ -24,16 +24,7 @@ export function InlineContextZone(
         ? 'Reload the saved document before saving this text'
         : 'Wait for the visual editor to finish opening before saving this text';
 
-  /*
-   * "Edit link" is only meaningful when the edited element is, or contains, an
-   * anchor. "Remove link" stays available on any element: it acts on the
-   * current selection, which may contain a link even when the element does not.
-   */
-  const hasAnchor =
-    inlineSession.element.tagName === 'A' || inlineSession.element.querySelector('a') !== null;
-  const formatCommands = hasAnchor
-    ? INLINE_FORMAT_COMMANDS
-    : INLINE_FORMAT_COMMANDS.filter((command) => command !== 'editLink');
+  const surfaceState = inlineSurfaceState('overlay', props.inlineFormat);
 
   return (
     <div
@@ -144,27 +135,31 @@ export function InlineContextZone(
 
       <Editor.InlineToolbar
         variant="pill"
-        commands={formatCommands}
+        commands={surfaceState.commands}
+        activeCommands={surfaceState.activeCommands}
         onInsertEmoji={props.onInsertEmoji}
         onCommand={(command) => {
-          if (command === 'link') {
-            props.onSetLinkModal({ url: '' });
-          } else if (command === 'editLink') {
-            // Resolve the anchor at click time, not render time: a paragraph can
-            // contain several links, and the one under the caret is the one the
-            // operator meant to edit.
-            const activeAnchor = resolveInlineAnchor(inlineSession.element);
-            if (activeAnchor) {
+          if (inlineLinkCommandOwner('overlay', command) === 'dialog') {
+            if (props.inlineFormat.link) {
+              // Resolve the anchor at click time, not render time: a paragraph
+              // can contain several links, and the one under the caret is the
+              // one the operator meant to edit. An ambiguous linked selection
+              // is refused instead of silently opening a blank insert dialog.
+              const activeAnchor = resolveInlineAnchor(inlineSession.element);
+              if (!activeAnchor) {
+                toast.error('Place the caret inside a link to edit it.');
+                return;
+              }
               props.onSetLinkModal({
                 url: activeAnchor.getAttribute('href') ?? activeAnchor.href,
                 editAnchor: activeAnchor,
               });
-            } else {
-              toast.error('Place the caret inside a link to edit it.');
+              return;
             }
-          } else {
-            props.onApplyInlineCommand(command);
+            props.onSetLinkModal({ url: '' });
+            return;
           }
+          props.onApplyInlineCommand(command);
         }}
       />
 

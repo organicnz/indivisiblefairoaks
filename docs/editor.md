@@ -17,14 +17,14 @@ the server schemas measure the same thing as the UI.
 |---|---|---|
 | Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Document`, `InlineRegion`, `InlineToolbar`, `LinkDialog`, `Content`, `Toolbar`, `Field`, `Consumer`, `EmojiPicker` |
 | Document | `src/components/editor/EditorDocument.tsx` | Block-list ownership, order, parse/serialize and `replaceHtml` for external replacement |
-| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Active contentEditable, remembered range, focus and inline command application; no `value`/`onChange` |
+| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Active contentEditable, remembered range, focus, inline command application and the shared selection `format` state read through `readSelectionFormat`; no `value`/`onChange` |
 | Link dialog | `src/components/editor/EditorLinkDialog.tsx` | The rich link controller and its inline/modal presentations; validates through `trusted-links.ts`, and takes quick routes from the caller rather than owning site navigation |
 | Root/context | `src/components/editor/EditorRoot.tsx` | Grapheme limit, refusal, caret/selection preservation, insertion, replacement |
 | Single line | `src/components/editor/EditorField.tsx` | The same contract for an `<input>` (email subjects) |
 | Status | `src/components/editor/EditorStatus.tsx` | The one count markup (Toolbar, Field, summary header) and limit notice (EditorContent, Field) |
 | Toolbar | `src/components/editor/EditorToolbar.tsx` | One authority for which actions the plain/email mode exposes |
 | Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | The one command vocabulary, button set, grouping, active state and roving focus for rich text; `pill`, `panel` and `block` variants |
-| Command registry | `src/components/editor/inline-commands.ts` | One typed command-id registry and router shared by toolbar, slash menu and overlay; derives the toolbar vocabulary and slash block list, keeps inline `code` distinct from slash `codeBlock`, refuses block ids in the region and routes inline ids to Range work and block ids to conversion |
+| Command registry | `src/components/editor/inline-commands.ts` | One typed command-id registry, capability metadata table and router shared by the block toolbar, overlay, composer, table cells and slash menu; states per-surface command placement, link/unlink/editLink ownership, toggle behavior and active/inactive labels; derives each surface's available and pressed commands and the slash block list, keeps inline `code` distinct from slash `codeBlock`, refuses block ids in the region and routes inline ids to Range work and block ids to conversion |
 | Picker | `src/components/editor/EditorEmojiPicker.tsx` | Search, categories, recents, keyboard/focus behavior, fixed-position portal |
 | Catalogue | `src/lib/editor/emoji.ts` | Curated local dataset, search, device-local recents |
 | Measurement | `src/lib/editor/graphemes.ts` | UAX #29 counting shared by client and server |
@@ -69,20 +69,37 @@ root has committed the value, so it does not coalesce with preceding typing.
 
 ### One toolbar authority
 
-`Editor.InlineToolbar` owns the rich formatting vocabulary in one place. The
+`Editor.InlineToolbar` owns the rich formatting presentation in one place. The
 admin block toolbar, the composer's rich-text strip, table cells and the
 in-page overlay's formatting pill all render it; the block surface supplies its
-Ctrl-key titles, typographic marks and compact link popover, while the visual
-surfaces supply their selection-aware link command. The block toolbar, composer
-and table cells derive their formatting buttons from the registry's
-`INLINE_EDITING_COMMANDS` list, so strikethrough, inline code, highlight and
-clear formatting appear wherever the serialized inline HTML can hold them. The
-overlay uses the full `INLINE_FORMAT_COMMANDS` toolbar list because it can also
-route block conversions (`h2`, `h3`, `paragraph`, lists) through the same
-registry, and it drops `editLink` when the edited element has no anchor. A
-command added to the shared vocabulary appears everywhere that can perform it,
-and the surfaces cannot drift on labels, grouping or keyboard behaviour; the
-composer and table cells share selection-aware pressed state.
+Ctrl-key titles, typographic marks and compact link popover. Command
+availability and pressed state come from the registry's per-command capability
+metadata in `inline-commands.ts`. Each entry declares its toggle behavior,
+inactive label, link ownership, alias and a placement for every inline surface
+(`block`, `overlay`, `composer`, `table`): the shared toolbar renders the mark,
+highlight and clear commands everywhere, only the overlay toolbar offers block
+conversions (`h2`, `h3`, `paragraph`, lists), the block surface exposes its
+dedicated link control, and the dialog surfaces show `link` always plus
+`unlink` only while the selection is linked. Link ownership is consumed at
+runtime: `link` is owned by the block `popover` and by the `dialog` on the
+overlay, composer and table; `unlink` is owned by the block `popover` and by
+the `range` engine on the other three surfaces. `editLink` is `aliasOf`
+`link` on every surface, so it has no second button: its label becomes
+**Edit link** and it inherits the link command's owner, giving the active link
+toggle/popover its label and routing. `inlineCommandsForSurface`,
+`activeInlineCommandsForSurface`, `inlineCommandSurfacePlacement` and
+`inlineLinkCommandOwner` are the single derivations the surfaces call; no
+surface keeps its own formatting, link or active-state filter.
+
+The same `SelectionFormat` drives every toolbar: `readSelectionFormat` in
+`src/lib/rich-text-format.ts` answers from the live selection or remembered
+range, and `useInlineRegion` keeps the block toolbar and overlay toolbar in
+sync through its exposed `format` state, while the composer and table cells
+read the same function on selection, focus, input and command changes. A
+toggleable command renders pressed styling, `aria-pressed` and its active
+accessible label from `activeInlineCommandsForSurface`, so the same selection
+cannot show different pressed state on different surfaces; a command that is a
+no-op at a collapsed caret, such as highlight, is not reported active there.
 
 The same toolbar mounts the shared emoji picker when a surface passes
 `onInsertEmoji`: the block editor (paragraphs, headings, quotes, callouts,
@@ -119,11 +136,16 @@ not reported active because highlight is a selected-range mark) and applies
 `strong`, `em`, `u`, `s`, `code`, highlight and clear formatting by Range;
 `src/lib/rich-text-dom.ts` owns the range-based unlink path. `Editor.InlineRegion`,
 the composer and table cells call them through `applyInlineFormatCommand`, and
-no editor command uses `document.execCommand`. `src/components/editor/inline-commands.ts` owns the one
-typed command-id registry and router: the toolbar vocabulary, inline-only
-`INLINE_EDITING_COMMANDS` list and slash block list are derived from it,
-`isBlockCommand` refuses every block id in the region, and `routeEditorCommand`
-sends inline ids to the range engine and block ids to model conversion. A
+no editor command uses `document.execCommand`. `src/components/editor/inline-commands.ts` owns the one typed command-id
+registry and router. Each entry carries its per-surface capability metadata
+(placement, link ownership, alias, toggle flag and label), the slash block
+list and `isInlineFormatCommand` set are derived from it, `isBlockCommand`
+refuses every block id in the region, and `routeEditorCommand` sends inline ids
+to the range engine and block ids to model conversion. The four inline surfaces
+call `inlineCommandsForSurface` and `activeInlineCommandsForSurface` (or
+`inlineSurfaceState`) and route link-family commands through
+`inlineLinkCommandOwner` instead of filtering command lists or hand-checking
+link ids themselves. A
 boundary split that nests formatting is pruned so missing tags never survive as
 empty wrappers. `<mark>` is part of the shared inline allowlist, so a
 highlight survives save and reloads as the same stored inline HTML; its surface
@@ -249,9 +271,11 @@ constituent input from the editorial family.
   layer. List items now render the same inline toolbar as textual blocks; its
   link action uses the block's region and writes back the changed item. The
   block toolbar and the overlay pill both render `Editor.InlineToolbar`, now
-  including the shared emoji picker; their remaining difference is the link
-  control, which is the compact block popover versus the overlay's shared link
-  dialog.
+  including the shared emoji picker and pressed-state derivation from the
+  shared selection format; their remaining difference is the link control,
+  which is the compact block popover versus the overlay's shared link dialog.
+  Both consume the same link ownership and active-toggle metadata as the
+  composer and table cells.
 - **Shortcodes, skin tones, custom emoji and uploads.** These need a product
   choice (Erin / #193), not another local table.
 - **Browser-level admin verification.** The seeded Playwright suites
@@ -334,10 +358,12 @@ credential is involved.
   clear/bold/highlight inside formatting runs, partial clear inside nested marks
   and emphasis without empty wrappers, and the shared contentEditable contract.
 - `src/components/editor/__tests__/inline-commands.test.ts` — the one typed
-  registry derives the toolbar vocabulary, the inline-only
-  `INLINE_EDITING_COMMANDS` list and slash block order, keeps inline `code`
-  distinct from slash `codeBlock`, routes every block id only to conversion,
-  and routes toolbar ids by kind.
+  registry exposes per-command surface placement, link ownership, alias, toggle
+  and label metadata, resolves link ownership through the alias, derives each
+  surface's available commands from it, derives identical pressed state for the
+  same selection across all four surfaces, keeps inline `code` distinct from
+  slash `codeBlock`, routes every block id only to conversion, and routes
+  toolbar ids by kind.
 - `src/components/editor/__tests__/highlight-surfaces.test.ts` — source guard
   proving the stored `<mark>` rule covers reader, `.compose-canvas`, admin
   editor, inline editor, composer preview and live overlay surfaces, and that

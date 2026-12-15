@@ -12,6 +12,7 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import {
   editableForNode,
@@ -21,11 +22,18 @@ import {
   rememberSelection,
   selectionRangeInEditor,
 } from '@/lib/rich-text-dom';
+import {
+  EMPTY_SELECTION_FORMAT,
+  readSelectionFormat,
+  type SelectionFormat,
+  selectionFormatEquals,
+} from '@/lib/rich-text-format';
 import { announceEditorProgrammaticEdit } from './editor-events';
 import {
   applyInlineFormatCommand,
   type InlineFormatCommand,
   isBlockCommand,
+  isInlineLinkDialogCommand,
 } from './inline-commands';
 
 type InlineRegionRootProps = {
@@ -74,6 +82,13 @@ export type EditorInlineRegionApi = {
   restoreRange: (range: Range | null) => boolean;
   /** Focus the active editable and put the caret at the end of its content. */
   focusEnd: () => boolean;
+  /**
+   * The formatting the active editable's selection carries, read through the
+   * shared `readSelectionFormat` path and kept in sync with selection and
+   * command changes. Toolbars render pressed state from this, never from a
+   * private DOM read.
+   */
+  format: SelectionFormat;
 };
 
 export type EditorInlineRegionHandle = EditorInlineRegionApi;
@@ -111,27 +126,7 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
   const activeRef = useRef<HTMLElement | null>(null);
   const externalRef = useRef<HTMLElement | null>(null);
   externalRef.current = element ?? null;
-
-  /*
-   * An in-page editable lives outside React, so no region prop records its
-   * gestures. Listening here keeps the last caret in the same map the block
-   * surfaces use, which is what lets a toolbar picker insert at the place the
-   * author selected instead of appending at the end.
-   */
-  useEffect(() => {
-    if (!element) return;
-    const remember = () => rememberSelection(element);
-    element.addEventListener('focus', remember);
-    element.addEventListener('keyup', remember);
-    element.addEventListener('mouseup', remember);
-    element.addEventListener('input', remember);
-    return () => {
-      element.removeEventListener('focus', remember);
-      element.removeEventListener('keyup', remember);
-      element.removeEventListener('mouseup', remember);
-      element.removeEventListener('input', remember);
-    };
-  }, [element]);
+  const [selectionFormat, setSelectionFormat] = useState<SelectionFormat>(EMPTY_SELECTION_FORMAT);
 
   const setContainer = useCallback((next: HTMLDivElement | null) => {
     containerRef.current = next;
@@ -166,12 +161,94 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
     return focused instanceof HTMLElement ? editableWithin(root, focused) : null;
   }, []);
 
-  const rememberFrom = useCallback((target: EventTarget | null) => {
-    const editable = editableWithin(containerRef.current, target);
-    if (!editable) return;
-    activeRef.current = editable;
-    rememberSelection(editable);
-  }, []);
+  const syncSelectionFormat = useCallback(
+    (explicitEditable?: HTMLElement | null) => {
+      const editable = explicitEditable ?? getEditable();
+      if (!editable) {
+        setSelectionFormat((previous) =>
+          selectionFormatEquals(previous, EMPTY_SELECTION_FORMAT)
+            ? previous
+            : EMPTY_SELECTION_FORMAT
+        );
+        return;
+      }
+
+      /*
+       * A live selection in another editable belongs to that editor and must
+       * clear this region's pressed state. An absent or collapsed selection
+       * outside an editable (focus on a toolbar or dialog) still falls back to
+       * the remembered range through `readSelectionFormat`.
+       */
+      const live = window.getSelection();
+      if (live && live.rangeCount > 0) {
+        const range = live.getRangeAt(0);
+        const startEditable = editableForNode(range.startContainer);
+        const endEditable = editableForNode(range.endContainer);
+        if (
+          (startEditable && startEditable !== editable) ||
+          (endEditable && endEditable !== editable) ||
+          (!range.collapsed && !editable.contains(range.commonAncestorContainer))
+        ) {
+          setSelectionFormat((previous) =>
+            selectionFormatEquals(previous, EMPTY_SELECTION_FORMAT)
+              ? previous
+              : EMPTY_SELECTION_FORMAT
+          );
+          return;
+        }
+      }
+
+      const next = readSelectionFormat(editable);
+      setSelectionFormat((previous) => (selectionFormatEquals(previous, next) ? previous : next));
+    },
+    [getEditable]
+  );
+
+  /*
+   * An in-page editable lives outside React, so no region prop records its
+   * gestures. Listening here keeps the last caret in the same map the block
+   * surfaces use, which is what lets a toolbar picker insert at the place the
+   * author selected instead of appending at the end, and keeps the overlay
+   * toolbar's pressed state on the same `readSelectionFormat` read.
+   */
+  useEffect(() => {
+    if (!element) {
+      syncSelectionFormat();
+      return;
+    }
+    const remember = () => {
+      rememberSelection(element);
+      syncSelectionFormat();
+    };
+    element.addEventListener('focus', remember);
+    element.addEventListener('keyup', remember);
+    element.addEventListener('mouseup', remember);
+    element.addEventListener('input', remember);
+    syncSelectionFormat();
+    return () => {
+      element.removeEventListener('focus', remember);
+      element.removeEventListener('keyup', remember);
+      element.removeEventListener('mouseup', remember);
+      element.removeEventListener('input', remember);
+    };
+  }, [element, syncSelectionFormat]);
+
+  useEffect(() => {
+    const sync = () => syncSelectionFormat();
+    document.addEventListener('selectionchange', sync);
+    return () => document.removeEventListener('selectionchange', sync);
+  }, [syncSelectionFormat]);
+
+  const rememberFrom = useCallback(
+    (target: EventTarget | null) => {
+      const editable = editableWithin(containerRef.current, target);
+      if (!editable) return;
+      activeRef.current = editable;
+      rememberSelection(editable);
+      syncSelectionFormat(editable);
+    },
+    [syncSelectionFormat]
+  );
 
   const onFocusCapture = useCallback(
     (event: ReactFocusEvent<HTMLElement>) => rememberFrom(event.target),
@@ -228,12 +305,13 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       }
       try {
         focusRange(editable, range.cloneRange());
+        syncSelectionFormat(editable);
         return true;
       } catch {
         return false;
       }
     },
-    [getEditable]
+    [getEditable, syncSelectionFormat]
   );
 
   const focusEnd = useCallback((): boolean => {
@@ -241,8 +319,9 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
     if (!editable) return false;
     activeRef.current = editable;
     placeCaretAtEnd(editable);
+    syncSelectionFormat(editable);
     return true;
-  }, [getEditable]);
+  }, [getEditable, syncSelectionFormat]);
 
   /**
    * The range a toolbar action may use. `selectionRangeInEditor` refuses a
@@ -280,7 +359,7 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
     (command: InlineFormatCommand): boolean => {
       // The link dialog owns URL capture, validation and apply; the region must
       // not turn a link command into a silent no-op or a browser prompt.
-      if (command === 'link' || command === 'editLink') return false;
+      if (isInlineLinkDialogCommand(command)) return false;
       // A block-type command belongs to the block model; the surface that owns
       // the block converts it instead of rewriting the live element's tag.
       if (isBlockCommand(command)) return false;
@@ -314,9 +393,10 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       // and the overlay's count both listen for it, so announce the mutation.
       editable.dispatchEvent(new Event('input', { bubbles: true }));
       rememberSelection(editable);
+      syncSelectionFormat(editable);
       return true;
     },
-    [getEditable, usableRange]
+    [getEditable, syncSelectionFormat, usableRange]
   );
 
   const insertText = useCallback(
@@ -337,9 +417,10 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       // announce the mutation it made.
       editable.dispatchEvent(new Event('input', { bubbles: true }));
       rememberSelection(editable);
+      syncSelectionFormat(editable);
       return true;
     },
-    [getEditable, usableRange]
+    [getEditable, syncSelectionFormat, usableRange]
   );
 
   return useMemo(
@@ -351,8 +432,18 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       captureRange,
       restoreRange,
       focusEnd,
+      format: selectionFormat,
     }),
-    [apply, captureRange, focusEnd, getEditableProps, getRegionProps, insertText, restoreRange]
+    [
+      apply,
+      captureRange,
+      focusEnd,
+      getEditableProps,
+      getRegionProps,
+      insertText,
+      restoreRange,
+      selectionFormat,
+    ]
   );
 }
 

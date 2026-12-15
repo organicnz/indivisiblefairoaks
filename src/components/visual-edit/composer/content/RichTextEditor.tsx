@@ -17,8 +17,9 @@ import { Editor, useLinkEntryDialog } from '@/components/editor';
 import { RichTextCanvas } from '@/components/editor/blocks/rich-text';
 import {
   applyInlineFormatCommand,
-  INLINE_EDITING_COMMANDS,
   type InlineFormatCommand,
+  inlineLinkCommandOwner,
+  inlineSurfaceState,
 } from '@/components/editor/inline-commands';
 import { formatShortcutCommand } from '@/components/editor/inline-shortcuts';
 import { stripTags } from '@/lib/blocks';
@@ -182,7 +183,7 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
     (command: InlineFormatCommand) => {
       const editor = getEditor();
       if (!editor) return;
-      if (command === 'link' || command === 'editLink') {
+      if (inlineLinkCommandOwner('composer', command) === 'dialog') {
         openLink(editor);
         return;
       }
@@ -193,19 +194,8 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
     [getEditor, onCommit, openLink, syncSelectionFormat]
   );
 
-  const commands = useMemo(
-    () =>
-      INLINE_EDITING_COMMANDS.filter(
-        (command) => command !== 'editLink' && (command !== 'unlink' || selectionFormat.link)
-      ),
-    [selectionFormat.link]
-  );
-
-  const activeCommands = useMemo(
-    () =>
-      selectionFormat.link
-        ? [...selectionFormat.commands, 'link' as const]
-        : selectionFormat.commands,
+  const surfaceState = useMemo(
+    () => inlineSurfaceState('composer', selectionFormat),
     [selectionFormat]
   );
 
@@ -226,8 +216,8 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
     <>
       <Editor.InlineToolbar
         variant="pill"
-        commands={commands}
-        activeCommands={activeCommands}
+        commands={surfaceState.commands}
+        activeCommands={surfaceState.activeCommands}
         onCommand={handleCommand}
         onInsertEmoji={handleInsertEmoji}
         onEmojiOpenChange={handleEmojiOpenChange}

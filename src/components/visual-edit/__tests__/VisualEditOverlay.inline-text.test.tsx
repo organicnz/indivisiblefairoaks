@@ -127,7 +127,7 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     expect(toolbar?.querySelector('button[aria-label="Bullet list"]')).not.toBeNull();
     expect(toolbar?.querySelector('button[aria-label="Numbered list"]')).not.toBeNull();
     expect(toolbar?.querySelector('button[aria-label="Insert link"]')).not.toBeNull();
-    expect(toolbar?.querySelector('button[aria-label="Remove link"]')).not.toBeNull();
+    expect(toolbar?.querySelector('button[aria-label="Remove link"]')).toBeNull();
     expect(toolbar?.querySelector('button[aria-label="Clear formatting"]')).not.toBeNull();
     expect(toolbar?.querySelector('button[aria-label="Heading 2"]')).not.toBeNull();
     expect(toolbar?.querySelector('button[aria-label="Heading 3"]')).not.toBeNull();
@@ -196,7 +196,16 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     await act(async () => {
       anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     });
+    const range = document.createRange();
+    range.selectNodeContents(anchor);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    await act(async () => {
+      document.dispatchEvent(new Event('selectionchange'));
+    });
     const editLink = container.querySelector<HTMLButtonElement>('button[aria-label="Edit link"]');
+    expect(editLink?.getAttribute('aria-pressed')).toBe('true');
     await act(async () => {
       editLink?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     });
@@ -429,6 +438,28 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     } finally {
       cleanup();
     }
+  });
+
+  it('derives pressed mark state from the shared selection format and hides highlight at a caret', async () => {
+    const markedBody = '<h2 class="cw cw--h2"><mark>Mission</mark></h2>';
+    await withPage({ body: markedBody, rendered: markedBody });
+    const heading = await activateHeading();
+    const highlight = () =>
+      container.querySelector<HTMLButtonElement>(
+        '[data-inline-toolbar="true"] button[aria-label="Highlight"]'
+      );
+
+    placeCaretInText(heading, 'Mission', 2);
+    await act(async () => {
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    expect(highlight()?.getAttribute('aria-pressed')).toBe('false');
+
+    selectHeadingText(heading);
+    await act(async () => {
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    expect(highlight()?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keeps the surrounding marks when highlight is removed from a partial selection', async () => {
@@ -685,7 +716,20 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     expect(anchor?.contentEditable).toBe('true');
 
     const toolbar = container.querySelector('[data-inline-toolbar="true"]');
-    expect(toolbar?.querySelector('button[aria-label="Edit link"]')).not.toBeNull();
+    expect(toolbar).not.toBeNull();
+
+    const range = document.createRange();
+    range.selectNodeContents(anchor as Node);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    await act(async () => {
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    const editLink = toolbar?.querySelector<HTMLButtonElement>('button[aria-label="Edit link"]');
+    expect(editLink).not.toBeNull();
+    expect(editLink?.getAttribute('aria-pressed')).toBe('true');
+    expect(toolbar?.querySelector('button[aria-label="Remove link"]')).not.toBeNull();
   });
 
   it('makes a header navigation link editable without navigating', async () => {
@@ -707,9 +751,20 @@ describe('VisualEditOverlay — inline text and link editing', () => {
 
     expect(click.defaultPrevented).toBe(true);
     expect(tab.contentEditable).toBe('true');
-    expect(
-      container.querySelector('[data-inline-toolbar="true"] button[aria-label="Edit link"]')
-    ).not.toBeNull();
+
+    const range = document.createRange();
+    range.selectNodeContents(tab);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    await act(async () => {
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    const editLink = container.querySelector<HTMLButtonElement>(
+      '[data-inline-toolbar="true"] button[aria-label="Edit link"]'
+    );
+    expect(editLink).not.toBeNull();
+    expect(editLink?.getAttribute('aria-pressed')).toBe('true');
 
     // Header links are outside the saved block document. A commit must not
     // report a success the next render will erase.

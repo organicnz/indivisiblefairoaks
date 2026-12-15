@@ -987,7 +987,7 @@ test.describe('admin surfaces with a seeded session', () => {
     await page.waitForTimeout(250);
 
     await selectBlockText(page, 0, 'voting');
-    await first.getByRole('button', { name: 'Add or edit link' }).click();
+    await first.getByRole('button', { name: 'Insert link' }).click();
     const input = first.locator('input[aria-label="Link URL"]');
     await expect(input).toBeVisible();
     await input.fill('/events');
@@ -996,9 +996,9 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(input).toHaveCount(0);
 
     // Re-opening the editor over the anchor must prefill its href and update
-    // that anchor, not nest a second one.
+    // that anchor, not nest a second one. The active link toggle says Edit link.
     await selectBlockText(page, 0, 'voting');
-    await first.getByRole('button', { name: 'Add or edit link' }).click();
+    await first.getByRole('button', { name: 'Edit link' }).click();
     await expect(input).toHaveValue('/events');
     await input.fill('/news');
     await first.getByRole('button', { name: 'Apply', exact: true }).click();
@@ -1006,7 +1006,7 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(first.locator('a')).toHaveAttribute('href', '/news');
 
     await selectBlockText(page, 0, 'voting');
-    await first.getByRole('button', { name: 'Add or edit link' }).click();
+    await first.getByRole('button', { name: 'Edit link' }).click();
     await first.getByRole('button', { name: 'Remove link' }).click();
     await expect(first.locator('a')).toHaveCount(0);
     await expect(first).toContainText('Read about voting');
@@ -1070,7 +1070,7 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(editable).toBeVisible();
 
     await selectEditableText(editable, 'events');
-    await heading.getByRole('button', { name: 'Add or edit link' }).click();
+    await heading.getByRole('button', { name: 'Insert link' }).click();
     const input = heading.locator('input[aria-label="Link URL"]');
     await input.fill('/guide');
     await heading.getByRole('button', { name: 'Apply', exact: true }).click();
@@ -1250,7 +1250,7 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(items.nth(1)).toHaveText('Organize');
 
     await selectListItemText(page, 1, 'Organize');
-    await list.getByRole('button', { name: 'Add or edit link' }).click();
+    await list.getByRole('button', { name: 'Insert link' }).click();
     const input = list.locator('input[aria-label="Link URL"]');
     await input.fill('/events');
     await list.getByRole('button', { name: 'Apply', exact: true }).click();
@@ -1283,7 +1283,7 @@ test.describe('admin surfaces with a seeded session', () => {
     await page.waitForTimeout(250);
 
     await selectAcrossBlockText(page, 0, 'Read ', 'events');
-    await first.getByRole('button', { name: 'Add or edit link' }).click();
+    await first.getByRole('button', { name: 'Insert link' }).click();
     const input = first.locator('input[aria-label="Link URL"]');
     await expect(input).toBeVisible();
     await input.fill('/new');

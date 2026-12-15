@@ -12,6 +12,7 @@ import {
 } from '@/components/visual-edit/VisualEditorSidebar';
 import type { Block } from '@/lib/blocks';
 import { EMPTY_HISTORY } from '@/lib/editor-history';
+import { EMPTY_SELECTION_FORMAT } from '@/lib/rich-text-format';
 import type { VisualContentRow } from '@/types/unified';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -148,6 +149,7 @@ describe('VisualEditorSidebar', () => {
       modifiedBlocks: [],
       modifiedDataPoints: [],
       inlineSession: null,
+      inlineFormat: EMPTY_SELECTION_FORMAT,
       inlineCounts: { chars: 25, words: 4 },
       onApplyInlineCommand: vi.fn(),
       onInsertEmoji: vi.fn(),

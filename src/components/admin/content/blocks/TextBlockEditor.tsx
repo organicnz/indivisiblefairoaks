@@ -139,6 +139,7 @@ export function TextBlockEditor({
           rootProps={region.getRegionProps()}
           toolbar={
             <InlineToolbar
+              selectionFormat={region.format}
               onApply={region.apply}
               onEmojiSelect={region.insertText}
               onOpenLinkEditor={onOpenLinkEditor}

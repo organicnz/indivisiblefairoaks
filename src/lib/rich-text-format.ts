@@ -44,6 +44,15 @@ export interface SelectionFormat {
 
 export const EMPTY_SELECTION_FORMAT: SelectionFormat = { commands: [], link: false };
 
+/** Structural equality, so selection listeners do not re-render on a no-op read. */
+export function selectionFormatEquals(a: SelectionFormat, b: SelectionFormat): boolean {
+  return (
+    a.link === b.link &&
+    a.commands.length === b.commands.length &&
+    a.commands.every((command, index) => command === b.commands[index])
+  );
+}
+
 const TAG_FOR_COMMAND: Record<InlineTagCommand, string> = {
   bold: 'strong',
   italic: 'em',

@@ -6,6 +6,7 @@ import type { ContentRevision } from '@/lib/actions/content';
 import type { Block, CalloutTone, LeafBlockType } from '@/lib/blocks';
 import type { InternalLink } from '@/lib/content-links';
 import type { History as EditorHistory } from '@/lib/editor-history';
+import type { SelectionFormat } from '@/lib/rich-text-format';
 import type { VisualSection } from '@/lib/visual-sections';
 import type {
   BackendStatus,
@@ -117,6 +118,7 @@ export interface VisualEditComposerScope {
     region: {
       apply: (command: EditorCommandId) => void;
       insertEmoji: (emoji: string) => boolean;
+      format: SelectionFormat;
     };
     imageSession: ImageEditSession | null;
     isUploadingImage: boolean;

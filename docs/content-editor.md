@@ -128,8 +128,8 @@ a private HTML shape or a special-case save path.
 | Shared block renderer | `src/lib/blocks/renderer.ts` | One block-to-output pipeline for public web and email: canonical block HTML for the reader and plain-text copy for email. Web and email both dispatch from the same `BLOCK_DEFINITIONS` entries. |
 | Server parse fallback | `src/lib/blocks/html-fallback.ts` | Read-only DOM fallback used when `DOMParser` is absent (server actions and node tests). It feeds the same `parseFragment` and block `parse` functions as the browser parser. |
 | Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
-| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return, inline command application and literal-text (emoji) insertion for block text, list items and the in-page overlay. |
-| Editor commands | `src/components/editor/inline-commands.ts` | One typed command-id registry and router: derives the toolbar vocabulary, the inline-only `INLINE_EDITING_COMMANDS` list and slash block commands (`codeBlock` stays distinct from inline `code`), refuses every block id in the region, and routes inline ids to the Range engine and block ids to model conversion. |
+| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return, inline command application, literal-text (emoji) insertion and the shared `format` state read through `readSelectionFormat` for block text, list items and the in-page overlay. |
+| Editor commands | `src/components/editor/inline-commands.ts` | One typed command-id registry and router with per-command capability metadata: states each inline surface's placement, link/unlink/editLink ownership, alias relation, toggle behavior and labels; derives each surface's command and pressed lists through `inlineSurfaceState` and resolves link routing through `inlineLinkCommandOwner`, keeps `codeBlock` distinct from inline `code`, refuses every block id in the region, and routes inline ids to the Range engine and block ids to model conversion. |
 | Editor shell | `src/components/admin/content/ContentEditor.tsx` | Composition only: fields, session, save, history and actions wired into the shared `EditorComposition`, plus the panels below. |
 | Document fields | `src/components/admin/content/useContentEditorFields.ts` | One `EditorFields` object, the block-document handle, external replacement and per-field edit handlers. |
 | Content model | `src/components/admin/content/content-editor-model.ts` | Initial row shape, row-to-fields conversion and the one save-failure label. |
@@ -189,7 +189,7 @@ a private HTML shape or a special-case save path.
 | Block operations | `.../useBlockMutations.ts` | Insert, move, duplicate, remove and convert, all built from the live document. |
 | Slash menu | `.../useBlockSlashMenu.ts` | Where `/` opens, what it lists, and convert-versus-insert when a row is picked. |
 | Block row controls | `.../BlockToolbar.tsx` | The insert, drag, move, duplicate and delete controls, with their touch and keyboard reveal rule. |
-| Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer, table cells and overlay, with the shared emoji picker when a surface passes `onInsertEmoji` and Undo/Redo controls inherited from `Editor.HistoryProvider`; block, composer and table surfaces use the registry's inline-only list and route formatting through `applyInlineFormatCommand`, while the overlay uses the full toolbar vocabulary so block conversions share the same registry. The block wrapper keeps the Ctrl-key titles and compact link popover. |
+| Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer, table cells and overlay, with the shared emoji picker when a surface passes `onInsertEmoji` and Undo/Redo controls inherited from `Editor.HistoryProvider`. All four surfaces consume `inlineSurfaceState(surface, selectionFormat)` from the registry's capability metadata for available commands, pressed state, `aria-pressed` and active labels; block/composer/table formatting routes through `applyInlineFormatCommand` and the overlay's block conversions share the same registry. The block wrapper keeps the Ctrl-key titles, compact link popover and pressed/active link state. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, upload and library pick. The trigger markup and the library are `MediaSelectionControl`; the rule and the upload transaction are shared with the composer's inspector through `src/lib/content-image.ts` and `use-image-upload.ts`. |
 | Block inventory | `.../block-definitions.tsx` | The slash-menu view derived from the shared definitions: icons, labels, hints and search keywords. It does not keep a second block list. |
 | Block factory | `src/lib/blocks/create.ts` | Thin dispatch to each definition's `create`; `blank` seeds the inline caret, `sample` seeds the visual composer. |
@@ -314,12 +314,24 @@ items attach the same region contract and render the same inline toolbar as a
 paragraph; the toolbar applies to the selected `<li>`, and the link editor
 writes the changed item back through the list model. That toolbar and the
 overlay's formatting pill are both `Editor.InlineToolbar`, so their command
-labels, grouping and roving focus cannot drift; the block toolbar, composer and
-table cells derive formatting buttons from `INLINE_EDITING_COMMANDS` and the
-composer/table surfaces share selection-aware pressed state, while the overlay
-uses the full toolbar vocabulary so block conversions also route through
-`routeEditorCommand`. The block surface adds its compact link popover, and the
-overlay adds its selection-aware link dialog. All three also mount the one shared emoji picker through
+labels, grouping and roving focus cannot drift. Every inline surface — block
+toolbar, overlay context zone, composer strip and table cell toolbar — derives
+its available commands and pressed state from the capability metadata in
+`inline-commands.ts` through `inlineSurfaceState` (`inlineCommandsForSurface`
+and `activeInlineCommandsForSurface`). The metadata owns which surface may
+render each command, that the block surface's dedicated link popover owns
+`link`/`unlink` there while the overlay, composer and table render `link` via
+the dialog, render `unlink` only when the selection is linked and let the
+Range engine own it, and that `editLink` is an alias of `link` on every
+surface rather than a separate button (its label supplies the active **Edit
+link** state and it inherits the link owner). The block toolbar and
+overlay read the selection through `Editor.InlineRegion`'s exposed `format`
+(updated through the shared `readSelectionFormat` path); the composer and table
+cells read the same function directly. Pressed styling, `aria-pressed` and
+active labels therefore cannot differ between surfaces for the same selection,
+and a no-op caret command such as highlight is not reported active. The block
+surface adds its compact link popover, and the overlay adds its selection-aware
+link dialog. All three also mount the one shared emoji picker through
 `Editor.InlineToolbar`: `Editor.InlineRegion.insertText` inserts at the
 remembered range and refuses a foreign selection, the composer captures its
 active editor when the picker opens so a list targets the right item, and the
@@ -1636,9 +1648,9 @@ helper returns that reason instead of a boolean. `RichTextEditor.test.tsx`,
 refusal and the no-save rule.
 
 The block editor's inline link editor is the third surface, and it had the
-least honest control: its button said "Add or edit link" but always opened
-blank, and its trash icon only closed the popover, so an inserted link could
-never be changed or removed from this editor. It now reads the anchor under the
+least honest control: its link button always opened blank regardless of the
+selection and its trash icon only closed the popover, so an inserted link
+could never be changed or removed from this editor. It now reads the anchor under the
 selection with `currentLinkHref`, prefills its href, updates that anchor in
 place, offers **Remove link** only when there is one, and links the URL as its
 own text when the caret is collapsed — the Ctrl/Cmd+K case that previously did
@@ -1786,7 +1798,7 @@ handle used to be a decorative `<span>`.
 
 - `src/components/editor/__tests__/EditorDocument.test.tsx` — initial composition, order + serialization with undo intent, external replacement and the transient-document boundary
 - `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command application after toolbar focus, foreign-selection refusal, literal-text (emoji) insertion at the remembered caret and its `input` event, range capture/restore, active-editable targeting, the in-page adapter with its remembered range and link-command boundary, selection-scoped partial clear/bold/highlight, partial clear inside nested marks and emphasis without empty wrappers, and refusal of block-type commands
-- `src/components/editor/__tests__/inline-commands.test.ts` — the one registry derives the toolbar vocabulary, the inline-only `INLINE_EDITING_COMMANDS` list and slash block menu order; every slash block id (including `codeBlock`) routes only to conversion, every toolbar id routes by kind, and inline `code` is never a block command
+- `src/components/editor/__tests__/inline-commands.test.ts` — the one registry exposes per-command surface placement, link ownership, alias, toggle and label metadata, resolves link ownership through the alias, derives each surface's command list and identical pressed state for the same selection across all four surfaces, keeps slash block menu order, routes every slash block id (including `codeBlock`) only to conversion, and never treats inline `code` as a block command
 - `src/components/visual-edit/__tests__/VisualEditOverlay.helpers.test.tsx` — the one live-block reader reads clean paragraph/quote/list/code/button DOM, preserves marks, strips editor attributes and refuses layout wrappers
 - `src/components/visual-edit/__tests__/VisualEditOverlay.inline-text.test.tsx` — highlight persistence end to end: a toolbar highlight saves a clean body, reopens the overlay from the saved row, reloads through the block parser/serializer and renders a `<mark>` on the public reader's `.site-copy`; removing highlight from a partial selection inside an existing mark keeps the surrounding marks through save and reload
 - `src/components/editor/__tests__/highlight-surfaces.test.ts` — guard for stored `<mark>` styling on the public reader, CRM canvas, admin/inline editors, composer preview and live overlay surfaces
@@ -1814,7 +1826,7 @@ handle used to be a decorative `<span>`.
 - `__tests__/ContentEditor.draft.test.tsx` — recovery offered, not applied
 - `src/components/admin/editorial/__tests__/useEditorHistory.test.tsx` — coalescing, recovery as one step, reset and `recordOnlyNoted` mode
 - `src/components/admin/editorial/__tests__/useDraftRecovery.test.tsx` — numeric and string scopes, inactive-scope preservation, offer/accept/discard/clear and delayed writes
-- `src/components/editor/__tests__/EditorInlineToolbar.test.tsx` — Undo/Redo inherited from `EditorHistoryProvider`
+- `src/components/editor/__tests__/EditorInlineToolbar.test.tsx` — roving focus, pointer/keyboard activation, Undo/Redo inherited from `EditorHistoryProvider`, and no-op link command boundary
 - `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — programmatic-edit announcements precede the DOM `input` event for toolbar commands and insertions
 - `src/components/admin/civic/__tests__/CivicNewsletterEditorModal.history.test.tsx` — title/body undo-redo by keyboard, footer and shared toolbar; discrete emoji step at the remembered caret; recovery offered, restored, saved and discarded
 - `src/components/visual-edit/__tests__/VisualComposerInspector.recovery.test.tsx` — shared toolbar/keyboard history with discrete emoji, composer recovery offered and restored through history, save/discard clears

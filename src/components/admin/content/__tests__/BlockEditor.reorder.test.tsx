@@ -12,8 +12,8 @@ const texts = (blocks: Block[]) => blocks.map(blockText);
 
 /** The inline toolbar's link button in a rendered editor. */
 const linkButtonIn = (container: HTMLElement) =>
-  [...container.querySelectorAll('button')].find(
-    (b) => b.getAttribute('aria-label') === 'Add or edit link'
+  [...container.querySelectorAll('button')].find((b) =>
+    ['Insert link', 'Edit link'].includes(b.getAttribute('aria-label') ?? '')
   );
 
 /** The link field, when the editor is open. */
@@ -406,6 +406,10 @@ describe('BlockEditor link editing', () => {
   it('prefills the link under the selection, so Edit link can actually edit', () => {
     render('<p>Read <a href="/events">events</a> now</p>');
     select('events');
+    act(() => document.dispatchEvent(new Event('selectionchange')));
+    const control = linkButton();
+    expect(control?.getAttribute('aria-label')).toBe('Edit link');
+    expect(control?.getAttribute('aria-pressed')).toBe('true');
     openLinkEditor();
 
     expect(input()?.value).toBe('/events');
@@ -607,8 +611,8 @@ describe('BlockEditor link editing', () => {
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
-    const buttons = [...container.querySelectorAll('button')].filter(
-      (b) => b.getAttribute('aria-label') === 'Add or edit link'
+    const buttons = [...container.querySelectorAll('button')].filter((b) =>
+      ['Insert link', 'Edit link'].includes(b.getAttribute('aria-label') ?? '')
     );
 
     act(() => {

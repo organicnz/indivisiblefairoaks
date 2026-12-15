@@ -651,6 +651,38 @@ describe('Editor.InlineRegion', () => {
     }
   });
 
+  it('exposes the shared selection format and updates it after commands and caret moves', () => {
+    const { handle, editable } = render();
+    editable.innerHTML = '<mark>Hello</mark> world';
+    act(() => editable.focus());
+
+    selectText(editable, 'Hello');
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    expect(handle.current?.format).toEqual({ commands: ['highlight'], link: false });
+
+    // Highlight is a selected-range mark: a caret inside it is not active.
+    const text = editable.querySelector('mark')?.firstChild;
+    if (!text) throw new Error('expected highlighted text');
+    const caret = document.createRange();
+    caret.setStart(text, 2);
+    caret.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(caret);
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    expect(handle.current?.format).toEqual({ commands: [], link: false });
+
+    selectText(editable, 'world');
+    act(() => {
+      expect(handle.current?.apply('bold')).toBe(true);
+    });
+    expect(handle.current?.format).toEqual({ commands: ['bold'], link: false });
+  });
+
   it('exposes the shared contentEditable contract', () => {
     let props: ReturnType<EditorInlineRegionApi['getEditableProps']> | null = null;
     act(() => {

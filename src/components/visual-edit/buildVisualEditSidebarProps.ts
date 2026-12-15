@@ -67,6 +67,7 @@ export function buildVisualEditSidebarProps(scope: SidebarScope): SidebarProps {
     modifiedBlocks: chrome.modifiedBlocks,
     modifiedDataPoints: chrome.modifiedDataPoints,
     inlineSession: inline.session,
+    inlineFormat: inline.region.format,
     inlineCounts: inline.counts,
     onApplyInlineCommand: (command) => inline.region.apply(command),
     onInsertEmoji: (emoji) => inline.region.insertEmoji(emoji),

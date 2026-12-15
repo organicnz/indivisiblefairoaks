@@ -4,9 +4,13 @@ import { Link2 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { Editor } from '@/components/editor';
 import {
-  INLINE_EDITING_COMMANDS,
   type InlineFormatCommand,
+  inlineCommandLabel,
+  inlineCommandSurfacePlacement,
+  inlineLinkCommandOwner,
+  inlineSurfaceState,
 } from '@/components/editor/inline-commands';
+import { EMPTY_SELECTION_FORMAT, type SelectionFormat } from '@/lib/rich-text-format';
 import { LinkPopover } from './LinkPopover';
 
 /* Small inline SVGs: these are typographic marks, not layout, and pulling three
@@ -56,10 +60,6 @@ function UnderlineIcon({ size = 16, className }: { size?: number; className?: st
   );
 }
 
-const FORMAT_COMMANDS: readonly InlineFormatCommand[] = INLINE_EDITING_COMMANDS.filter(
-  (command) => command !== 'link' && command !== 'unlink' && command !== 'editLink'
-);
-
 const FORMAT_ICONS: Partial<
   Record<InlineFormatCommand, ComponentType<{ size?: number; className?: string }>>
 > = {
@@ -83,14 +83,14 @@ function formatTitle(command: InlineFormatCommand, defaultTitle: string) {
  * The admin block toolbar: the shared formatting shell plus this surface's
  * compact link popover.
  *
- * The formatting buttons, grouping and shared mark commands (including
- * strikethrough, inline code, highlight and clear formatting) come from the
- * registry-derived `INLINE_EDITING_COMMANDS` list and `Editor.InlineToolbar`;
- * this wrapper keeps only what is specific to the block editor — the Ctrl-key
- * titles, the typographic SVGs and the inline link field that writes through
- * the block's captured range.
+ * The formatting buttons, grouping, active state and link ownership come from
+ * the registry's surface capabilities through `inlineSurfaceState('block',
+ * selectionFormat)`; this wrapper keeps only what is specific to the block
+ * editor — the Ctrl-key titles, the typographic SVGs and the inline link field
+ * that writes through the block's captured range.
  */
 export function InlineToolbar({
+  selectionFormat = EMPTY_SELECTION_FORMAT,
   onApply,
   onEmojiSelect,
   onOpenLinkEditor,
@@ -101,6 +101,8 @@ export function InlineToolbar({
   linkEditorHref,
   linkNotice,
 }: {
+  /** Pressed state read through the shared region/readSelectionFormat path. */
+  selectionFormat?: SelectionFormat;
   onApply: (command: InlineFormatCommand) => void;
   onEmojiSelect: (emoji: string) => boolean;
   onOpenLinkEditor: () => void;
@@ -111,42 +113,59 @@ export function InlineToolbar({
   linkEditorHref: string;
   linkNotice?: string | null;
 }) {
+  const state = inlineSurfaceState('block', selectionFormat);
+  const linkActive = state.activeCommands.includes('link');
+  const linkLabel = inlineCommandLabel('link', linkActive);
+  const linkOwner = inlineLinkCommandOwner('block', 'link');
+  const rendersCustomLinkControl =
+    inlineCommandSurfacePlacement('block', 'link') === 'surface-control' && linkOwner === 'popover';
+
   return (
     <Editor.InlineToolbar
       variant="block"
-      commands={FORMAT_COMMANDS}
+      commands={state.commands}
+      activeCommands={state.activeCommands}
       icons={FORMAT_ICONS}
-      onCommand={onApply}
+      onCommand={(command) => {
+        if (inlineLinkCommandOwner('block', command) === 'popover') {
+          onOpenLinkEditor();
+          return;
+        }
+        onApply(command);
+      }}
       onInsertEmoji={onEmojiSelect}
       titleFor={formatTitle}
       className="mb-1 flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface-muted p-1"
       trailing={
         <>
-          <button
-            type="button"
-            // Keep the selection: a mousedown that moves focus first would
-            // collapse the Range before the popover captures it.
-            onMouseDown={(e) => {
-              e.preventDefault();
-              onOpenLinkEditor();
-            }}
-            onClick={(e) => {
-              // Enter/Space on a button is a click with detail 0 and no
-              // mousedown. The pointer path has already opened on mousedown,
-              // so only the keyboard activation needs this second route.
-              if (e.detail === 0) onOpenLinkEditor();
-            }}
-            aria-label="Add or edit link"
-            aria-expanded={linkEditorOpen}
-            title="Add or edit link (Ctrl+K)"
-            className={`rounded-md p-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-primary ${
-              linkEditorOpen
-                ? 'bg-surface-card text-primary dark:text-primary-on-dark'
-                : 'text-muted-foreground hover:bg-surface-card hover:text-primary dark:hover:text-primary-on-dark'
-            }`}
-          >
-            <Link2 size={14} />
-          </button>
+          {rendersCustomLinkControl && (
+            <button
+              type="button"
+              // Keep the selection: a mousedown that moves focus first would
+              // collapse the Range before the popover captures it.
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onOpenLinkEditor();
+              }}
+              onClick={(e) => {
+                // Enter/Space on a button is a click with detail 0 and no
+                // mousedown. The pointer path has already opened on mousedown,
+                // so only the keyboard activation needs this second route.
+                if (e.detail === 0) onOpenLinkEditor();
+              }}
+              aria-label={linkLabel}
+              aria-pressed={linkActive}
+              aria-expanded={linkEditorOpen}
+              title={`${linkLabel} (Ctrl+K)`}
+              className={`rounded-md p-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-primary ${
+                linkEditorOpen || linkActive
+                  ? 'bg-surface-card text-primary dark:text-primary-on-dark'
+                  : 'text-muted-foreground hover:bg-surface-card hover:text-primary dark:hover:text-primary-on-dark'
+              }`}
+            >
+              <Link2 size={14} />
+            </button>
+          )}
           {/*
             The editor is inline, so Ctrl/Cmd+K can reach it without a pointer;
             the button above opens it without moving the captured selection.

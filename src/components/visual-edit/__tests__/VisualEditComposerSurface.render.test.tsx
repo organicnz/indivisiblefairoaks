@@ -6,6 +6,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { VisualEditComposerScope } from '@/components/visual-edit/visual-edit-composer-scope';
+import { EMPTY_SELECTION_FORMAT } from '@/lib/rich-text-format';
 
 vi.mock('@/components/visual-edit/VisualEditorSidebar', () => ({
   VisualEditorSidebar: (props: {
@@ -174,7 +175,11 @@ function makeScope(): VisualEditComposerScope {
       session: null,
       counts: { chars: 0, words: 0 },
       setCounts: vi.fn(),
-      region: { apply: vi.fn(), insertEmoji: vi.fn(() => true) },
+      region: {
+        apply: vi.fn(),
+        insertEmoji: vi.fn(() => true),
+        format: EMPTY_SELECTION_FORMAT,
+      },
       imageSession: null,
       isUploadingImage: false,
       imageFileInputRef: { current: null },

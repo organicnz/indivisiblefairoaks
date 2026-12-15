@@ -16,6 +16,7 @@ import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import type { Block } from '@/lib/blocks';
 import type { CopyRegionDefinition } from '@/lib/copy-regions';
 import type { History as EditorHistory } from '@/lib/editor-history';
+import type { SelectionFormat } from '@/lib/rich-text-format';
 import type { EffectiveTheme, ThemeMode } from '@/lib/theme';
 import type { VisualSection } from '@/lib/visual-sections';
 import type { BackendStatus, BackendSummary, MediaTarget, VisualContentRow } from '@/types/unified';
@@ -112,6 +113,8 @@ export interface VisualEditorSidebarProps {
 
   // ── Inline edit session ─────────────────────────────────────────────────
   inlineSession: InlineEditSession | null;
+  /** Live selection format read by the inline region through `readSelectionFormat`. */
+  inlineFormat: SelectionFormat;
   inlineCounts: { chars: number; words: number };
   onApplyInlineCommand: (command: InlineFormatCommand) => void;
   onInsertEmoji: (emoji: string) => boolean;

@@ -24,7 +24,11 @@ import {
 } from 'react';
 import { EditorEmojiPicker } from './EditorEmojiPicker';
 import { useEditorHistoryControls } from './EditorHistory';
-import type { InlineFormatCommand } from './inline-commands';
+import {
+  type InlineFormatCommand,
+  inlineCommandIsToggle,
+  inlineCommandLabel,
+} from './inline-commands';
 import { formatShortcutSpec } from './inline-shortcuts';
 import { RovingToolbar } from './RovingToolbar';
 
@@ -32,13 +36,8 @@ type ToolbarIcon = ComponentType<{ size?: number; className?: string }>;
 type ToolbarVariant = 'pill' | 'panel' | 'block';
 
 interface CommandSpec {
-  label: string;
   /** Shown in the button's `title`, e.g. "Bold (⌘B)". */
   title: string;
-  /** Accessible name while the selection already carries this format. */
-  activeLabel?: string;
-  /** Tooltip while the selection already carries this format. */
-  activeTitle?: string;
   /** Icon for the button; commands that render a word or glyph omit it. */
   icon?: ToolbarIcon;
   /** Literal text for commands whose control is a word (H2, H3, ¶). */
@@ -47,54 +46,24 @@ interface CommandSpec {
   group: 'text' | 'list' | 'link' | 'block';
 }
 
+/* Accessible labels, active labels and toggle behavior come from the command
+ * registry's capability metadata; this table only owns toolbar presentation. */
 const COMMANDS: Record<InlineFormatCommand, CommandSpec> = {
-  bold: {
-    label: 'Bold',
-    title: 'Bold',
-    icon: Bold,
-    group: 'text',
-  },
-  italic: {
-    label: 'Italic',
-    title: 'Italic',
-    icon: Italic,
-    group: 'text',
-  },
-  underline: {
-    label: 'Underline',
-    title: 'Underline',
-    icon: Underline,
-    group: 'text',
-  },
-  strikethrough: {
-    label: 'Strikethrough',
-    title: 'Strikethrough',
-    icon: Strikethrough,
-    group: 'text',
-  },
-  code: { label: 'Inline Code', title: 'Inline code snippet', icon: Code, group: 'text' },
-  highlight: { label: 'Highlight', title: 'Highlight selection', icon: Highlighter, group: 'text' },
-  bulletList: { label: 'Bullet list', title: 'Bullet list', icon: List, group: 'list' },
-  orderedList: { label: 'Numbered list', title: 'Numbered list', icon: ListOrdered, group: 'list' },
-  link: {
-    label: 'Insert link',
-    title: 'Insert link',
-    activeLabel: 'Edit link',
-    activeTitle: 'Edit link',
-    icon: LinkIcon,
-    group: 'link',
-  },
-  unlink: { label: 'Remove link', title: 'Remove link', icon: Unlink, group: 'link' },
-  clear: { label: 'Clear formatting', title: 'Clear formatting', icon: Eraser, group: 'link' },
-  editLink: {
-    label: 'Edit link',
-    title: 'Edit link',
-    icon: LinkIcon,
-    group: 'link',
-  },
-  h2: { label: 'Heading 2', title: 'Format as Heading 2', glyph: 'H2', group: 'block' },
-  h3: { label: 'Heading 3', title: 'Format as Heading 3', glyph: 'H3', group: 'block' },
-  paragraph: { label: 'Paragraph', title: 'Format as Paragraph', glyph: '¶', group: 'block' },
+  bold: { title: 'Bold', icon: Bold, group: 'text' },
+  italic: { title: 'Italic', icon: Italic, group: 'text' },
+  underline: { title: 'Underline', icon: Underline, group: 'text' },
+  strikethrough: { title: 'Strikethrough', icon: Strikethrough, group: 'text' },
+  code: { title: 'Inline code snippet', icon: Code, group: 'text' },
+  highlight: { title: 'Highlight selection', icon: Highlighter, group: 'text' },
+  bulletList: { title: 'Bullet list', icon: List, group: 'list' },
+  orderedList: { title: 'Numbered list', icon: ListOrdered, group: 'list' },
+  link: { title: 'Insert link', icon: LinkIcon, group: 'link' },
+  unlink: { title: 'Remove link', icon: Unlink, group: 'link' },
+  clear: { title: 'Clear formatting', icon: Eraser, group: 'link' },
+  editLink: { title: 'Edit link', icon: LinkIcon, group: 'link' },
+  h2: { title: 'Format as Heading 2', glyph: 'H2', group: 'block' },
+  h3: { title: 'Format as Heading 3', glyph: 'H3', group: 'block' },
+  paragraph: { title: 'Format as Paragraph', glyph: '¶', group: 'block' },
 };
 
 const VARIANT_STYLES = {
@@ -141,20 +110,6 @@ const VARIANT_STYLES = {
     separator: 'mx-0.5 h-4 w-px bg-border',
   },
 } as const;
-
-/** Commands that expose a state rather than being one-shot actions. */
-const TOGGLE_COMMANDS = new Set<InlineFormatCommand>([
-  'bold',
-  'italic',
-  'underline',
-  'strikethrough',
-  'code',
-  'highlight',
-  'bulletList',
-  'orderedList',
-  'link',
-  'editLink',
-]);
 
 export interface EditorInlineToolbarProps {
   variant: ToolbarVariant;
@@ -262,9 +217,10 @@ export function EditorInlineToolbar({
         const previous = index > 0 ? COMMANDS[commands[index - 1]] : null;
         const Icon = icons?.[command] ?? spec.icon;
         const isActive = activeCommands?.includes(command) ?? false;
-        const actionLabel = isActive ? (spec.activeLabel ?? spec.label) : spec.label;
+        const actionLabel = inlineCommandLabel(command, isActive);
+        const isToggle = inlineCommandIsToggle(command);
         const shortcut = formatShortcutSpec(command);
-        const baseTitle = isActive ? (spec.activeTitle ?? spec.title) : spec.title;
+        const baseTitle = isActive ? actionLabel : spec.title;
         const defaultTitle = shortcut ? `${baseTitle} (${shortcut.label})` : baseTitle;
         const title = titleFor ? titleFor(command, defaultTitle) : defaultTitle;
         /*
@@ -309,7 +265,7 @@ export function EditorInlineToolbar({
               }
               title={title}
               aria-label={actionLabel}
-              aria-pressed={TOGGLE_COMMANDS.has(command) ? isActive : undefined}
+              aria-pressed={isToggle ? isActive : undefined}
               aria-keyshortcuts={shortcut?.ariaKeyshortcuts}
             >
               {Icon ? <Icon size={styles.icon} /> : spec.glyph}

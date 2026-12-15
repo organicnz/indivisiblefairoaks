@@ -384,6 +384,7 @@ function useVisualEditShellActionsC(shell: Shell12) {
       region: {
         apply: (command) => applyInlineCommand(command),
         insertEmoji: (emoji) => inlineRegion.insertText(emoji),
+        format: inlineRegion.format,
       },
       imageSession,
       isUploadingImage,

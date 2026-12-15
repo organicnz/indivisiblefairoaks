@@ -25,8 +25,9 @@ import { EditorInlineToolbar } from './EditorInlineToolbar';
 import { LinkEntryDialog, useLinkEntryDialog } from './EditorLinkDialog';
 import {
   applyInlineFormatCommand,
-  INLINE_EDITING_COMMANDS,
   type InlineFormatCommand,
+  inlineLinkCommandOwner,
+  inlineSurfaceState,
 } from './inline-commands';
 import { formatShortcutCommand } from './inline-shortcuts';
 
@@ -172,7 +173,7 @@ export function EditorTableCell({
     (command: InlineFormatCommand) => {
       const editor = editorRef.current;
       if (!editor) return;
-      if (command === 'link' || command === 'editLink') {
+      if (inlineLinkCommandOwner('table', command) === 'dialog') {
         openLink();
         return;
       }
@@ -193,10 +194,7 @@ export function EditorTableCell({
     [commit]
   );
 
-  const commands = INLINE_EDITING_COMMANDS.filter(
-    (command) => command !== 'editLink' && (command !== 'unlink' || format.link)
-  );
-  const activeCommands = [...format.commands, ...(format.link ? (['link'] as const) : [])];
+  const surfaceState = inlineSurfaceState('table', format);
   const showPlaceholder = Boolean(placeholder) && stripTags(value).trim().length === 0;
 
   return (
@@ -244,8 +242,14 @@ export function EditorTableCell({
           });
         }}
         onInput={(event) => commit(event.currentTarget)}
-        onKeyUp={(event) => rememberSelection(event.currentTarget)}
-        onMouseUp={(event) => rememberSelection(event.currentTarget)}
+        onKeyUp={(event) => {
+          rememberSelection(event.currentTarget);
+          setFormat(readSelectionFormat(event.currentTarget));
+        }}
+        onMouseUp={(event) => {
+          rememberSelection(event.currentTarget);
+          setFormat(readSelectionFormat(event.currentTarget));
+        }}
         onClick={(event) => {
           // A link is copy being edited, not a destination to follow.
           if ((event.target as HTMLElement).closest('a')) event.preventDefault();
@@ -286,8 +290,8 @@ export function EditorTableCell({
         <div className="mt-1 rounded-lg bg-slate-900 p-0.5 shadow-lg">
           <EditorInlineToolbar
             variant="pill"
-            commands={commands}
-            activeCommands={activeCommands}
+            commands={surfaceState.commands}
+            activeCommands={surfaceState.activeCommands}
             onCommand={handleCommand}
             onInsertEmoji={insertEmoji}
             label="Cell formatting"

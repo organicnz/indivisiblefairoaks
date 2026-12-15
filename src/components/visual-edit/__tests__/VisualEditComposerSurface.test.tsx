@@ -11,6 +11,7 @@ import {
 } from '@/components/visual-edit/buildVisualEditDialogProps';
 import { buildVisualEditSidebarProps } from '@/components/visual-edit/buildVisualEditSidebarProps';
 import type { VisualEditComposerScope } from '@/components/visual-edit/visual-edit-composer-scope';
+import { EMPTY_SELECTION_FORMAT } from '@/lib/rich-text-format';
 
 function makeScope(overrides: Partial<VisualEditComposerScope> = {}): VisualEditComposerScope {
   return {
@@ -94,7 +95,11 @@ function makeScope(overrides: Partial<VisualEditComposerScope> = {}): VisualEdit
       session: null,
       counts: { chars: 0, words: 0 },
       setCounts: vi.fn(),
-      region: { apply: vi.fn(), insertEmoji: vi.fn(() => true) },
+      region: {
+        apply: vi.fn(),
+        insertEmoji: vi.fn(() => true),
+        format: EMPTY_SELECTION_FORMAT,
+      },
       imageSession: null,
       isUploadingImage: false,
       imageFileInputRef: { current: null },
