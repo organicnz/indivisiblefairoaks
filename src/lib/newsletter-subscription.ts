@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { renderBlockDocument } from '@/lib/blocks/renderer';
 import { broadcastSubject } from '@/lib/crm-broadcast';
 import { MAX_TAGS_PER_CONTACT, normalizeTags } from '@/lib/crm-import';
 import { isE2EMode } from '@/lib/e2e-mode';
-import { editorialBodyPlainText } from '@/lib/editorial-body';
 import {
   brandShell,
   escapeHtml,
@@ -168,9 +168,10 @@ export interface BulletinBroadcastInput {
 
 /**
  * The broadcast path adds the brand shell, greeting and unsubscribe footer.
- * The issue body is block HTML now, so it is reduced to plain text before it
- * joins the email body; legacy plain-text rows pass through unchanged. This
- * function still owns the admin-approved body and the public reader link.
+ * Block HTML is rendered through the shared block renderer's email target, so
+ * every block type reaches the email copy from its one definition; legacy
+ * plain-text rows pass through unchanged. This function still owns the
+ * admin-approved body and the public reader link.
  */
 export function buildBulletinBroadcast({
   title,
@@ -184,7 +185,7 @@ export function buildBulletinBroadcast({
 }: BulletinBroadcastInput): { subject: string; body: string } {
   const origin = (siteUrl ?? env.NEXT_PUBLIC_SITE_URL).replace(/\/+$/, '');
   const lines = [dateLabel.trim(), '', description.trim()];
-  const fullBody = editorialBodyPlainText(body ?? '');
+  const fullBody = renderBlockDocument(body ?? '', 'email').text;
   if (fullBody) lines.push('', fullBody);
   if (pdfUrl?.trim()) lines.push('', `PDF: ${pdfUrl.trim()}`);
   if (archiveUrl?.trim()) lines.push('', `Archive: ${archiveUrl.trim()}`);

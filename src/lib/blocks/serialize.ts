@@ -69,8 +69,12 @@ function hasMeaningfulContent(block: Block): boolean {
  * document of nothing but empty paragraphs is emitted as a single empty `<p>` so
  * the page renders and the editor has somewhere to put the cursor.
  */
+export function meaningfulBlocks(blocks: Block[]): Block[] {
+  return blocks.filter(hasMeaningfulContent);
+}
+
 export function serializeBlocks(blocks: Block[]): string {
-  const meaningful = blocks.filter(hasMeaningfulContent);
+  const meaningful = meaningfulBlocks(blocks);
 
   if (meaningful.length === 0) return '<p></p>';
   return meaningful.map(serializeBlock).join('');

@@ -188,12 +188,18 @@ describe('buildBulletinBroadcast', () => {
     expect(subject).not.toContain('\n');
   });
 
-  it('reduces block-format issue text before it enters the email', () => {
+  it('renders block-format issue text through the shared block renderer', () => {
     const { body } = buildBulletinBroadcast({
       title: 'Block issue',
       dateLabel: 'December 2026',
       description: 'One update.',
-      body: '<h2>This month</h2><p>Join <strong>the action</strong>.</p><ul><li>One</li></ul>',
+      body:
+        '<h2 class="cw cw--h2">This month</h2>' +
+        '<p class="cw">Join <strong>the action</strong> or <a href="/events">the events page</a>.</p>' +
+        '<ul class="cw-list cw-list--bullet"><li>One</li></ul>' +
+        '<div class="cw-action"><a class="cw-button" href="/take-action">Take Action</a></div>' +
+        '<table class="cw-table"><thead><tr><th>Name</th><th>Role</th></tr></thead>' +
+        '<tbody><tr><td>Erin</td><td>Lead</td></tr></tbody></table>',
       pdfUrl: null,
       archiveUrl: null,
       slug: 'block-issue',
@@ -201,10 +207,13 @@ describe('buildBulletinBroadcast', () => {
     });
 
     expect(body).toContain('This month');
-    expect(body).toContain('Join the action.');
-    expect(body).toContain('One');
+    expect(body).toContain('Join the action or the events page (/events).');
+    expect(body).toContain('- One');
+    expect(body).toContain('Take Action (/take-action)');
+    expect(body).toContain('Name | Role\nErin | Lead');
     expect(body).not.toContain('<h2>');
     expect(body).not.toContain('<strong>');
+    expect(body).not.toContain('cw-button');
   });
 
   it('supports a summary-only issue and omits empty links', () => {

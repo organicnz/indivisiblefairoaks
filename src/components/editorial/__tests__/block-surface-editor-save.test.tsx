@@ -331,4 +331,80 @@ describe('the three authored surfaces save through their real editors', () => {
     expect(issue).not.toBeNull();
     if (issue) expectAllBlocksRendered(issue);
   });
+
+  it('reloads every saved block in the bulletin editor without losing a type', async () => {
+    const renderModal = (newsletter: typeof NEWSLETTER) => (
+      <CivicNewsletterEditorModal
+        isOpen={true}
+        onClose={vi.fn()}
+        newsletter={newsletter}
+        onSaved={vi.fn()}
+      />
+    );
+    const issueList = () =>
+      document.querySelector<HTMLElement>('ul[aria-label="Full issue content blocks"]');
+    const blockTypes = () =>
+      [...(issueList()?.querySelectorAll<HTMLElement>('li[data-block-type]') ?? [])].map((item) =>
+        item.getAttribute('data-block-type')
+      );
+
+    await act(async () => {
+      root.render(renderModal(NEWSLETTER));
+    });
+    expect(issueList()).not.toBeNull();
+    setEditableText('Edited bulletin intro.');
+    await flushBlockInput();
+
+    const form = document.querySelector('form');
+    expect(form).not.toBeNull();
+    await act(async () => {
+      form?.requestSubmit();
+      await Promise.resolve();
+    });
+    expect(saveCivicNewsletter).toHaveBeenCalledTimes(1);
+    const firstPayload = saveCivicNewsletter.mock.calls[0]?.[0] as { body: string };
+    const expectedTypes = parseHtml(INITIAL_BODY).map((block) => block.type);
+    expect(blockTypes()).toEqual(expectedTypes);
+
+    // Close the dialog and reopen the stored row, as a page reload would.
+    act(() => root.unmount());
+    container.remove();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(renderModal({ ...NEWSLETTER, body: firstPayload.body }));
+    });
+
+    expect(blockTypes()).toEqual(expectedTypes);
+    expect(issueList()?.textContent).toContain('New Section Heading');
+    expect(issueList()?.textContent).toContain('Callout Alert');
+    expect(issueList()?.textContent).toContain('Column copy');
+    expect(issueList()?.textContent).toContain('<div class="legacy-note">Archived note</div>');
+    const controlValues = [...(issueList()?.querySelectorAll<HTMLInputElement>('input') ?? [])].map(
+      (input) => input.value
+    );
+    expect(controlValues).toContain('Spring rally');
+    expect(controlValues).toContain('Take Action');
+
+    setEditableText('Reloaded bulletin intro.');
+    await flushBlockInput();
+    await act(async () => {
+      document.querySelector('form')?.requestSubmit();
+      await Promise.resolve();
+    });
+    expect(saveCivicNewsletter).toHaveBeenCalledTimes(2);
+    const secondPayload = saveCivicNewsletter.mock.calls[1]?.[0] as { body: string };
+    expect(secondPayload.body).toContain('Reloaded bulletin intro.');
+    expectSameDocument(
+      secondPayload.body,
+      serializeBlocks(
+        parseHtml(firstPayload.body).map((block) =>
+          block.type === 'paragraph' && block.html.includes('Edited bulletin intro.')
+            ? { ...block, html: 'Reloaded bulletin intro.' }
+            : block
+        )
+      )
+    );
+  });
 });

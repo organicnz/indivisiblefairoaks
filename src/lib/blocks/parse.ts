@@ -6,6 +6,7 @@ import {
   leafBlockText,
   parseLeafBlock,
 } from './definitions';
+import { parseFallbackDocument } from './html-fallback';
 import { mergeBlockShells } from './save-shape';
 import { isBlockEmpty } from './serialize';
 import { isStructuralBlockClass } from './structural-classes';
@@ -67,9 +68,13 @@ function readElementShell(el: Element): BlockShell | undefined {
  * True for nodes that carry no layout meaning between blocks: whitespace and
  * comments. Google Sites exports are full of blank lines and `<!-- -->`.
  */
+const NODE_ELEMENT = 1;
+const NODE_TEXT = 3;
+const NODE_COMMENT = 8;
+
 function isIgnorableNode(node: Node): boolean {
-  if (node.nodeType === Node.COMMENT_NODE) return true;
-  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? '').trim() === '';
+  if (node.nodeType === NODE_COMMENT) return true;
+  if (node.nodeType === NODE_TEXT) return (node.textContent ?? '').trim() === '';
   return false;
 }
 
@@ -99,7 +104,7 @@ function parseRow(el: Element): Block {
   const hasUnexpectedChild = [...el.childNodes].some(
     (node) =>
       !isIgnorableNode(node) &&
-      (node.nodeType !== Node.ELEMENT_NODE || !hasClass(node as Element, ROW_COLUMN_CLASS))
+      (node.nodeType !== NODE_ELEMENT || !hasClass(node as Element, ROW_COLUMN_CLASS))
   );
   const columnElements = [...el.children].filter((child) => hasClass(child, ROW_COLUMN_CLASS));
   /*
@@ -176,7 +181,7 @@ function parseFragment(
   const allowRows = options.allowRows ?? true;
   for (const node of Array.from(root.childNodes)) {
     if (isIgnorableNode(node)) continue;
-    if (node.nodeType !== Node.ELEMENT_NODE) {
+    if (node.nodeType !== NODE_ELEMENT) {
       // Bare text at block level — a plain paragraph from a text-only migration.
       const text = (node.textContent ?? '').trim();
       if (text) out.push({ id: nextBlockId(), type: 'paragraph', html: escapeText(text) });
@@ -215,9 +220,15 @@ function escapeText(value: string): string {
 export function parseHtml(html: string): Block[] {
   if (!html?.trim()) return [emptyParagraph()];
 
-  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+  // The browser has DOMParser. Server actions and node-environment tests do
+  // not, so they use the shared fallback tree. Both feed `parseFragment`, and
+  // every block definition's `parse` runs unchanged on either root.
+  const root: ParentNode =
+    typeof DOMParser === 'undefined'
+      ? parseFallbackDocument(html)
+      : new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html').body;
   const blocks: Block[] = [];
-  parseFragment(doc.body, blocks);
+  parseFragment(root, blocks);
 
   // The sanitizer deletes empty paragraphs, so a document can legitimately
   // arrive with none. The editor still needs one block to type into, but it is

@@ -16,8 +16,31 @@ The newsletter full issue uses this same block model through
 posts, newsletters and the draft preview. A legacy plain-text newsletter is
 converted to paragraph blocks on open by `editorialBodyToEditorHtml` (blank
 lines separate blocks; single newlines become `<br>`) and still renders as
-paragraphs. The broadcast email reduces the block HTML to plain text through
-`editorial-body.ts`, keeping table-cell separators and link destinations.
+paragraphs. Public web and email output come from the one shared block
+renderer in `src/lib/blocks/renderer.ts`: each block definition owns its persisted
+web markup and its plain-text email projection, and the bulletin broadcast
+reads the email text from that same renderer instead of a tag regex.
+
+## Surface capability parity
+
+The blog/news post editor and the newsletter editor mount the same
+`BlockDocumentEditor` over the same block definitions. There is no block that
+one surface can author and another cannot express.
+
+| Capability | Blog / news post (`post`) | Newsletter issue (`newsletter`) | Decision |
+|---|---|---|---|
+| Content blocks | All 11 insertable leaf types, rows and preserved unsupported markup | Same | Shared through `BLOCK_DEFINITIONS` and `INSERTABLE_BLOCK_TYPES`; no surface excludes a type. |
+| Slash menu, row studio, dialogs, escape layers | Shared component and behavior | Same | Shared through `BlockDocumentEditor` and the block runtime. |
+| Legacy plain-text body | Opens as paragraph blocks | Opens as paragraph blocks | Shared `editorialBodyToEditorHtml` boundary; public reader still shows legacy text as paragraphs. |
+| Visual composer link (`compose`) | Available on the post surface | Not available (`compose: false`) | Intentionally not added to the newsletter path: a bulletin has no composer route and is saved without a layout row; every block field and row edit is still available in the shared editor. |
+| Undo/redo | Snapshot history (`useEditorHistory`) with Cmd/Ctrl+Z, Shift+Z and Y | Not available in the bulletin modal | Intentionally kept on the content editor workflow: the bulletin modal uses the shared body model and `useDocumentSession` save state, but has no `useEditorHistory` stack. The shared block editor still owns its field-level editing and Escape/dialog behavior. |
+| Local draft recovery | Stored unsaved copy offered on reopen (`useDraftRecovery`) | Not available | Intentionally kept on the content editor workflow; the open bulletin modal keeps its draft through `useDocumentSession` and warns before unload, but does not offer a local copy after a reload. |
+| Autosave, revisions, publish status, SEO, hero, excerpt | Content editor workflow | Explicit save, bulletin metadata, PDF/archive links, topics, schedule and broadcast send | Workflow chrome stays per surface; the body model and renderer stay shared. |
+| Email body | No direct post email | Bulletin broadcast uses the shared renderer's email target | One plain-text projection per block type; `buildBulletinBroadcast` uses it because the CRM broadcast sender delivers plain text. |
+
+CRM campaign broadcasts (`/admin/crm/broadcasts`) remain the separate plain-text
+email composer described in [`editor.md`](./editor.md); they are not a content
+document and keep their own `ComposerBlock` fields deliberately.
 
 ## One admin editor surface, traced
 
@@ -50,7 +73,9 @@ a private HTML shape or a special-case save path.
 | Piece | File | Job |
 |---|---|---|
 | Model + parser | `src/lib/blocks/` | `Block[]` ↔ HTML. The only source of truth. |
-| Block definitions | `src/lib/blocks/definitions.ts` | One entry per leaf type: schema shape, metadata, starter content, validation, persisted renderer and text forms. The factory, serializer, parser text, slash menu and both editor registries read it. |
+| Block definitions | `src/lib/blocks/definitions.ts` | One entry per leaf type: schema shape, metadata, starter content, validation, persisted web renderer, plain-text email projection and text forms. The factory, serializer, renderer, parser text, slash menu and both editor registries read it. |
+| Shared block renderer | `src/lib/blocks/renderer.ts` | One block-to-output pipeline for public web and email: canonical block HTML for the reader and plain-text copy for email. Web and email both dispatch from the same `BLOCK_DEFINITIONS` entries. |
+| Server parse fallback | `src/lib/blocks/html-fallback.ts` | Read-only DOM fallback used when `DOMParser` is absent (server actions and node tests). It feeds the same `parseFragment` and block `parse` functions as the browser parser. |
 | Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
 | Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return and inline command application for block text, list items and the in-page overlay. |
 | Editor shell | `src/components/admin/content/ContentEditor.tsx` | Composition only: fields, session, save, history, actions and the panels below. |
@@ -80,7 +105,7 @@ a private HTML shape or a special-case save path.
 | Inline block editors | `src/components/admin/content/blocks/` | The markup for each inline presentation. They are selected only through `BLOCK_MODULES`; a surface does not keep its own type list. |
 | Visual block inspectors | `src/components/visual-edit/composer/content/` | The visual composer's inspector presentations, selected through the same `BLOCK_MODULES` entry as the inline editor. |
 | Mini-preview | `src/components/visual-edit/composer/content/BlockPreview.tsx` | The block-shape renderer used by `DevicePreviewFrame`; the device chrome no longer owns every preview branch. |
-| Shared reader | `src/components/editorial/EditorialBody.tsx` | One public/preview body renderer: sanitized block HTML or legacy plain-text paragraphs. |
+| Shared reader | `src/components/editorial/EditorialBody.tsx` | One public/preview body renderer: shared block renderer web output through the sanitized surface, or legacy plain-text paragraphs. |
 | Article reader | `src/components/content/ContentReader.tsx` | The title block, hero, body and back link for a public post/article and the draft preview. The preview supplies its own image element; it does not copy the reading layout. |
 | Hero frame | `src/components/content/ContentHeroFrame.tsx` | The one reserved 16:9 frame shared by the public `next/image` hero and the preview's plain-image fallback. |
 | Bulletin issue header | `src/components/newsletters/NewsletterIssueHeader.tsx` | One `IssueHeaderContent` renders the status row, title, 220-character summary crop and topics for both readers. `PageMasthead` supplies page chrome only; the preview variant wraps the same content in its compact column. |
@@ -88,7 +113,7 @@ a private HTML shape or a special-case save path.
 | Bulletin issue body | `src/components/newsletters/NewsletterIssueBody.tsx` | The article panel shared by the public bulletin page and the editor's Issue preview: the body label, heading, summary fallback and summary-only note come from the shared presentation. |
 | Bulletin issue status | `src/components/newsletters/NewsletterIssueStatus.tsx` | The date label and Full issue / Issue summary row, shared by the public bulletin header, the editor's Issue preview and the `/news` latest-bulletin callout. It renders the presentation's label and does not recompute it. |
 | Bulletin summary | `src/components/newsletters/NewsletterSummary.tsx` | The one rendered 220-character summary paragraph, shared by the archive card, the admin bulletin row, both issue headers and the `/news` callout. `buildNewsletterCardExcerpt` owns the crop; this component owns the paragraph, search highlight, `break-words` guard and a closed variant map for each surface's typography. A caller cannot add a visual clamp or choose a different length. |
-| Body boundary | `src/lib/editorial-body.ts` | Block detection, legacy plain-text-to-block conversion for edit, and plain-text reduction for the broadcast email. |
+| Body boundary | `src/lib/editorial-body.ts` | Block detection, legacy plain-text-to-block conversion for edit, and the plain-text helper that delegates to the shared block renderer's email target. |
 | Shared panel | `src/components/admin/editorial/EditorialPanel.tsx` | The card and heading primitives used by the content and settings panels. |
 | Content settings fields | `src/components/admin/content/ContentStatusField.tsx`, `ContentTypeField.tsx`, `ContentSlugField.tsx`, `ContentSeoFields.tsx`, `ContentSearchPreview.tsx` | One owner per field group: publish state, content type, URL segment, SEO title/description and the search preview. `ContentEditorSettingsPanel` only composes them. |
 | Bulletin identity fields | `src/components/admin/news/NewsletterTitleField.tsx`, `NewsletterSlugField.tsx`, `NewsletterDateLabelField.tsx` | The title, public identifier and issue label render alone; `NewsletterBasicsFields` only lays them out. The slug field owns generation and normalisation. |
@@ -423,9 +448,11 @@ row label or an accessible name. The composer's Raw CSV mode is the plain-text
 escape hatch: it shows and saves cell words without inline marks, and says so
 on the field.
 
-The three authoring surfaces differ only in configuration: the content editor
-serves page and post rows, the bulletin editor serves newsletter rows, and the
-legacy plain-text body is converted before the shared document opens. The reader
+The three authoring surfaces share the same body model, editor component and
+renderer and differ only in configuration and the workflow chrome listed above:
+the content editor serves page and post rows, the bulletin editor serves
+newsletter rows, and the legacy plain-text body is converted before the shared
+document opens. The reader
 is one path for all of them: `EditorialBody` renders the sanitized HTML that the
 definition's renderer produced, and `NewsletterIssueBody` wraps the same reader
 for a bulletin. `block-surface-editor-save.test.tsx` authors every leaf type
@@ -1624,7 +1651,9 @@ handle used to be a decorative `<span>`.
 - `__tests__/useBlockDraftBridge.test.tsx` — a burst across two blocks is one change with one sorted intent, a structural operation folds the pending words without a second change, `liveBlocks()` sees what the model has not, and unmount never commits a flush
 - `src/components/admin/editorial/__tests__/useAutoSlug.test.tsx` — derives until the author touches the field, a stored row starts touched, and a new document derives again
 - `src/components/admin/editorial/__tests__/DocumentSaveStatus.test.tsx` — failure wins over saving and unsaved, saving wins over unsaved, and each surface supplies only its clean wording
-- `src/components/editorial/__tests__/block-surface-round-trip.test.tsx` — one document built from every leaf module round-trips through the blog/news save, the bulletin schema, the email reduction and both public readers, with the button link and image dimensions intact
+- `src/components/editorial/__tests__/shared-block-renderer.test.tsx` — one document built from every insertable leaf type plus a row renders identical block markup through the blog post reader, the news item reader and the bulletin preview
+- `src/components/editorial/__tests__/block-surface-editor-save.test.tsx` — one document built from every leaf type, preserved markup and a row round-trips through the real blog/news `ContentEditor`, the bulletin modal save/reload and both public readers, with the button link and image dimensions intact
+- `src/lib/__tests__/block-renderer.test.ts` — every insertable block type renders for web and plain-text email from its definition, with node fallback parsing, named entities, ragged table cells, migrated wrappers and script/style stripping
 - `e2e/admin-authenticated.spec.ts` — a real browser paste creates a table; typing inside a bold/italic cell keeps both marks and the neighbouring cell unchanged, the cell toolbar adds a validated link, and the bulletin's live issue preview renders all three marks from the serialized body
 - `e2e/visual-editor-shell.spec.ts` — a table inserted from the library into the composer studio keeps bold, italic and a link through typing and two tab remounts, the mini preview renders all three with the neighbouring cell unchanged, and the latest autosave body parsed from the wire carries the same marks in the edited cell
 - `src/lib/__tests__/block-definitions.test.ts` — every definition validates its own sample, rejects a malformed one, creates blank and sample content, renders its persisted HTML, and round-trips through parse/serialize

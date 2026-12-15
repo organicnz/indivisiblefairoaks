@@ -436,7 +436,9 @@ test.describe('admin surfaces with a seeded session', () => {
     await dialog.getByTestId('newsletter-preview-issue').click();
     const panel = dialog.getByTestId('newsletter-issue-body');
     await expect(panel).toBeVisible();
-    const savedTable = panel.locator('table').first();
+    // The preview uses the same shared reader surface as the public issue, so
+    // the serialized block model is what renders here, not a private preview.
+    const savedTable = panel.locator('.cw.site-copy table').first();
     await expect(savedTable).toBeVisible();
     await expect(savedTable.locator('strong')).toHaveText('Erin');
     await expect(savedTable.locator('em')).toHaveText('Erin');

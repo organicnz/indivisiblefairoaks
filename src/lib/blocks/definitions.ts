@@ -1,7 +1,10 @@
 import {
   escapeHtmlAttr,
   escapeHtmlText,
+  htmlFragmentToEmailText,
+  linkTextWithDestination,
   maybeWrapInline,
+  renderEmailTableText,
   rootAttributes,
   serializeList,
   serializeTable,
@@ -112,6 +115,8 @@ export interface BlockDefinitionFor<T extends LeafBlockType> {
   create: (options: CreateBlockOptions) => Extract<ContentBlock, { type: T }>;
   validate: (block: Extract<ContentBlock, { type: T }>) => BlockValidation;
   render: (block: Extract<ContentBlock, { type: T }>) => string;
+  /** The plain-text email projection, from the same block shape as `render`. */
+  renderEmail: (block: Extract<ContentBlock, { type: T }>) => string;
   /** The `cw-*` classes this type writes on its own root. */
   structuralClasses: (block: Extract<ContentBlock, { type: T }>) => string;
   /** Read one element from stored HTML, or null when it is another type. */
@@ -173,6 +178,7 @@ export interface BlockDefinition {
   create: (options: CreateBlockOptions) => ContentBlock;
   validate: (block: ContentBlock) => BlockValidation;
   render: (block: ContentBlock) => string;
+  renderEmail: (block: ContentBlock) => string;
   structuralClasses: (block: ContentBlock) => string;
   parse: (el: Element, ctx: BlockParseContext) => ContentBlock | null;
   convert: (ctx: BlockConversionContext) => ContentBlock;
@@ -255,10 +261,12 @@ function calloutToneFor(el: Element): CalloutTone {
 /**
  * The one definition per block type.
  *
- * Every `render` function is the source of the persisted HTML: `serializeBlocks`
- * calls it for the save, the preview reads the same string, and the public
- * reader sanitizes it. The `create` function is the only starter-copy factory.
- * The `text` and `contentText` functions replace the old per-consumer switches.
+ * Every `render` function is the source of the persisted web HTML:
+ * `serializeBlocks` calls it for the save, the preview reads the same string,
+ * and the public reader sanitizes it. Every type also owns `renderEmail`, so the
+ * shared email renderer projects the same block shape without another tag
+ * switch. The `create` function is the only starter-copy factory. The `text`
+ * and `contentText` functions replace the old per-consumer switches.
  */
 export const BLOCK_DEFINITIONS = {
   paragraph: {
@@ -278,6 +286,7 @@ export const BLOCK_DEFINITIONS = {
     validate: (block) =>
       isString(block.html) ? VALID : invalid('Paragraph text must be a string.'),
     render: (block) => `<p${rootAttributes(block, '')}>${block.html}</p>`,
+    renderEmail: (block) => htmlFragmentToEmailText(block.html),
     structuralClasses: () => '',
     parse: (el, ctx) =>
       el.tagName.toLowerCase() === 'p'
@@ -324,6 +333,7 @@ export const BLOCK_DEFINITIONS = {
         block,
         `${BLOCK_CLASS} ${BLOCK_CLASS}--h${block.level}`
       )}>${block.html}</h${block.level}>`,
+    renderEmail: (block) => htmlFragmentToEmailText(block.html),
     structuralClasses: (block) => `${BLOCK_CLASS} ${BLOCK_CLASS}--h${block.level}`,
     parse: (el, ctx) => {
       const match = HEADING_TAG_RE.exec(el.tagName.toLowerCase());
@@ -372,6 +382,12 @@ export const BLOCK_DEFINITIONS = {
         false,
         rootAttributes(block, `${LIST_CLASS} ${LIST_CLASS}--bullet`)
       ),
+    renderEmail: (block) =>
+      block.items
+        .map((item) => htmlFragmentToEmailText(item))
+        .filter(Boolean)
+        .map((item) => `- ${item}`)
+        .join('\n'),
     structuralClasses: () => `${LIST_CLASS} ${LIST_CLASS}--bullet`,
     parse: (el, ctx) =>
       el.tagName.toLowerCase() === 'ul'
@@ -420,6 +436,12 @@ export const BLOCK_DEFINITIONS = {
         true,
         rootAttributes(block, `${LIST_CLASS} ${LIST_CLASS}--ordered`)
       ),
+    renderEmail: (block) =>
+      block.items
+        .map((item) => htmlFragmentToEmailText(item))
+        .filter(Boolean)
+        .map((item, index) => `${index + 1}. ${item}`)
+        .join('\n'),
     structuralClasses: () => `${LIST_CLASS} ${LIST_CLASS}--ordered`,
     parse: (el, ctx) =>
       el.tagName.toLowerCase() === 'ol'
@@ -463,6 +485,7 @@ export const BLOCK_DEFINITIONS = {
     validate: (block) => (isString(block.html) ? VALID : invalid('Quote text must be a string.')),
     render: (block) =>
       `<blockquote${rootAttributes(block, QUOTE_CLASS)}>${maybeWrapInline(block.html)}</blockquote>`,
+    renderEmail: (block) => htmlFragmentToEmailText(block.html),
     structuralClasses: () => QUOTE_CLASS,
     parse: (el, ctx) =>
       el.tagName.toLowerCase() === 'blockquote' || el.classList.contains(QUOTE_CLASS)
@@ -512,6 +535,7 @@ export const BLOCK_DEFINITIONS = {
         block,
         `${CALLOUT_CLASS} ${CALLOUT_CLASS}--${block.tone}`
       )}>${maybeWrapInline(block.html)}</div>`,
+    renderEmail: (block) => htmlFragmentToEmailText(block.html),
     structuralClasses: (block) => `${CALLOUT_CLASS} ${CALLOUT_CLASS}--${block.tone}`,
     parse: (el, ctx) =>
       el.classList.contains(CALLOUT_CLASS)
@@ -558,6 +582,7 @@ export const BLOCK_DEFINITIONS = {
     validate: (block) => (isString(block.text) ? VALID : invalid('Code text must be a string.')),
     render: (block) =>
       `<pre${rootAttributes(block, CODE_CLASS)}><code>${escapeHtmlText(block.text)}</code></pre>`,
+    renderEmail: (block) => block.text,
     structuralClasses: () => CODE_CLASS,
     parse: (el, ctx) => {
       if (el.tagName.toLowerCase() !== 'pre' && !el.classList.contains(CODE_CLASS)) return null;
@@ -619,6 +644,7 @@ export const BLOCK_DEFINITIONS = {
         : '';
       return `<figure${rootAttributes(block, FIGURE_CLASS)}><img src="${escapeHtmlAttr(block.src)}" alt="${escapeHtmlAttr(block.alt)}"${dimensions} loading="lazy" />${figcaption}</figure>`;
     },
+    renderEmail: (block) => [block.alt, block.caption].filter(Boolean).join('\n'),
     structuralClasses: () => FIGURE_CLASS,
     parse: (el, ctx) => {
       if (el.tagName.toLowerCase() !== 'figure' && !el.classList.contains(FIGURE_CLASS)) {
@@ -672,6 +698,7 @@ export const BLOCK_DEFINITIONS = {
     create: ({ id }) => ({ id, type: 'divider' }),
     validate: () => VALID,
     render: (block) => `<hr${rootAttributes(block, DIVIDER_CLASS)} />`,
+    renderEmail: () => '',
     structuralClasses: () => DIVIDER_CLASS,
     parse: (el, ctx) =>
       el.tagName.toLowerCase() === 'hr' || el.classList.contains(DIVIDER_CLASS)
@@ -713,6 +740,7 @@ export const BLOCK_DEFINITIONS = {
       return VALID;
     },
     render: (block) => serializeTable(block.head, block.rows, rootAttributes(block, TABLE_CLASS)),
+    renderEmail: (block) => renderEmailTableText(block.head, block.rows),
     structuralClasses: () => TABLE_CLASS,
     parse: (el, ctx) => {
       if (el.tagName.toLowerCase() !== 'table') return null;
@@ -773,6 +801,7 @@ export const BLOCK_DEFINITIONS = {
         : invalid('Button label and destination must be strings.'),
     render: (block) =>
       `<div${rootAttributes(block, BUTTON_WRAPPER_CLASS)}><a class="${BUTTON_CLASS}" href="${escapeHtmlAttr(block.href)}">${escapeHtmlText(block.label)}</a></div>`,
+    renderEmail: (block) => linkTextWithDestination(block.label, block.href),
     structuralClasses: () => BUTTON_WRAPPER_CLASS,
     parse: (el, ctx) => {
       const tag = el.tagName.toLowerCase();
@@ -824,6 +853,7 @@ export const BLOCK_DEFINITIONS = {
     validate: (block) =>
       isString(block.html) ? VALID : invalid('Unsupported markup must be a string.'),
     render: (block) => block.html,
+    renderEmail: (block) => htmlFragmentToEmailText(block.html),
     structuralClasses: () => '',
     parse: () => null,
     convert: (ctx) => ({
@@ -898,6 +928,12 @@ export function validateLeafBlock(block: ContentBlock): BlockValidation {
 export function renderLeafBlock(block: ContentBlock): string {
   const render = anyDefinition(block.type).render as (block: ContentBlock) => string;
   return render(block);
+}
+
+/** Render one leaf block's plain-text email projection from its one definition. */
+export function renderLeafBlockEmail(block: ContentBlock): string {
+  const renderEmail = anyDefinition(block.type).renderEmail as (block: ContentBlock) => string;
+  return renderEmail(block);
 }
 
 /** The reader-visible text of one leaf block. */

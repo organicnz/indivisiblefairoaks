@@ -3,6 +3,7 @@ export * from './create';
 export * from './definitions';
 export * from './parse';
 export * from './paste';
+export * from './renderer';
 export * from './save-shape';
 export * from './serialize';
 export * from './structural';

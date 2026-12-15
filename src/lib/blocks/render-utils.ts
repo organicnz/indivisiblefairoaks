@@ -1,3 +1,4 @@
+import { decodeHtmlEntities } from './entities';
 import { isStructuralBlockClass } from './structural-classes';
 import { tableColumnCount } from './table-ops';
 import { themeAttributesFor, themeModeFromClassList } from './theme';
@@ -74,6 +75,67 @@ export function serializeList(items: string[], ordered: boolean, attrs: string):
   const tag = ordered ? 'ol' : 'ul';
   const body = items.map((item) => `<li>${item}</li>`).join('');
   return `<${tag}${attrs}>${body}</${tag}>`;
+}
+
+const EMAIL_LINK_SCHEMES = /^(?:https?:|mailto:|tel:|\/|#)/i;
+
+/** The visible label plus its destination for plain-text email copy. */
+export function linkTextWithDestination(label: string, href: string): string {
+  const text = label.trim();
+  const destination = href.trim();
+  if (!text) return destination;
+  if (!destination || destination === text) return text;
+  if (!EMAIL_LINK_SCHEMES.test(destination)) return text;
+  return `${text} (${destination})`;
+}
+
+/**
+ * Reduce one block's inline or nested HTML to readable plain-text email copy.
+ *
+ * This is the fragment-level helper the block definitions share. Block
+ * boundaries are owned by the renderer, so a new block type gets its own
+ * paragraph breaks from the model rather than from another tag switch here.
+ */
+export function htmlFragmentToEmailText(html: string): string {
+  if (!html) return '';
+  const linked = html
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '')
+    .replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (_match, attributes: string, label: string) => {
+      const hrefMatch = attributes.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const href = decodeHtmlEntities(hrefMatch?.[1] ?? hrefMatch?.[2] ?? hrefMatch?.[3] ?? '');
+      const text = decodeHtmlEntities(label.replace(/<[^>]+>/g, '')).trim();
+      return linkTextWithDestination(text, href);
+    });
+
+  return decodeHtmlEntities(
+    linked
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(?:td|th)>/gi, ' | ')
+      .replace(/<\/(?:p|div|h[1-6]|li|tr|blockquote|figure|dt|dd|section|article)>/gi, '\n\n')
+      .replace(/<[^>]+>/g, '')
+  )
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/[ \t]*\|[ \t]*(?=\n|$)/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** One table block's plain-text projection for email. */
+export function renderEmailTableText(head: string[], rows: string[][]): string {
+  const columns = tableColumnCount({ head, rows });
+  const normalizedRows = [
+    Array.from({ length: columns }, (_, index) => head[index] ?? ''),
+    ...rows.map((row) => Array.from({ length: columns }, (_, index) => row[index] ?? '')),
+  ];
+  return normalizedRows
+    .map((row) => {
+      const cells = row.map((cell) => htmlFragmentToEmailText(cell).replace(/\s+/g, ' ').trim());
+      while (cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
+      return cells.join(' | ');
+    })
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function serializeTable(head: string[], rows: string[][], attrs: string): string {

@@ -1,4 +1,5 @@
 import { ContentSurface } from '@/components/content/ContentSurface';
+import { renderBlockDocument } from '@/lib/blocks/renderer';
 import { isBlockHtml } from '@/lib/editorial-body';
 
 /**
@@ -23,7 +24,12 @@ export function EditorialBody({
   if (!trimmed) return null;
 
   if (isBlockHtml(trimmed)) {
-    return <ContentSurface html={trimmed} className={className} visualEditRoot={visualEditRoot} />;
+    // Canonical block HTML is rendered from the shared block model; migrated
+    // legacy markup keeps its stored form inside the renderer's fallback.
+    const rendered = renderBlockDocument(trimmed, 'web');
+    return (
+      <ContentSurface html={rendered.html} className={className} visualEditRoot={visualEditRoot} />
+    );
   }
 
   const paragraphs = trimmed

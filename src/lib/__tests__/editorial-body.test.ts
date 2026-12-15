@@ -71,6 +71,13 @@ describe('editorialBodyPlainText', () => {
     expect(text).not.toContain('hidden');
   });
 
+  it('decodes named entities and drops unclosed scripts in email copy', () => {
+    expect(editorialBodyPlainText('<p>It&rsquo;s here &mdash; Caf&eacute;</p>')).toBe(
+      'It\u2019s here \u2014 Caf\u00E9'
+    );
+    expect(editorialBodyPlainText('<p>Before<script>alert(1)')).toBe('Before');
+  });
+
   it('keeps table cells and link destinations in email copy', () => {
     const table = editorialBodyPlainText('<table><tr><td>One</td><td>Two</td></tr></table>');
     expect(table).toContain('One | Two');

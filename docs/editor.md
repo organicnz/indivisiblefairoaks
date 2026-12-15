@@ -93,10 +93,16 @@ renders a formatting control the surface cannot serialize.
 ### Email stays plain text
 
 `variant="email"` marks the semantic surface, but it does not turn HTML into the
-value. Direct outreach and broadcast bodies remain plain text (with blank lines
-as paragraphs, as before); the same picker inserts a Unicode glyph into that
-text. The broadcast body still runs through `parseBodyToBlocks` after every
-accepted edit.
+value. Direct outreach and CRM campaign broadcast bodies remain plain text (with
+blank lines as paragraphs, as before); the same picker inserts a Unicode glyph
+into that text. The broadcast body still runs through `parseBodyToBlocks` after
+every accepted edit.
+
+The civic newsletter issue body is different: it is authored in the shared block
+document editor and rendered by `src/lib/blocks/renderer.ts` for public web and
+plain-text email. `buildBulletinBroadcast` uses that renderer's email text projection,
+so every block type reaches the delivered bulletin copy from its one definition;
+the CRM broadcast sender still wraps that plain text in the brand shell.
 
 ### Emoji is local, small and honest
 
