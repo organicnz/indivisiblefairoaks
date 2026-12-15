@@ -1,18 +1,18 @@
 'use client';
 
 import { AlertCircle } from 'lucide-react';
-import { DraftRecoveryNotice } from '@/components/admin/editorial/DraftRecoveryNotice';
 import type { SaveFailure } from '@/components/admin/editorial/useDocumentSession';
 import type { StoredDraft } from '@/lib/draft-recovery';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
+import { DraftRecoveryNotice } from './DraftRecoveryNotice';
 
-/** The one label for a failed write, shared by the header and the banner. */
+/** The one label for a failed write, shared by every save-status readout. */
 export function saveFailureLabel(failure: SaveFailure | null): string | null {
   if (!failure) return null;
   return failure.via === 'manual' ? 'Save failed' : 'Autosave failed';
 }
 
-interface ContentEditorAlertsProps {
+interface DocumentEditorAlertsProps {
   error: string | null;
   recovered: StoredDraft | null;
   activeSaveFailure: SaveFailure | null;
@@ -23,17 +23,19 @@ interface ContentEditorAlertsProps {
 }
 
 /**
- * The editor's three banners, in the order an author needs them.
+ * The shared alert stack for every document editor.
  *
  * A recovered draft is a claim, never applied automatically: the author may
  * have returned to fix something on purpose, and silently replacing the page
  * they came back to is how an editor loses trust once.
  *
- * A failed autosave is the one state a small indicator cannot carry on its own:
+ * A failed write is the one state a small indicator cannot carry on its own:
  * the reason matters (a slug clash is the author's to fix, a transient database
- * error is not), and it stays on screen until the document changes.
+ * error is not), and it stays on screen until the document changes. The same
+ * stale-version rule protects the content editor and the bulletin because both
+ * write through `useDocumentSession`.
  */
-export function ContentEditorAlerts({
+export function DocumentEditorAlerts({
   error,
   recovered,
   activeSaveFailure,
@@ -41,13 +43,17 @@ export function ContentEditorAlerts({
   onDiscardRecovery,
   onAcceptRecovery,
   onRetrySave,
-}: ContentEditorAlertsProps) {
+}: DocumentEditorAlertsProps) {
   const staleSaveConflict = isStaleConflict(activeSaveFailure?.message);
   const failureLabel = saveFailureLabel(activeSaveFailure);
 
   return (
     <>
-      {error && (
+      {/* A failed manual write sets both `error` and `activeSaveFailure`; the
+          richer failure banner below already carries the same message. Keep a
+          standalone error banner for validation and send errors, where no
+          failed-write state exists. */}
+      {error && !activeSaveFailure && (
         <p
           role="alert"
           className="flex items-start gap-2 rounded-xl border border-accent-red bg-rose-50 px-4 py-3 text-sm font-medium text-accent-red"

@@ -167,7 +167,7 @@ just exist in the DOM.
 | Surface | Field | Limit |
 |---|---|---|
 | `NewsSummaryField` (news, civic bulletins, excerpts) | summary | 400 graphemes (server schema unchanged); the header shows the root count; generated and tidy actions commit through the root |
-| `NewsletterReaderFields` | full issue body | 100,000 graphemes; uses `BlockDocumentEditor`; a legacy plain-text row opens as paragraph blocks, and the measured count blocks save above the server ceiling |
+| `NewsletterReaderFields` | full issue body | 100,000 graphemes; uses the shared `EditorDocumentField` over `BlockDocumentEditor`; a legacy plain-text row opens as paragraph blocks, and the measured count blocks save above the server ceiling |
 | `IceReportModeration` | public summary | 30–400 graphemes; counts and enforces the same stripped text the server validates |
 | `ContentSeoFields` | SEO meta description | 200-grapheme ceiling with the existing 155 warning; the meta title stays native |
 | `NewsletterLinkField` | PDF and archive URLs | inline error from the same schema that blocks both the bulletin save and the test send; the field is marked invalid until the URL is absolute HTTP(S) |
@@ -182,8 +182,11 @@ just exist in the DOM.
 | In-page overlay inline edit | selected page element | live DOM; same picker, remembered selection on the element |
 
 `CivicNewsletterEditorModal` inherits the summary migration through
-`NewsSummaryField`, and its full issue uses the shared block document through
-`NewsletterReaderFields`. A stored plain-text issue is converted to paragraph
+`NewsSummaryField`, and its full issue uses the shared block document field
+through `NewsletterReaderFields`. Its workspace, action bar, alert stack and
+block field are the same `EditorWorkspace`, `EditorActionBar`,
+`DocumentEditorAlerts` and `EditorDocumentField` composition the blog/news post
+`ContentEditor` mounts. A stored plain-text issue is converted to paragraph
 blocks on open (blank lines separate blocks, single newlines become `<br>`) and
 still renders paragraph by paragraph on the public reader. The server contracts in
 `src/lib/ice-report-intake.ts` and `src/lib/newsletters.ts` now use grapheme
@@ -323,7 +326,10 @@ without saving the draft.
   shared document wrapper, caller-owned accessible name, serialized edits and
   external replacement.
 - `src/components/admin/news/__tests__/NewsletterReaderFields.test.tsx` — the
-  full issue opens in the shared block editor.
+  full issue opens in the shared document field and block editor.
+- `src/components/admin/editorial/__tests__/EditorComposition.test.tsx` — the
+  shared action bar and alert stack drive history, save status, save actions,
+  retry and failed-write labels for every document surface.
 - `src/lib/__tests__/newsletters.test.ts` and
   `src/lib/__tests__/ice-report-intake.test.ts` — grapheme limits on the server
   contracts, plus block HTML round-tripping.

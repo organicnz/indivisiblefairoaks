@@ -53,13 +53,39 @@ bulletin editor. Every admin path that edits a stored body mounts the same
 | `/admin/content/new?type=post`, `/admin/content/[id]` | Blog / news post, including every news item | `ContentEditor` | `ContentEditorDocumentPanel` | `surfaceForContentType('post')` → `post` |
 | `/admin/news` → New bulletin / Edit | Newsletter issue | `CivicNewsletterEditorModal` | `NewsletterReaderFields` | `newsletter` |
 
+The blog/news post editor and the bulletin editor consume the same modular
+editor composition:
+
+- `EditorWorkspace` (`src/components/admin/editorial/EditorWorkspace.tsx`) owns
+the two-column grid and the `Editor.HistoryProvider` every rich toolbar reads.
+- `EditorActionBar` (`src/components/admin/editorial/EditorActionBar.tsx`) owns
+undo/redo, the `DocumentSaveStatus` readout and the primary save button. Its
+`header` placement serves the content editor and its `footer` placement serves
+the bulletin modal; surface-specific actions slot between history and save.
+- `DocumentEditorAlerts` (`src/components/admin/editorial/DocumentEditorAlerts.tsx`)
+owns the error, recovered-draft and failed-write banners, including retry and
+the no-retry stale-version rule.
+- `EditorDocumentField` (`src/components/admin/editorial/EditorDocumentField.tsx`)
+owns the label, stats, keyboard hints or help, optional limit warning and the
+shared `BlockDocumentEditor`.
+
+Each surface keeps only its genuinely distinct framing and fields: the content
+editor supplies its page header, settings rail, revisions and autosave; the
+bulletin supplies its dialog chrome, publication and topic fields, test send
+and inline preview rail. Both mount the shared `EditorPreview` component, while
+preview placement stays per-surface: the content editor owns its dialog toggle
+and the bulletin renders the inline archive card in its rail.
+
+`EditorDocumentField` is the only module that mounts `BlockDocumentEditor`, and
 `BlockDocumentEditor` is the only module that renders `Editor.Document` and
 `BlockEditor` together. The guard in
 `src/components/admin/editorial/__tests__/shared-editor-surface.test.ts` scans
 the admin source and fails if another module mounts either one, imports
 `BlockEditor` directly, adds a raw `contentEditable` in the news or bulletin
-panels, or adds a post/newsletter branch inside the shared module. A new surface
-passes by importing `BlockDocumentEditor`.
+panels, rebuilds the workspace/action bar/alert stack, or adds a
+post/newsletter branch inside the shared module. A new surface passes by
+consuming `EditorDocumentField`, `EditorWorkspace`, `EditorActionBar` and
+`DocumentEditorAlerts`.
 
 News items are not a second document type. The `post` module is labelled
 "Blog / news post" and `/news` and the article route read the same rows; there is
@@ -78,14 +104,17 @@ a private HTML shape or a special-case save path.
 | Server parse fallback | `src/lib/blocks/html-fallback.ts` | Read-only DOM fallback used when `DOMParser` is absent (server actions and node tests). It feeds the same `parseFragment` and block `parse` functions as the browser parser. |
 | Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
 | Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return, inline command application and literal-text (emoji) insertion for block text, list items and the in-page overlay. |
-| Editor shell | `src/components/admin/content/ContentEditor.tsx` | Composition only: fields, session, save, history, actions and the panels below. |
+| Editor shell | `src/components/admin/content/ContentEditor.tsx` | Composition only: fields, session, save, history, actions, shared workspace/action bar/alerts and the panels below. |
 | Document fields | `src/components/admin/content/useContentEditorFields.ts` | One `EditorFields` object, the block-document handle, external replacement and per-field edit handlers. |
 | Content model | `src/components/admin/content/content-editor-model.ts` | Initial row shape, row-to-fields conversion and the one save-failure label. |
 | Save + status | `src/components/admin/content/useContentEditorSave.ts` | Row payload, version precondition, autosave, guarded publish/draft change and the session write calls. |
 | Editor actions | `src/components/admin/content/useContentEditorActions.ts` | Duplicate, delete, preview visibility and revision load/restore. |
 | Shortcuts | `src/components/admin/content/useContentEditorShortcuts.ts` | Window-level Cmd/Ctrl+S, Z, Shift+Z and Y, with fresh callbacks in refs. |
-| Alert banners | `src/components/admin/content/ContentEditorAlerts.tsx` | Error, recovered draft and save-failure banners, including the no-retry stale-version rule. |
-| Document panel | `src/components/admin/content/ContentEditorDocumentPanel.tsx` | Title, reading stats, keyboard hints and the shared block document. |
+| Editor workspace | `src/components/admin/editorial/EditorWorkspace.tsx` | The shared two-column main/rail shell and `Editor.HistoryProvider`; used by the page/post editor and the bulletin modal. |
+| Editor action bar | `src/components/admin/editorial/EditorActionBar.tsx` | The shared undo/redo controls, save-status readout and primary save action in `header` or `footer` placement; surface actions are a slot. |
+| Editor alerts | `src/components/admin/editorial/DocumentEditorAlerts.tsx` | Error, recovered draft and save-failure banners, including retry and the no-retry stale-version rule; shared by both surfaces. |
+| Document field | `src/components/admin/editorial/EditorDocumentField.tsx` | The shared block-document composite: heading, stats/count, hints or help, optional warning and `BlockDocumentEditor`. |
+| Document panel | `src/components/admin/content/ContentEditorDocumentPanel.tsx` | The post title field plus `EditorDocumentField`; supplies reading stats and keyboard hints only. |
 | Reading metrics | `src/lib/editorial-metrics.ts` | One word rule for the content editor, the news and bulletin summaries, the inline visual editor and the email composer; one reading-minute rule wherever a read time is shown. |
 | Preview shell | `src/components/admin/editorial/EditorPreview.tsx` | One live-draft entry point: resolves the per-type renderer and opens the dialog chrome or renders the inline bulletin card. `scripts/check-doc-drift.mjs` fails when the authored Markdown names a deleted preview component or a removed reader boolean; the list lives in the script, so this document does not repeat it. |
 | Preview renderers | `src/lib/content-types/previews/` | One module per content type plus the bulletin, with an exhaustive key-to-renderer registry. |
@@ -93,7 +122,7 @@ a private HTML shape or a special-case save path.
 | Undo/redo | `src/components/admin/editorial/useEditorHistory.ts`, `src/components/editor/EditorHistory.tsx`, `src/components/editor/useEditorHistoryShortcuts.ts` | Snapshot history, coalescing intent, external restore as one step and `recordOnlyNoted` mode for surfaces with programmatic state syncs. Pure stack logic stays in `src/lib/editor-history.ts`. `Editor.HistoryProvider` exposes the stack to every `Editor.InlineToolbar`; one keyboard hook owns Cmd/Ctrl+Z, Shift+Z, Y and optional S for all surfaces. |
 | Draft recovery | `src/components/admin/editorial/useDraftRecovery.ts`, `src/components/admin/editorial/DraftRecoveryNotice.tsx` | Local copy read/write/offer for numeric content ids and string scopes (`newsletter:<slug>`, `newsletter:new`, `composer:<scope>:<block id>`). A pending offer keeps the stored copy until the author accepts or discards it; an inactive scope never reads, writes or clears. One shared notice renders the timestamp and the Discard/Restore choices. |
 | Editor history events | `src/components/editor/editor-events.ts` | Announces programmatic DOM edits (emoji, format, link) so the block editor and table cells keep them discrete from typing, announces emoji-picker open so pending typing flushes before the insertion, and lets pending-edit holders cancel or flush before a history action (`EDITOR_HISTORY_PREPARE_EVENT`). |
-| Shared block document | `src/components/admin/editorial/BlockDocumentEditor.tsx` | `Editor.Document` plus `BlockEditor`, with an optional ref and accessible name; used by pages, posts and newsletter issues. |
+| Shared block document | `src/components/admin/editorial/BlockDocumentEditor.tsx` | `Editor.Document` plus `BlockEditor`, with an optional ref and accessible name; mounted through `EditorDocumentField` by pages, posts and newsletter issues. |
 | Block-module contract | `src/components/editor/blocks/block-module-registry.ts` | The shared, exhaustive `LeafBlockType` registry. A missing module is a type error, so a block cannot appear on one authoring surface and nowhere else. |
 | Block surfaces | `src/lib/blocks/surfaces.ts` | The one per-surface composition: page, blog/news post, action, event and bulletin issue each declare the block types their menus offer and whether they can open the composer. A block added to `INSERTABLE_BLOCK_TYPES` reaches every surface without a second edit. |
 | Block UI modules | `src/components/editor/blocks/block-modules.tsx` | One registry per leaf type. Each entry attaches the miniature preview, the inline editor used by pages, posts and bulletins, and the visual composer's inspector to that type's definition. |
@@ -120,9 +149,9 @@ a private HTML shape or a special-case save path.
 | Bulletin identity fields | `src/components/admin/news/NewsletterTitleField.tsx`, `NewsletterSlugField.tsx`, `NewsletterDateLabelField.tsx` | The title, public identifier and issue label render alone; `NewsletterBasicsFields` only lays them out. The slug field owns generation and normalisation. |
 | Bulletin link fields | `src/components/admin/news/NewsletterLinkField.tsx` | One config-driven field owns the PDF and archive inputs, their ids, help text and inline URL error. The error is produced by `newsletterUrlError`, the same schema rule that blocks the save. |
 | Auto slug | `src/components/admin/editorial/useAutoSlug.ts` | The shared title-to-slug rule. Derive until the author edits the field; a stored row starts touched, so a title edit never renames a live URL. The content editor and the bulletin modal both run it. |
-| Save status | `src/components/admin/editorial/DocumentSaveStatus.tsx` | The one failure/saving/unsaved/saved readout, used by the content header and the bulletin footer. Only the wording is a prop. |
+| Save status | `src/components/admin/editorial/DocumentSaveStatus.tsx` | The one failure/saving/unsaved/saved readout, composed inside `EditorActionBar` for the content header and the bulletin footer. Only the wording is a prop. |
 | Discard prompt | `src/components/admin/editorial/DiscardChangesPrompt.tsx` | The inline discard question, with the safe answer focused first. |
-| Bulletin editor | `src/components/admin/civic/CivicNewsletterEditorModal.tsx` | Dialog chrome. `useNewsletterEditor` owns the draft, its shared session and the derivation the preview reads; `useNewsletterSave` owns the save and the test send. |
+| Bulletin editor | `src/components/admin/civic/CivicNewsletterEditorModal.tsx` | Dialog chrome composed from the shared `EditorWorkspace`, `DocumentEditorAlerts`, `EditorDocumentField`, `EditorActionBar` and `EditorPreview`. `useNewsletterEditor` owns the draft, its shared session and the derivation the preview reads; `useNewsletterSave` owns the save and the test send. |
 | Inline shortcuts | `src/components/editor/inline-shortcuts.ts` | One Cmd/Ctrl+B, I, U and K resolver shared by the block editor, table cells, visual composer and in-page overlay, plus the toolbar's title and `aria-keyshortcuts` metadata. Alt/Shift and IME-composition chords stay with the browser. Each surface decides which commands it can serialize and what a link shortcut opens; recognized chords a surface cannot serialize are still consumed so native editing cannot insert them. Block and composer formatting runs through the shared Range engine as a discrete history step. |
 | Block UI | `.../BlockEditor.tsx` | The list chrome and keyboard grammar: one row per block, the shared formatting shortcuts, the Enter/Backspace rules, the clipboard handler, and the add button. The five modules below own the draft bridge, DOM sync, mutations, menu and row controls; the shell keeps the list markup, drag state and the one generic patch helper. |
 | Clipboard | `src/lib/blocks/paste.ts` + `.../useBlockPaste.ts` | One conversion from clipboard HTML to the block model, or to one inline run, plus the DOM split and caret handoff. The inline editor, the visual composer and the in-page overlay's inline edit all call it through `pasteInlineAtSelection`. |
@@ -1712,10 +1741,12 @@ handle used to be a decorative `<span>`.
 - `__tests__/useBlockDraftBridge.test.tsx` — a burst across two blocks is one change with one sorted intent, a structural operation folds the pending words without a second change, `liveBlocks()` sees what the model has not, and unmount never commits a flush
 - `src/components/admin/editorial/__tests__/useAutoSlug.test.tsx` — derives until the author touches the field, a stored row starts touched, and a new document derives again
 - `src/components/admin/editorial/__tests__/DocumentSaveStatus.test.tsx` — failure wins over saving and unsaved, saving wins over unsaved, and each surface supplies only its clean wording
+- `src/components/admin/editorial/__tests__/EditorComposition.test.tsx` — the shared action bar renders history, status, primary save and surface actions in either placement; the shared alert stack reports errors, failed writes and retry
+- `src/components/admin/editorial/__tests__/shared-editor-surface.test.ts` — source guard for one block-document mount and one editor composition across content and newsletter surfaces
 - `src/components/editorial/__tests__/shared-block-renderer.test.tsx` — one document built from every insertable leaf type plus a row renders identical block markup through the blog post reader, the news item reader and the bulletin preview
 - `src/components/editorial/__tests__/block-surface-editor-save.test.tsx` — one document built from every leaf type, preserved markup and a row round-trips through the real blog/news `ContentEditor`, the bulletin modal save/reload and both public readers, with the button link and image dimensions intact
 - `src/lib/__tests__/block-renderer.test.ts` — every insertable block type renders for web and plain-text email from its definition, with node fallback parsing, named entities, ragged table cells, migrated wrappers and script/style stripping
-- `e2e/admin-authenticated.spec.ts` — a real browser paste creates a table; typing inside a bold/italic cell keeps both marks and the neighbouring cell unchanged, the cell toolbar adds a validated link, the block editor inserts an emoji at the caret from the shared picker, the overlay sidebar picker paints above the sidebar and inserts at the remembered caret, the bulletin rich editor inserts an emoji at the remembered caret and undoes/redoes it by keyboard and shared toolbar, its unsaved draft is offered (not applied) after a reload, restores on **Restore them** and clears on explicit discard, and the bulletin's live issue preview renders all three marks from the serialized body
+- `e2e/admin-authenticated.spec.ts` — a real browser paste creates a table; typing inside a bold/italic cell keeps both marks and the neighbouring cell unchanged, the cell toolbar adds a validated link, the block editor inserts an emoji at the caret from the shared picker, the overlay sidebar picker paints above the sidebar and inserts at the remembered caret, the blog/news post and bulletin edit and save through the shared workspace/action bar/alerts (the save server action is fulfilled with a synthetic success so the real save path, toast and post-save navigation/close run without writing the shared database), the bulletin rich editor inserts an emoji at the remembered caret and undoes/redoes it by keyboard and shared toolbar, its unsaved draft is offered (not applied) after a reload, restores on **Restore them** and clears on explicit discard, and the bulletin's live issue preview renders all three marks from the serialized body
 - `src/components/admin/content/__tests__/TableBlockEditor.test.tsx` — a cell inserts an emoji from the shared picker, the toolbar stays mounted while its search field has focus, and the saved table HTML keeps the emoji
 - `e2e/visual-editor-shell.spec.ts` — a table inserted from the library into the composer studio keeps bold, italic and a link through typing and two tab remounts, the mini preview renders all three with the neighbouring cell unchanged, and the latest autosave body parsed from the wire carries the same marks in the edited cell
 - `src/lib/__tests__/block-definitions.test.ts` — every definition validates its own sample, rejects a malformed one, creates blank and sample content, renders its persisted HTML, and round-trips through parse/serialize

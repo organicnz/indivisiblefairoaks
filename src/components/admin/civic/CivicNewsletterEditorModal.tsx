@@ -1,11 +1,15 @@
 'use client';
 
-import { AlertCircle, CalendarClock, Loader2, Redo2, Send, Undo2 } from 'lucide-react';
+import { CalendarClock, Loader2, Send } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DiscardChangesPrompt } from '@/components/admin/editorial/DiscardChangesPrompt';
-import { DocumentSaveStatus } from '@/components/admin/editorial/DocumentSaveStatus';
-import { DraftRecoveryNotice } from '@/components/admin/editorial/DraftRecoveryNotice';
+import {
+  DocumentEditorAlerts,
+  saveFailureLabel,
+} from '@/components/admin/editorial/DocumentEditorAlerts';
+import { EditorActionBar } from '@/components/admin/editorial/EditorActionBar';
 import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
+import { EditorWorkspace } from '@/components/admin/editorial/EditorWorkspace';
 import { LinkGateWarning } from '@/components/admin/editorial/LinkGateWarning';
 import { useLinkGate } from '@/components/admin/editorial/useLinkGate';
 import { NewsletterBasicsFields } from '@/components/admin/news/NewsletterBasicsFields';
@@ -16,7 +20,7 @@ import { NewsletterTopicsField } from '@/components/admin/news/NewsletterTopicsF
 import { NewsSummaryField } from '@/components/admin/news/NewsSummaryField';
 import { useNewsletterEditor } from '@/components/admin/news/useNewsletterEditor';
 import { useNewsletterSave } from '@/components/admin/news/useNewsletterSave';
-import { Editor, useEditorHistoryShortcuts } from '@/components/editor';
+import { useEditorHistoryShortcuts } from '@/components/editor';
 import {
   Dialog,
   DialogContent,
@@ -45,7 +49,9 @@ interface CivicNewsletterEditorModalProps {
  * derivation the preview reads; `useNewsletterSave` owns the two writes. What
  * is left here is chrome — the header, the field column, the live archive card
  * and the footer — plus the close guard, which is the one decision a dialog
- * makes that its contents do not.
+ * makes that its contents do not. The workspace, action bar, alerts and block
+ * document field are the same shared editorial composition the content editor
+ * mounts.
  */
 export function CivicNewsletterEditorModal({
   isOpen,
@@ -56,7 +62,7 @@ export function CivicNewsletterEditorModal({
 }: CivicNewsletterEditorModalProps) {
   const editor = useNewsletterEditor({ isOpen, newsletter });
   const { draft, session, previewTopics, scheduled, validationError, canSendTest } = editor;
-  const { dirty, saving, error } = session;
+  const { dirty, saving, error, activeSaveFailure } = session;
 
   const [confirmingClose, setConfirmingClose] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -198,136 +204,61 @@ export function CivicNewsletterEditorModal({
           }
         }}
       >
-        <Editor.HistoryProvider
-          canUndo={editor.canUndo}
-          canRedo={editor.canRedo}
-          onUndo={editor.undo}
-          onRedo={editor.redo}
-        >
-          <DialogHeader className="shrink-0 border-b border-border bg-surface-muted/50 p-5 pr-16 sm:p-6 sm:pr-16">
-            <div className="flex items-start gap-3">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-primary-ink dark:text-primary-on-dark">
-                <CalendarClock size={19} aria-hidden="true" />
-              </div>
-              <div>
-                <DialogTitle className="font-display text-2xl tracking-[-0.03em]">
-                  {newsletter ? 'Edit bulletin' : 'Add bulletin'}
-                </DialogTitle>
-                <DialogDescription className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-                  The public bulletin archive and issue reader. The full issue uses the same block
-                  editor as pages and news posts, so headings, links, lists, images and calls to
-                  action work on the public page; the email copy is reduced to plain text
-                  automatically.
-                </DialogDescription>
-              </div>
+        <DialogHeader className="shrink-0 border-b border-border bg-surface-muted/50 p-5 pr-16 sm:p-6 sm:pr-16">
+          <div className="flex items-start gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-primary-ink dark:text-primary-on-dark">
+              <CalendarClock size={19} aria-hidden="true" />
             </div>
-          </DialogHeader>
+            <div>
+              <DialogTitle className="font-display text-2xl tracking-[-0.03em]">
+                {newsletter ? 'Edit bulletin' : 'Add bulletin'}
+              </DialogTitle>
+              <DialogDescription className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
+                The public bulletin archive and issue reader. The full issue uses the same block
+                editor as pages and news posts, so headings, links, lists, images and calls to
+                action work on the public page; the email copy is reduced to plain text
+                automatically.
+              </DialogDescription>
+            </div>
+          </div>
+        </DialogHeader>
 
-          {confirmingClose ? (
-            <DiscardChangesPrompt
-              description="This bulletin has edits that have not been saved."
-              onCancel={() => setConfirmingClose(false)}
-              onDiscard={() => {
-                setConfirmingClose(false);
-                editor.discardRecovery();
-                onClose();
-              }}
-              cancelRef={keepEditingRef}
-            />
-          ) : null}
+        {confirmingClose ? (
+          <DiscardChangesPrompt
+            description="This bulletin has edits that have not been saved."
+            onCancel={() => setConfirmingClose(false)}
+            onDiscard={() => {
+              setConfirmingClose(false);
+              editor.discardRecovery();
+              onClose();
+            }}
+            cancelRef={keepEditingRef}
+          />
+        ) : null}
 
-          <form
-            onSubmit={(event) => {
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            requestSave();
+          }}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
               event.preventDefault();
-              requestSave();
+              event.currentTarget.requestSubmit();
+            }
+          }}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <EditorWorkspace
+            history={{
+              canUndo: editor.canUndo,
+              canRedo: editor.canRedo,
+              onUndo: editor.undo,
+              onRedo: editor.redo,
             }}
-            onKeyDown={(event) => {
-              if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                event.preventDefault();
-                event.currentTarget.requestSubmit();
-              }
-            }}
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_21rem]">
-              <div className="space-y-5 p-5 sm:p-6">
-                {editor.recovered ? (
-                  <DraftRecoveryNotice
-                    recovered={editor.recovered}
-                    onAccept={editor.acceptRecovery}
-                    onDiscard={editor.discardRecovery}
-                  />
-                ) : null}
-                {error ? (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2.5 border border-rose-300 bg-rose-50 p-3 text-xs leading-relaxed text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-100"
-                  >
-                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                    <span>{error}</span>
-                  </div>
-                ) : null}
-
-                <NewsletterBasicsFields
-                  title={draft.title}
-                  slug={draft.slug}
-                  dateLabel={draft.dateLabel}
-                  titleInputRef={titleRef}
-                  onTitleChange={editor.handleTitleChange}
-                  onSlugChange={editor.handleSlugChange}
-                  onDateLabelChange={(value) => editor.updateDraft({ dateLabel: value })}
-                />
-
-                <NewsSummaryField
-                  id="civic-news-description"
-                  label="Summary / overview"
-                  value={draft.description}
-                  onChange={(value) => editor.updateDraft({ description: value })}
-                  maxGraphemes={NEWSLETTER_LIMITS.description}
-                  cardLength={NEWSLETTER_CARD_EXCERPT_LENGTH}
-                  rows={5}
-                  required
-                  placeholder="Summarize the priorities, actions, and decisions a reader should know about."
-                  help={
-                    <>
-                      Plain text. This is the short summary shown on the archive card. Add the full
-                      issue below so readers can open it here.
-                    </>
-                  }
-                />
-
-                <NewsletterReaderFields
-                  body={draft.body}
-                  pdfUrl={draft.pdfUrl}
-                  archiveUrl={draft.archiveUrl}
-                  documentRef={editor.documentRef}
-                  onBodyChange={(value, intent) => editor.updateDraft({ body: value }, intent)}
-                  onPdfUrlChange={(value) => editor.updateDraft({ pdfUrl: value })}
-                  onArchiveUrlChange={(value) => editor.updateDraft({ archiveUrl: value })}
-                />
-
-                <NewsletterTopicsField
-                  topics={draft.topics}
-                  topicInput={editor.topicInput}
-                  previewTopicCount={previewTopics.length}
-                  onTopicInputChange={editor.setTopicInput}
-                  onAddTopic={editor.addTopic}
-                  onRemoveTopic={editor.removeTopic}
-                />
-
-                <NewsletterPublicationField
-                  publishedAt={draft.publishedAt}
-                  scheduled={scheduled}
-                  onPublishedAtChange={(value) => editor.updateDraft({ publishedAt: value })}
-                  onUseCurrentTime={editor.applyCurrentTime}
-                />
-
-                <NewsletterSortingField
-                  sortOrder={draft.sortOrder}
-                  onChange={(value) => editor.updateDraft({ sortOrder: value })}
-                />
-              </div>
-
+            className="min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_21rem]"
+            mainClassName="space-y-5 p-5 sm:p-6"
+            rail={
               <EditorPreview
                 input={{
                   previewKey: 'newsletter',
@@ -342,52 +273,110 @@ export function CivicNewsletterEditorModal({
                   scheduled,
                 }}
               />
+            }
+          >
+            <DocumentEditorAlerts
+              error={error}
+              recovered={editor.recovered}
+              activeSaveFailure={activeSaveFailure}
+              saving={saving}
+              onDiscardRecovery={editor.discardRecovery}
+              onAcceptRecovery={editor.acceptRecovery}
+              onRetrySave={requestSave}
+            />
+
+            <NewsletterBasicsFields
+              title={draft.title}
+              slug={draft.slug}
+              dateLabel={draft.dateLabel}
+              titleInputRef={titleRef}
+              onTitleChange={editor.handleTitleChange}
+              onSlugChange={editor.handleSlugChange}
+              onDateLabelChange={(value) => editor.updateDraft({ dateLabel: value })}
+            />
+
+            <NewsSummaryField
+              id="civic-news-description"
+              label="Summary / overview"
+              value={draft.description}
+              onChange={(value) => editor.updateDraft({ description: value })}
+              maxGraphemes={NEWSLETTER_LIMITS.description}
+              cardLength={NEWSLETTER_CARD_EXCERPT_LENGTH}
+              rows={5}
+              required
+              placeholder="Summarize the priorities, actions, and decisions a reader should know about."
+              help={
+                <>
+                  Plain text. This is the short summary shown on the archive card. Add the full
+                  issue below so readers can open it here.
+                </>
+              }
+            />
+
+            <NewsletterReaderFields
+              body={draft.body}
+              pdfUrl={draft.pdfUrl}
+              archiveUrl={draft.archiveUrl}
+              documentRef={editor.documentRef}
+              onBodyChange={(value, intent) => editor.updateDraft({ body: value }, intent)}
+              onPdfUrlChange={(value) => editor.updateDraft({ pdfUrl: value })}
+              onArchiveUrlChange={(value) => editor.updateDraft({ archiveUrl: value })}
+            />
+
+            <NewsletterTopicsField
+              topics={draft.topics}
+              topicInput={editor.topicInput}
+              previewTopicCount={previewTopics.length}
+              onTopicInputChange={editor.setTopicInput}
+              onAddTopic={editor.addTopic}
+              onRemoveTopic={editor.removeTopic}
+            />
+
+            <NewsletterPublicationField
+              publishedAt={draft.publishedAt}
+              scheduled={scheduled}
+              onPublishedAtChange={(value) => editor.updateDraft({ publishedAt: value })}
+              onUseCurrentTime={editor.applyCurrentTime}
+            />
+
+            <NewsletterSortingField
+              sortOrder={draft.sortOrder}
+              onChange={(value) => editor.updateDraft({ sortOrder: value })}
+            />
+          </EditorWorkspace>
+
+          {linkGate.broken.length > 0 && (
+            <div className="shrink-0 border-t border-border bg-surface-card px-5 py-3 sm:px-6">
+              <LinkGateWarning
+                links={linkGate.broken}
+                intent={linkGate.intent}
+                onConfirm={linkGate.confirm}
+              />
             </div>
+          )}
 
-            {linkGate.broken.length > 0 && (
-              <div className="shrink-0 border-t border-border bg-surface-card px-5 py-3 sm:px-6">
-                <LinkGateWarning
-                  links={linkGate.broken}
-                  intent={linkGate.intent}
-                  onConfirm={linkGate.confirm}
-                />
-              </div>
-            )}
-
-            <div className="flex shrink-0 flex-col gap-3 border-t border-border bg-surface-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <DocumentSaveStatus
-                  dirty={dirty}
-                  saving={saving || sendingTest}
-                  savingLabel={sendingTest ? 'Sending test…' : 'Saving bulletin…'}
-                  cleanLabel={newsletter ? 'All changes saved' : 'Ready to add'}
-                />
-                <span className="hidden font-mono text-[10px] sm:inline">
-                  ⌘/Ctrl + Enter · ⌘/Ctrl + Z
-                </span>
-              </div>
-
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={editor.undo}
-                  disabled={!editor.canUndo || saving || sendingTest}
-                  aria-label="Undo last bulletin change"
-                  title="Undo (⌘Z)"
-                  className="inline-flex min-h-10 size-10 items-center justify-center rounded-sm border border-border text-foreground transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <Undo2 size={14} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={editor.redo}
-                  disabled={!editor.canRedo || saving || sendingTest}
-                  aria-label="Redo last undone bulletin change"
-                  title="Redo (⌘⇧Z)"
-                  className="inline-flex min-h-10 size-10 items-center justify-center rounded-sm border border-border text-foreground transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <Redo2 size={14} aria-hidden="true" />
-                </button>
+          <EditorActionBar
+            placement="footer"
+            dirty={dirty}
+            statusSaving={saving || sendingTest}
+            saveInFlight={saving}
+            failureLabel={saveFailureLabel(activeSaveFailure)}
+            cleanLabel={newsletter ? 'All changes saved' : 'Ready to add'}
+            savingLabel={sendingTest ? 'Sending test…' : 'Saving bulletin…'}
+            hint={<>⌘/Ctrl + Enter · ⌘/Ctrl + Z</>}
+            canUndo={editor.canUndo}
+            canRedo={editor.canRedo}
+            onUndo={editor.undo}
+            onRedo={editor.redo}
+            historyDisabled={saving || sendingTest}
+            undoAriaLabel="Undo last bulletin change"
+            redoAriaLabel="Redo last undone bulletin change"
+            saveLabel={newsletter ? (dirty ? 'Save changes' : 'Saved') : 'Add bulletin'}
+            saveBusyLabel="Saving…"
+            saveType="submit"
+            saveDisabled={saving || sendingTest || linkGate.checking || !canSave}
+            actions={
+              <>
                 <button
                   type="button"
                   onClick={requestClose}
@@ -417,28 +406,10 @@ export function CivicNewsletterEditorModal({
                   )}
                   <span>Send test</span>
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving || sendingTest || linkGate.checking || !canSave}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-sm bg-primary px-4 py-2 text-xs font-black uppercase tracking-wider text-white shadow-sm transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {saving ? (
-                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                  ) : null}
-                  <span>
-                    {saving
-                      ? 'Saving…'
-                      : newsletter
-                        ? dirty
-                          ? 'Save changes'
-                          : 'Saved'
-                        : 'Add bulletin'}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </form>
-        </Editor.HistoryProvider>
+              </>
+            }
+          />
+        </form>
       </DialogContent>
     </Dialog>
   );

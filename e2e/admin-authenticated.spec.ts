@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_STORAGE_STATE } from './helpers/admin-auth';
 import { pasteClipboard, placeCaretAtEnd, selectEditableText } from './helpers/clipboard';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
+import { firstActionArgument, fulfillEditorSave } from './helpers/editor-save';
 
 /**
  * Authenticated admin coverage. Seeded once per run through the site's own
@@ -254,6 +255,69 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(menu).toHaveCount(0);
   });
 
+  test('a blog/news post edits and saves through the shared editor composition', async ({
+    page,
+  }) => {
+    // Find a real content id for the synthetic save response, so the editor's
+    // post-save redirect lands on a readable row instead of writing one.
+    await page.goto('/admin/content');
+    const rowHrefs = await page
+      .locator('a[href^="/admin/content/"]')
+      .evaluateAll((links) =>
+        links
+          .map((link) => link.getAttribute('href'))
+          .filter((href): href is string => /^\/admin\/content\/\d+$/.test(href ?? ''))
+      );
+    const existingHref = rowHrefs[0];
+    if (!existingHref) throw new Error('the seeded content list has no editable row');
+    const existingId = Number(existingHref.split('/').pop());
+    expect(existingId).toBeGreaterThan(0);
+
+    await page.goto('/admin/content/new?type=post');
+    const title = `Shared composition post ${Date.now().toString(36)}`;
+    await page.getByPlaceholder('Post title').fill(title);
+
+    // The header, workspace and block field are the same shared composition
+    // the bulletin modal consumes, not a per-surface shell.
+    await expect(page.locator('[data-editor-workspace]')).toBeVisible();
+    await expect(page.locator('[data-editor-document-field="post"]')).toBeVisible();
+    const actionBar = page.locator('[data-editor-action-bar="header"]');
+    await expect(actionBar).toBeVisible();
+    await expect(actionBar.getByRole('status')).toContainText('Unsaved changes');
+
+    const blocks = page.getByRole('list', { name: 'Blog / news post content blocks' });
+    const editable = blocks
+      .locator('li[data-block-type="paragraph"] [contenteditable="true"]')
+      .first();
+    await expect(editable).toBeVisible({ timeout: 20_000 });
+    await editable.click();
+    await page.keyboard.type('Edited from the shared workspace.');
+    await expect(page.getByText(/[1-9]\d* words/)).toBeVisible({ timeout: 10_000 });
+
+    // The response is fulfilled in the browser so the shared suite never writes
+    // the shared Supabase project; the editor still runs its real save path.
+    const writes = await fulfillEditorSave(page, {
+      match: (payload) => payload.includes('"type":"post"') && payload.includes('"title"'),
+      result: () => ({
+        success: true,
+        data: {
+          id: existingId,
+          updatedAt: new Date().toISOString(),
+          publishedAt: null,
+        },
+      }),
+    });
+
+    await actionBar.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Draft saved').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(new RegExp(`/admin/content/${existingId}$`), {
+      timeout: 30_000,
+    });
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toContain(title);
+    expect(writes[0]).toContain('Edited from the shared workspace.');
+  });
+
   test('a blog/news post formats from shared shortcuts and undoes each step', async ({ page }) => {
     await page.goto('/admin/content/new?type=post');
     await expect(page.getByPlaceholder('Post title')).toBeVisible({ timeout: 20_000 });
@@ -483,6 +547,74 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(savedTable.locator('em')).toHaveText('Erin');
     await expect(savedTable.locator('a[href="/news"]')).toHaveText('Erin');
     await expect(savedTable.locator('td').nth(1)).toHaveText('first');
+  });
+
+  test('a bulletin edits and saves through the shared editor composition', async ({ page }) => {
+    await page.goto('/admin/news');
+    await page.getByRole('button', { name: /new bulletin/i }).click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    const title = `Shared composition bulletin ${Date.now().toString(36)}`;
+    await dialog.getByLabel('Bulletin title').fill(title);
+    await dialog.getByLabel('Issue / date label').fill('December 2026');
+    await dialog
+      .getByLabel('Summary / overview')
+      .fill('A bulletin that saves through the shared composition.');
+
+    await expect(dialog.locator('[data-editor-workspace]')).toBeVisible();
+    await expect(dialog.locator('[data-editor-document-field="newsletter"]')).toBeVisible();
+    const actionBar = dialog.locator('[data-editor-action-bar="footer"]');
+    await expect(actionBar).toBeVisible();
+    await expect(dialog.getByTestId('draft-recovery-notice')).toHaveCount(0);
+
+    // The preview is a full-height rail, not a content-height card floating in
+    // a taller grid row.
+    const previewRail = dialog.locator('[data-editor-workspace-rail]');
+    const preview = dialog.getByLabel('Public archive preview');
+    const [railBox, previewBox] = await Promise.all([
+      previewRail.boundingBox(),
+      preview.boundingBox(),
+    ]);
+    expect(Math.abs((railBox?.height ?? 0) - (previewBox?.height ?? 0))).toBeLessThanOrEqual(1);
+
+    const issue = dialog.getByRole('list', { name: 'Full issue content blocks' });
+    const editable = issue
+      .locator('li[data-block-type="paragraph"]')
+      .first()
+      .locator('[contenteditable="true"]');
+    await expect(editable).toBeVisible({ timeout: 20_000 });
+    await editable.click();
+    await page.keyboard.type('Edited from the shared workspace.');
+    await expect(dialog.getByText(/[1-9]\d*\/100000 chars/)).toBeVisible({ timeout: 10_000 });
+    await expect(actionBar.getByRole('status')).toContainText('Unsaved changes');
+
+    // Let the read-only link check reach the real server, but fulfill the
+    // bulletin save itself so the shared database is never written. This still
+    // runs the real footer submit, session baseline update, close and toast.
+    const writes = await fulfillEditorSave(page, {
+      match: (payload) => payload.includes('"date_label"'),
+      result: (payload) => {
+        const input = firstActionArgument(payload);
+        return {
+          success: true,
+          data: {
+            ...input,
+            topics: Array.isArray(input.topics) ? input.topics : [],
+            published_at: input.published_at ?? new Date().toISOString(),
+            pdf_url: input.pdf_url ?? null,
+            archive_url: input.archive_url ?? null,
+          },
+        };
+      },
+    });
+
+    await actionBar.getByRole('button', { name: 'Add bulletin' }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByText('Bulletin added').first()).toBeVisible();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toContain(title);
+    expect(writes[0]).toContain('Edited from the shared workspace.');
   });
 
   test('newsletter editor opens its full issue in the shared block editor', async ({ page }) => {

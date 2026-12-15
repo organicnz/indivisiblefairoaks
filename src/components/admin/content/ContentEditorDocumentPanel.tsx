@@ -1,7 +1,7 @@
 'use client';
 
-import { BlockDocumentEditor } from '@/components/admin/editorial/BlockDocumentEditor';
-import { EditorialPanel, EditorialPanelHeading } from '@/components/admin/editorial/EditorialPanel';
+import { EditorDocumentField } from '@/components/admin/editorial/EditorDocumentField';
+import { EditorialPanel } from '@/components/admin/editorial/EditorialPanel';
 import type { EditorDocumentChange, EditorDocumentHandle } from '@/components/editor';
 import { surfaceForContentType } from '@/lib/blocks';
 import { type ContentType, contentTypeModule } from '@/lib/content-types';
@@ -55,37 +55,36 @@ export function ContentEditorDocumentPanel({
       </EditorialPanel>
 
       <EditorialPanel>
-        <EditorialPanelHeading
+        <EditorDocumentField
+          label="Content"
           aside={
             <>
               {stats.words} {stats.words === 1 ? 'word' : 'words'}
               {stats.minutes > 0 && ` · ${stats.minutes} min read`}
             </>
           }
-        >
-          Content
-        </EditorialPanelHeading>
-        <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
-            <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
-              /
-            </kbd>
-            to insert a block
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
-              {'Ctrl/⌘'} K
-            </kbd>
-            to add a link
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
-              {'Ctrl/⌘'} S
-            </kbd>
-            to save now
-          </span>
-        </p>
-        <BlockDocumentEditor
+          hints={
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
+                  /
+                </kbd>
+                to insert a block
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
+                  {'Ctrl/⌘'} K
+                </kbd>
+                to add a link
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
+                  {'Ctrl/⌘'} S
+                </kbd>
+                to save now
+              </span>
+            </>
+          }
           documentRef={documentRef}
           initialHtml={initialHtml}
           onChange={onDocumentChange}

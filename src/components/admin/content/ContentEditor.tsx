@@ -2,7 +2,12 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
+import {
+  DocumentEditorAlerts,
+  saveFailureLabel,
+} from '@/components/admin/editorial/DocumentEditorAlerts';
 import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
+import { EditorWorkspace } from '@/components/admin/editorial/EditorWorkspace';
 import { LinkGateWarning } from '@/components/admin/editorial/LinkGateWarning';
 import { useDocumentSession } from '@/components/admin/editorial/useDocumentSession';
 import {
@@ -10,12 +15,11 @@ import {
   useDraftRecovery,
 } from '@/components/admin/editorial/useDraftRecovery';
 import { useEditorHistory } from '@/components/admin/editorial/useEditorHistory';
-import { Editor, type EditorDocumentChange } from '@/components/editor';
+import type { EditorDocumentChange } from '@/components/editor';
 import { contentComposeHref } from '@/lib/content';
 import { contentTypeModule } from '@/lib/content-types';
 import { editorialReadingStatsFromHtml } from '@/lib/editorial-metrics';
 import { htmlToExcerpt } from '@/lib/sanitize';
-import { ContentEditorAlerts, saveFailureLabel } from './ContentEditorAlerts';
 import { ContentEditorDocumentPanel } from './ContentEditorDocumentPanel';
 import { ContentEditorHeader } from './ContentEditorHeader';
 import { ContentEditorSettingsPanel } from './ContentEditorSettingsPanel';
@@ -181,7 +185,7 @@ export function ContentEditor({ initial, siteHost }: Props) {
         saving={saving || linkCheck.checking}
       />
 
-      <ContentEditorAlerts
+      <DocumentEditorAlerts
         error={error}
         recovered={recovered}
         activeSaveFailure={activeSaveFailure}
@@ -219,57 +223,59 @@ export function ContentEditor({ initial, siteHost }: Props) {
         />
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
-        <Editor.HistoryProvider canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo}>
-          <ContentEditorDocumentPanel
+      <EditorWorkspace
+        history={{ canUndo, canRedo, onUndo: undo, onRedo: redo }}
+        className="gap-6 lg:grid-cols-[1fr_18rem]"
+        rail={
+          <ContentEditorSettingsPanel
             title={fields.title}
-            contentType={fields.type}
-            // The same `fields.body` that autosave persists seeds the document.
-            // There is no second copy of the initial body: the raw stored string
-            // is shown once and saved unchanged until the author edits content.
-            initialHtml={fields.body}
-            stats={stats}
-            composeHref={composeHref}
-            documentRef={documentRef}
-            onTitleChange={onTitleChange}
-            onDocumentChange={onDocumentChange}
+            status={fields.status}
+            onStatusChange={(next) => void linkCheck.requestStatus(next)}
+            type={fields.type}
+            onTypeChange={handleTypeChange}
+            slug={fields.slug}
+            onSlugChange={handleSlugChange}
+            featuredImage={fields.featuredImage}
+            onFeaturedImageChange={(url) => {
+              noteEdit('type:featuredImage');
+              handleFeaturedImageChange(url);
+            }}
+            metaTitle={fields.metaTitle}
+            onMetaTitleChange={(value) => {
+              noteEdit('type:metaTitle');
+              handleMetaTitleChange(value);
+            }}
+            metaDescription={fields.metaDescription}
+            onMetaDescriptionChange={(value) => {
+              noteEdit('type:metaDescription');
+              handleMetaDescriptionChange(value);
+            }}
+            siteHost={siteHost}
+            derivedExcerpt={derivedExcerpt}
+            excerpt={fields.excerpt}
+            onExcerptChange={(value) => {
+              noteEdit('type:excerpt');
+              handleExcerptChange(value);
+            }}
+            generatedSummaryText={derivedExcerpt ? derivedExcerpt.replace(/…$/, '') : undefined}
+            onGeneratedSummaryUse={() => noteEdit(null)}
           />
-        </Editor.HistoryProvider>
-
-        <ContentEditorSettingsPanel
+        }
+      >
+        <ContentEditorDocumentPanel
           title={fields.title}
-          status={fields.status}
-          onStatusChange={(next) => void linkCheck.requestStatus(next)}
-          type={fields.type}
-          onTypeChange={handleTypeChange}
-          slug={fields.slug}
-          onSlugChange={handleSlugChange}
-          featuredImage={fields.featuredImage}
-          onFeaturedImageChange={(url) => {
-            noteEdit('type:featuredImage');
-            handleFeaturedImageChange(url);
-          }}
-          metaTitle={fields.metaTitle}
-          onMetaTitleChange={(value) => {
-            noteEdit('type:metaTitle');
-            handleMetaTitleChange(value);
-          }}
-          metaDescription={fields.metaDescription}
-          onMetaDescriptionChange={(value) => {
-            noteEdit('type:metaDescription');
-            handleMetaDescriptionChange(value);
-          }}
-          siteHost={siteHost}
-          derivedExcerpt={derivedExcerpt}
-          excerpt={fields.excerpt}
-          onExcerptChange={(value) => {
-            noteEdit('type:excerpt');
-            handleExcerptChange(value);
-          }}
-          generatedSummaryText={derivedExcerpt ? derivedExcerpt.replace(/…$/, '') : undefined}
-          onGeneratedSummaryUse={() => noteEdit(null)}
+          contentType={fields.type}
+          // The same `fields.body` that autosave persists seeds the document.
+          // There is no second copy of the initial body: the raw stored string
+          // is shown once and saved unchanged until the author edits content.
+          initialHtml={fields.body}
+          stats={stats}
+          composeHref={composeHref}
+          documentRef={documentRef}
+          onTitleChange={onTitleChange}
+          onDocumentChange={onDocumentChange}
         />
-      </div>
+      </EditorWorkspace>
     </div>
   );
 }

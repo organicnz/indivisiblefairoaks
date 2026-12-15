@@ -1,7 +1,6 @@
 import { FileText } from 'lucide-react';
 import type { Ref } from 'react';
-import { BlockDocumentEditor } from '@/components/admin/editorial/BlockDocumentEditor';
-import { NewsFieldHeader } from '@/components/admin/news/NewsFieldHeader';
+import { EditorDocumentField } from '@/components/admin/editorial/EditorDocumentField';
 import { NewsletterLinkField } from '@/components/admin/news/NewsletterLinkField';
 import type { EditorDocumentHandle } from '@/components/editor';
 import { countPersistedGraphemes } from '@/lib/editor/graphemes';
@@ -33,7 +32,9 @@ type NewsletterReaderFieldsProps = {
  * The issue body is the same block document as a page or news post. The
  * newsletter modal used to be the last plain-text editor, so a bulletin could
  * not carry the headings, links, lists, images or calls to action the rest of
- * the site could. `BlockDocumentEditor` is the shared surface now.
+ * the site could. `EditorDocumentField` mounts the shared block surface with
+ * the same label, stats, guidance and warning composition as the content
+ * editor.
  */
 export function NewsletterReaderFields({
   body,
@@ -64,41 +65,39 @@ export function NewsletterReaderFields({
       </p>
 
       <div className="mt-4">
-        <NewsFieldHeader
-          as="span"
+        <EditorDocumentField
+          editorId="civic-news-body"
           label="Full issue"
-          count={`${bodyCount}/${NEWSLETTER_LIMITS.body} chars`}
+          aside={`${bodyCount}/${NEWSLETTER_LIMITS.body} chars`}
+          ariaLabel="Full issue content blocks"
+          ariaDescribedBy="civic-news-body-help"
+          helpId="civic-news-body-help"
+          documentRef={documentRef}
+          initialHtml={editorialBodyToEditorHtml(body)}
+          onChange={({ html, intent }) => onBodyChange(html, intent)}
+          surface="newsletter"
+          help={
+            <>
+              {bodyStats.words > 0 ? (
+                <span className="font-semibold text-foreground">
+                  {bodyStats.words} {bodyStats.words === 1 ? 'word' : 'words'} · {bodyStats.minutes}{' '}
+                  min read.{' '}
+                </span>
+              ) : null}
+              Same block editor as pages and news posts: headings, paragraphs, lists, quotes,
+              images, buttons and dividers. Legacy plain-text issues open as paragraphs, and the
+              email copy is reduced to plain text automatically.
+            </>
+          }
+          warning={
+            bodyOverLimit ? (
+              <p role="alert" className="mt-1 text-[10px] font-medium text-destructive">
+                This issue is {bodyCount} characters. The limit is {NEWSLETTER_LIMITS.body}; shorten
+                it before saving.
+              </p>
+            ) : null
+          }
         />
-        <div id="civic-news-body" className="mt-2">
-          <BlockDocumentEditor
-            documentRef={documentRef}
-            ariaLabel="Full issue content blocks"
-            ariaDescribedBy="civic-news-body-help"
-            initialHtml={editorialBodyToEditorHtml(body)}
-            onChange={({ html, intent }) => onBodyChange(html, intent)}
-            surface="newsletter"
-          />
-        </div>
-        <p
-          id="civic-news-body-help"
-          className="mt-1 text-[10px] leading-relaxed text-muted-foreground"
-        >
-          {bodyStats.words > 0 ? (
-            <span className="font-semibold text-foreground">
-              {bodyStats.words} {bodyStats.words === 1 ? 'word' : 'words'} · {bodyStats.minutes} min
-              read.{' '}
-            </span>
-          ) : null}
-          Same block editor as pages and news posts: headings, paragraphs, lists, quotes, images,
-          buttons and dividers. Legacy plain-text issues open as paragraphs, and the email copy is
-          reduced to plain text automatically.
-        </p>
-        {bodyOverLimit ? (
-          <p role="alert" className="mt-1 text-[10px] font-medium text-destructive">
-            This issue is {bodyCount} characters. The limit is {NEWSLETTER_LIMITS.body}; shorten it
-            before saving.
-          </p>
-        ) : null}
       </div>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
