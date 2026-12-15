@@ -26,6 +26,8 @@ export interface BlockDomSync {
   pendingFocus: React.RefObject<string | null>;
   /** A list item to focus after a structural change has rendered. */
   pendingListItem: React.RefObject<PendingListItem | null>;
+  /** Rewrite the registered DOM from the committed model (cancel pending input). */
+  resyncDom: (blocks: Block[]) => void;
 }
 
 /**
@@ -94,17 +96,25 @@ export function useBlockDomSync(blocks: Block[]): BlockDomSync {
     domHtml.current.set(block.id, next);
   }, []);
 
+  /** Rewrite the mounted editables from a committed block array. */
+  const resyncDom = useCallback(
+    (current: Block[]) => {
+      for (const block of current) {
+        if (isTextualBlock(block)) writeBlockDom(block);
+        else if (isListBlock(block)) writeListDom(block);
+      }
+    },
+    [writeBlockDom, writeListDom]
+  );
+
   // Sync the DOM whenever the model changes structurally.
   useLayoutEffect(() => {
-    for (const block of blocks) {
-      if (isTextualBlock(block)) writeBlockDom(block);
-      else if (isListBlock(block)) writeListDom(block);
-    }
+    resyncDom(blocks);
     const live = new Set(blocks.map((b) => b.id));
     for (const id of domHtml.current.keys()) {
       if (!live.has(id)) domHtml.current.delete(id);
     }
-  }, [blocks, writeBlockDom, writeListDom]);
+  }, [blocks, domHtml, resyncDom]);
 
   useLayoutEffect(() => {
     const wantedItem = pendingListItem.current;
@@ -136,5 +146,6 @@ export function useBlockDomSync(blocks: Block[]): BlockDomSync {
     registerRegion,
     pendingFocus,
     pendingListItem,
+    resyncDom,
   };
 }

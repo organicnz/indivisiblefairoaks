@@ -1,6 +1,7 @@
 'use client';
 
-import { AlertCircle, RotateCcw } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
+import { DraftRecoveryNotice } from '@/components/admin/editorial/DraftRecoveryNotice';
 import type { SaveFailure } from '@/components/admin/editorial/useDocumentSession';
 import type { StoredDraft } from '@/lib/draft-recovery';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
@@ -57,40 +58,11 @@ export function ContentEditorAlerts({
       )}
 
       {recovered && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-3 rounded-xl border border-primary bg-blue-50 px-4 py-3"
-        >
-          <RotateCcw
-            size={16}
-            className="shrink-0 text-primary dark:text-primary-on-dark"
-            aria-hidden="true"
-          />
-          <p className="min-w-0 flex-1 text-sm font-medium text-foreground">
-            Unsaved changes from{' '}
-            {new Date(recovered.savedAt).toLocaleString('en-US', {
-              dateStyle: 'medium',
-              timeStyle: 'short',
-            })}{' '}
-            were found in this browser.
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onDiscardRecovery}
-              className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-muted-foreground transition-colors hover:bg-surface-card focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              Discard
-            </button>
-            <button
-              type="button"
-              onClick={onAcceptRecovery}
-              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-primary-dark focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              Restore them
-            </button>
-          </div>
-        </div>
+        <DraftRecoveryNotice
+          recovered={recovered}
+          onAccept={onAcceptRecovery}
+          onDiscard={onDiscardRecovery}
+        />
       )}
 
       {activeSaveFailure && (

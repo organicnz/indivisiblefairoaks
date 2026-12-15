@@ -1,8 +1,21 @@
 'use client';
 
 import { Plus } from 'lucide-react';
-import { type FormEvent, type KeyboardEvent, useCallback, useState } from 'react';
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useBlockSurface } from '@/components/editor/blocks/block-surface-context';
+import {
+  EDITOR_EMOJI_PICKER_OPEN_EVENT,
+  EDITOR_HISTORY_PREPARE_EVENT,
+  EDITOR_PROGRAMMATIC_EDIT_EVENT,
+  type EditorProgrammaticEditDetail,
+} from '@/components/editor/editor-events';
 import {
   type BlockTemplate,
   materializeTemplate,
@@ -92,7 +105,11 @@ export function BlockEditor({
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
 
-  const { liveBlocks, structural, scheduleUpdate } = useBlockDraftBridge(blocks, onChange);
+  const { liveBlocks, structural, scheduleUpdate, flushPending, cancelPending } =
+    useBlockDraftBridge(blocks, onChange);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const pendingInputIntentRef = useRef<string | null | undefined>(undefined);
+  const clearPendingIntentTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const {
     blockRefs,
@@ -102,7 +119,61 @@ export function BlockEditor({
     registerRegion,
     pendingFocus,
     pendingListItem,
+    resyncDom,
   } = useBlockDomSync(blocks);
+
+  const clearPendingInputIntent = useCallback(() => {
+    pendingInputIntentRef.current = undefined;
+    if (clearPendingIntentTimer.current) {
+      clearTimeout(clearPendingIntentTimer.current);
+      clearPendingIntentTimer.current = null;
+    }
+  }, []);
+
+  /*
+   * A toolbar command (format, emoji, link) mutates the DOM directly and then
+   * announces input. The event says the next input is a discrete history step;
+   * the timeout clears a leftover intent when a command turned out to be a
+   * no-op and emitted no input at all. Pending typing is flushed first so the
+   * earlier burst stays its own step and the command does not merge into it.
+   */
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onProgrammatic = (event: Event) => {
+      const detail = (event as CustomEvent<EditorProgrammaticEditDetail>).detail;
+      flushPending();
+      pendingInputIntentRef.current = detail?.intent ?? null;
+      if (clearPendingIntentTimer.current) clearTimeout(clearPendingIntentTimer.current);
+      clearPendingIntentTimer.current = setTimeout(() => {
+        pendingInputIntentRef.current = undefined;
+        clearPendingIntentTimer.current = null;
+      }, 0);
+    };
+    const onEmojiOpen = () => flushPending();
+    const onHistoryPrepare = (event: Event) => {
+      const action = (event as CustomEvent<{ action?: string }>).detail?.action;
+      clearPendingInputIntent();
+      if (cancelPending() && action === 'undo') {
+        // Undo with an uncommitted typing burst removes that burst: drop it
+        // and put the committed model back in the DOM without popping history.
+        resyncDom(liveBlocks());
+        event.preventDefault();
+      }
+    };
+    root.addEventListener(EDITOR_PROGRAMMATIC_EDIT_EVENT, onProgrammatic);
+    window.addEventListener(EDITOR_EMOJI_PICKER_OPEN_EVENT, onEmojiOpen);
+    window.addEventListener(EDITOR_HISTORY_PREPARE_EVENT, onHistoryPrepare);
+    return () => {
+      root.removeEventListener(EDITOR_PROGRAMMATIC_EDIT_EVENT, onProgrammatic);
+      window.removeEventListener(EDITOR_EMOJI_PICKER_OPEN_EVENT, onEmojiOpen);
+      window.removeEventListener(EDITOR_HISTORY_PREPARE_EVENT, onHistoryPrepare);
+      if (clearPendingIntentTimer.current) {
+        clearTimeout(clearPendingIntentTimer.current);
+        clearPendingIntentTimer.current = null;
+      }
+    };
+  }, [cancelPending, clearPendingInputIntent, flushPending, liveBlocks, resyncDom]);
 
   const mutations = useBlockMutations({
     structural,
@@ -299,12 +370,26 @@ export function BlockEditor({
     scheduleUpdate,
   });
 
-  const handleInput = (event: FormEvent<HTMLElement>, block: Block) => {
-    commitEditorHtml(block, event.currentTarget.innerHTML);
+  const handleInput = (event: FormEvent<HTMLElement>, block: Block, itemIndex?: number) => {
+    const intent = pendingInputIntentRef.current;
+    pendingInputIntentRef.current = undefined;
+    if (isListBlock(block) && itemIndex !== undefined) {
+      const listRoot = event.currentTarget.parentElement;
+      if (!listRoot) return;
+      // A list item has no single block html. Key plain typing by item so a
+      // burst stays one step; a programmatic command carries its own intent.
+      update(
+        block.id,
+        { items: listItemHtml(listRoot) } as Partial<Block>,
+        intent === undefined ? `type:item:${block.id}:${itemIndex}` : intent
+      );
+      return;
+    }
+    commitEditorHtml(block, event.currentTarget.innerHTML, intent);
   };
 
   return (
-    <div className="space-y-1" data-block-surface={surface.id}>
+    <div ref={rootRef} className="space-y-1" data-block-surface={surface.id}>
       <ul aria-label={ariaLabel} aria-describedby={ariaDescribedBy} className="m-0 list-none p-0">
         {blocks.map((block, index) => {
           const isRow = block.type === 'row';

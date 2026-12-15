@@ -51,7 +51,7 @@ describe('CalloutBlockEditor', () => {
     await act(async () => {
       warning?.click();
     });
-    expect(setCurrentBlock).toHaveBeenCalledWith({ ...callout, tone: 'warning' });
+    expect(setCurrentBlock).toHaveBeenCalledWith({ ...callout, tone: 'warning' }, null);
   });
 
   it('keeps the raw-HTML escape hatch', async () => {

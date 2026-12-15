@@ -18,7 +18,10 @@ const READ_BACK_FAILURE =
 export interface NewsletterSaveOptions {
   isOpen: boolean;
   newsletter: CivicNewsletterRecord | null;
-  editor: Pick<NewsletterEditor, 'draft' | 'previewTopics' | 'publishedAtInstant' | 'session'>;
+  editor: Pick<
+    NewsletterEditor,
+    'draft' | 'previewTopics' | 'publishedAtInstant' | 'session' | 'clearRecoveryDraft'
+  >;
   onSaved: (saved: CivicNewsletterRecord, previousSlug: string | null) => void;
   onClose: () => void;
   /** Focused when validation refuses an empty title. */
@@ -59,7 +62,7 @@ export function useNewsletterSave({
   onClose,
   titleRef,
 }: NewsletterSaveOptions): NewsletterSave {
-  const { draft, previewTopics, publishedAtInstant, session } = editor;
+  const { draft, previewTopics, publishedAtInstant, session, clearRecoveryDraft } = editor;
   const [sendingTest, setSendingTest] = useState(false);
   const justSaved = useRef(false);
 
@@ -125,6 +128,7 @@ export function useNewsletterSave({
       }
 
       justSaved.current = true;
+      clearRecoveryDraft();
       toast.success(newsletter ? 'Bulletin updated' : 'Bulletin added');
       onSaved(result.value, newsletter?.slug ?? null);
       onClose();
@@ -139,6 +143,7 @@ export function useNewsletterSave({
       onSaved,
       onClose,
       titleRef,
+      clearRecoveryDraft,
     ]
   );
 

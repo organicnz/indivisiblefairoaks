@@ -2,6 +2,7 @@
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { useEffect, useRef } from 'react';
+import { useEditorHistoryShortcuts } from '@/components/editor';
 import type { VisualComposerMode, VisualComposerTab } from '@/types/unified';
 
 export interface ComposerInspectorShortcutsOptions {
@@ -70,59 +71,38 @@ export function useComposerInspectorShortcuts({
   /*
    * The panel owns the document shortcuts while it is open.
    *
-   * ⌘E is the shortcut that opened this panel, so it reads as the shortcut to
-   * close it. ⌘S, ⌘Z, ⌘⇧Z and ⌘Y address the draft, not the page behind it.
-   * The overlay listens for all of them on `window`; without a capture-phase
-   * owner, focus sitting on the page chrome could save or undo the document
-   * underneath an unapplied draft. Capture runs before the overlay's bubble
-   * listener and keeps the two surfaces from acting on the same keystroke.
+   * ⌘S, ⌘Z, ⌘⇧Z and ⌘Y address the draft, not the page behind it. The overlay
+   * listens for all of them on `window`; without a capture-phase owner, focus
+   * sitting on the page chrome could save or undo the document underneath an
+   * unapplied draft. Capture runs before the overlay's bubble listener and
+   * keeps the two surfaces from acting on the same keystroke. The shared
+   * history hook owns those keys; rich contenteditables address the composer
+   * draft, while plain form fields keep their native undo.
    *
-   * Text fields keep their native undo: the event is stopped before it reaches
-   * the overlay, but its default action is left alone.
+   * ⌘E is the shortcut that opened this panel, so it reads as the shortcut to
+   * close it and stays panel-local.
    */
+  useEditorHistoryShortcuts({
+    enabled: open,
+    capture: true,
+    preserveNativeFieldUndo: true,
+    onSave: () => applyShortcutRef.current(),
+    onUndo: () => undoShortcutRef.current(),
+    onRedo: () => redoShortcutRef.current(),
+  });
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
-      const key = e.key.toLowerCase();
-      const target = e.target as HTMLElement | null;
-      const typing =
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.tagName === 'SELECT' ||
-        Boolean(target?.isContentEditable);
-
-      if (key === 'e' && !e.altKey && !e.shiftKey) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        requestClose();
-        return;
-      }
-
-      if (key === 's') {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        applyShortcutRef.current();
-        return;
-      }
-
-      if (key === 'z' || key === 'y') {
-        if (typing) {
-          // Native field undo/redo still runs; only the page-level shortcut is
-          // suppressed. This is the same contract the panel had when the field
-          // itself handled the key.
-          e.stopImmediatePropagation();
-          return;
-        }
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        if (key === 'y' || e.shiftKey) redoShortcutRef.current();
-        else undoShortcutRef.current();
-      }
+      if (e.key.toLowerCase() !== 'e' || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      requestClose();
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [open, requestClose, applyShortcutRef, undoShortcutRef, redoShortcutRef]);
+  }, [open, requestClose]);
 
   // Remember where focus came from, and hand it back on close. A keyboard user
   // who opens the composer and closes it should land where they were, not at

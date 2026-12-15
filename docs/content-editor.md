@@ -33,8 +33,8 @@ one surface can author and another cannot express.
 | Slash menu, row studio, dialogs, escape layers | Shared component and behavior | Same | Shared through `BlockDocumentEditor` and the block runtime. |
 | Legacy plain-text body | Opens as paragraph blocks | Opens as paragraph blocks | Shared `editorialBodyToEditorHtml` boundary; public reader still shows legacy text as paragraphs. |
 | Visual composer link (`compose`) | Available on the post surface | Not available (`compose: false`) | Intentionally not added to the newsletter path: a bulletin has no composer route and is saved without a layout row; every block field and row edit is still available in the shared editor. |
-| Undo/redo | Snapshot history (`useEditorHistory`) with Cmd/Ctrl+Z, Shift+Z and Y | Not available in the bulletin modal | Intentionally kept on the content editor workflow: the bulletin modal uses the shared body model and `useDocumentSession` save state, but has no `useEditorHistory` stack. The shared block editor still owns its field-level editing and Escape/dialog behavior. |
-| Local draft recovery | Stored unsaved copy offered on reopen (`useDraftRecovery`) | Not available | Intentionally kept on the content editor workflow; the open bulletin modal keeps its draft through `useDocumentSession` and warns before unload, but does not offer a local copy after a reload. |
+| Undo/redo | Snapshot history (`useEditorHistory`) with Cmd/Ctrl+Z, Shift+Z and Y, plus shared rich-toolbar Undo/Redo | Same shared stack for the bulletin draft and its body document | One history hook and keyboard contract (`useEditorHistoryShortcuts`) serve the content editor, the bulletin modal, the visual composer and the block/rich toolbars (`Editor.HistoryProvider` → `EditorInlineToolbar`). Programmatic emoji, format and link edits carry `null` intent — including on list items and row-studio leaves — so they are their own steps, pending typing flushes before the command, and undoing inside the block debounce cancels the uncommitted burst. |
+| Local draft recovery | Stored unsaved copy offered on reopen (`useDraftRecovery`, keyed by content id) | Same shared hook and `DraftRecoveryNotice` (scope `newsletter:<slug>` or `newsletter:new`) | Offered, never auto-applied; accepting is undoable, and saving or explicitly discarding clears the copy. The visual composer uses the same hook with scope `composer:<page scope>:<block id>`. |
 | Autosave, revisions, publish status, SEO, hero, excerpt | Content editor workflow | Explicit save, bulletin metadata, PDF/archive links, topics, schedule and broadcast send | Workflow chrome stays per surface; the body model and renderer stay shared. |
 | Email body | No direct post email | Bulletin broadcast uses the shared renderer's email target | One plain-text projection per block type; `buildBulletinBroadcast` uses it because the CRM broadcast sender delivers plain text. |
 
@@ -90,8 +90,9 @@ a private HTML shape or a special-case save path.
 | Preview shell | `src/components/admin/editorial/EditorPreview.tsx` | One live-draft entry point: resolves the per-type renderer and opens the dialog chrome or renders the inline bulletin card. `scripts/check-doc-drift.mjs` fails when the authored Markdown names a deleted preview component or a removed reader boolean; the list lives in the script, so this document does not repeat it. |
 | Preview renderers | `src/lib/content-types/previews/` | One module per content type plus the bulletin, with an exhaustive key-to-renderer registry. |
 | Save lifecycle | `src/components/admin/editorial/useDocumentSession.ts` | Owns document identity (the one serializer), dirty/saved state, manual and autosave state, failures, beforeunload, and the one debounce constant. Used by the content editor and the bulletin modal. |
-| Undo/redo | `src/components/admin/editorial/useEditorHistory.ts` | Snapshot history, coalescing intent and external restore as one step. Pure stack logic stays in `src/lib/editor-history.ts`. |
-| Draft recovery | `src/components/admin/editorial/useDraftRecovery.ts` | Local copy read/write/offer. A pending offer keeps the stored copy until the author accepts or discards it. |
+| Undo/redo | `src/components/admin/editorial/useEditorHistory.ts`, `src/components/editor/EditorHistory.tsx`, `src/components/editor/useEditorHistoryShortcuts.ts` | Snapshot history, coalescing intent, external restore as one step and `recordOnlyNoted` mode for surfaces with programmatic state syncs. Pure stack logic stays in `src/lib/editor-history.ts`. `Editor.HistoryProvider` exposes the stack to every `Editor.InlineToolbar`; one keyboard hook owns Cmd/Ctrl+Z, Shift+Z, Y and optional S for all surfaces. |
+| Draft recovery | `src/components/admin/editorial/useDraftRecovery.ts`, `src/components/admin/editorial/DraftRecoveryNotice.tsx` | Local copy read/write/offer for numeric content ids and string scopes (`newsletter:<slug>`, `newsletter:new`, `composer:<scope>:<block id>`). A pending offer keeps the stored copy until the author accepts or discards it; an inactive scope never reads, writes or clears. One shared notice renders the timestamp and the Discard/Restore choices. |
+| Editor history events | `src/components/editor/editor-events.ts` | Announces programmatic DOM edits (emoji, format, link) so the block editor and table cells keep them discrete from typing, announces emoji-picker open so pending typing flushes before the insertion, and lets pending-edit holders cancel or flush before a history action (`EDITOR_HISTORY_PREPARE_EVENT`). |
 | Shared block document | `src/components/admin/editorial/BlockDocumentEditor.tsx` | `Editor.Document` plus `BlockEditor`, with an optional ref and accessible name; used by pages, posts and newsletter issues. |
 | Block-module contract | `src/components/editor/blocks/block-module-registry.ts` | The shared, exhaustive `LeafBlockType` registry. A missing module is a type error, so a block cannot appear on one authoring surface and nowhere else. |
 | Block surfaces | `src/lib/blocks/surfaces.ts` | The one per-surface composition: page, blog/news post, action, event and bulletin issue each declare the block types their menus offer and whether they can open the composer. A block added to `INSERTABLE_BLOCK_TYPES` reaches every surface without a second edit. |
@@ -129,7 +130,7 @@ a private HTML shape or a special-case save path.
 | Block operations | `.../useBlockMutations.ts` | Insert, move, duplicate, remove and convert, all built from the live document. |
 | Slash menu | `.../useBlockSlashMenu.ts` | Where `/` opens, what it lists, and convert-versus-insert when a row is picked. |
 | Block row controls | `.../BlockToolbar.tsx` | The insert, drag, move, duplicate and delete controls, with their touch and keyboard reveal rule. |
-| Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer and overlay, with the shared emoji picker when a surface passes `onInsertEmoji`; the block wrapper keeps the Ctrl-key titles and compact link popover. |
+| Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer and overlay, with the shared emoji picker when a surface passes `onInsertEmoji` and Undo/Redo controls inherited from `Editor.HistoryProvider`; the block wrapper keeps the Ctrl-key titles and compact link popover. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, upload and library pick. The trigger markup and the library are `MediaSelectionControl`; the rule and the upload transaction are shared with the composer's inspector through `src/lib/content-image.ts` and `use-image-upload.ts`. |
 | Block inventory | `.../block-definitions.tsx` | The slash-menu view derived from the shared definitions: icons, labels, hints and search keywords. It does not keep a second block list. |
 | Block factory | `src/lib/blocks/create.ts` | Thin dispatch to each definition's `create`; `blank` seeds the inline caret, `sample` seeds the visual composer. |
@@ -1209,28 +1210,82 @@ silently does nothing":
   restores, undos and redos set an `appliedByUs` flag and the recording effect
   skips them. Without it, one restore appears as two undo steps.
 
-Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (plus Cmd+Y) are intercepted rather than left to
-the browser. Inside a `contenteditable` the native version walks the DOM's own
-edit history, which knows nothing about the block model: it would undo a
-character the model no longer has. Undo and redo are also buttons, because a
-keyboard-only feature is a feature nobody discovers.
+Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (plus Cmd/Y) are intercepted rather than left to
+the browser by `useEditorHistoryShortcuts`. Inside a `contenteditable` the native
+version walks the DOM's own edit history, which knows nothing about the block
+model: it would undo a character the model no longer has. Undo and redo are also
+buttons, because a keyboard-only feature is a feature nobody discovers.
+
+**One shared stack, three surfaces.** The content editor, the bulletin modal and
+the visual composer all mount `useEditorHistory`; none keeps a private stack.
+`Editor.HistoryProvider` exposes `canUndo`, `canRedo`, `undo` and `redo` to every
+`EditorInlineToolbar`, so the block editor's rich toolbars, the composer's
+rich-text strips and the newsletter body toolbar render the same Undo/Redo
+controls. The newsletter modal and composer pass `recordOnlyNoted: true` so
+prop sync and session resets never become undo steps:
+
+- **Newsletter modal.** The snapshot is the whole `NewsletterDraft` (title, slug,
+  metadata, body, topics, schedule). Restoring a snapshot parses it, replaces the
+  shared block document through `documentRef.replaceHtml`, and adopts the same
+  draft value so history targets compare byte-for-byte. The modal adds footer
+  Undo/Redo buttons and Cmd/Ctrl+S alongside the form's Cmd/Ctrl+Enter.
+- **Visual composer.** The snapshot is `{ styles, block }`: design controls and
+  copy share one undo step. A typing burst coalesces on `type:composer-content`;
+  toolbar commands, emoji, links, table cell actions and row operations pass
+  `null` intent so each is one step. The inspector's capture-phase shortcut hook
+  delegates to the shared keyboard hook; contenteditables address the composer
+  stack while plain inputs keep native undo.
+- **Block editor, list items, row leaves and table cells.** `useBlockDraftBridge`
+  flushes pending typing when the emoji picker opens and before a programmatic
+  command mutates the DOM, so the earlier typing burst stays its own step. Every
+  toolbar command, emoji insertion and link apply records a `null` intent —
+  including list items, whose commits run through the same `handleInput` path,
+  and row-studio leaves, whose adapter forwards the explicit intent instead of
+  deriving one. Plain typing in a list item stays keyed by item and row-studio
+  typing falls back to the leaf-scoped `type:<leafId>` key. `EditorInlineRegion`
+  announces toolbar commands and text insertion before the DOM mutation and
+  `input` event, and history actions clear any leftover intent. If undo is
+  pressed while a typing burst is still inside the 120 ms debounce, the burst is
+  cancelled and the committed model is rewritten into the DOM without popping
+  earlier history; redo, undo-after-commit and external restores cancel any
+  pending block timer before the replacement snapshot lands.
+
+An accepted recovery is applied with `applyWithHistory`, so it is a normal
+undoable step rather than an irreversible jump. A surface whose
+`restoreSnapshot` rejects a malformed snapshot returns `false`; the step is not
+recorded, no restore flag is armed, and the recovery offer and stored copy stay
+until a snapshot actually applies.
 
 ### A local draft survives the gap before autosave
 
-`src/lib/draft-recovery.ts`, keyed per content id in `localStorage`.
+`src/lib/draft-recovery.ts` and `useDraftRecovery`, keyed in `localStorage` by a
+numeric content id or a string scope. The newsletter modal uses
+`newsletter:<slug>` for a row and `newsletter:new` for a new bulletin; the visual
+composer uses `composer:<page draft scope>:<block id>`, and content rows use
+their numeric id (`ifo:content-draft:<id>`). An inactive scope (a closed modal
+or panel) neither reads, writes nor clears its stored copy, including through
+its accept, discard or clear callbacks, so closing a dialog cannot discard the
+copy a reload needs.
 
 Autosave is 2.5 seconds from durable storage, and a crash, a closed laptop or a
 mis-click in another tab all land inside that window. `content_revisions` cannot
 help — it records persisted states, so anything never written is gone.
 
 **It is offered, never applied.** A local copy silently replacing the page someone
-came back to is how an editor loses an author's trust permanently. The author
-chooses "Restore" or "Discard", and an accepted restore is itself undoable.
+came back to is how an editor loses an author's trust permanently. The one shared
+`DraftRecoveryNotice` shows the timestamp and the author chooses "Restore them"
+or "Discard"; an accepted restore is itself undoable. The bulletin modal renders
+it above its fields, and the composer inspector renders it in its dark tone above
+the panel tabs.
 
-It is also conservative about freshness: a draft identical to what the server sent
-is not offered (the author typed and undid their way back), and one older than a
-week is discarded rather than offered as archaeology. The local copy is cleared
-once the work is saved, so it cannot offer a recovery for text already durable.
+It is also conservative about freshness: a draft identical to what the server or
+page gave the editor is not offered (the author typed and undid their way back),
+and one older than a week is discarded rather than offered as archaeology. The
+local copy is cleared once the work is saved or explicitly discarded — including
+a bulletin save, a bulletin close-discard, a composer save and a composer
+discard — so it cannot offer a recovery for text already durable or thrown away.
+Pending write timers are cancelled on those clears, so a late timer cannot
+resurrect a discarded copy.
 
 Storage failures are swallowed. A full quota must not break editing; the draft is
 a nicety and the editor is the product.
@@ -1659,11 +1714,11 @@ handle used to be a decorative `<span>`.
 - `src/components/editorial/__tests__/shared-block-renderer.test.tsx` — one document built from every insertable leaf type plus a row renders identical block markup through the blog post reader, the news item reader and the bulletin preview
 - `src/components/editorial/__tests__/block-surface-editor-save.test.tsx` — one document built from every leaf type, preserved markup and a row round-trips through the real blog/news `ContentEditor`, the bulletin modal save/reload and both public readers, with the button link and image dimensions intact
 - `src/lib/__tests__/block-renderer.test.ts` — every insertable block type renders for web and plain-text email from its definition, with node fallback parsing, named entities, ragged table cells, migrated wrappers and script/style stripping
-- `e2e/admin-authenticated.spec.ts` — a real browser paste creates a table; typing inside a bold/italic cell keeps both marks and the neighbouring cell unchanged, the cell toolbar adds a validated link, the block editor inserts an emoji at the caret from the shared picker, the overlay sidebar picker paints above the sidebar and inserts at the remembered caret, and the bulletin's live issue preview renders all three marks from the serialized body
+- `e2e/admin-authenticated.spec.ts` — a real browser paste creates a table; typing inside a bold/italic cell keeps both marks and the neighbouring cell unchanged, the cell toolbar adds a validated link, the block editor inserts an emoji at the caret from the shared picker, the overlay sidebar picker paints above the sidebar and inserts at the remembered caret, the bulletin rich editor inserts an emoji at the remembered caret and undoes/redoes it by keyboard and shared toolbar, its unsaved draft is offered (not applied) after a reload, restores on **Restore them** and clears on explicit discard, and the bulletin's live issue preview renders all three marks from the serialized body
 - `src/components/admin/content/__tests__/TableBlockEditor.test.tsx` — a cell inserts an emoji from the shared picker, the toolbar stays mounted while its search field has focus, and the saved table HTML keeps the emoji
 - `e2e/visual-editor-shell.spec.ts` — a table inserted from the library into the composer studio keeps bold, italic and a link through typing and two tab remounts, the mini preview renders all three with the neighbouring cell unchanged, and the latest autosave body parsed from the wire carries the same marks in the edited cell
 - `src/lib/__tests__/block-definitions.test.ts` — every definition validates its own sample, rejects a malformed one, creates blank and sample content, renders its persisted HTML, and round-trips through parse/serialize
-- `__tests__/BlockEditor.list.test.tsx` — stored list items render, the toolbar targets the selected item, link insert/update/remove changes only that item, Enter splits and focuses the new item, empty-item Backspace and exit remove the bullet, a foreign caret is refused, and cancel restores its selection
+- `__tests__/BlockEditor.list.test.tsx` — stored list items render, the toolbar targets the selected item and records a `null`-intent step, emoji insertion is a discrete `null`-intent step, link insert/update/remove changes only that item, Enter splits and focuses the new item, empty-item Backspace and exit remove the bullet, a foreign caret is refused, and cancel restores its selection
 - `__tests__/BlockEditor.debounce.test.tsx` — **needs two blocks inside one window to fail**; keeps both edits, Enter's new paragraph survives, conversion carries just-typed words, one intent per burst, and the key is order-independent
 - `__tests__/ContentImageInput.probe.test.tsx` — a typed URL is measured and re-emitted atomically; no probe for our own uploads, a half-typed URL, or a repeat; a failed probe changes nothing
 - `__tests__/BlockEditor.reorder.test.tsx` — drag, keyboard reorder, and link prefill/update/removal/Ctrl+K insertion, cross-block refusal with its self-clearing inline reason, mixed-selection normalization, named-target refusal, focus and selection return after cancel, keyboard activation
@@ -1672,6 +1727,12 @@ handle used to be a decorative `<span>`.
 - `__tests__/ContentEditor.autosave.test.tsx` — the autosave contract
 - `__tests__/ContentEditor.undo.test.tsx` — undo grouping, whole-document restore
 - `__tests__/ContentEditor.draft.test.tsx` — recovery offered, not applied
+- `src/components/admin/editorial/__tests__/useEditorHistory.test.tsx` — coalescing, recovery as one step, reset and `recordOnlyNoted` mode
+- `src/components/admin/editorial/__tests__/useDraftRecovery.test.tsx` — numeric and string scopes, inactive-scope preservation, offer/accept/discard/clear and delayed writes
+- `src/components/editor/__tests__/EditorInlineToolbar.test.tsx` — Undo/Redo inherited from `EditorHistoryProvider`
+- `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — programmatic-edit announcements precede the DOM `input` event for toolbar commands and insertions
+- `src/components/admin/civic/__tests__/CivicNewsletterEditorModal.history.test.tsx` — title/body undo-redo by keyboard, footer and shared toolbar; discrete emoji step at the remembered caret; recovery offered, restored, saved and discarded
+- `src/components/visual-edit/__tests__/VisualComposerInspector.recovery.test.tsx` — shared toolbar/keyboard history with discrete emoji, composer recovery offered and restored through history, save/discard clears
 - `src/lib/__tests__/editor-history.test.ts`, `draft-recovery.test.ts` — the two modules
 - `src/lib/__tests__/content-media.test.ts` — upload rules, reference-safe delete
 - `src/lib/__tests__/content-revisions.test.ts` — restore writes the revision hero **and** the revision publish date back

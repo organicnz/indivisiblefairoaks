@@ -32,8 +32,24 @@ export interface BlockDraftBridge {
    * of view this is one atomic transition.
    */
   structural: (build: (current: Block[]) => Block[], intent?: string | null) => Block[];
-  /** Record one keystroke and schedule the shared flush. */
-  scheduleUpdate: (block: Block, html: string) => void;
+  /**
+   * Record one keystroke and schedule the shared flush. `intent` overrides the
+   * typing burst key; `null` marks a programmatic mutation (emoji, format,
+   * link) as its own undo step.
+   */
+  scheduleUpdate: (block: Block, html: string, intent?: string | null) => void;
+  /**
+   * Commit pending keystrokes now. Opening the emoji picker calls this so the
+   * typing burst before the picker becomes its own history step instead of
+   * being merged with the emoji insertion.
+   */
+  flushPending: () => void;
+  /**
+   * Drop pending keystrokes and their timer without calling `onChange`.
+   * Returns true when there was something to drop. History actions use this
+   * to cancel an uncommitted typing burst before an undo or a snapshot swap.
+   */
+  cancelPending: () => boolean;
 }
 
 /**
@@ -92,6 +108,7 @@ export function useBlockDraftBridge(
 ): BlockDraftBridge {
   const committed = useRef<Block[]>(blocks);
   const pendingHtml = useRef(new Map<string, string>());
+  const pendingDiscrete = useRef(false);
   const inputTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useLayoutEffect(() => {
@@ -103,19 +120,22 @@ export function useBlockDraftBridge(
     return applyPendingHtml(committed.current, pendingHtml.current);
   }, []);
 
-  const takePending = useCallback((): Map<string, string> => {
+  const takePending = useCallback((): { updates: Map<string, string>; discrete: boolean } => {
     if (inputTimer.current) {
       clearTimeout(inputTimer.current);
       inputTimer.current = null;
     }
     const updates = new Map(pendingHtml.current);
     pendingHtml.current = new Map();
-    return updates;
+    const discrete = pendingDiscrete.current;
+    pendingDiscrete.current = false;
+    return { updates, discrete };
   }, []);
 
   const structural = useCallback(
     (build: (current: Block[]) => Block[], intent: string | null = null): Block[] => {
-      const base = applyPendingHtml(committed.current, takePending());
+      const { updates } = takePending();
+      const base = applyPendingHtml(committed.current, updates);
       const next = build(base);
       /*
        * The pending keystrokes ride along in `next`, so the second argument is
@@ -139,20 +159,33 @@ export function useBlockDraftBridge(
    * shared a timer but flushed only the last block, so the second block's
    * keystroke cancelled the first block's flush and silently dropped it.
    */
+  const flushPending = useCallback(() => {
+    const { updates, discrete } = takePending();
+    if (updates.size === 0) return;
+    // Every block named in the intent, so two bursts touching different
+    // blocks are never collapsed into a single undo entry while a run of
+    // typing in one block stays one entry. A programmatic mutation is its own
+    // step even if typing is in the same pending batch.
+    onChange(
+      applyPendingHtml(committed.current, updates),
+      discrete ? null : burstIntent(updates.keys())
+    );
+  }, [onChange, takePending]);
+
+  const cancelPending = useCallback((): boolean => {
+    const hadPending = pendingHtml.current.size > 0 || pendingDiscrete.current;
+    takePending();
+    return hadPending;
+  }, [takePending]);
+
   const scheduleUpdate = useCallback(
-    (block: Block, html: string) => {
+    (block: Block, html: string, intent?: string | null) => {
       pendingHtml.current.set(block.id, html);
+      if (intent === null) pendingDiscrete.current = true;
       if (inputTimer.current) clearTimeout(inputTimer.current);
-      inputTimer.current = setTimeout(() => {
-        const updates = takePending();
-        if (updates.size === 0) return;
-        // Every block named in the intent, so two bursts touching different
-        // blocks are never collapsed into a single undo entry while a run of
-        // typing in one block stays one entry.
-        onChange(applyPendingHtml(committed.current, updates), burstIntent(updates.keys()));
-      }, BLOCK_INPUT_DEBOUNCE_MS);
+      inputTimer.current = setTimeout(flushPending, BLOCK_INPUT_DEBOUNCE_MS);
     },
-    [onChange, takePending]
+    [flushPending]
   );
 
   // A pending flush must never survive the editor. Committing it during unmount
@@ -165,5 +198,5 @@ export function useBlockDraftBridge(
     []
   );
 
-  return { liveBlocks, structural, scheduleUpdate };
+  return { liveBlocks, structural, scheduleUpdate, flushPending, cancelPending };
 }

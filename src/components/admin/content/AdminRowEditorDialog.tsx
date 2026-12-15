@@ -65,11 +65,15 @@ export function AdminRowEditorDialog({
         </div>
         <BlockContentStudio
           currentBlock={row}
-          setCurrentBlock={(next) => {
+          setCurrentBlock={(next, intent) => {
             // A row editor can only produce its own row. Refuse anything else
             // before it reaches the document's top-level write.
             if (next.type !== 'row' || next.id !== row.id) return;
-            onUpdate(next, rowLeafEditIntent(row, next));
+            // Rich editors pass their own intent: `undefined` is typing and
+            // `null` is a discrete command (emoji, format, link). Structural
+            // row operations already pass `null`; only typing falls back to
+            // the leaf-diff key.
+            onUpdate(next, intent !== undefined ? intent : rowLeafEditIntent(row, next));
           }}
         />
       </DialogContent>

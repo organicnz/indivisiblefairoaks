@@ -66,7 +66,22 @@ export function useContentEditorFields(initial: ContentEditorInitial) {
 
   const applySnapshot = useCallback(
     (value: string) => {
-      applyFields(JSON.parse(value) as EditorFields);
+      try {
+        const parsed = JSON.parse(value) as Partial<EditorFields>;
+        if (
+          !parsed ||
+          typeof parsed !== 'object' ||
+          typeof parsed.title !== 'string' ||
+          typeof parsed.body !== 'string'
+        ) {
+          return false;
+        }
+        applyFields(parsed as EditorFields);
+        return true;
+      } catch {
+        // A malformed snapshot leaves the document on screen intact.
+        return false;
+      }
     },
     [applyFields]
   );

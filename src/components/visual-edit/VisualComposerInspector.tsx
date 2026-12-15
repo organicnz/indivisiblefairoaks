@@ -11,6 +11,8 @@ import {
   useState,
 } from 'react';
 import { toast } from 'sonner';
+import { DraftRecoveryNotice } from '@/components/admin/editorial/DraftRecoveryNotice';
+import { Editor } from '@/components/editor';
 import { getFocusableElements } from '@/components/ui/focusable';
 import type { Block } from '@/lib/blocks';
 import type { ThemeMode } from '@/lib/theme';
@@ -93,6 +95,8 @@ export interface VisualComposerInspectorProps {
   onClose: () => void;
   block: Block | null;
   blockIndex: number | null;
+  /** Local recovery scope, e.g. `composer:<page scope>:<block id>`. */
+  recoveryScope?: string;
   /**
    * Returns `false` when the page refused the write — a duplicate anchor id,
    * for instance. The inspector then stays open with every edit intact rather
@@ -213,6 +217,7 @@ export function VisualComposerInspector({
   onClose,
   block,
   blockIndex,
+  recoveryScope,
   onSaveBlock,
   onSaveBlocks,
   selectedBlockIndexes = [],
@@ -274,7 +279,10 @@ export function VisualComposerInspector({
     canRedo: canVcRedo,
     discardDraft,
     adoptAppliedDraft,
-  } = useComposerDraftSession({ block, open });
+    recovered,
+    acceptRecovery,
+    discardRecovery,
+  } = useComposerDraftSession({ block, open, recoveryScope });
 
   /*
    * The page-level guard sees only the saved document body; this panel's draft
@@ -736,6 +744,16 @@ export function VisualComposerInspector({
         </p>
       ) : null}
 
+      {recovered ? (
+        <DraftRecoveryNotice
+          tone="dark"
+          recovered={recovered}
+          onAccept={acceptRecovery}
+          onDiscard={discardRecovery}
+          className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-sky-400/40 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-100"
+        />
+      ) : null}
+
       {/* A batch that lost a block says so, instead of quietly styling fewer. */}
       {removedTargetCount > 0 ? (
         <p
@@ -810,34 +828,41 @@ export function VisualComposerInspector({
 
       {/* Tab Content Panels */}
       <div className="flex-1 overflow-y-auto overscroll-contain touch-manipulation p-5 space-y-5 text-xs">
-        <ComposerInspectorPanels
-          tabs={{ activeTab, tabIdBase }}
-          content={{ currentBlock, setCurrentBlock: updateCurrentBlock }}
-          design={{
-            inspectorMode,
-            styles,
-            setStyles: updateStyles,
-            compiledClassNames,
-            onApplyPreset: handleApplyPreset,
-            isSidesLinked,
-            setIsSidesLinked,
-            cycleMarginValue,
-            cyclePaddingValue,
-            isBatchMode,
-            anchorIdValue,
-            anchorConflict,
-          }}
-          code={{
-            currentBlock,
-            setCurrentBlock: updateCurrentBlock,
-            styles,
-            setStyles: updateStyles,
-            jsonConfigDraft,
-            setJsonConfigDraft,
-            onExportJson: handleExportJson,
-            onImportJson: handleImportJson,
-          }}
-        />
+        <Editor.HistoryProvider
+          canUndo={canVcUndo}
+          canRedo={canVcRedo}
+          onUndo={handleVcUndo}
+          onRedo={handleVcRedo}
+        >
+          <ComposerInspectorPanels
+            tabs={{ activeTab, tabIdBase }}
+            content={{ currentBlock, setCurrentBlock: updateCurrentBlock }}
+            design={{
+              inspectorMode,
+              styles,
+              setStyles: updateStyles,
+              compiledClassNames,
+              onApplyPreset: handleApplyPreset,
+              isSidesLinked,
+              setIsSidesLinked,
+              cycleMarginValue,
+              cyclePaddingValue,
+              isBatchMode,
+              anchorIdValue,
+              anchorConflict,
+            }}
+            code={{
+              currentBlock,
+              setCurrentBlock: updateCurrentBlock,
+              styles,
+              setStyles: updateStyles,
+              jsonConfigDraft,
+              setJsonConfigDraft,
+              onExportJson: handleExportJson,
+              onImportJson: handleImportJson,
+            }}
+          />
+        </Editor.HistoryProvider>
       </div>
 
       {/* Drawer Footer Actions */}

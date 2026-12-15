@@ -1,14 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAutoSlug } from '@/components/admin/editorial/useAutoSlug';
 import {
   type DocumentSession,
   useDocumentSession,
 } from '@/components/admin/editorial/useDocumentSession';
+import { useDraftRecovery } from '@/components/admin/editorial/useDraftRecovery';
+import { useEditorHistory } from '@/components/admin/editorial/useEditorHistory';
+import type { EditorDocumentHandle } from '@/components/editor';
 import type { CivicNewsletterRecord } from '@/lib/actions/civic';
 import { instantToPacificInput, pacificWallToInstant } from '@/lib/calendar-time';
+import type { StoredDraft } from '@/lib/draft-recovery';
+import { editorialBodyToEditorHtml } from '@/lib/editorial-body';
 import {
   NEWSLETTER_LIMITS,
   newsletterPublicationState,
@@ -27,10 +32,30 @@ export interface NewsletterEditorOptions {
   newsletter: CivicNewsletterRecord | null;
 }
 
+/** Local storage scope for a bulletin draft; new rows share one scope. */
+export function newsletterRecoveryScope(slug: string | null | undefined): string {
+  return slug ? `newsletter:${slug}` : 'newsletter:new';
+}
+
 export interface NewsletterEditor {
   draft: NewsletterDraft;
   /** The shared dirty/saved/failure state machine. */
   session: DocumentSession<NewsletterDraft>;
+  /** Ref to the shared block document, for undo/recovery replacements. */
+  documentRef: RefObject<EditorDocumentHandle | null>;
+  /** Whether the bulletin's own history has a step to take in each direction. */
+  canUndo: boolean;
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
+  /** A local unsaved copy found for this bulletin, or null. */
+  recovered: StoredDraft | null;
+  /** Apply the recovered draft through history; never runs automatically. */
+  acceptRecovery: () => void;
+  /** Remove the recovered copy without applying it. */
+  discardRecovery: () => void;
+  /** Remove the stored local copy after a save or an explicit discard. */
+  clearRecoveryDraft: () => void;
   topicInput: string;
   setTopicInput: (value: string) => void;
   /** The stored chips plus whatever is typed but not committed yet. */
@@ -43,7 +68,7 @@ export interface NewsletterEditor {
   validationError: string | null;
   /** Both fields that a test email needs, so the button and the guard agree. */
   canSendTest: boolean;
-  updateDraft: (patch: Partial<NewsletterDraft>) => void;
+  updateDraft: (patch: Partial<NewsletterDraft>, intent?: string | null) => void;
   handleTitleChange: (value: string) => void;
   handleSlugChange: (value: string) => void;
   addTopic: () => void;
@@ -68,16 +93,72 @@ export function useNewsletterEditor({
   isOpen,
   newsletter,
 }: NewsletterEditorOptions): NewsletterEditor {
-  const [draft, setDraft] = useState<NewsletterDraft>(() =>
-    newsletter ? newsletterDraftFrom(newsletter) : newNewsletterDraft()
-  );
+  // One pristine draft defines the recovery baseline for the current opening.
+  // It is recomputed for a new row or a fresh opening, not while the author
+  // types, so an offer cannot compare against the edited draft.
+  const openKey = isOpen ? (newsletter ? `row:${newsletter.slug}` : 'new') : 'closed';
+  const serverDraft = useMemo(() => {
+    const isNewOpening = openKey === 'new';
+    return newsletter && !isNewOpening ? newsletterDraftFrom(newsletter) : newNewsletterDraft();
+  }, [newsletter, openKey]);
+  const serverSnapshot = useMemo(() => JSON.stringify(serverDraft), [serverDraft]);
+
+  const [draft, setDraft] = useState<NewsletterDraft>(() => serverDraft);
   const session = useDocumentSession({ document: draft, warnBeforeUnload: isOpen });
   const { resetBaseline, setError } = session;
+  const documentRef = useRef<EditorDocumentHandle>(null);
 
   const [topicInput, setTopicInput] = useState('');
   const { markTouched, resetTouched, deriveSlug } = useAutoSlug({
     initialTouched: Boolean(newsletter),
     slugify: slugifyNewsletter,
+  });
+
+  /** External replacement of the whole draft: undo, redo or recovery. */
+  const applyDraft = useCallback(
+    (next: NewsletterDraft) => {
+      // The block document owns its blocks; a legacy plain-text body is
+      // converted only for the DOM and the persisted draft keeps its snapshot
+      // value so history targets compare byte-for-byte.
+      documentRef.current?.replaceHtml(editorialBodyToEditorHtml(next.body));
+      setDraft(next);
+      setError(null);
+    },
+    [setError]
+  );
+  const restoreSnapshot = useCallback(
+    (snapshot: string) => {
+      try {
+        const parsed = JSON.parse(snapshot) as Partial<NewsletterDraft>;
+        if (
+          !parsed ||
+          typeof parsed !== 'object' ||
+          typeof parsed.title !== 'string' ||
+          typeof parsed.body !== 'string'
+        ) {
+          return false;
+        }
+        applyDraft(parsed as NewsletterDraft);
+        return true;
+      } catch {
+        // A malformed snapshot leaves the draft on screen intact.
+        return false;
+      }
+    },
+    [applyDraft]
+  );
+  const {
+    canUndo,
+    canRedo,
+    noteEdit,
+    undo,
+    redo,
+    applyWithHistory,
+    reset: resetHistory,
+  } = useEditorHistory({
+    snapshot: session.snapshot,
+    restoreSnapshot,
+    recordOnlyNoted: true,
   });
 
   /**
@@ -86,36 +167,32 @@ export function useNewsletterEditor({
    * Only when it opens. Re-running while it is open would wipe a half-written
    * bulletin whenever the parent re-rendered with the same row.
    */
-  const reset = useCallback(
-    (row: CivicNewsletterRecord | null): NewsletterDraft => {
-      const next = row ? newsletterDraftFrom(row) : newNewsletterDraft();
-      setDraft(next);
-      setTopicInput('');
-      resetTouched(Boolean(row));
-      return next;
-    },
-    [resetTouched]
-  );
-
   useEffect(() => {
     if (!isOpen) return;
-    const next = reset(newsletter);
+    const next = serverDraft;
+    setDraft(next);
+    setTopicInput('');
+    resetTouched(Boolean(newsletter));
     // The visible document and the saved baseline move together, or the dialog
     // opens already dirty against the row it is showing.
     resetBaseline(next);
-  }, [isOpen, newsletter, reset, resetBaseline]);
+    resetHistory();
+  }, [isOpen, newsletter, resetTouched, resetBaseline, resetHistory, serverDraft]);
 
   const updateDraft = useCallback(
-    (patch: Partial<NewsletterDraft>) => {
+    (patch: Partial<NewsletterDraft>, intent?: string | null) => {
+      const key = intent === undefined ? `type:${Object.keys(patch).sort().join(',')}` : intent;
+      noteEdit(key);
       setDraft((previous) => ({ ...previous, ...patch }));
       // Any edit retires the last manual error; the next save reports its own.
       setError(null);
     },
-    [setError]
+    [noteEdit, setError]
   );
 
   const handleTitleChange = useCallback(
     (value: string) => {
+      noteEdit('type:title');
       setDraft((previous) => ({
         ...previous,
         title: value,
@@ -123,13 +200,13 @@ export function useNewsletterEditor({
       }));
       setError(null);
     },
-    [deriveSlug, setError]
+    [deriveSlug, noteEdit, setError]
   );
 
   const handleSlugChange = useCallback(
     (value: string) => {
       markTouched();
-      updateDraft({ slug: value });
+      updateDraft({ slug: value }, 'type:slug');
     },
     [markTouched, updateDraft]
   );
@@ -157,29 +234,59 @@ export function useNewsletterEditor({
       return;
     }
 
+    noteEdit(null);
     setDraft((previous) => ({ ...previous, topics: merged }));
     setTopicInput('');
     setError(null);
-  }, [draft, topicInput, setError]);
+  }, [draft, noteEdit, topicInput, setError]);
 
-  const removeTopic = useCallback((topic: string) => {
-    setDraft((previous) => ({
-      ...previous,
-      topics: previous.topics.filter((item) => item !== topic),
-    }));
-  }, []);
+  const removeTopic = useCallback(
+    (topic: string) => {
+      noteEdit(null);
+      setDraft((previous) => ({
+        ...previous,
+        topics: previous.topics.filter((item) => item !== topic),
+      }));
+    },
+    [noteEdit]
+  );
 
   const applyCurrentTime = useCallback(() => {
+    noteEdit(null);
     setDraft((previous) => ({
       ...previous,
       publishedAt: instantToPacificInput(new Date().toISOString()),
     }));
     setError(null);
-  }, [setError]);
+  }, [noteEdit, setError]);
+
+  const recoveryScope = newsletterRecoveryScope(newsletter?.slug);
+  const {
+    recovered,
+    accept: acceptRecovery,
+    discard: discardRecovery,
+    clear: clearRecoveryDraft,
+  } = useDraftRecovery({
+    contentId: recoveryScope,
+    enabled: isOpen,
+    serverSnapshot,
+    snapshot: session.snapshot,
+    dirty: session.dirty,
+    applySnapshot: applyWithHistory,
+  });
 
   return {
     draft,
     session,
+    documentRef,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    recovered,
+    acceptRecovery,
+    discardRecovery,
+    clearRecoveryDraft,
     topicInput,
     setTopicInput,
     previewTopics,

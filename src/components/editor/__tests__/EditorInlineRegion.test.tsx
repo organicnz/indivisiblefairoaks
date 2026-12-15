@@ -8,6 +8,7 @@ import {
   type EditorInlineRegionHandle,
   useInlineRegion,
 } from '@/components/editor/EditorInlineRegion';
+import { EDITOR_PROGRAMMATIC_EDIT_EVENT } from '@/components/editor/editor-events';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -398,6 +399,45 @@ describe('Editor.InlineRegion', () => {
     expect(pageElement.textContent).toBe('In-page →');
     expect(input).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(pageElement);
+  });
+
+  it('announces a programmatic edit before the input event for toolbar commands and insertions', () => {
+    const { execCommand, restore } = installExecCommand();
+    try {
+      const { handle, editable } = render();
+      const events: string[] = [];
+      let announcedIntent: string | null | undefined;
+      editable.addEventListener(EDITOR_PROGRAMMATIC_EDIT_EVENT, (event) => {
+        events.push('programmatic');
+        announcedIntent = (event as CustomEvent<{ intent?: string | null }>).detail?.intent;
+      });
+      editable.addEventListener('input', () => events.push('input'));
+
+      act(() => editable.focus());
+      selectText(editable, 'Hello');
+      act(() => {
+        editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+      act(() => {
+        expect(handle.current?.apply('bold')).toBe(true);
+      });
+      expect(events).toEqual(['programmatic', 'input']);
+      expect(announcedIntent).toBeNull();
+
+      events.length = 0;
+      selectText(editable, 'world');
+      act(() => {
+        editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+      act(() => {
+        expect(handle.current?.insertText('😀')).toBe(true);
+      });
+      expect(events).toEqual(['programmatic', 'input']);
+      expect(announcedIntent).toBeNull();
+      expect(editable.textContent).toBe('Hello 😀');
+    } finally {
+      restore();
+    }
   });
 
   it('exposes the shared contentEditable contract', () => {

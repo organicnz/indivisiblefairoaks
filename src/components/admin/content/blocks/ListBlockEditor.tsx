@@ -2,7 +2,6 @@
 
 import { Editor, type EditorInlineRegionApi } from '@/components/editor';
 import { RichTextCanvas } from '@/components/editor/blocks/rich-text';
-import type { Block } from '@/lib/blocks';
 import { InlineToolbar } from '../InlineToolbar';
 import { InlineBlockFrame } from './BlockFrame';
 import type { InlineBlockEditorProps } from './editor-props';
@@ -19,9 +18,9 @@ export function ListBlockEditor({
   block,
   index,
   registerRef,
+  onInput,
   onKeyDown,
   onPaste,
-  onUpdate,
   registerRegion,
   onOpenLinkEditor,
   onCloseLinkEditor,
@@ -63,17 +62,7 @@ export function ListBlockEditor({
                 /* biome-ignore lint/suspicious/noArrayIndexKey: no React state on these items */
                 key={`${block.id}-${itemIndex}`}
                 {...region.getEditableProps()}
-                onInput={(e) => {
-                  const items = [...block.items];
-                  items[itemIndex] = e.currentTarget.innerHTML;
-                  // Keyed by item, so a burst of typing inside one bullet is one
-                  // undo step and moving to the next bullet starts a new one.
-                  onUpdate(
-                    block.id,
-                    { items } as Partial<Block>,
-                    `type:item:${block.id}:${itemIndex}`
-                  );
-                }}
+                onInput={(e) => onInput(e, block, itemIndex)}
                 onKeyDown={(e) => onKeyDown(e, block, index, itemIndex)}
                 onPaste={(e) => onPaste(e, block, index, itemIndex)}
                 onFocus={onDismissLinkNotice}

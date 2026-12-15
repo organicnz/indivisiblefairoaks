@@ -76,8 +76,12 @@ function shortcutFor(event: ReactKeyboardEvent<HTMLElement>): InlineTextCommand 
 
 interface RichTextToolbarProps {
   getEditor: () => HTMLElement | null;
-  /** Receives the editor the command ran in, so a list can commit the right item. */
-  onCommit: (editor: HTMLElement) => void;
+  /**
+   * Receives the editor the command ran in, so a list can commit the right
+   * item. Toolbar commands pass `null` as the intent: they are discrete undo
+   * steps, never part of the typing burst before them.
+   */
+  onCommit: (editor: HTMLElement, intent?: string | null) => void;
   actionsRef?: RichTextActionsRef;
   className?: string;
 }
@@ -158,7 +162,7 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
       emojiEditorRef.current = null;
       if (!editor) return false;
       if (!insertTextAtSelection(editor, emoji)) return false;
-      onCommit(editor);
+      onCommit(editor, null);
       syncSelectionFormat();
       return true;
     },
@@ -173,7 +177,7 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
       const refusal = linkInsertionRefusal(context.editor, context.range);
       if (refusal) return { ok: false, reason: refusal };
       insertLinkAtSelection(context.editor, target.href, context.range);
-      onCommit(context.editor);
+      onCommit(context.editor, null);
       syncSelectionFormat();
       return { ok: true };
     },
@@ -198,7 +202,7 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
       if (command === 'unlink') {
         const editor = getEditor();
         if (!editor || !unlinkSelection(editor)) return;
-        onCommit(editor);
+        onCommit(editor, null);
         syncSelectionFormat();
         return;
       }
@@ -210,7 +214,7 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
         return;
       }
       applyInlineFormat(editor, command);
-      onCommit(editor);
+      onCommit(editor, null);
       syncSelectionFormat();
     },
     [getEditor, onCommit, openLink, syncSelectionFormat]
@@ -273,7 +277,7 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
 interface EditableInlineProps {
   id?: string;
   value: string;
-  onChange: (html: string) => void;
+  onChange: (html: string, intent?: string | null) => void;
   ariaLabelledBy?: string;
   ariaLabel?: string;
   placeholder?: string;
@@ -416,7 +420,7 @@ export interface RichTextBlockEditorProps {
   id?: string;
   label: string;
   value: string;
-  onChange: (value: string) => void;
+  onChange: (value: string, intent?: string | null) => void;
   placeholder?: string;
   variant: 'paragraph' | 'heading' | 'quote' | 'callout';
 }
@@ -511,7 +515,7 @@ export function RichTextBlockEditor({
       toolbar={
         <RichTextToolbar
           getEditor={() => editorRef.current}
-          onCommit={(editor) => onChange(editor.innerHTML)}
+          onCommit={(editor, intent) => onChange(editor.innerHTML, intent)}
           actionsRef={actionsRef}
         />
       }
@@ -545,7 +549,7 @@ export interface RichTextListEditorProps {
   id?: string;
   label?: string;
   items: string[];
-  onChange: (items: string[]) => void;
+  onChange: (items: string[], intent?: string | null) => void;
   /** When true and item has non-empty text, require confirmation before deleting. */
   confirmDelete?: boolean;
 }
@@ -592,17 +596,17 @@ export function RichTextListEditor({
   }, [safeItems.length]);
 
   const update = useCallback(
-    (next: string[]) => {
-      onChange(next.length > 0 ? next : ['']);
+    (next: string[], intent?: string | null) => {
+      onChange(next.length > 0 ? next : [''], intent);
     },
     [onChange]
   );
 
   const setItem = useCallback(
-    (index: number, html: string) => {
+    (index: number, html: string, intent?: string | null) => {
       const next = [...safeItems];
       next[index] = html;
-      update(next);
+      update(next, intent);
     },
     [safeItems, update]
   );
@@ -634,10 +638,10 @@ export function RichTextListEditor({
   }, []);
 
   const commitEditor = useCallback(
-    (editor: HTMLElement) => {
+    (editor: HTMLElement, intent?: string | null) => {
       const index = Number(editor.dataset.listIndex);
       if (!Number.isInteger(index)) return;
-      setItem(index, editor.innerHTML);
+      setItem(index, editor.innerHTML, intent);
     },
     [setItem]
   );
@@ -663,7 +667,7 @@ export function RichTextListEditor({
       const next = [...safeItems];
       next.splice(after, 0, '');
       pendingFocus.current = { index: after, expectedLength: next.length };
-      update(next);
+      update(next, null);
     },
     [safeItems, update]
   );
@@ -676,7 +680,7 @@ export function RichTextListEditor({
         index: Math.min(index, next.length - 1),
         expectedLength: next.length,
       };
-      update(next);
+      update(next, null);
     },
     [safeItems, update]
   );
@@ -691,7 +695,7 @@ export function RichTextListEditor({
         index: toIndex,
         expectedLength: next.length,
       };
-      update(next);
+      update(next, null);
     },
     [safeItems, update]
   );
@@ -701,7 +705,7 @@ export function RichTextListEditor({
       if (event.shiftKey) {
         const editor = event.currentTarget;
         insertLineBreakAtSelection(editor);
-        setItem(index, editor.innerHTML);
+        setItem(index, editor.innerHTML, null);
         return;
       }
       addItem(index + 1);

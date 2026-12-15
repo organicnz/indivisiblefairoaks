@@ -2,10 +2,10 @@
 
 import { useId } from 'react';
 import { BLOCK_MODULES } from '@/components/editor/blocks/block-modules';
-import type { Block, ContentBlock } from '@/lib/blocks';
+import type { ContentBlock } from '@/lib/blocks';
 import { StudioSection } from '../ui';
 import { BlockTypeConverter } from './BlockTypeConverter';
-import type { LeafEditorIds } from './leaf-module-props';
+import type { LeafEditorIds, SetComposerBlock } from './leaf-module-props';
 
 /**
  * The content editors for one leaf block.
@@ -17,7 +17,7 @@ import type { LeafEditorIds } from './leaf-module-props';
 export interface LeafContentStudioProps extends LeafEditorIds {
   currentBlock: ContentBlock;
   /** Leaf editors can only produce leaves; the row guard sits with the caller. */
-  setCurrentBlock: (block: Block) => void;
+  setCurrentBlock: SetComposerBlock;
 }
 
 export function LeafContentStudio({

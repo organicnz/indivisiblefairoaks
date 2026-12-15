@@ -87,7 +87,14 @@ editor and the overlay (remembered range, foreign-selection refusal and the
 editor when the picker opens so a list toolbar inserts into the active item,
 not the first one. The table cell keeps its toolbar mounted while the
 portalled picker has focus, because searching in the picker is still an edit in
-that cell.
+that cell. The same toolbar renders Undo/Redo from `Editor.HistoryProvider`
+whenever its surface supplies a history stack; programmatic insertions and
+format commands announce themselves through `editor-events` so they stay
+discrete from a typing burst, and opening the picker or running a command
+flushes pending typing first. The same events let the block document cancel an
+uncommitted debounce burst on undo and clear pending edits before a restore.
+The shared `useEditorHistoryShortcuts` hook owns Cmd/Ctrl+Z, Shift+Z, Y and
+optional S across the block document, bulletin modal and composer.
 
 The tag commands themselves are also one engine. `src/lib/rich-text-format.ts`
 reads the selection's active marks and applies `strong`, `em`, `u`, `s` and

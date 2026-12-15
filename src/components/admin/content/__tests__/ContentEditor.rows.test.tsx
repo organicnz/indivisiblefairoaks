@@ -2,7 +2,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdminRowEditorDialog } from '@/components/admin/content/AdminRowEditorDialog';
 import { ContentEditor } from '@/components/admin/content/ContentEditor';
+import { parseHtml } from '@/lib/blocks';
 import { sanitizeWPContent } from '@/lib/sanitize';
 
 const saveContent = vi.hoisted(() => vi.fn());
@@ -198,6 +200,58 @@ describe('ContentEditor row editing', () => {
     const sanitized = sanitizeWPContent(payload.body);
     expect(sanitized).toContain('cw-row--3');
     expect(sanitized.match(/cw-column/g)).toHaveLength(3);
+  });
+
+  it('forwards nested rich leaf intent: typing coalesces and toolbar commands are discrete', async () => {
+    const row = parseHtml(rowBody)[0];
+    if (!row || row.type !== 'row') throw new Error('expected a row block');
+    const leaf = row.columns[0]?.blocks[1];
+    if (!leaf) throw new Error('expected the nested paragraph');
+    const onUpdate = vi.fn();
+
+    act(() => {
+      root.render(<AdminRowEditorDialog row={row} onUpdate={onUpdate} onClose={vi.fn()} />);
+    });
+    const modal = document.querySelector<HTMLElement>('[data-testid="admin-row-editor"]');
+    if (!modal) throw new Error('expected the row editor dialog');
+
+    const leafButton = [...modal.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.getAttribute('aria-label')?.includes('Doors at nine.')
+    );
+    if (!leafButton) throw new Error('expected the nested paragraph disclosure');
+    await act(async () => {
+      leafButton.click();
+    });
+
+    const editable = modal.querySelector<HTMLElement>('[role="textbox"][contenteditable="true"]');
+    if (!editable) throw new Error('expected the nested rich editor');
+
+    // Plain typing falls back to the leaf-scoped coalescing key.
+    await act(async () => {
+      editable.innerHTML = 'Doors at ten.';
+      editable.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.anything(), `type:${leaf.id}`);
+    onUpdate.mockClear();
+
+    // A rich toolbar command passes `null` through the adapter, never the
+    // typing key, so undo removes the mark without removing the sentence.
+    editable.focus();
+    const range = document.createRange();
+    range.selectNodeContents(editable);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    await act(async () => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    const bold = [...modal.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.getAttribute('aria-label') === 'Bold'
+    );
+    if (!bold) throw new Error('expected the nested Bold command');
+    await act(async () => {
+      bold.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.anything(), null);
   });
 
   it('inserts a three-column row starter from the shared registry', async () => {

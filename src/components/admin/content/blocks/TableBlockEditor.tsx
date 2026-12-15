@@ -17,7 +17,9 @@ export function TableBlockEditor({ block, onUpdate, onPickBlock }: InlineBlockEd
       <TableEditorCanvas
         surface="inline"
         table={normalizeTable(block)}
-        onChange={(next) => onUpdate(block.id, next, null)}
+        onChange={(next, intent) =>
+          onUpdate(block.id, next, intent ? `${block.id}:${intent}` : null)
+        }
       />
     </InlineBlockFrame>
   );

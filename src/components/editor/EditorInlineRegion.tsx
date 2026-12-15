@@ -22,6 +22,7 @@ import {
   selectionRangeInEditor,
 } from '@/lib/rich-text-dom';
 import { applyInlineFormat, isInlineTagCommand } from '@/lib/rich-text-format';
+import { announceEditorProgrammaticEdit } from './editor-events';
 import { applyInlineFormatCommand, type InlineFormatCommand } from './inline-commands';
 
 type InlineRegionRootProps = {
@@ -295,6 +296,10 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
         }
       }
 
+      // Every toolbar command is a discrete history action, not part of the
+      // typing burst that preceded it.
+      announceEditorProgrammaticEdit(editable);
+
       // Marks share the Range engine with the visual composer; only structural
       // commands fall back to `execCommand`.
       if (isInlineTagCommand(command)) {
@@ -320,6 +325,10 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       activeRef.current = editable;
       if (!usableRange(editable)) return false;
 
+      // Announce before mutating the DOM so a surface with pending typing can
+      // flush that burst before the insertion happens. The later `input` event
+      // then carries the insertion as its own discrete undo step.
+      announceEditorProgrammaticEdit(editable);
       if (!insertTextAtSelection(editable, text)) return false;
       // A Range does not emit `input` like `execCommand` did. The block editor's
       // DOM-to-model bridge and the overlay's count both listen for it, so the

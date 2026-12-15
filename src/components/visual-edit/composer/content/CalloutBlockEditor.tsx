@@ -2,11 +2,12 @@
 
 import { CalloutToneField } from '@/components/editor/blocks/fields';
 import type { Block } from '@/lib/blocks';
+import type { SetComposerBlock } from './leaf-module-props';
 import { RichTextBlockEditor } from './RichTextEditor';
 
 export interface CalloutBlockEditorProps {
   currentBlock: Extract<Block, { type: 'callout' }>;
-  setCurrentBlock: (block: Block) => void;
+  setCurrentBlock: SetComposerBlock;
   calloutTextId?: string;
 }
 
@@ -20,7 +21,7 @@ export function CalloutBlockEditor({
       <CalloutToneField
         surface="inspector"
         tone={currentBlock.tone}
-        onChange={(tone) => setCurrentBlock({ ...currentBlock, tone })}
+        onChange={(tone) => setCurrentBlock({ ...currentBlock, tone }, null)}
       />
       {/*
         A callout stores the same inline HTML as a paragraph, so it gets the same
@@ -31,7 +32,7 @@ export function CalloutBlockEditor({
         id={calloutTextId}
         label="Callout Text"
         value={currentBlock.html}
-        onChange={(html) => setCurrentBlock({ ...currentBlock, html })}
+        onChange={(html, intent) => setCurrentBlock({ ...currentBlock, html }, intent)}
         placeholder="Write the callout…"
         variant="callout"
       />

@@ -27,6 +27,7 @@ import {
   UnsupportedBlockEditor,
 } from './content';
 import { LeafContentStudio } from './content/LeafContentStudio';
+import type { SetComposerBlock } from './content/leaf-module-props';
 import { RowBlockEditor } from './content/RowBlockEditor';
 
 export {
@@ -46,7 +47,7 @@ export {
 
 export interface BlockContentStudioProps {
   currentBlock: Block;
-  setCurrentBlock: (block: Block) => void;
+  setCurrentBlock: SetComposerBlock;
   headingTextId?: string;
   paragraphTextId?: string;
   imageSrcId?: string;
@@ -90,39 +91,42 @@ export function BlockContentStudio({
 
   const addColumn = () => {
     const columns = addRowColumn(currentBlock.columns);
-    if (columns) setCurrentBlock({ ...currentBlock, columns });
+    if (columns) setCurrentBlock({ ...currentBlock, columns }, null);
   };
 
   const removeColumn = (columnIndex: number) => {
     const columns = removeRowColumn(currentBlock.columns, columnIndex);
-    if (columns) setCurrentBlock({ ...currentBlock, columns });
+    if (columns) setCurrentBlock({ ...currentBlock, columns }, null);
   };
 
   const addBlock = (columnIndex: number, kind: InsertableBlockType) => {
     const columns = addRowLeaf(currentBlock.columns, columnIndex, kind);
-    if (columns) setCurrentBlock({ ...currentBlock, columns });
+    if (columns) setCurrentBlock({ ...currentBlock, columns }, null);
   };
 
   const reorderBlock = (columnIndex: number, blockId: string, targetIndex: number) => {
     const columns = reorderRowLeaf(currentBlock.columns, columnIndex, blockId, targetIndex);
-    if (columns) setCurrentBlock({ ...currentBlock, columns });
+    if (columns) setCurrentBlock({ ...currentBlock, columns }, null);
   };
 
   const removeBlock = (blockId: string) => {
     const columns = removeRowLeaf(currentBlock.columns, blockId);
-    if (columns) setCurrentBlock({ ...currentBlock, columns });
+    if (columns) setCurrentBlock({ ...currentBlock, columns }, null);
   };
 
   const moveColumn = (fromIndex: number, toIndex: number) => {
     const columns = moveRowColumn(currentBlock.columns, fromIndex, toIndex);
-    if (columns) setCurrentBlock({ ...currentBlock, columns });
+    if (columns) setCurrentBlock({ ...currentBlock, columns }, null);
   };
 
-  const updateLeaf = (blockId: string, next: ContentBlock) => {
-    setCurrentBlock({
-      ...currentBlock,
-      columns: updateRowLeaf(currentBlock.columns, blockId, next),
-    });
+  const updateLeaf = (blockId: string, next: ContentBlock, intent?: string | null) => {
+    setCurrentBlock(
+      {
+        ...currentBlock,
+        columns: updateRowLeaf(currentBlock.columns, blockId, next),
+      },
+      intent
+    );
   };
 
   return (

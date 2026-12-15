@@ -144,7 +144,7 @@ describe('BlockEditor list inline editing', () => {
   });
 
   it('applies an inline mark to the selected item, not the first one', () => {
-    render();
+    const onChange = render();
     const second = items()[1];
     selectText(second, 'Organize');
     const bold = toolbarButton('Bold') as HTMLButtonElement;
@@ -156,6 +156,28 @@ describe('BlockEditor list inline editing', () => {
     expect(second.innerHTML).toBe('<strong>Organize</strong>');
     expect(document.activeElement).toBe(second);
     expect(window.getSelection()?.toString()).toBe('Organize');
+    // A list toolbar command is a discrete step, never merged with typing.
+    expect(onChange.mock.calls.at(-1)?.[1]).toBeNull();
+  });
+
+  it('inserts an emoji into a list item as a discrete null-intent step', () => {
+    const onChange = render();
+    const second = items()[1];
+    placeCaret(second, 'Organize'.length);
+
+    const trigger = toolbarButton('Insert emoji');
+    if (!trigger) throw new Error('expected the list emoji trigger');
+    act(() => trigger.click());
+    const option = document.querySelector<HTMLButtonElement>(
+      '[data-emoji-option][aria-label="grinning face emoji"]'
+    );
+    if (!option) throw new Error('expected the shared emoji picker');
+    act(() => option.click());
+
+    expect(second.innerHTML).toBe('Organize😀');
+    const last = onChange.mock.calls.at(-1);
+    expect(last?.[1]).toBeNull();
+    expect(last?.[0][0]).toMatchObject({ type: 'bulletList', items: ['Vote', 'Organize😀'] });
   });
 
   it('inserts a link into one item and leaves the rest of the list alone', () => {

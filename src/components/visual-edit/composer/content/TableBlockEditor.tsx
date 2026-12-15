@@ -2,10 +2,11 @@
 
 import { TableEditorCanvas } from '@/components/editor/blocks/table/TableEditorCanvas';
 import { type Block, normalizeTable } from '@/lib/blocks';
+import type { SetComposerBlock } from './leaf-module-props';
 
 export interface TableBlockEditorProps {
   currentBlock: Extract<Block, { type: 'table' }>;
-  setCurrentBlock: (block: Block) => void;
+  setCurrentBlock: SetComposerBlock;
   tableHeadId?: string;
   tableRowsId?: string;
 }
@@ -26,7 +27,7 @@ export function TableBlockEditor({
       table={normalizeTable(currentBlock)}
       tableHeadId={tableHeadId}
       tableRowsId={tableRowsId}
-      onChange={(next) => setCurrentBlock({ ...currentBlock, ...next })}
+      onChange={(next, intent) => setCurrentBlock({ ...currentBlock, ...next }, intent)}
     />
   );
 }

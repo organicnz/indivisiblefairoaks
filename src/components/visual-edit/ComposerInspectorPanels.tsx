@@ -16,6 +16,7 @@ import {
   type StylePreset,
   TypographyStudio,
 } from './composer';
+import type { SetComposerBlock } from './composer/content/leaf-module-props';
 
 /** The tab strip's identity: which tab is showing, and the id prefix it shares. */
 export interface ComposerInspectorTabsSlice {
@@ -27,7 +28,7 @@ export interface ComposerInspectorTabsSlice {
 /** The Content tab: the block's own draft copy. */
 export interface ComposerInspectorContentSlice {
   currentBlock: Block;
-  setCurrentBlock: (block: Block) => void;
+  setCurrentBlock: SetComposerBlock;
 }
 
 /** The design controls: section mode, the block tabs, and the batch rules. */
@@ -51,7 +52,7 @@ export interface ComposerInspectorDesignSlice {
 /** The Code tab: raw HTML, inline CSS and the JSON design round-trip. */
 export interface ComposerInspectorCodeSlice {
   currentBlock: Block;
-  setCurrentBlock: (block: Block) => void;
+  setCurrentBlock: SetComposerBlock;
   styles: VisualComposerStyles;
   setStyles: Dispatch<SetStateAction<VisualComposerStyles>>;
   jsonConfigDraft: string;

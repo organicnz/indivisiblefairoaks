@@ -37,8 +37,12 @@ function isTextCommand(command: InlineFormatCommand): command is 'bold' | 'itali
 export interface EditorTableCellProps {
   /** The cell's stored inline HTML. */
   value: string;
-  /** The normalized inline HTML after an edit. Empty when the copy is gone. */
-  onChange: (html: string) => void;
+  /**
+   * The normalized inline HTML after an edit. Empty when the copy is gone.
+   * `intent` is `null` for a programmatic action (emoji, format, link) so the
+   * owning surface records it as its own undo step; omitted for typing.
+   */
+  onChange: (html: string, intent?: string | null) => void;
   /** The cell's place in the table, e.g. "Row 2 column 1". */
   ariaLabel: string;
   /** Hint shown while the cell is empty, such as an empty column heading. */
@@ -88,10 +92,10 @@ export function EditorTableCell({
   });
 
   const commit = useCallback(
-    (editor: HTMLElement) => {
+    (editor: HTMLElement, intent?: string | null) => {
       const html = inlineHtmlFromElement(editor);
       lastValue.current = html;
-      onChange(html);
+      onChange(html, intent);
       setFormat(readSelectionFormat(editor));
     },
     [onChange]
@@ -147,7 +151,7 @@ export function EditorTableCell({
       const refusal = linkInsertionRefusal(context.editor, context.range);
       if (refusal) return { ok: false, reason: refusal };
       insertLinkAtSelection(context.editor, target.href, context.range);
-      commit(context.editor);
+      commit(context.editor, null);
       return { ok: true };
     },
     onCancel: (context) => {
@@ -175,12 +179,12 @@ export function EditorTableCell({
       }
       if (command === 'unlink') {
         if (!unlinkSelection(editor)) return;
-        commit(editor);
+        commit(editor, null);
         return;
       }
       if (!isTextCommand(command)) return;
       applyInlineFormat(editor, command);
-      commit(editor);
+      commit(editor, null);
     },
     [commit, openLink]
   );
@@ -190,7 +194,7 @@ export function EditorTableCell({
       const editor = editorRef.current;
       if (!editor) return false;
       if (!insertTextAtSelection(editor, emoji)) return false;
-      commit(editor);
+      commit(editor, null);
       return true;
     },
     [commit]

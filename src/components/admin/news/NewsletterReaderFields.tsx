@@ -1,7 +1,9 @@
 import { FileText } from 'lucide-react';
+import type { Ref } from 'react';
 import { BlockDocumentEditor } from '@/components/admin/editorial/BlockDocumentEditor';
 import { NewsFieldHeader } from '@/components/admin/news/NewsFieldHeader';
 import { NewsletterLinkField } from '@/components/admin/news/NewsletterLinkField';
+import type { EditorDocumentHandle } from '@/components/editor';
 import { countPersistedGraphemes } from '@/lib/editor/graphemes';
 import { editorialBodyToEditorHtml, isBlockHtml } from '@/lib/editorial-body';
 import {
@@ -14,7 +16,8 @@ type NewsletterReaderFieldsProps = {
   body: string;
   pdfUrl: string;
   archiveUrl: string;
-  onBodyChange: (value: string) => void;
+  documentRef?: Ref<EditorDocumentHandle>;
+  onBodyChange: (value: string, intent?: string | null) => void;
   onPdfUrlChange: (value: string) => void;
   onArchiveUrlChange: (value: string) => void;
 };
@@ -36,6 +39,7 @@ export function NewsletterReaderFields({
   body,
   pdfUrl,
   archiveUrl,
+  documentRef,
   onBodyChange,
   onPdfUrlChange,
   onArchiveUrlChange,
@@ -67,10 +71,11 @@ export function NewsletterReaderFields({
         />
         <div id="civic-news-body" className="mt-2">
           <BlockDocumentEditor
+            documentRef={documentRef}
             ariaLabel="Full issue content blocks"
             ariaDescribedBy="civic-news-body-help"
             initialHtml={editorialBodyToEditorHtml(body)}
-            onChange={({ html }) => onBodyChange(html)}
+            onChange={({ html, intent }) => onBodyChange(html, intent)}
             surface="newsletter"
           />
         </div>

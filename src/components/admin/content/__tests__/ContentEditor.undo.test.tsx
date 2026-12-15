@@ -224,6 +224,26 @@ describe('ContentEditor undo/redo', () => {
     expect(excerptField().value).toBe('My draft');
   });
 
+  it('cancels a typing burst still inside the debounce window on undo', () => {
+    render();
+    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    act(() => {
+      editable.innerHTML = 'April agenda';
+      editable.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(editable.textContent).toBe('April agenda');
+
+    // Press undo before the 120 ms block flush: the burst is cancelled and the
+    // committed model is put back in the DOM without popping earlier history.
+    press('z');
+    expect(container.querySelector('[contenteditable="true"]')?.textContent).toBe('March agenda');
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(container.querySelector('[contenteditable="true"]')?.textContent).toBe('March agenda');
+    expect(redoButton().disabled).toBe(true);
+  });
+
   it('restores a body edit through the document boundary', () => {
     render();
     const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;

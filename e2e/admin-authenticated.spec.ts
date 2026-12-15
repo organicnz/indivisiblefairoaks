@@ -512,6 +512,110 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(dialog.getByRole('alertdialog')).toHaveCount(0);
   });
 
+  test('newsletter rich editor keeps emoji undo/redo and recovers a draft after reload', async ({
+    page,
+  }) => {
+    await page.goto('/admin/news');
+    await page.getByRole('button', { name: /new bulletin/i }).click();
+
+    const dialog = page.getByRole('dialog');
+    const issue = dialog.getByRole('list', { name: 'Full issue content blocks' });
+    const first = issue.locator('li[data-block-type="paragraph"]').first();
+    const editable = first.locator('[contenteditable="true"]');
+    await expect(editable).toBeVisible({ timeout: 20_000 });
+    await editable.click();
+    await page.keyboard.type('Join us');
+    await page.waitForTimeout(300);
+
+    // The shared picker inserts at the remembered caret.
+    await first.getByRole('button', { name: 'Insert emoji' }).click();
+    const picker = page.getByRole('dialog', { name: 'Emoji picker' });
+    await expect(picker).toBeVisible();
+    const emojiSearch = picker.getByLabel('Search emoji');
+    await expect(emojiSearch).toBeFocused();
+    await emojiSearch.fill('grinning face');
+    await picker.getByRole('button', { name: 'grinning face emoji', exact: true }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(editable).toContainText('Join us😀');
+    await expect(editable).toBeFocused();
+    await page.waitForTimeout(250);
+
+    // Keyboard undo removes only the programmatic emoji insertion, and the
+    // shared toolbar inherits the same history from Editor.HistoryProvider.
+    await page.keyboard.press('Control+z');
+    await expect(editable).not.toContainText('😀');
+    await expect(editable).toContainText('Join us');
+    await first.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(editable).toContainText('Join us😀');
+    await first.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(editable).not.toContainText('😀');
+    await page.keyboard.press('Control+Shift+z');
+    await expect(editable).toContainText('Join us😀');
+
+    // Title edits join the same history and the undo/redo shortcuts address
+    // the bulletin rather than a native field history.
+    const title = dialog.locator('#civic-news-title');
+    await title.fill('Recovered bulletin');
+    await title.press('Control+z');
+    await expect(title).toHaveValue('');
+    await title.press('Control+Shift+z');
+    await expect(title).toHaveValue('Recovered bulletin');
+    await expect(editable).toContainText('Join us😀');
+
+    // Wait until the local recovery copy holds the final title and body before
+    // reloading; the first write happens earlier, while the draft is still open.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const raw = window.localStorage.getItem('ifo:content-draft:newsletter:new');
+          if (!raw) return false;
+          const snapshot = (JSON.parse(raw) as { snapshot?: string }).snapshot ?? '';
+          return snapshot.includes('Recovered bulletin') && snapshot.includes('Join us😀');
+        })
+      )
+      .toBe(true);
+
+    // Accept the beforeunload prompt so the reload really discards memory but
+    // keeps the browser-local recovery copy.
+    page.once('dialog', (confirmation) => void confirmation.accept());
+    await page.reload({ waitUntil: 'domcontentloaded' });
+
+    await page.getByRole('button', { name: /new bulletin/i }).click();
+    const reopened = page.getByRole('dialog');
+    const notice = reopened.getByTestId('draft-recovery-notice');
+    await expect(notice).toBeVisible();
+    // Offered, never applied automatically.
+    await expect(reopened.locator('#civic-news-title')).toHaveValue('');
+    const reopenedEditable = reopened
+      .getByRole('list', { name: 'Full issue content blocks' })
+      .locator('li[data-block-type="paragraph"]')
+      .first()
+      .locator('[contenteditable="true"]');
+    await expect(reopenedEditable).not.toContainText('Join us');
+
+    await notice.getByRole('button', { name: 'Restore them' }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(reopened.locator('#civic-news-title')).toHaveValue('Recovered bulletin');
+    await expect(reopenedEditable).toContainText('Join us😀');
+
+    // Explicitly discarding the restored draft clears the browser copy, so the
+    // next open does not offer it again.
+    await reopened.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const prompt = reopened.getByRole('alertdialog');
+    await expect(prompt).toBeVisible();
+    await prompt.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(reopened).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.localStorage.getItem('ifo:content-draft:newsletter:new'))
+      )
+      .toBeNull();
+
+    await page.getByRole('button', { name: /new bulletin/i }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByTestId('draft-recovery-notice')).toHaveCount(0);
+  });
+
   test('bulletin Issue preview uses the public reader plate and typography', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 950 });
     await page.goto('/admin/news');

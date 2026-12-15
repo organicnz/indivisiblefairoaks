@@ -1,11 +1,12 @@
 'use client';
 
 import type { Block } from '@/lib/blocks';
+import type { SetComposerBlock } from './leaf-module-props';
 import { RichTextBlockEditor } from './RichTextEditor';
 
 export interface ParagraphBlockEditorProps {
   currentBlock: Extract<Block, { type: 'paragraph' }>;
-  setCurrentBlock: (block: Block) => void;
+  setCurrentBlock: SetComposerBlock;
   paragraphTextId?: string;
 }
 
@@ -24,7 +25,7 @@ export function ParagraphBlockEditor({
       id={paragraphTextId}
       label="Paragraph"
       value={currentBlock.html}
-      onChange={(html) => setCurrentBlock({ ...currentBlock, html })}
+      onChange={(html, intent) => setCurrentBlock({ ...currentBlock, html }, intent)}
       placeholder="Write a paragraph…"
       variant="paragraph"
     />

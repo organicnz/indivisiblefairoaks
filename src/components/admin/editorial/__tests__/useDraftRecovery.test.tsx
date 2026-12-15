@@ -14,22 +14,31 @@ import { draftKey, readDraft, writeDraft } from '@/lib/draft-recovery';
 
 function RecoveryProbe({
   contentId = 7,
+  enabled = true,
   serverSnapshot = 'server',
   snapshot,
   dirty,
+  reject = false,
 }: {
-  contentId?: number;
+  contentId?: number | string;
+  enabled?: boolean;
   serverSnapshot?: string;
   snapshot: string;
   dirty: boolean;
+  reject?: boolean;
 }) {
   const [applied, setApplied] = useState('');
-  const { recovered, accept, discard } = useDraftRecovery({
+  const { recovered, accept, discard, clear } = useDraftRecovery({
     contentId,
+    enabled,
     serverSnapshot,
     snapshot,
     dirty,
-    applySnapshot: setApplied,
+    applySnapshot: (value) => {
+      if (reject) return false;
+      setApplied(value);
+      return true;
+    },
   });
   return (
     <div>
@@ -40,6 +49,9 @@ function RecoveryProbe({
       </button>
       <button type="button" onClick={discard}>
         discard
+      </button>
+      <button type="button" onClick={clear}>
+        clear
       </button>
     </div>
   );
@@ -111,6 +123,17 @@ describe('useDraftRecovery', () => {
     expect(text('offered')).toBe('false');
   });
 
+  it('keeps the offer and stored copy when the snapshot is rejected', () => {
+    writeDraft(7, 'local');
+    act(() =>
+      root.render(<RecoveryProbe serverSnapshot="server" snapshot="server" dirty={false} reject />)
+    );
+    click('accept');
+    expect(text('applied')).toBe('');
+    expect(text('offered')).toBe('true');
+    expect(readDraft(7)?.snapshot).toBe('local');
+  });
+
   it('discards the stored draft', () => {
     writeDraft(7, 'local');
     act(() =>
@@ -129,5 +152,103 @@ describe('useDraftRecovery', () => {
       await vi.advanceTimersByTimeAsync(EDITOR_DRAFT_WRITE_DELAY_MS);
     });
     expect(window.localStorage.getItem(draftKey(7))).not.toBeNull();
+  });
+
+  it('scopes composer and bulletin drafts by string keys', () => {
+    const scope = 'composer:page-9:block-2';
+    writeDraft(scope, 'composer-local');
+    act(() =>
+      root.render(
+        <RecoveryProbe contentId={scope} serverSnapshot="server" snapshot="server" dirty={false} />
+      )
+    );
+    expect(text('offered')).toBe('true');
+    expect(readDraft(scope)?.snapshot).toBe('composer-local');
+    click('accept');
+    expect(text('applied')).toBe('composer-local');
+  });
+
+  it('leaves an inactive scope alone and offers its draft when enabled again', () => {
+    const scope = 'newsletter:new';
+    writeDraft(scope, 'local');
+    act(() =>
+      root.render(
+        <RecoveryProbe
+          contentId={scope}
+          enabled={false}
+          serverSnapshot="server"
+          snapshot="server"
+          dirty={false}
+        />
+      )
+    );
+    expect(text('offered')).toBe('false');
+    expect(readDraft(scope)?.snapshot).toBe('local');
+
+    act(() =>
+      root.render(
+        <RecoveryProbe
+          contentId={scope}
+          enabled
+          serverSnapshot="server"
+          snapshot="server"
+          dirty={false}
+        />
+      )
+    );
+    expect(text('offered')).toBe('true');
+  });
+
+  it('clears the stored copy on an explicit clear without changing the offer state', () => {
+    const scope = 'newsletter:summer-bulletin';
+    writeDraft(scope, 'local');
+    act(() =>
+      root.render(
+        <RecoveryProbe contentId={scope} serverSnapshot="server" snapshot="server" dirty={false} />
+      )
+    );
+    expect(text('offered')).toBe('true');
+    click('clear');
+    expect(text('offered')).toBe('false');
+    expect(readDraft(scope)).toBeNull();
+  });
+
+  it('cancels a pending write timer on clear and on discard', async () => {
+    act(() => root.render(<RecoveryProbe serverSnapshot="server" snapshot="changed" dirty />));
+    click('clear');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EDITOR_DRAFT_WRITE_DELAY_MS + 100);
+    });
+    expect(readDraft(7)).toBeNull();
+
+    act(() =>
+      root.render(<RecoveryProbe serverSnapshot="server" snapshot="changed-again" dirty />)
+    );
+    click('discard');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EDITOR_DRAFT_WRITE_DELAY_MS + 100);
+    });
+    expect(readDraft(7)).toBeNull();
+  });
+
+  it('does not clear the stored copy while the scope is inactive', () => {
+    const scope = 'newsletter:new';
+    writeDraft(scope, 'local');
+    act(() =>
+      root.render(
+        <RecoveryProbe
+          contentId={scope}
+          enabled={false}
+          serverSnapshot="server"
+          snapshot="server"
+          dirty={false}
+        />
+      )
+    );
+    expect(text('offered')).toBe('false');
+    click('accept');
+    click('discard');
+    click('clear');
+    expect(readDraft(scope)?.snapshot).toBe('local');
   });
 });

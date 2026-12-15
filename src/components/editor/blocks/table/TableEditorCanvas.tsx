@@ -44,7 +44,8 @@ function positionOptions(count: number) {
 export interface TableEditorCanvasProps {
   surface: TableEditorSurface;
   table: TableData;
-  onChange: (next: TableData) => void;
+  /** `intent` is `null` for a discrete edit, a key for typing, or omitted. */
+  onChange: (next: TableData, intent?: string | null) => void;
   tableHeadId?: string;
   tableRowsId?: string;
 }
@@ -89,14 +90,17 @@ export function TableEditorCanvas({
    * Every structural edit runs through `src/lib/blocks/table-ops.ts`. Skip a
    * no-op so a refused delete never creates an undo step.
    */
-  const apply = (next: TableData) => {
+  const apply = (next: TableData, intent: string | null = null) => {
     if (next.head === head && next.rows === rows) return;
-    onChange(next);
+    onChange(next, intent);
   };
 
   const handleAddColumn = () => apply(addTableColumn(normalized, `Column ${head.length + 1}`));
-  const handleUpdateColumnHeader = (colIndex: number, text: string) =>
-    apply(updateTableHeader(normalized, colIndex, text));
+  const handleUpdateColumnHeader = (colIndex: number, text: string, intent?: string | null) =>
+    apply(
+      updateTableHeader(normalized, colIndex, text),
+      intent === undefined ? `cell-head:${colIndex}` : intent
+    );
   const handleDeleteColumn = (colIndex: number) => apply(removeTableColumn(normalized, colIndex));
   const handleReorderColumn = (fromIndex: number, toIndex: number) =>
     apply(moveTableColumn(normalized, fromIndex, toIndex));
@@ -107,8 +111,16 @@ export function TableEditorCanvas({
   };
 
   const handleAddRow = () => apply(addTableRow(normalized));
-  const handleUpdateCell = (rowIndex: number, colIndex: number, value: string) =>
-    apply(updateTableCell(normalized, rowIndex, colIndex, value));
+  const handleUpdateCell = (
+    rowIndex: number,
+    colIndex: number,
+    value: string,
+    intent?: string | null
+  ) =>
+    apply(
+      updateTableCell(normalized, rowIndex, colIndex, value),
+      intent === undefined ? `cell:${rowIndex}:${colIndex}` : intent
+    );
   const handleDeleteRow = (rowIndex: number) => apply(removeTableRow(normalized, rowIndex));
   const handleReorderRow = (fromIndex: number, toIndex: number) =>
     apply(moveTableRow(normalized, fromIndex, toIndex));
@@ -325,7 +337,7 @@ export function TableEditorCanvas({
                   </span>
                   <EditorTableCell
                     value={col.colName}
-                    onChange={(html) => handleUpdateColumnHeader(col.colIdx, html)}
+                    onChange={(html, intent) => handleUpdateColumnHeader(col.colIdx, html, intent)}
                     placeholder={`Column ${col.colIdx + 1}`}
                     placeholderClassName="text-white/30"
                     ariaLabel={`Column ${col.colIdx + 1} header`}
@@ -478,7 +490,9 @@ export function TableEditorCanvas({
                           </span>
                           <EditorTableCell
                             value={cell.value}
-                            onChange={(html) => handleUpdateCell(rowItem.rowIdx, cell.colIdx, html)}
+                            onChange={(html, intent) =>
+                              handleUpdateCell(rowItem.rowIdx, cell.colIdx, html, intent)
+                            }
                             ariaLabel={`Row ${rowItem.rowIdx + 1} ${cell.colHeader}`}
                             wrapperClassName="min-w-0 flex-1"
                             className={preset.cell}
@@ -557,8 +571,8 @@ function TableGrid({
   head: string[];
   rows: string[][];
   preset: (typeof TABLE_EDITOR_PRESETS)[TableEditorSurface];
-  onUpdateHeader: (colIndex: number, html: string) => void;
-  onUpdateCell: (rowIndex: number, colIndex: number, html: string) => void;
+  onUpdateHeader: (colIndex: number, html: string, intent?: string | null) => void;
+  onUpdateCell: (rowIndex: number, colIndex: number, html: string, intent?: string | null) => void;
 }) {
   return (
     <section
@@ -578,7 +592,7 @@ function TableGrid({
                   ariaLabel={`Column ${colIndex + 1} heading`}
                   placeholder={`Column ${colIndex + 1}`}
                   placeholderClassName="text-muted-foreground"
-                  onChange={(html) => onUpdateHeader(colIndex, html)}
+                  onChange={(html, intent) => onUpdateHeader(colIndex, html, intent)}
                   className={preset.headerCell}
                 />
               </th>
@@ -595,7 +609,7 @@ function TableGrid({
                   <EditorTableCell
                     value={row[colIndex] ?? ''}
                     ariaLabel={`Row ${rowIndex + 1} column ${colIndex + 1}`}
-                    onChange={(html) => onUpdateCell(rowIndex, colIndex, html)}
+                    onChange={(html, intent) => onUpdateCell(rowIndex, colIndex, html, intent)}
                     className={preset.cell}
                   />
                 </td>

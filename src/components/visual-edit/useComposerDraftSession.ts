@@ -10,7 +10,10 @@ import {
   useState,
 } from 'react';
 import { toast } from 'sonner';
+import { useDraftRecovery } from '@/components/admin/editorial/useDraftRecovery';
+import { useEditorHistory } from '@/components/admin/editorial/useEditorHistory';
 import type { Block } from '@/lib/blocks';
+import type { StoredDraft } from '@/lib/draft-recovery';
 import type { VisualComposerStyles } from '@/types/unified';
 import { DEFAULT_VC_STYLES } from './composer';
 import {
@@ -19,9 +22,6 @@ import {
   readComposerStylesFromBlock,
   revertKeys,
 } from './composer-style-model';
-
-/** How many style snapshots the composer keeps for undo. */
-const VC_HISTORY_LIMIT = 50;
 
 /**
  * The style groups the footer names when it reports unsaved work.
@@ -71,6 +71,8 @@ export interface ComposerDraftSessionOptions {
   block: Block | null;
   /** Whether the panel is on screen. A closed panel starts a fresh session. */
   open: boolean;
+  /** Local recovery scope, usually `composer:<page scope>:<block id>`. */
+  recoveryScope?: string;
 }
 
 /**
@@ -97,7 +99,7 @@ export interface ComposerDraftSession {
   dirty: boolean;
   changedGroups: VisualComposerStyleChange[];
   updateStyles: Dispatch<SetStateAction<VisualComposerStyles>>;
-  updateCurrentBlock: (next: Block) => void;
+  updateCurrentBlock: (next: Block, intent?: string | null) => void;
   revertChangedGroup: (label: string) => void;
   undo: () => void;
   redo: () => void;
@@ -105,6 +107,14 @@ export interface ComposerDraftSession {
   canRedo: boolean;
   /** Put the draft back to the state the page last agreed to. */
   discardDraft: () => void;
+  /** A local unsaved composer draft found for this block, or null. */
+  recovered: StoredDraft | null;
+  /** Apply the recovered draft through history; never runs automatically. */
+  acceptRecovery: () => void;
+  /** Remove the recovered draft copy without applying it. */
+  discardRecovery: () => void;
+  /** Remove the stored local copy after a successful save. */
+  clearRecoveryDraft: () => void;
   /**
    * Record a draft the page accepted, against every block it was written to.
    *
@@ -123,6 +133,7 @@ export interface ComposerDraftSession {
 export function useComposerDraftSession({
   block,
   open,
+  recoveryScope,
 }: ComposerDraftSessionOptions): ComposerDraftSession {
   const [styles, setStyles] = useState<VisualComposerStyles>(DEFAULT_VC_STYLES);
   const [currentBlock, setCurrentBlock] = useState<Block | null>(block);
@@ -196,15 +207,6 @@ export function useComposerDraftSession({
     return [...groups, ...[...byLabel].map(([label, fields]) => ({ label, fields }))];
   }, [contentDirty, styles, baseline]);
 
-  /** Session-only composer history: previous draft snapshots for undo/redo. */
-  const [vcHistory, setVcHistory] = useState<{
-    past: ComposerSnapshot[];
-    future: ComposerSnapshot[];
-  }>({ past: [], future: [] });
-
-  const vcHistoryRef = useRef(vcHistory);
-  vcHistoryRef.current = vcHistory;
-
   const stylesRef = useRef(styles);
   stylesRef.current = styles;
 
@@ -213,12 +215,6 @@ export function useComposerDraftSession({
 
   const currentBlockRef = useRef<Block | null>(currentBlock);
   currentBlockRef.current = currentBlock;
-
-  /** The draft as it stood after the last recorded change. */
-  const snapshotRef = useRef<ComposerSnapshot>({ styles, block: currentBlock });
-
-  /** When the last content edit landed, so a typing burst is one undo step. */
-  const lastContentEditAtRef = useRef(0);
 
   /**
    * A write has been accepted but its block prop has not arrived yet.
@@ -234,25 +230,72 @@ export function useComposerDraftSession({
   const appliedDraftSignatureRef = useRef<string | null>(null);
 
   /**
-   * Marks a `setStyles` call as a user edit worth recording.
-   *
-   * The studios write through `updateStyles`; prop-driven sync, undo/redo and
-   * the block reset write through `setStyles` directly, so they never enter the
-   * history stack. Recording them would make the initial sync of a block
-   * undoable and, worse, make the undo itself a new change — which is how redo
-   * ends up empty after one undo.
+   * One snapshot string covers both halves of the draft, so the shared history
+   * hook records an undo step whether the author changed a colour or a word.
    */
-  const userEditRef = useRef(false);
-  const updateStyles = useCallback<Dispatch<SetStateAction<VisualComposerStyles>>>((value) => {
-    userEditRef.current = true;
-    setStyles(value);
+  const composerSnapshot = useMemo(
+    () => JSON.stringify({ styles, block: currentBlock } satisfies ComposerSnapshot),
+    [styles, currentBlock]
+  );
+  const restoreSnapshot = useCallback((snapshot: string) => {
+    try {
+      const parsed = JSON.parse(snapshot) as Partial<ComposerSnapshot>;
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        !parsed.styles ||
+        !parsed.block ||
+        typeof parsed.block !== 'object' ||
+        typeof (parsed.block as { id?: unknown }).id !== 'string'
+      ) {
+        return false;
+      }
+      setStyles(parsed.styles);
+      setCurrentBlock(parsed.block);
+      return true;
+    } catch {
+      // A malformed snapshot is ignored; the draft on screen stays intact.
+      return false;
+    }
   }, []);
+  const {
+    canUndo,
+    canRedo,
+    noteEdit,
+    undo: undoHistory,
+    redo: redoHistory,
+    applyWithHistory,
+    reset: resetHistory,
+  } = useEditorHistory({
+    snapshot: composerSnapshot,
+    restoreSnapshot,
+    recordOnlyNoted: true,
+  });
+
+  /**
+   * The studios write through `updateStyles`; prop-driven sync, undo/redo and
+   * the block reset write through `setStyles` directly. In `recordOnlyNoted`
+   * mode only calls preceded by `noteEdit` enter the stack, so those
+   * programmatic writes can never become an undo step.
+   */
+  const updateStyles = useCallback<Dispatch<SetStateAction<VisualComposerStyles>>>(
+    (value) => {
+      noteEdit(null);
+      setStyles(value);
+    },
+    [noteEdit]
+  );
 
   /** The Content tab writes the block, and that edit belongs in the same history. */
-  const updateCurrentBlock = useCallback((next: Block) => {
-    userEditRef.current = true;
-    setCurrentBlock(next);
-  }, []);
+  const updateCurrentBlock = useCallback(
+    (next: Block, intent?: string | null) => {
+      if (intent === undefined) noteEdit('type:composer-content');
+      else if (intent === null) noteEdit(null);
+      else noteEdit(`composer:${next.id}:${intent}`);
+      setCurrentBlock(next);
+    },
+    [noteEdit]
+  );
 
   /** Put one named group back where the page last agreed it was. */
   const revertChangedGroup = useCallback(
@@ -260,7 +303,7 @@ export function useComposerDraftSession({
       if (label === CONTENT_CHANGE_LABEL) {
         // The draft copy goes back to the block the page is holding. Through
         // `updateCurrentBlock`, so putting the copy back is itself undoable.
-        if (block) updateCurrentBlock(block);
+        if (block) updateCurrentBlock(block, null);
         return;
       }
       const keys = VC_STYLE_GROUPS.filter((group) => group.label === label).map(
@@ -358,106 +401,59 @@ export function useComposerDraftSession({
     if (contentPristine) setCurrentBlock(block);
   }, [block]);
 
-  // ── Composer session history ─────────────────────────────────────────────
-  // Records user changes so the admin can undo/redo within this session. Both
-  // halves of the draft are recorded: typed copy reaches the page on the same
-  // Save click as a colour, so an Undo that only walked back design would be
-  // half an undo. Consecutive typing is coalesced into one step (the textarea
-  // owns per-keystroke undo while it has focus). The future stack clears on
-  // every new change — classic undo semantics.
-  useEffect(() => {
-    const previous = snapshotRef.current;
-    const stylesChanged = previous.styles !== styles;
-    const blockChanged = previous.block !== currentBlock;
-    if (!stylesChanged && !blockChanged) return;
-
-    const nextSnapshot: ComposerSnapshot = { styles, block: currentBlock };
-    const isUserEdit = userEditRef.current;
-    userEditRef.current = false;
-    snapshotRef.current = nextSnapshot;
-    if (!isUserEdit) return;
-
-    /*
-     * A burst of typing is one decision, not forty. The step already on the
-     * stack holds the draft from before the burst, which is what an undo should
-     * restore; pushing each keystroke would make the first Undo revert a space.
-     */
-    const contentOnly = !stylesChanged && blockChanged;
-    const now = Date.now();
-    const coalesce = contentOnly && now - lastContentEditAtRef.current < 700;
-    lastContentEditAtRef.current = contentOnly ? now : 0;
-    if (coalesce) return;
-
-    setVcHistory((prev) => ({
-      past: [...prev.past, previous].slice(-VC_HISTORY_LIMIT),
-      future: [],
-    }));
-  }, [styles, currentBlock]);
-
-  // A new panel session or a different block starts with a clean history. The
-  // snapshot is pinned to what is on screen so the sync effect's programmatic
-  // update is not recorded as the first undoable change.
+  // A new panel session or a different block starts with a clean history.
   const sessionKey = `${open ? 'open' : 'closed'}:${block?.id ?? 'none'}`;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: sessionKey is the trigger; the effect deliberately reads only refs.
   useEffect(() => {
-    setVcHistory({ past: [], future: [] });
-    snapshotRef.current = { styles: stylesRef.current, block: currentBlockRef.current };
-    userEditRef.current = false;
-    lastContentEditAtRef.current = 0;
+    resetHistory();
     // A pending adoption belongs to the session that saved.
     pendingApplyRef.current = false;
     appliedDraftSignatureRef.current = null;
-  }, [sessionKey]);
+  }, [sessionKey, resetHistory]);
+
+  const serverSnapshot = useMemo(() => {
+    if (!block) return '';
+    return JSON.stringify({
+      styles: readComposerStylesFromBlock(block, styleMemoryRef.current.get(block.id)),
+      block,
+    } satisfies ComposerSnapshot);
+  }, [block]);
+  const {
+    recovered,
+    accept: acceptRecovery,
+    discard: discardRecovery,
+    clear: clearRecoveryDraft,
+  } = useDraftRecovery({
+    contentId: recoveryScope,
+    enabled: Boolean(recoveryScope) && open && Boolean(block),
+    serverSnapshot,
+    snapshot: composerSnapshot,
+    dirty,
+    applySnapshot: applyWithHistory,
+  });
 
   const undo = useCallback(() => {
-    const { past, future } = vcHistoryRef.current;
-    if (past.length === 0) return;
-    const target = past[past.length - 1];
-    const current: ComposerSnapshot = { styles: stylesRef.current, block: currentBlockRef.current };
-    // Pinning the snapshot means the history effect sees no change to record,
-    // so an undo does not wipe the redo stack it is building.
-    snapshotRef.current = target;
-    userEditRef.current = false;
-    lastContentEditAtRef.current = 0;
-    setVcHistory({
-      past: past.slice(0, -1),
-      future: [current, ...future].slice(0, VC_HISTORY_LIMIT),
-    });
-    setStyles(target.styles);
-    setCurrentBlock(target.block);
+    if (!canUndo) return;
+    undoHistory();
     toast.success('Change undone');
-  }, []);
+  }, [canUndo, undoHistory]);
 
   const redo = useCallback(() => {
-    const { past, future } = vcHistoryRef.current;
-    if (future.length === 0) return;
-    const target = future[0];
-    const current: ComposerSnapshot = { styles: stylesRef.current, block: currentBlockRef.current };
-    snapshotRef.current = target;
-    userEditRef.current = false;
-    lastContentEditAtRef.current = 0;
-    setVcHistory({
-      past: [...past, current].slice(-VC_HISTORY_LIMIT),
-      future: future.slice(1),
-    });
-    setStyles(target.styles);
-    setCurrentBlock(target.block);
+    if (!canRedo) return;
+    redoHistory();
     toast.success('Change redone');
-  }, []);
+  }, [canRedo, redoHistory]);
 
   /**
    * Discard means discard: the panel is put back to the state the page last
-   * agreed to before it moves on. Otherwise reopening the same block would show
-   * the edits the prompt just promised to throw away, and the next Save would
-   * quietly write them.
+   * agreed to before it moves on, the undo stack is cleared and the local
+   * recovery copy is removed so a reopen cannot offer it again.
    */
   const discardDraft = useCallback(() => {
-    snapshotRef.current = { styles: baseline, block };
-    userEditRef.current = false;
-    lastContentEditAtRef.current = 0;
+    resetHistory();
+    clearRecoveryDraft();
     setStyles(baseline);
     setCurrentBlock(block);
-  }, [baseline, block]);
+  }, [baseline, block, clearRecoveryDraft, resetHistory]);
 
   const adoptAppliedDraft = useCallback(
     (written: Block, memory: ComposerStyleMemory, targetIds: readonly string[]) => {
@@ -475,8 +471,9 @@ export function useComposerDraftSession({
       setCurrentBlock(written);
       appliedDraftSignatureRef.current = JSON.stringify(written);
       pendingApplyRef.current = true;
+      clearRecoveryDraft();
     },
-    [styles]
+    [clearRecoveryDraft, styles]
   );
 
   return {
@@ -493,9 +490,13 @@ export function useComposerDraftSession({
     revertChangedGroup,
     undo,
     redo,
-    canUndo: vcHistory.past.length > 0,
-    canRedo: vcHistory.future.length > 0,
+    canUndo,
+    canRedo,
     discardDraft,
+    recovered,
+    acceptRecovery,
+    discardRecovery,
+    clearRecoveryDraft,
     adoptAppliedDraft,
   };
 }

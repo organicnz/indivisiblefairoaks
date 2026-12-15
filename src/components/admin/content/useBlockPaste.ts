@@ -23,12 +23,12 @@ export interface BlockPasteOptions {
   update: (id: string, patch: Partial<Block>, intent?: string | null) => void;
   pendingFocus: RefObject<string | null>;
   domHtml: RefObject<Map<string, string>>;
-  scheduleUpdate: (block: Block, html: string) => void;
+  scheduleUpdate: (block: Block, html: string, intent?: string | null) => void;
 }
 
 export interface BlockPaste {
   /** Send one editable's current HTML to the model unless it is unchanged. */
-  commitEditorHtml: (block: Block, html: string) => void;
+  commitEditorHtml: (block: Block, html: string, intent?: string | null) => void;
   handlePaste: (
     event: ClipboardEvent<HTMLElement>,
     block: Block,
@@ -94,10 +94,10 @@ export function useBlockPaste({
   scheduleUpdate,
 }: BlockPasteOptions): BlockPaste {
   const commitEditorHtml = useCallback(
-    (block: Block, html: string) => {
+    (block: Block, html: string, intent?: string | null) => {
       if (domHtml.current.get(block.id) === html) return;
       domHtml.current.set(block.id, html);
-      scheduleUpdate(block, html);
+      scheduleUpdate(block, html, intent);
     },
     [domHtml, scheduleUpdate]
   );

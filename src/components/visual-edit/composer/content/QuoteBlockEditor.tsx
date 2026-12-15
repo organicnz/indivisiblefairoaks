@@ -1,11 +1,12 @@
 'use client';
 
 import type { Block } from '@/lib/blocks';
+import type { SetComposerBlock } from './leaf-module-props';
 import { RichTextBlockEditor } from './RichTextEditor';
 
 export interface QuoteBlockEditorProps {
   currentBlock: Extract<Block, { type: 'quote' }>;
-  setCurrentBlock: (block: Block) => void;
+  setCurrentBlock: SetComposerBlock;
   quoteTextId?: string;
 }
 
@@ -19,7 +20,7 @@ export function QuoteBlockEditor({
       id={quoteTextId}
       label="Quote Content"
       value={currentBlock.html}
-      onChange={(html) => setCurrentBlock({ ...currentBlock, html })}
+      onChange={(html, intent) => setCurrentBlock({ ...currentBlock, html }, intent)}
       placeholder="Write the quote…"
       variant="quote"
     />

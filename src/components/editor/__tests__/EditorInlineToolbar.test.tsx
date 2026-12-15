@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EditorHistoryProvider } from '@/components/editor/EditorHistory';
 import { EditorInlineToolbar } from '@/components/editor/EditorInlineToolbar';
 import { applyInlineFormatCommand } from '@/components/editor/inline-commands';
 
@@ -106,6 +107,49 @@ describe('EditorInlineToolbar keyboard access', () => {
       button?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     });
     expect(onCommand).toHaveBeenCalledWith('bold');
+  });
+
+  it('inherits undo/redo controls from the shared history provider', async () => {
+    const onUndo = vi.fn();
+    const onRedo = vi.fn();
+    const renderWithHistory = async (canUndo: boolean, canRedo: boolean) => {
+      await act(async () => {
+        root.render(
+          <EditorHistoryProvider
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onUndo={onUndo}
+            onRedo={onRedo}
+          >
+            <EditorInlineToolbar variant="pill" commands={['bold']} onCommand={vi.fn()} />
+          </EditorHistoryProvider>
+        );
+      });
+    };
+    const historyButton = (label: string) =>
+      container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+    await renderWithHistory(false, false);
+    expect(historyButton('Undo')?.disabled).toBe(true);
+    expect(historyButton('Redo')?.disabled).toBe(true);
+    expect(historyButton('Undo')?.title).toBe('Undo (⌘Z)');
+    expect(historyButton('Redo')?.title).toBe('Redo (⌘⇧Z)');
+
+    await renderWithHistory(true, true);
+    await act(async () => {
+      historyButton('Undo')?.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      );
+    });
+    expect(onUndo).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      historyButton('Redo')?.focus();
+      historyButton('Redo')?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
+    });
+    expect(onRedo).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -15,7 +15,7 @@ export interface RowBlockEditorProps {
   /** Move a column to a new position; the studio owns the model write. */
   onMoveColumn: (fromIndex: number, toIndex: number) => void;
   /** Replace one nested block; the studio owns the model write. */
-  onUpdateLeaf: (blockId: string, next: ContentBlock) => void;
+  onUpdateLeaf: (blockId: string, next: ContentBlock, intent?: string | null) => void;
 }
 
 /**

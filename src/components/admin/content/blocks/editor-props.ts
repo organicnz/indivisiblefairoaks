@@ -13,7 +13,8 @@ export interface InlineBlockEditorProps {
   block: Block;
   index: number;
   registerRef: (id: string) => (el: HTMLElement | null) => void;
-  onInput: (event: FormEvent<HTMLElement>, block: Block) => void;
+  /** `itemIndex` is set by list items, whose DOM is one editable per `<li>`. */
+  onInput: (event: FormEvent<HTMLElement>, block: Block, itemIndex?: number) => void;
   onKeyDown: (
     event: KeyboardEvent<HTMLElement>,
     block: Block,

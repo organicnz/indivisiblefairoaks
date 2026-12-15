@@ -33,7 +33,7 @@ export interface RowBlockRowProps {
   onReorder: (blockId: string, targetIndex: number) => void;
   onToggleEdit: (blockId: string) => void;
   onRemove: (blockId: string) => void;
-  onLeafChange: (next: ContentBlock) => void;
+  onLeafChange: (next: ContentBlock, intent?: string | null) => void;
 }
 
 /**
@@ -147,11 +147,11 @@ export function RowBlockRow({
         <div className="border-t border-white/10 p-2">
           <LeafContentStudio
             currentBlock={block}
-            setCurrentBlock={(next) => {
+            setCurrentBlock={(next, intent) => {
               // The row bound in one line: a leaf editor has no row control, so
               // this only refuses a shape that could not have come from its
               // controls.
-              if (next.type !== 'row') onLeafChange(next);
+              if (next.type !== 'row') onLeafChange(next, intent);
             }}
           />
         </div>

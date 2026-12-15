@@ -13,6 +13,7 @@ export interface VisualComposerPropsState {
   takenAnchorIds: readonly string[];
   initialMode: 'block' | 'section';
   closeRequest: number;
+  recoveryScope?: string;
   applyBlockedReason?: string;
   canNavigatePrevious: boolean;
   canNavigateNext: boolean;
@@ -55,6 +56,7 @@ export function buildVisualComposerProps({
     onClose: actions.onClose,
     block: state.block,
     blockIndex: state.blockIndex,
+    recoveryScope: state.recoveryScope,
     onSaveBlock: actions.onSaveBlock,
     onSaveBlocks: actions.onSaveBlocks,
     selectedBlockIndexes: state.selectedBlockIndexes,

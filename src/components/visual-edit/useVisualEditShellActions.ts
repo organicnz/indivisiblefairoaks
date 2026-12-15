@@ -29,12 +29,15 @@ function buildComposerPropsForShell(shell: Shell10) {
     handleDeleteSections,
     handleCopyBlockJson,
     handlePasteBlockJson,
+    draftScope,
   } = shell;
+  const block = vcBlockIndex !== null ? (blocks[vcBlockIndex] ?? null) : null;
   return buildVisualComposerProps({
     state: {
       open: isVisualComposerOpen,
-      block: vcBlockIndex !== null ? (blocks[vcBlockIndex] ?? null) : null,
+      block,
       blockIndex: vcBlockIndex,
+      recoveryScope: block ? `composer:${draftScope}:${block.id}` : undefined,
       selectedBlockIndexes: vcSelectedBlockIndexes,
       selectedBlockTargets: vcSelectedTargets,
       expectedSelectedCount: vcSelectedBlockIds.length,

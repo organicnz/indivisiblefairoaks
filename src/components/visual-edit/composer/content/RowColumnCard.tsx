@@ -56,7 +56,7 @@ export interface RowColumnCardProps {
   onBlockReorder: (blockId: string, targetIndex: number) => void;
   onToggleLeaf: (blockId: string) => void;
   onRemoveBlock: (blockId: string) => void;
-  onLeafChange: (blockId: string, next: ContentBlock) => void;
+  onLeafChange: (blockId: string, next: ContentBlock, intent?: string | null) => void;
 }
 
 /**
@@ -210,7 +210,7 @@ export function RowColumnCard({
               onReorder={onBlockReorder}
               onToggleEdit={onToggleLeaf}
               onRemove={onRemoveBlock}
-              onLeafChange={(next) => onLeafChange(child.id, next)}
+              onLeafChange={(next, intent) => onLeafChange(child.id, next, intent)}
             />
           ))}
         </ul>

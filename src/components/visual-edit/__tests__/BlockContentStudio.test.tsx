@@ -96,7 +96,7 @@ describe('BlockContentStudio & Modular Block Editors', () => {
       h3Btn?.click();
     });
 
-    expect(setCurrentBlock).toHaveBeenCalledWith(expect.objectContaining({ level: 3 }));
+    expect(setCurrentBlock).toHaveBeenCalledWith(expect.objectContaining({ level: 3 }), null);
   });
 
   it('renders ParagraphBlockEditor and updates text', async () => {
@@ -128,7 +128,8 @@ describe('BlockContentStudio & Modular Block Editors', () => {
     });
 
     expect(setCurrentBlock).toHaveBeenCalledWith(
-      expect.objectContaining({ html: 'Updated paragraph' })
+      expect.objectContaining({ html: 'Updated paragraph' }),
+      undefined
     );
   });
 
@@ -232,7 +233,7 @@ describe('BlockContentStudio & Modular Block Editors', () => {
       actionBtn?.click();
     });
 
-    expect(setCurrentBlock).toHaveBeenCalledWith(expect.objectContaining({ tone: 'action' }));
+    expect(setCurrentBlock).toHaveBeenCalledWith(expect.objectContaining({ tone: 'action' }), null);
   });
 
   it('renders Quote, List, Code, Table, and Divider editors without errors', async () => {

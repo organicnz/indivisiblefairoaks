@@ -1,11 +1,12 @@
 'use client';
 
 import type { Block, HeadingLevel } from '@/lib/blocks';
+import type { SetComposerBlock } from './leaf-module-props';
 import { RichTextBlockEditor } from './RichTextEditor';
 
 export interface HeadingBlockEditorProps {
   currentBlock: Extract<Block, { type: 'heading' }>;
-  setCurrentBlock: (block: Block) => void;
+  setCurrentBlock: SetComposerBlock;
   headingTextId?: string;
 }
 
@@ -22,7 +23,7 @@ export function HeadingBlockEditor({
           <button
             key={lvl}
             type="button"
-            onClick={() => setCurrentBlock({ ...currentBlock, level: lvl })}
+            onClick={() => setCurrentBlock({ ...currentBlock, level: lvl }, null)}
             aria-label={`Heading level ${lvl}`}
             aria-pressed={currentBlock.level === lvl}
             className={`flex-1 rounded-lg border py-1.5 font-bold transition-colors ${
@@ -39,7 +40,7 @@ export function HeadingBlockEditor({
         id={headingTextId}
         label="Heading Text"
         value={currentBlock.html}
-        onChange={(html) => setCurrentBlock({ ...currentBlock, html })}
+        onChange={(html, intent) => setCurrentBlock({ ...currentBlock, html }, intent)}
         placeholder="Write the heading…"
         variant="heading"
       />

@@ -25,6 +25,7 @@ import {
   searchEmoji,
 } from '@/lib/editor/emoji';
 import { cn } from '@/lib/utils';
+import { announceEditorEmojiPickerOpen } from './editor-events';
 
 type EditorEmojiPickerProps = {
   onSelect: (emoji: string) => boolean | undefined;
@@ -93,9 +94,12 @@ export function EditorEmojiPicker({
   onOpenChange,
 }: EditorEmojiPickerProps) {
   const [open, setOpen] = useState(false);
+  const openRef = useRef(false);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   const setOpenState = useCallback((next: boolean) => {
+    if (next && !openRef.current) announceEditorEmojiPickerOpen();
+    openRef.current = next;
     setOpen(next);
     onOpenChangeRef.current?.(next);
   }, []);
@@ -174,11 +178,27 @@ export function EditorEmojiPicker({
   // Focus after the branch registries have painted, not in the same commit.
   // Radix publishes the focus-scope branch on a following render; focusing
   // before that makes the scope see the search field as outside and pull focus
-  // back to the dialog's close button.
+  // back to the dialog's last focused element. When that trap wins the race,
+  // retry on the next frames until the branch is registered; in environments
+  // without a trapped modal the first attempt sticks and no frame is scheduled.
   useEffect(() => {
     if (!open || !panelNode) return;
-    const timer = window.setTimeout(() => searchRef.current?.focus(), 0);
-    return () => window.clearTimeout(timer);
+    let frame = 0;
+    let attempts = 0;
+    const focusSearch = () => {
+      const input = searchRef.current;
+      if (!input) return;
+      if (panelRef.current?.contains(document.activeElement)) return;
+      input.focus();
+      if (attempts >= 10 || panelRef.current?.contains(document.activeElement)) return;
+      attempts += 1;
+      frame = window.requestAnimationFrame(focusSearch);
+    };
+    const timer = window.setTimeout(focusSearch, 0);
+    return () => {
+      window.clearTimeout(timer);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
   }, [open, panelNode]);
 
   useLayoutEffect(() => {

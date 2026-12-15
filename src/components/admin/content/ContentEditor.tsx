@@ -10,7 +10,7 @@ import {
   useDraftRecovery,
 } from '@/components/admin/editorial/useDraftRecovery';
 import { useEditorHistory } from '@/components/admin/editorial/useEditorHistory';
-import type { EditorDocumentChange } from '@/components/editor';
+import { Editor, type EditorDocumentChange } from '@/components/editor';
 import { contentComposeHref } from '@/lib/content';
 import { contentTypeModule } from '@/lib/content-types';
 import { editorialReadingStatsFromHtml } from '@/lib/editorial-metrics';
@@ -220,19 +220,21 @@ export function ContentEditor({ initial, siteHost }: Props) {
       )}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
-        <ContentEditorDocumentPanel
-          title={fields.title}
-          contentType={fields.type}
-          // The same `fields.body` that autosave persists seeds the document.
-          // There is no second copy of the initial body: the raw stored string
-          // is shown once and saved unchanged until the author edits content.
-          initialHtml={fields.body}
-          stats={stats}
-          composeHref={composeHref}
-          documentRef={documentRef}
-          onTitleChange={onTitleChange}
-          onDocumentChange={onDocumentChange}
-        />
+        <Editor.HistoryProvider canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo}>
+          <ContentEditorDocumentPanel
+            title={fields.title}
+            contentType={fields.type}
+            // The same `fields.body` that autosave persists seeds the document.
+            // There is no second copy of the initial body: the raw stored string
+            // is shown once and saved unchanged until the author edits content.
+            initialHtml={fields.body}
+            stats={stats}
+            composeHref={composeHref}
+            documentRef={documentRef}
+            onTitleChange={onTitleChange}
+            onDocumentChange={onDocumentChange}
+          />
+        </Editor.HistoryProvider>
 
         <ContentEditorSettingsPanel
           title={fields.title}

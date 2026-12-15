@@ -9,8 +9,10 @@ import {
   Link as LinkIcon,
   List,
   ListOrdered,
+  Redo2,
   Strikethrough,
   Underline,
+  Undo2,
   Unlink,
 } from 'lucide-react';
 import {
@@ -21,6 +23,7 @@ import {
   type ReactNode,
 } from 'react';
 import { EditorEmojiPicker } from './EditorEmojiPicker';
+import { useEditorHistoryControls } from './EditorHistory';
 import type { InlineFormatCommand } from './inline-commands';
 import { RovingToolbar } from './RovingToolbar';
 
@@ -187,8 +190,52 @@ export function EditorInlineToolbar({
   icons,
 }: EditorInlineToolbarProps) {
   const styles = VARIANT_STYLES[variant];
+  const history = useEditorHistoryControls();
+  const historyActivation = (run: () => void) =>
+    variant === 'panel'
+      ? { onClick: run }
+      : {
+          onMouseDown: (event: ReactMouseEvent) => {
+            event.preventDefault();
+            run();
+          },
+          onKeyDown: (event: ReactKeyboardEvent) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              run();
+            }
+          },
+        };
+  const historyButtonClass = `${styles.button} disabled:cursor-not-allowed disabled:opacity-40`;
   return (
     <RovingToolbar label={label} className={className ?? 'flex flex-wrap items-center gap-1'}>
+      {history ? (
+        <>
+          <button
+            type="button"
+            {...historyActivation(() => history.undo())}
+            disabled={!history.canUndo}
+            className={historyButtonClass}
+            title="Undo (⌘Z)"
+            aria-label="Undo"
+            aria-keyshortcuts="Meta+Z Control+Z"
+          >
+            <Undo2 size={styles.icon} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            {...historyActivation(() => history.redo())}
+            disabled={!history.canRedo}
+            className={historyButtonClass}
+            title="Redo (⌘⇧Z)"
+            aria-label="Redo"
+            aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z"
+          >
+            <Redo2 size={styles.icon} aria-hidden="true" />
+          </button>
+          {commands.length > 0 ? <span className={styles.separator} aria-hidden="true" /> : null}
+        </>
+      ) : null}
       {commands.map((command, index) => {
         const spec = COMMANDS[command];
         const previous = index > 0 ? COMMANDS[commands[index - 1]] : null;
