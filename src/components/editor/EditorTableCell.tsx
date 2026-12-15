@@ -286,7 +286,7 @@ export function EditorTableCell({
           // Dropped HTML can carry tags a cell cannot store; paste is the path.
           event.preventDefault();
         }}
-        className={`relative z-10 outline-none ${className ?? ''}`.trim()}
+        className={`cw-inline-editor relative z-10 outline-none ${className ?? ''}`.trim()}
       />
       {/* In flow, not floating: the table scroller clips an absolutely placed
           toolbar, which is exactly where the first row's controls would sit. */}

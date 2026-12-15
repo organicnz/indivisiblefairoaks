@@ -3,7 +3,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
-import type { InlineFormatCommand } from '@/components/editor/inline-commands';
+import type { EditorCommandId } from '@/components/editor/inline-commands';
 import { formatShortcutCommand } from '@/components/editor/inline-shortcuts';
 import type { Block } from '@/lib/blocks';
 import { countEditorialWords } from '@/lib/editorial-metrics';
@@ -46,7 +46,7 @@ export interface CanvasInteractionScope {
   commitInlineEdit: (session: InlineEditSession) => void;
   cancelInlineEdit: (session: InlineEditSession) => void;
   restoreImageSession: (session: ImageEditSession) => void;
-  applyInlineCommand: (command: InlineFormatCommand) => void;
+  applyInlineCommand: (command: EditorCommandId) => void;
   openLinkModal: (request: { url: string }) => void;
 }
 

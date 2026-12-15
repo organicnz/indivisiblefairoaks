@@ -1057,41 +1057,6 @@ export const CONVERTIBLE_BLOCK_TYPES = [
 /** The row is a container, not a leaf, so its visual option is configuration. */
 export const ROW_BLOCK_OPTION = { type: 'row', label: 'Row / Columns' } as const;
 
-/** One block command the visual slash menu offers, with its inline shortcut. */
-export interface VisualSlashBlockCommand {
-  id: string;
-  type: InsertableBlockType;
-  headingLevel?: HeadingLevel;
-  shortcut: string;
-}
-
-/**
- * The visual slash menu's block commands.
- *
- * This is per-surface configuration: the order and shortcut belong to the
- * menu, while every title, subtitle, keyword and icon comes from the shared
- * definition and `BLOCK_ICONS`. Only commands the inline selection handler can
- * apply are listed here.
- */
-export const VISUAL_SLASH_BLOCK_COMMANDS: readonly VisualSlashBlockCommand[] = [
-  { id: 'h2', type: 'heading', headingLevel: 2, shortcut: '/h2' },
-  { id: 'h3', type: 'heading', headingLevel: 3, shortcut: '/h3' },
-  { id: 'paragraph', type: 'paragraph', shortcut: '/p' },
-  { id: 'callout', type: 'callout', shortcut: '/callout' },
-  { id: 'quote', type: 'quote', shortcut: '/quote' },
-  { id: 'bulletList', type: 'bulletList', shortcut: '/bullet' },
-  { id: 'orderedList', type: 'orderedList', shortcut: '/steps' },
-  // The inline toolbar already owns `code` for `<code>`; the slash block id
-  // stays distinct so that command never converts the block by accident.
-  { id: 'codeBlock', type: 'code', shortcut: '/code' },
-  { id: 'divider', type: 'divider', shortcut: '/hr' },
-];
-
-/** Resolve a visual command id to its block conversion, or null for inline-only commands. */
-export function visualSlashBlockCommand(id: string): VisualSlashBlockCommand | null {
-  return VISUAL_SLASH_BLOCK_COMMANDS.find((command) => command.id === id) ?? null;
-}
-
 /** One row of the visual "Turn into" menu. */
 export interface BlockConversionOption {
   type: InsertableBlockType;

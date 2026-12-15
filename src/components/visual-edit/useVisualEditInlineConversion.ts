@@ -2,15 +2,9 @@
 
 import { useCallback } from 'react';
 import { toast } from 'sonner';
-import {
-  type Block,
-  type ContentBlock,
-  convertBlock,
-  isTextualBlock,
-  serializeBlocks,
-  visualSlashBlockCommand,
-} from '@/lib/blocks';
-import { closeInlineEditElement, resolveBlockContentRoot } from './visual-edit-overlay-helpers';
+import { type BlockCommandId, findBlockCommand } from '@/components/editor/inline-commands';
+import { type Block, convertBlock, serializeBlocks } from '@/lib/blocks';
+import { closeInlineEditElement, readLiveInlineBlock } from './visual-edit-overlay-helpers';
 import type { InlineEditSession } from './visual-edit-types';
 
 export interface VisualEditInlineConversionScope {
@@ -22,87 +16,6 @@ export interface VisualEditInlineConversionScope {
   describeUnsaveableDocument: () => string | null;
   commitBlocks: (blocks: Block[], coalesceKey?: string | null) => void;
   persistBlocks: (blocks: Block[], message?: string) => Promise<{ success: boolean }>;
-}
-
-/**
- * Text inside a quote or callout is stored as the inline HTML the container
- * wraps; the renderer adds a lone `<p>` around it. Reading the `<p>`'s innerHTML
- * back instead of its wrapper keeps a live conversion from nesting one
- * paragraph inside another.
- */
-function textualContentHtml(contentRoot: HTMLElement): string {
-  const meaningful = [...contentRoot.childNodes].filter(
-    (node) => node.nodeType !== Node.TEXT_NODE || (node.textContent ?? '').trim().length > 0
-  );
-  const only = meaningful.length === 1 ? meaningful[0] : null;
-  if (only instanceof HTMLElement && only.tagName.toLowerCase() === 'p') {
-    return only.innerHTML;
-  }
-  return contentRoot.innerHTML;
-}
-
-/**
- * A clean copy of a live content element, without the inline session's DOM
- * state. An active session sets `contenteditable` and `visual-inline-active`
- * on its element; reading the parent's `innerHTML` before closing would copy
- * those editor-only attributes into the saved block.
- */
-function cleanContentCopy(element: HTMLElement): HTMLElement {
-  const clone = element.cloneNode(true) as HTMLElement;
-  const all = [clone, ...clone.querySelectorAll<HTMLElement>('*')];
-  for (const node of all) {
-    node.removeAttribute('contenteditable');
-    node.classList.remove('visual-inline-active');
-    if (node.getAttribute('class') === '') node.removeAttribute('class');
-  }
-  return clone;
-}
-
-function cleanContentHtml(element: HTMLElement): string {
-  return cleanContentCopy(element).innerHTML;
-}
-
-/**
- * Read the block the inline session is editing, folding the live DOM edits into
- * the stored model before conversion.
- *
- * An inline pass only writes the DOM until commit, so converting from
- * `blocksRef.current[index]` would drop the sentence the author just typed.
- * The live element supplies the same content shape the commit path writes:
- * inline HTML for textual blocks, items for lists, text for code and the label
- * for a button. Returns null when the edit has no block-sized content root.
- */
-function readLiveInlineBlock(
-  block: ContentBlock,
-  session: InlineEditSession,
-  blockRoot: HTMLElement
-): ContentBlock | null {
-  if (block.type === 'unsupported') return null;
-  if (blockRoot !== session.element && !blockRoot.contains(session.element)) return null;
-  const contentRoot = resolveBlockContentRoot(session.element, blockRoot);
-  if (!contentRoot) return null;
-
-  if (block.type === 'bulletList' || block.type === 'orderedList') {
-    const listRoot = blockRoot.matches('ul, ol')
-      ? blockRoot
-      : (contentRoot.closest('ul, ol') ?? blockRoot.closest('ul, ol'));
-    if (!listRoot) return null;
-    const items = Array.from(listRoot.children)
-      .filter((child): child is HTMLLIElement => child.tagName.toLowerCase() === 'li')
-      .map((item) => cleanContentHtml(item));
-    return items.length > 0 ? { ...block, items } : null;
-  }
-  if (block.type === 'code') {
-    return { ...block, text: cleanContentCopy(contentRoot).textContent ?? '' };
-  }
-  if (block.type === 'button') {
-    const label = (session.element.textContent ?? contentRoot.textContent ?? '').trim();
-    return { ...block, label: label || block.label };
-  }
-  if (isTextualBlock(block)) {
-    return { ...block, html: textualContentHtml(cleanContentCopy(contentRoot)) };
-  }
-  return null;
 }
 
 /**
@@ -130,8 +43,8 @@ export function useVisualEditInlineConversion(scope: VisualEditInlineConversionS
   } = scope;
 
   const convertInlineBlock = useCallback(
-    async (command: string): Promise<boolean> => {
-      const blockCommand = visualSlashBlockCommand(command);
+    async (command: BlockCommandId): Promise<boolean> => {
+      const blockCommand = findBlockCommand(command);
       if (!blockCommand) return false;
 
       const session = inlineSessionRef.current;
@@ -175,7 +88,7 @@ export function useVisualEditInlineConversion(scope: VisualEditInlineConversionS
         return false;
       }
 
-      const liveSource = readLiveInlineBlock(source, session, blockRoot);
+      const liveSource = readLiveInlineBlock(source, session.element, blockRoot);
       if (!liveSource) {
         toast.info('Edit the text inside this section — the section frame is not a block.');
         return false;

@@ -133,7 +133,7 @@ export function DevicePreviewFrame({
       <div
         data-theme={effectiveTheme}
         data-theme-mode={themeOverrideTone || activeTheme}
-        className={`rounded-xl border transition-[background-color,border-color,color] duration-300 p-2.5 overflow-hidden relative ${
+        className={`cw-inline-preview rounded-xl border transition-[background-color,border-color,color] duration-300 p-2.5 overflow-hidden relative ${
           effectiveTheme === 'light'
             ? 'bg-white/95 text-ink-strong border-white/20 shadow-xs'
             : 'bg-slate-950 text-white border-white/10 shadow-inner'

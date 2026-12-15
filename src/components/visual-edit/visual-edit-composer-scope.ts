@@ -1,6 +1,7 @@
 import type { ComponentProps, Dispatch, SetStateAction } from 'react';
 import type { LinkGateIntent } from '@/components/admin/editorial/useLinkGate';
 import type { LinkEntryController } from '@/components/editor';
+import type { EditorCommandId } from '@/components/editor/inline-commands';
 import type { ContentRevision } from '@/lib/actions/content';
 import type { Block, CalloutTone, LeafBlockType } from '@/lib/blocks';
 import type { InternalLink } from '@/lib/content-links';
@@ -114,7 +115,7 @@ export interface VisualEditComposerScope {
     counts: { chars: number; words: number };
     setCounts: (counts: { chars: number; words: number }) => void;
     region: {
-      apply: (command: string) => void;
+      apply: (command: EditorCommandId) => void;
       insertEmoji: (emoji: string) => boolean;
     };
     imageSession: ImageEditSession | null;

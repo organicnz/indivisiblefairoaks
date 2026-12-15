@@ -24,6 +24,7 @@ the server schemas measure the same thing as the UI.
 | Status | `src/components/editor/EditorStatus.tsx` | The one count markup (Toolbar, Field, summary header) and limit notice (EditorContent, Field) |
 | Toolbar | `src/components/editor/EditorToolbar.tsx` | One authority for which actions the plain/email mode exposes |
 | Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | The one command vocabulary, button set, grouping, active state and roving focus for rich text; `pill`, `panel` and `block` variants |
+| Command registry | `src/components/editor/inline-commands.ts` | One typed command-id registry and router shared by toolbar, slash menu and overlay; derives the toolbar vocabulary and slash block list, keeps inline `code` distinct from slash `codeBlock`, refuses block ids in the region and routes inline ids to Range work and block ids to conversion |
 | Picker | `src/components/editor/EditorEmojiPicker.tsx` | Search, categories, recents, keyboard/focus behavior, fixed-position portal |
 | Catalogue | `src/lib/editor/emoji.ts` | Curated local dataset, search, device-local recents |
 | Measurement | `src/lib/editor/graphemes.ts` | UAX #29 counting shared by client and server |
@@ -109,14 +110,26 @@ The inline commands themselves are also one deterministic engine.
 `strong`, `em`, `u`, `s`, `code`, highlight and clear formatting by Range;
 `src/lib/rich-text-dom.ts` owns the range-based unlink path.
 `Editor.InlineRegion` and the composer call them, and no editor command uses
-`document.execCommand`. `<mark>` is part of the shared inline allowlist, so a
-highlight survives save and reloads as the same stored inline HTML. Block-type commands (`h2`, `h3`, `paragraph`, lists,
-quote, callout, divider, code) are refused by the region: the in-page overlay
-routes them through `useVisualEditInlineConversion`, which folds any live inline
-typing into the block model, converts with `convertBlock`, closes the inline
-session, persists through the shared acknowledged write path and rolls back on
-failure. A Range mutation does not fire `input`, so the region dispatches one so
-the block editor's DOM-to-model bridge commits the format change.
+`document.execCommand`. `src/components/editor/inline-commands.ts` owns the one
+typed command-id registry and router: the toolbar vocabulary and slash block
+list are derived from it, `isBlockCommand` refuses every block id in the
+region, and `routeEditorCommand` sends inline ids to the range engine and block
+ids to model conversion. `<mark>` is part of the shared inline allowlist, so a
+highlight survives save and reloads as the same stored inline HTML; its surface
+styling covers `.site-copy`, `.compose-canvas`, `.cw-editor-canvas`,
+`.cw-inline-editor`, `.cw-inline-preview` and `.visual-inline-active`, and
+`applyInlineHighlight` splits marks at selection
+boundaries so a partial selection inside `<mark>Hello</mark>` leaves the
+surrounding text marked. Block-type commands (`h2`, `h3`, `paragraph`, lists,
+quote, callout, divider, `codeBlock`) are refused by the region: the in-page
+overlay routes them through `useVisualEditInlineConversion`, which reads the
+live block through the shared `readLiveInlineBlock` helper in
+`visual-edit-overlay-helpers.ts` (the same reader used by
+`useInlineEditCommit`), folds any live inline typing into the block model,
+converts with `convertBlock`, closes the inline session, persists through the
+shared acknowledged write path and rolls back on failure. A Range mutation does
+not fire `input`, so the region dispatches one so the block editor's
+DOM-to-model bridge commits the format change.
 
 `Editor.Toolbar` takes `features` and remains the plain/email toolbar. A mode
 only renders the actions it declares: for example the ICE public summary
@@ -270,7 +283,13 @@ credential is involved.
   takes literal text with no inline tags, a paste inside an existing link adds
   no second anchor whether the session starts on the link or on its paragraph,
   closing the edit removes the paste rule, and the shared emoji picker inserts
-  at the remembered inline caret and updates the word count.
+  at the remembered inline caret and updates the word count. It also proves
+  highlight persistence through the real overlay save path: the saved row
+  reopens the overlay with the mark intact, reloads through parse/serialize and
+  renders `<mark>` inside the public reader's `.site-copy`, and removing
+  highlight from a partial selection inside an existing mark keeps the
+  surrounding marks through save and reload; slash `codeBlock` converts while
+  inline `code` stays inline.
 - `src/components/editor/__tests__/Editor.test.tsx` — selection and toolbar-first
   insertion, refusal/caret, transactional emoji refusal at the limit, picker
   search/Escape/Tab trap/outside click, the picker layer above editor chrome,
@@ -296,8 +315,17 @@ credential is involved.
   literal-text insertion at the remembered caret with its `input` event and
   refusal of another editable or ordinary page-text selection, range
   capture/restore, active-editable targeting, the external in-page adapter with
-  its remembered range and link-command boundary, and the shared contentEditable
+  its remembered range and link-command boundary, selection-scoped partial
+  clear/bold/highlight inside formatting runs, and the shared contentEditable
   contract.
+- `src/components/editor/__tests__/inline-commands.test.ts` — the one typed
+  registry derives the toolbar vocabulary and slash block order, keeps inline
+  `code` distinct from slash `codeBlock`, routes every block id only to
+  conversion, and routes toolbar ids by kind.
+- `src/components/editor/__tests__/highlight-surfaces.test.ts` — source guard
+  proving the stored `<mark>` rule covers reader, `.compose-canvas`, admin
+  editor, inline editor, composer preview and live overlay surfaces, and that
+  the shared inline editors and preview carry their mark context classes.
 - `src/components/editor/__tests__/EditorLinkDialog.test.tsx` — inline refusal
   stays open, modal trimming/confirm, caller-supplied quick routes, shared
   cancel/Escape path.

@@ -1,11 +1,16 @@
 // @vitest-environment jsdom-same-realm
 import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
+import { EditorialBody } from '@/components/editorial/EditorialBody';
+import { parseHtml, serializeBlocks } from '@/lib/blocks';
 import {
   container,
   getContentBySlugForEdit,
   mount,
+  recreateRoot,
   renderPage,
+  root,
   saveContent,
   toast,
   withPage,
@@ -271,6 +276,22 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     });
   };
 
+  const renderPublicBody = async (body: string) => {
+    const publicContainer = document.createElement('div');
+    document.body.appendChild(publicContainer);
+    const publicRoot = createRoot(publicContainer);
+    await act(async () => {
+      publicRoot.render(<EditorialBody body={body} />);
+    });
+    return {
+      publicContainer,
+      cleanup: () => {
+        act(() => publicRoot.unmount());
+        publicContainer.remove();
+      },
+    };
+  };
+
   const typeLinkValue = async (input: HTMLInputElement, value: string) => {
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     await act(async () => {
@@ -346,11 +367,14 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it('saves a highlight mark from the inline toolbar through the block body', async () => {
-    await withPage();
+  it('saves a highlight mark, reloads the stored body, and renders it in the public reader', async () => {
+    const pageBody = '<h2 class="cw cw--h2">Mission</h2>';
+    await withPage({ body: pageBody, rendered: pageBody });
     const heading = await activateHeading();
     selectHeadingText(heading);
-    const highlight = container.querySelector<HTMLButtonElement>('button[aria-label="Highlight"]');
+    const highlight = container.querySelector<HTMLButtonElement>(
+      '[data-inline-toolbar="true"] button[aria-label="Highlight"]'
+    );
     expect(highlight).not.toBeNull();
     await act(async () => {
       highlight?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
@@ -361,9 +385,95 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     await saveWithShortcut();
     expect(saveContent).toHaveBeenCalledTimes(1);
     const written = saveContent.mock.calls[0]?.[0]?.body as string;
-    expect(written).toContain('<mark>Mission</mark>');
+    expect(written).toContain('<h2 class="cw cw--h2"><mark>Mission</mark></h2>');
     expect(written).not.toContain('contenteditable');
     expect(written).not.toContain('visual-inline-active');
+
+    // Reopen the overlay from the saved row, as a page reload does.
+    await act(async () => {
+      root.unmount();
+    });
+    document.querySelector('main')?.remove();
+    renderPage(written);
+    getContentBySlugForEdit.mockResolvedValue({
+      id: 7,
+      title: 'About Us',
+      slug: 'about',
+      excerpt: null,
+      type: 'page',
+      status: 'publish',
+      body: written,
+      featured_image: null,
+      metadata: {},
+      updated_at: '2026-10-10T00:00:00Z',
+    });
+    recreateRoot();
+    await mount();
+    const reopenedHeading = document.querySelector<HTMLElement>('h2');
+    expect(reopenedHeading?.innerHTML).toBe('<mark>Mission</mark>');
+    await act(async () => {
+      reopenedHeading?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(reopenedHeading?.innerHTML).toBe('<mark>Mission</mark>');
+
+    // Reload the stored body through the block parser/serializer, then render
+    // it through the public reader used by pages and newsletters.
+    const reloadedBody = serializeBlocks(parseHtml(written));
+    expect(reloadedBody).toContain('<mark>Mission</mark>');
+    const { publicContainer, cleanup } = await renderPublicBody(reloadedBody);
+    try {
+      const surface = publicContainer.querySelector('.cw.site-copy');
+      expect(surface).not.toBeNull();
+      expect(publicContainer.querySelector('h2')?.innerHTML).toBe('<mark>Mission</mark>');
+      expect(publicContainer.querySelector('[contenteditable]')).toBeNull();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('keeps the surrounding marks when highlight is removed from a partial selection', async () => {
+    const markedBody = '<h2 class="cw cw--h2"><mark>Hello</mark></h2>';
+    await withPage({ body: markedBody, rendered: markedBody });
+
+    const heading = await activateHeading();
+    const text = heading.querySelector('mark')?.firstChild;
+    if (!text) throw new Error('expected the highlighted heading text');
+    const range = document.createRange();
+    range.setStart(text, 1);
+    range.setEnd(text, 4);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    expect(selection?.toString()).toBe('ell');
+
+    const highlight = container.querySelector<HTMLButtonElement>(
+      '[data-inline-toolbar="true"] button[aria-label="Highlight"]'
+    );
+    expect(highlight).not.toBeNull();
+    await act(async () => {
+      highlight?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+
+    expect(heading.innerHTML).toBe('<mark>H</mark>ell<mark>o</mark>');
+    expect(selection?.toString()).toBe('ell');
+
+    saveContent.mockClear();
+    await saveWithShortcut();
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const savedBody = saveContent.mock.calls[0]?.[0]?.body as string;
+    expect(savedBody).toContain('<h2 class="cw cw--h2"><mark>H</mark>ell<mark>o</mark></h2>');
+    expect(savedBody).not.toContain('contenteditable');
+    expect(savedBody).not.toContain('visual-inline-active');
+
+    const reloadedBody = serializeBlocks(parseHtml(savedBody));
+    const { publicContainer, cleanup } = await renderPublicBody(reloadedBody);
+    try {
+      expect(publicContainer.querySelector('h2')?.innerHTML).toBe(
+        '<mark>H</mark>ell<mark>o</mark>'
+      );
+    } finally {
+      cleanup();
+    }
   });
 
   it('pastes only sanitized inline runs into live page text and saves that shape', async () => {

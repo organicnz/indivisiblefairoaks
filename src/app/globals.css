@@ -661,6 +661,8 @@ footer a:focus-visible {
   .site-copy :where(mark),
   .compose-canvas :where(mark),
   .cw-editor-canvas :where(mark),
+  .cw-inline-editor :where(mark),
+  .cw-inline-preview :where(mark),
   .visual-inline-active :where(mark) {
     background-color: color-mix(in srgb, var(--accent-gold) 25%, transparent);
     color: inherit;

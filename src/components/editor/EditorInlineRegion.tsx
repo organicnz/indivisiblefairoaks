@@ -25,7 +25,7 @@ import { announceEditorProgrammaticEdit } from './editor-events';
 import {
   applyInlineFormatCommand,
   type InlineFormatCommand,
-  isBlockFormatCommand,
+  isBlockCommand,
 } from './inline-commands';
 
 type InlineRegionRootProps = {
@@ -283,7 +283,7 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       if (command === 'link' || command === 'editLink') return false;
       // A block-type command belongs to the block model; the surface that owns
       // the block converts it instead of rewriting the live element's tag.
-      if (isBlockFormatCommand(command)) return false;
+      if (isBlockCommand(command)) return false;
 
       const editable = getEditable();
       if (!editable) return false;

@@ -2,19 +2,13 @@
 
 import { useCallback } from 'react';
 import { toast } from 'sonner';
-import {
-  type Block,
-  isButtonLeafBlock,
-  isCodeLeafBlock,
-  isListLeafBlock,
-  isTextualBlock,
-} from '@/lib/blocks';
+import { type Block, isCodeLeafBlock, isListLeafBlock, isTextualBlock } from '@/lib/blocks';
 import { dataPointGroup } from '@/lib/data-point-groups';
 import { saveDataPoint } from '@/lib/queries/civic-client';
 import type { WriteToBlockArgs, WriteToCopyRegionArgs } from './useBlockWriter';
 import {
   closeInlineEditElement,
-  readInlineListItems,
+  readLiveInlineBlock,
   resolveBlockContentRoot,
 } from './visual-edit-overlay-helpers';
 import type { InlineEditSession } from './visual-edit-types';
@@ -191,33 +185,22 @@ export function useInlineEditCommit({
           return;
         }
       }
-      const blockHtml = contentRoot ? contentRoot.innerHTML : updatedHtml;
+      const targetBlock = blockIndex !== null ? blocksRef.current[blockIndex] : undefined;
+      const liveBlock = targetBlock ? readLiveInlineBlock(targetBlock, element, blockRoot) : null;
 
       if (hrefChanged && anchorInElement) {
-        const buttonBlock = blockIndex !== null ? blocksRef.current[blockIndex] : undefined;
-        if (buttonBlock && isButtonLeafBlock(buttonBlock)) {
+        if (liveBlock?.type === 'button') {
           await writeToBlock({
             blockIndex: blockIndex as number,
             blocks: blocksRef.current,
             successMessage: 'Button link saved to backend',
-            mutate: (target) => {
-              if (target.type === 'button') {
-                return {
-                  ...target,
-                  label: element.textContent?.trim() || target.label,
-                  href: anchorInElement.getAttribute('href') || target.href,
-                };
-              }
-              return undefined;
-            },
+            mutate: () => liveBlock,
           });
           return;
         }
-        const targetBlock = blockIndex !== null ? blocksRef.current[blockIndex] : undefined;
 
         if (targetBlock && isListLeafBlock(targetBlock)) {
-          const items = readInlineListItems(blockRoot, contentRoot);
-          if (!items) {
+          if (!liveBlock || (liveBlock.type !== 'bulletList' && liveBlock.type !== 'orderedList')) {
             element.innerHTML = initialHtml;
             toast.error('This list could not be read, so the link edit was not saved.');
             return;
@@ -226,10 +209,7 @@ export function useInlineEditCommit({
             blockIndex: blockIndex as number,
             blocks: blocksRef.current,
             successMessage: 'List saved to backend',
-            mutate: (target) =>
-              target.type === 'bulletList' || target.type === 'orderedList'
-                ? { ...target, items }
-                : undefined,
+            mutate: () => liveBlock,
           });
           return;
         }
@@ -240,8 +220,8 @@ export function useInlineEditCommit({
             blocks: blocksRef.current,
             successMessage: 'Code block saved to backend',
             mutate: (target) =>
-              target.type === 'code'
-                ? { ...target, text: contentRoot?.textContent ?? '' }
+              target.type === 'code' && liveBlock?.type === 'code'
+                ? { ...target, text: liveBlock.text }
                 : undefined,
           });
           return;
@@ -253,8 +233,8 @@ export function useInlineEditCommit({
             blocks: blocksRef.current,
             successMessage: 'Link saved to backend',
             mutate: (target) => {
-              if (isTextualBlock(target)) {
-                return { ...target, html: blockHtml };
+              if (isTextualBlock(target) && liveBlock && isTextualBlock(liveBlock)) {
+                return { ...target, html: liveBlock.html };
               }
               return undefined;
             },
@@ -274,11 +254,8 @@ export function useInlineEditCommit({
         return;
       }
 
-      const targetBlock = blockIndex !== null ? blocksRef.current[blockIndex] : undefined;
-
       if (targetBlock && isListLeafBlock(targetBlock)) {
-        const items = readInlineListItems(blockRoot, contentRoot);
-        if (!items) {
+        if (!liveBlock || (liveBlock.type !== 'bulletList' && liveBlock.type !== 'orderedList')) {
           element.innerHTML = initialHtml;
           toast.error('This list could not be read, so the edit was not saved.');
           return;
@@ -287,10 +264,7 @@ export function useInlineEditCommit({
           blockIndex: blockIndex as number,
           blocks: blocksRef.current,
           successMessage: 'List saved to backend',
-          mutate: (target) =>
-            target.type === 'bulletList' || target.type === 'orderedList'
-              ? { ...target, items }
-              : undefined,
+          mutate: () => liveBlock,
         });
         return;
       }
@@ -301,8 +275,8 @@ export function useInlineEditCommit({
           blocks: blocksRef.current,
           successMessage: 'Code block saved to backend',
           mutate: (target) =>
-            target.type === 'code'
-              ? { ...target, text: contentRoot?.textContent ?? '' }
+            target.type === 'code' && liveBlock?.type === 'code'
+              ? { ...target, text: liveBlock.text }
               : undefined,
         });
         return;
@@ -313,15 +287,7 @@ export function useInlineEditCommit({
           blockIndex: blockIndex as number,
           blocks: blocksRef.current,
           successMessage: 'Section saved to backend',
-          mutate: (target) => {
-            if (isTextualBlock(target)) {
-              return { ...target, html: blockHtml };
-            }
-            if (target.type === 'button') {
-              return { ...target, label: element.textContent?.trim() || target.label };
-            }
-            return undefined;
-          },
+          mutate: () => liveBlock ?? undefined,
         });
         return;
       }

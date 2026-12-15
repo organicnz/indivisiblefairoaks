@@ -394,7 +394,7 @@ function EditableInline({
           // paste is the supported path for imported copy.
           event.preventDefault();
         }}
-        className={`relative z-10 outline-none ${minHeightClassName} ${className ?? ''}`.trim()}
+        className={`cw-inline-editor relative z-10 outline-none ${minHeightClassName} ${className ?? ''}`.trim()}
       />
     </div>
   );

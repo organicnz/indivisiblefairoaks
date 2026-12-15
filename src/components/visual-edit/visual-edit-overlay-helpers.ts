@@ -1,4 +1,4 @@
-import type { Block } from '@/lib/blocks';
+import { type Block, type ContentBlock, isTextualBlock } from '@/lib/blocks';
 import { pasteInlineAtSelection } from '@/lib/rich-text-dom';
 
 /**
@@ -174,24 +174,95 @@ export function closeInlineEditElement(element: HTMLElement): void {
 }
 
 /**
- * Read the top-level items of a list block from the live DOM.
- *
- * An inline session can start on an `<li>`, whose `innerHTML` is only one item.
- * The block stores the whole list, so the write must walk to the owning
- * `<ul>`/`<ol>` rather than persisting the edited item as the list.
+ * Text inside a quote or callout is stored as the inline HTML the container
+ * wraps; the renderer adds a lone `<p>` around it. Reading the `<p>`'s innerHTML
+ * back instead of its wrapper keeps a live edit or conversion from nesting one
+ * paragraph inside another.
  */
-export function readInlineListItems(
-  blockRoot: HTMLElement | null,
-  contentRoot: HTMLElement | null
-): string[] | null {
-  const listRoot = blockRoot?.matches('ul, ol')
-    ? blockRoot
-    : (contentRoot?.closest('ul, ol') ?? blockRoot?.closest('ul, ol') ?? null);
-  if (!listRoot) return null;
-  const items = Array.from(listRoot.children)
-    .filter((child): child is HTMLLIElement => child.tagName === 'LI')
-    .map((item) => item.innerHTML);
-  return items.length > 0 ? items : null;
+function textualContentHtml(contentRoot: HTMLElement): string {
+  const meaningful = [...contentRoot.childNodes].filter(
+    (node) => node.nodeType !== Node.TEXT_NODE || (node.textContent ?? '').trim().length > 0
+  );
+  const only = meaningful.length === 1 ? meaningful[0] : null;
+  if (only instanceof HTMLElement && only.tagName.toLowerCase() === 'p') {
+    return only.innerHTML;
+  }
+  return contentRoot.innerHTML;
+}
+
+/**
+ * A clean copy of a live content element, without the inline session's DOM
+ * state. An active session sets `contenteditable` and `visual-inline-active`
+ * on its element; reading the parent's `innerHTML` before closing would copy
+ * those editor-only attributes into the saved block.
+ */
+function cleanContentCopy(element: HTMLElement): HTMLElement {
+  const clone = element.cloneNode(true) as HTMLElement;
+  const all = [clone, ...clone.querySelectorAll<HTMLElement>('*')];
+  for (const node of all) {
+    node.removeAttribute('contenteditable');
+    node.classList.remove('visual-inline-active');
+    if (node.getAttribute('class') === '') node.removeAttribute('class');
+  }
+  return clone;
+}
+
+/**
+ * Read the block the inline session is editing from the live DOM.
+ *
+ * Both the commit path and block conversion need the same view of the edited
+ * block: inline HTML for textual blocks, items for lists, text for code and
+ * the label/href for a button, with editor-only attributes stripped. Keeping
+ * one reader in this module keeps those two write paths from drifting.
+ *
+ * An inline session can start on a child element — a link, a strong run, an
+ * `<li>` — so the block's own content is resolved from its content root and
+ * layout wrappers are refused. Returns null when the edit has no block-sized
+ * content root or the block type has no inline representation.
+ */
+export function readLiveInlineBlock(
+  block: Block,
+  element: HTMLElement,
+  blockRoot: HTMLElement | null
+): ContentBlock | null {
+  if (block.type === 'row' || block.type === 'unsupported') return null;
+  if (blockRoot && blockRoot !== element && !blockRoot.contains(element)) return null;
+  const contentRoot = resolveBlockContentRoot(element, blockRoot);
+  if (!contentRoot) return null;
+
+  if (block.type === 'bulletList' || block.type === 'orderedList') {
+    const listRoot = blockRoot?.matches('ul, ol')
+      ? blockRoot
+      : (contentRoot.closest('ul, ol') ?? blockRoot?.closest('ul, ol') ?? null);
+    if (!listRoot) return null;
+    const items = Array.from(listRoot.children)
+      .filter((child): child is HTMLLIElement => child.tagName.toLowerCase() === 'li')
+      .map((item) => cleanContentCopy(item).innerHTML);
+    return items.length > 0 ? { ...block, items } : null;
+  }
+
+  if (block.type === 'code') {
+    return { ...block, text: cleanContentCopy(contentRoot).textContent ?? '' };
+  }
+
+  if (block.type === 'button') {
+    const anchor =
+      contentRoot.tagName.toLowerCase() === 'a'
+        ? (contentRoot as HTMLAnchorElement)
+        : (contentRoot.querySelector('a') ?? blockRoot?.querySelector('a') ?? null);
+    const label = (cleanContentCopy(contentRoot).textContent ?? '').trim();
+    return {
+      ...block,
+      label: label || block.label,
+      ...(anchor ? { href: anchor.getAttribute('href') || block.href } : {}),
+    };
+  }
+
+  if (isTextualBlock(block)) {
+    return { ...block, html: textualContentHtml(cleanContentCopy(contentRoot)) };
+  }
+
+  return null;
 }
 
 /** Block types whose text an inline session can represent in the saved model. */

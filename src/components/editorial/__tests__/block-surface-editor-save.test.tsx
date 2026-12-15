@@ -76,7 +76,7 @@ function authoredDocument(): Block[] {
         : block.type === 'callout'
           ? {
               ...block,
-              html: 'Callout <strong>Alert</strong> with <a href="/news">news</a>',
+              html: 'Callout <strong>Alert</strong> with <mark>urgent</mark> <a href="/news">news</a>',
             }
           : block
     );
@@ -118,6 +118,7 @@ function expectAllBlocksRendered(root: ParentNode) {
   const callout = root.querySelector('.cw-callout');
   expect(callout?.textContent?.trim().length).toBeGreaterThan(0);
   expect(callout?.querySelector('strong')?.textContent).toBe('Alert');
+  expect(callout?.querySelector('mark')?.textContent).toBe('urgent');
   expect(callout?.querySelector('a[href="/news"]')?.textContent).toBe('news');
   expect(root.querySelector('pre code')?.textContent).toContain('inline code block');
   expect(root.querySelector('figure img')?.getAttribute('src')).toBe(

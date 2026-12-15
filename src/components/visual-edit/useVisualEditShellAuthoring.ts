@@ -3,9 +3,8 @@
 import { useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { useLinkGate } from '@/components/admin/editorial/useLinkGate';
-import { isInlineFormatCommand } from '@/components/editor/inline-commands';
+import { type EditorCommandId, routeEditorCommand } from '@/components/editor/inline-commands';
 import { focusEditorFallback } from '@/components/ui/focusable';
-import { visualSlashBlockCommand } from '@/lib/blocks';
 import type { LinkOverrideOptions } from '@/lib/content-links';
 import { clearDraft } from '@/lib/draft-recovery';
 import type { MediaTarget } from '@/types/unified';
@@ -524,12 +523,15 @@ function useVisualEditShellAuthoringD(shell: Shell8a) {
     persistBlocks: handlePersistBlocks,
   });
   const applyInlineCommand = useCallback(
-    (command: string) => {
-      if (visualSlashBlockCommand(command)) {
-        void convertInlineBlock(command);
-        return;
-      }
-      if (isInlineFormatCommand(command)) inlineRegion.apply(command);
+    (command: EditorCommandId) => {
+      routeEditorCommand(command, {
+        applyInline: (inlineCommand) => {
+          inlineRegion.apply(inlineCommand);
+        },
+        convertBlock: (blockCommand) => {
+          void convertInlineBlock(blockCommand);
+        },
+      });
     },
     [convertInlineBlock, inlineRegion]
   );

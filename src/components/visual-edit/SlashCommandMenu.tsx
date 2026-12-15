@@ -4,8 +4,12 @@ import { Eraser, Link as LinkIcon, Search, Sparkles } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BLOCK_ICONS } from '@/components/editor/blocks/block-icons';
+import {
+  type EditorCommandId,
+  VISUAL_SLASH_BLOCK_COMMANDS,
+} from '@/components/editor/inline-commands';
 import { focusEditorFallback } from '@/components/ui/focusable';
-import { blockDefinitionView, VISUAL_SLASH_BLOCK_COMMANDS } from '@/lib/blocks';
+import { blockDefinitionView } from '@/lib/blocks';
 import { clampFixedPanelPosition, type FixedPanelPosition } from './fixed-panel-position';
 
 export interface SlashCommandItem {
@@ -22,7 +26,7 @@ export interface SlashCommandMenuProps {
   open: boolean;
   onClose: () => void;
   position: { top: number; left: number };
-  onExecuteCommand: (commandId: string) => void;
+  onExecuteCommand: (commandId: EditorCommandId) => void;
   onOpenGhostwriter?: () => void;
   onInsertLink?: () => void;
 }

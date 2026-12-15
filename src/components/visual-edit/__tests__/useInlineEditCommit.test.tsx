@@ -117,6 +117,55 @@ describe('useInlineEditCommit', () => {
     expect(toast.info).toHaveBeenCalledWith('Changes cancelled');
   });
 
+  it('unwraps a quote wrapper paragraph through the shared live-block reader', async () => {
+    const quote: Block = { id: 'quote-1', type: 'quote', html: 'Old quote' };
+    options.blocksRef.current = [quote];
+    options.locate = () => container.querySelector('blockquote');
+    render();
+    container.innerHTML =
+      '<blockquote class="cw-quote" contenteditable="true"><p>New quote</p></blockquote>';
+    const element = container.querySelector('blockquote') as HTMLElement;
+    const session = sessionFor(element);
+    session.initialHtml = '<p>Old quote</p>';
+
+    await act(async () => {
+      await api.commitInlineEdit(session);
+    });
+
+    const args = writeToBlock.mock.calls[0]?.[0] as WriteToBlockArgs;
+    expect(args.mutate(quote)).toEqual({ ...quote, html: 'New quote' });
+  });
+
+  it('commits a button label and destination through its action wrapper', async () => {
+    const button: Block = {
+      id: 'button-1',
+      type: 'button',
+      label: 'Old label',
+      href: '/old',
+    };
+    options.blocksRef.current = [button];
+    options.locate = () => container.querySelector('.cw-action');
+    render();
+    container.innerHTML =
+      '<div class="cw cw-action"><a class="cw-button" href="/old">Old label</a></div>';
+    const anchor = container.querySelector('a') as HTMLAnchorElement;
+    const session = sessionFor(anchor);
+    session.href = anchor.href;
+
+    await act(async () => {
+      anchor.textContent = 'New label';
+      anchor.setAttribute('href', '/new');
+      await api.commitInlineEdit(session);
+    });
+
+    const args = writeToBlock.mock.calls[0]?.[0] as WriteToBlockArgs;
+    expect(args.mutate(button)).toEqual({
+      ...button,
+      label: 'New label',
+      href: '/new',
+    });
+  });
+
   it('rolls a blocked commit back to the initial markup and says why', async () => {
     options.documentReadRefusal = () => 'The saved document is still opening.';
     container.innerHTML = '<p contenteditable="true">Changed</p>';

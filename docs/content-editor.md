@@ -129,6 +129,7 @@ a private HTML shape or a special-case save path.
 | Server parse fallback | `src/lib/blocks/html-fallback.ts` | Read-only DOM fallback used when `DOMParser` is absent (server actions and node tests). It feeds the same `parseFragment` and block `parse` functions as the browser parser. |
 | Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
 | Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return, inline command application and literal-text (emoji) insertion for block text, list items and the in-page overlay. |
+| Editor commands | `src/components/editor/inline-commands.ts` | One typed command-id registry and router: derives the toolbar vocabulary and slash block commands (`codeBlock` stays distinct from inline `code`), refuses every block id in the region, and routes inline ids to the Range engine and block ids to model conversion. |
 | Editor shell | `src/components/admin/content/ContentEditor.tsx` | Composition only: fields, session, save, history and actions wired into the shared `EditorComposition`, plus the panels below. |
 | Document fields | `src/components/admin/content/useContentEditorFields.ts` | One `EditorFields` object, the block-document handle, external replacement and per-field edit handlers. |
 | Content model | `src/components/admin/content/content-editor-model.ts` | Initial row shape, row-to-fields conversion and the one save-failure label. |
@@ -257,8 +258,9 @@ large concerns live beside it and keep the overlay as composition:
 | Image editing | `src/components/visual-edit/useVisualEditImageEditing.ts` | Optimistic image write, rollback, failed-image history repair, alt text and direct upload. |
 | Composer contract | `src/components/visual-edit/buildVisualComposerProps.ts` | Maps the active block or batch selection to the inspector's controlled contract. |
 | Selection | `src/components/visual-edit/useVisualEditSelection.ts` | Active block and id-based multi-selection. |
-| Inline text commit | `src/components/visual-edit/useInlineEditCommit.ts` | Commit, cancel and rollback for the live `contentEditable` element, including the data-point, copy-region and block write shapes. |
-| Inline block conversion | `src/components/visual-edit/useVisualEditInlineConversion.ts` | Model-backed block-type commands from the overlay toolbar and slash menu: reads the live DOM edit, converts with `convertBlock`, closes the inline session, persists and rolls back on failure. |
+| Overlay DOM helpers | `src/components/visual-edit/visual-edit-overlay-helpers.ts` | Paste listener, inline-close cleanup, content-root resolution and the one `readLiveInlineBlock` reader shared by inline commit and block conversion: strips editor state, reads textual/list/code/button shapes and refuses layout wrappers. |
+| Inline text commit | `src/components/visual-edit/useInlineEditCommit.ts` | Commit, cancel and rollback for the live `contentEditable` element, including the data-point, copy-region and block write shapes through the shared `readLiveInlineBlock` reader. |
+| Inline block conversion | `src/components/visual-edit/useVisualEditInlineConversion.ts` | Model-backed block-type commands from the overlay toolbar and slash menu: reads the live DOM edit through `readLiveInlineBlock`, converts with `convertBlock`, closes the inline session, persists and rolls back on failure. |
 | Autosave | `src/components/visual-edit/useVisualEditAutosave.ts` | Quiet-period write, failed-snapshot identity and the stop-after-failure rule. |
 | Publication | `src/components/visual-edit/useVisualEditPublication.ts` | Clean status-only write versus publishing the dirty document. |
 | Media selection | `src/components/visual-edit/useVisualEditMediaSelection.ts` | Featured image, image-block replace, new image block and open image session. |
@@ -318,11 +320,14 @@ link dialog. All three also mount the one shared emoji picker through
 `Editor.InlineToolbar`: `Editor.InlineRegion.insertText` inserts at the
 remembered range and refuses a foreign selection, the composer captures its
 active editor when the picker opens so a list targets the right item, and the
-table cell keeps its toolbar up while the portalled picker has focus. The
-overlay's block-level slash commands and toolbar conversions (`h2`, `h3`,
-`paragraph`, lists, quote, callout, divider, code) route through
-`useVisualEditInlineConversion`: the region restores the selection, then the
-conversion reads the live DOM edit into the block model, converts it with
+table cell keeps its toolbar up while the portalled picker has focus. The overlay's block-level slash commands and toolbar conversions (`h2`, `h3`,
+`paragraph`, lists, quote, callout, divider, `codeBlock`) route through the one
+typed `routeEditorCommand` dispatcher in `inline-commands.ts`. Inline ids go to
+the region and block ids go to `useVisualEditInlineConversion`; no surface
+maintains its own block-command list, and `codeBlock` remains distinct from
+the inline `code` mark. The region restores the selection, then the conversion
+reads the live DOM edit through `readLiveInlineBlock` (the same reader
+`useInlineEditCommit` uses) into the block model, converts it with
 `convertBlock`, closes the inline session before the persist guard, and writes
 through the shared persist-and-rollback path. The region owns selection
 restoration; the block model owns the converted tag.
@@ -1775,7 +1780,11 @@ handle used to be a decorative `<span>`.
 ## Testing
 
 - `src/components/editor/__tests__/EditorDocument.test.tsx` — initial composition, order + serialization with undo intent, external replacement and the transient-document boundary
-- `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command application after toolbar focus, foreign-selection refusal, literal-text (emoji) insertion at the remembered caret and its `input` event, range capture/restore, active-editable targeting, the in-page adapter with its remembered range and link-command boundary
+- `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command application after toolbar focus, foreign-selection refusal, literal-text (emoji) insertion at the remembered caret and its `input` event, range capture/restore, active-editable targeting, the in-page adapter with its remembered range and link-command boundary, selection-scoped partial clear/bold/highlight, and refusal of block-type commands
+- `src/components/editor/__tests__/inline-commands.test.ts` — the one registry derives the toolbar vocabulary and slash block menu order; every slash block id (including `codeBlock`) routes only to conversion, every toolbar id routes by kind, and inline `code` is never a block command
+- `src/components/visual-edit/__tests__/VisualEditOverlay.helpers.test.tsx` — the one live-block reader reads clean paragraph/quote/list/code/button DOM, preserves marks, strips editor attributes and refuses layout wrappers
+- `src/components/visual-edit/__tests__/VisualEditOverlay.inline-text.test.tsx` — highlight persistence end to end: a toolbar highlight saves a clean body, reopens the overlay from the saved row, reloads through the block parser/serializer and renders a `<mark>` on the public reader's `.site-copy`; removing highlight from a partial selection inside an existing mark keeps the surrounding marks through save and reload
+- `src/components/editor/__tests__/highlight-surfaces.test.ts` — guard for stored `<mark>` styling on the public reader, CRM canvas, admin/inline editors, composer preview and live overlay surfaces
 - `__tests__/BlockEditor.test.tsx` — one editable per block, list items share the inline-region contract, the type menu, conversion keeps the words, `unsupported` stays read-only and serializable
 - `__tests__/useBlockDraftBridge.test.tsx` — a burst across two blocks is one change with one sorted intent, a structural operation folds the pending words without a second change, `liveBlocks()` sees what the model has not, and unmount never commits a flush
 - `src/components/admin/editorial/__tests__/useAutoSlug.test.tsx` — derives until the author touches the field, a stored row starts touched, and a new document derives again
@@ -1783,7 +1792,7 @@ handle used to be a decorative `<span>`.
 - `src/components/admin/editorial/__tests__/EditorComposition.test.tsx` — the shared action bar renders history, status, primary save and surface actions in either placement and derives its status/save/history locks from one activity state (`idle` with autosave/readiness, `saving`, `working`); the shared alert stack reports errors, failed writes and retry; `EditorComposition` mounts the shared document field, owns dialog preview open/close and rail preview rendering; `Editor.HistoryProvider` wraps only the document column, not the rail
 - `src/components/admin/editorial/__tests__/shared-editor-surface.test.ts` — source guard for one block-document mount, one composition-mounted document field and one editor composition across content and newsletter surfaces, including a synthetic rebuilt-markup fixture that proves surface-local shell/preview/alert/action markup is rejected
 - `src/components/editorial/__tests__/shared-block-renderer.test.tsx` — one document built from every insertable leaf type plus a row renders identical block markup through the blog post reader, the news item reader and the bulletin preview
-- `src/components/editorial/__tests__/block-surface-editor-save.test.tsx` — one document built from every leaf type, preserved markup and a row round-trips through the real blog/news `ContentEditor`, the bulletin modal save/reload and both public readers, with the button link and image dimensions intact
+- `src/components/editorial/__tests__/block-surface-editor-save.test.tsx` — one document built from every leaf type, preserved markup, a stored `<mark>` highlight and a row round-trips through the real blog/news `ContentEditor`, the bulletin modal save/reload and both public readers, with the button link and image dimensions intact
 - `src/lib/__tests__/block-renderer.test.ts` — every insertable block type renders for web and plain-text email from its definition, with node fallback parsing, named entities, ragged table cells, migrated wrappers and script/style stripping
 - `e2e/admin-authenticated.spec.ts` — a real browser paste creates a table; typing inside a bold/italic cell keeps both marks and the neighbouring cell unchanged, the cell toolbar adds a validated link, the block editor inserts an emoji at the caret from the shared picker, the overlay sidebar picker paints above the sidebar and inserts at the remembered caret, the blog/news post and bulletin edit, undo/redo and save through the shared composition (a new unsaved post has no preview until it is saved; the saved post opens and closes its modal preview; the bulletin keeps its rail preview; the in-flight saving state is asserted on both the post header and bulletin footer; the save server action is fulfilled with a synthetic success so the real save path, toast and post-save navigation/close run without writing the shared database), the bulletin rich editor inserts an emoji at the remembered caret and undoes/redoes it by keyboard and shared toolbar, its unsaved draft is offered (not applied) after a reload, restores on **Restore them** and clears on explicit discard, and the bulletin's live issue preview renders all three marks from the serialized body
 - `src/components/admin/content/__tests__/TableBlockEditor.test.tsx` — a cell inserts an emoji from the shared picker, the toolbar stays mounted while its search field has focus, and the saved table HTML keeps the emoji
