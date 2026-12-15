@@ -16,7 +16,7 @@
  * spec's 30.0 s covers one real upload seed, three page loads, the real storage
  * listing, a 3 s network-shaped guard window and the delete cleanup; it is an
  * allowance from the local run, not a pinned-host measurement. The current
- * suite is 186 tests (182 passed, 4 skipped — the runs that need
+ * suite is 187 tests (183 passed, 4 skipped — the runs that need
  * `E2E_ALLOW_DB_WRITES=1` among them); the next CI artifact should replace the
  * local allowance with its own measurement.
  *
@@ -95,6 +95,10 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'admin-authenticated.spec.ts': 32.0,
   'primary-nav-order.spec.ts': 0.5,
   'visual-editor-shell.spec.ts': 20.0,
+  // One row insertion, three columns, four blocks and two reorders through the
+  // rendered controls, then the captured autosave parse. This is a local
+  // allowance; the next timing artifact should replace it.
+  'composer-row-editor.spec.ts': 20.0,
   'mfa-challenge.spec.ts': 11.5,
   // Disposable-account lifecycle. Skips without `E2E_ALLOW_DB_WRITES=1`, so
   // the CI cost is its worker startup only; 20.0 s is the measured enabled run
@@ -129,6 +133,7 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
 export const ADMIN_SESSION_SPECS = [
   'admin-authenticated.spec.ts',
   'visual-editor-shell.spec.ts',
+  'composer-row-editor.spec.ts',
   'media-selection.spec.ts',
   'link-gate.spec.ts',
 ] as const;
@@ -256,12 +261,13 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
   // 94.8 s — the two-route axe sweep, the structure sweep and the account
   // load spec (also self-signing).
   2: ['a11y.spec.ts', 'structure.spec.ts', 'account-load.spec.ts'],
-  // 105.5 s plus 10.3 s of setup — the authenticated/admin surface together.
+  // 125.5 s plus 10.3 s of setup — the authenticated/admin surface together.
   // All storage consumers live here: the config's `admin-session` project runs
   // them before this shard's MFA verifies, so the seeded session is still valid.
   3: [
     'admin-authenticated.spec.ts',
     'visual-editor-shell.spec.ts',
+    'composer-row-editor.spec.ts',
     'media-selection.spec.ts',
     'link-gate.spec.ts',
     'mfa-challenge.spec.ts',
