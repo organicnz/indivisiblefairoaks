@@ -9,14 +9,13 @@ import {
 } from './rich-text-dom';
 
 /**
- * The one range-based implementation of inline tag formatting.
+ * The one range-based implementation of inline formatting.
  *
- * The admin block editor and the visual composer used different engines for the
- * same commands: one called `execCommand`, the other wrapped a Range. That made
- * bold/italic output browser-dependent on one surface and deterministic on the
- * other. The Range implementation is shared here; `execCommand` remains only
- * for commands whose meaning is block/list structure (`formatBlock`,
- * `insertUnorderedList`, and so on), which have no block-model equivalent.
+ * The admin block editor, the visual composer and the in-page overlay all use
+ * this module. Marks, highlight, unlink and clear formatting are deterministic
+ * Range work; no editor command depends on `document.execCommand`. Commands
+ * that change a block's type are not here: they belong to the block model and
+ * are converted by the surface that owns the block.
  *
  * Client-only: it reads the selection and writes DOM nodes.
  */
@@ -52,6 +51,24 @@ const TAG_FOR_COMMAND: Record<InlineTagCommand, string> = {
   strikethrough: 's',
   code: 'code',
 };
+
+/** Elements clear formatting unwraps and highlight treats as one run. */
+const FORMATTING_TAGS: ReadonlySet<string> = new Set([
+  'b',
+  'strong',
+  'i',
+  'em',
+  'u',
+  's',
+  'strike',
+  'del',
+  'code',
+  'mark',
+  'sub',
+  'sup',
+]);
+
+const FORMATTING_SELECTOR = [...FORMATTING_TAGS].join(',');
 
 /** Whether the shared range engine owns this command. */
 export function isInlineTagCommand(command: InlineFormatCommand): command is InlineTagCommand {
@@ -148,15 +165,9 @@ export function applyInlineFormat(editor: HTMLElement, command: InlineTagCommand
   const active = tagsCarryingRange(editor, range, tagName);
   if (active.length > 0) {
     // The strip says this run is already formatted, so the command turns the
-    // format off. A caret inside the run is the same case — unwrapping is what
-    // stops a second tag being nested inside the first.
-    let restored: Range | null = null;
-    for (const tag of active) {
-      if (!tag.isConnected) continue;
-      const next = unwrapElement(tag);
-      if (next) restored = next;
-    }
-    focusRange(editor, restored ?? rangeAtEnd(editor));
+    // format off for the selected characters (or the caret) only. Splitting
+    // the boundary runs keeps bold/italic on the unselected text around it.
+    untagInlineRange(editor, range, new Set([tagName]));
     return;
   }
 
@@ -170,9 +181,224 @@ export function applyInlineFormat(editor: HTMLElement, command: InlineTagCommand
     return;
   }
 
-  tag.appendChild(range.extractContents());
+  const fragment = range.extractContents();
+  for (const nested of fragment.querySelectorAll<HTMLElement>(tagName)) {
+    unwrapElement(nested);
+  }
+  tag.appendChild(fragment);
   range.insertNode(tag);
   const selected = document.createRange();
   selected.selectNodeContents(tag);
   focusRange(editor, selected);
+}
+
+/**
+ * Wrap the selection in a highlight mark, or remove the marks covering it.
+ *
+ * Highlight is a persisted inline mark: `<mark>` is in the shared inline
+ * allowlist and its surface is styled in the editor and reader CSS. A partial
+ * selection inside an existing mark is lifted into one clean mark rather than
+ * nesting `<mark>` inside `<mark>`.
+ */
+export function applyInlineHighlight(editor: HTMLElement): boolean {
+  const range = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
+  if (range.collapsed || !range.toString()) return false;
+
+  const active = tagsCarryingRange(editor, range, 'mark');
+  if (active.length > 0) {
+    untagInlineRange(editor, range, new Set(['mark']));
+    return true;
+  }
+
+  const mark = document.createElement('mark');
+  const fragment = range.extractContents();
+  for (const nested of fragment.querySelectorAll<HTMLElement>('mark')) {
+    unwrapElement(nested);
+  }
+  mark.appendChild(fragment);
+  range.insertNode(mark);
+  const selected = document.createRange();
+  selected.selectNodeContents(mark);
+  focusRange(editor, selected);
+  return true;
+}
+
+/** Formatting ancestors of a node, innermost first, inside the editor. */
+function formattingAncestors(editor: HTMLElement, node: Node): HTMLElement[] {
+  const elements: HTMLElement[] = [];
+  let current = elementFor(node);
+  while (current && current !== editor && editor.contains(current)) {
+    if (FORMATTING_TAGS.has(current.tagName.toLowerCase())) elements.push(current);
+    current = current.parentElement;
+  }
+  return elements;
+}
+
+/** Whether any formatting tag carries the selection or the caret. */
+function hasFormattingAroundRange(editor: HTMLElement, range: Range): boolean {
+  if (range.collapsed) return formattingAncestors(editor, range.startContainer).length > 0;
+  return [...editor.querySelectorAll<HTMLElement>(FORMATTING_SELECTOR)].some((element) =>
+    range.intersectsNode(element)
+  );
+}
+
+/** Text characters before a DOM boundary, for restoring a selection. */
+function textOffsetAt(editor: HTMLElement, node: Node, offset: number): number {
+  const probe = document.createRange();
+  probe.setStart(editor, 0);
+  probe.setEnd(node, offset);
+  return probe.toString().length;
+}
+
+function pointAtTextOffset(editor: HTMLElement, target: number): { node: Node; offset: number } {
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  let consumed = 0;
+  let last: Text | null = null;
+  let node = walker.nextNode() as Text | null;
+  while (node) {
+    const length = node.data.length;
+    if (target <= consumed + length) return { node, offset: target - consumed };
+    consumed += length;
+    last = node;
+    node = walker.nextNode() as Text | null;
+  }
+  if (last) return { node: last, offset: last.data.length };
+  return { node: editor, offset: editor.childNodes.length };
+}
+
+function rangeAtTextOffsets(editor: HTMLElement, start: number, end: number): Range {
+  const range = document.createRange();
+  const startPoint = pointAtTextOffset(editor, start);
+  const endPoint = pointAtTextOffset(editor, end);
+  range.setStart(startPoint.node, startPoint.offset);
+  range.setEnd(endPoint.node, endPoint.offset);
+  return range;
+}
+
+const BOUNDARY_MARKER_ATTRIBUTE = 'data-inline-boundary';
+
+function insertBoundaryMarker(range: Range, side: 'start' | 'end'): HTMLSpanElement {
+  const marker = document.createElement('span');
+  marker.setAttribute(BOUNDARY_MARKER_ATTRIBUTE, side);
+  const point = document.createRange();
+  if (side === 'end') point.setStart(range.endContainer, range.endOffset);
+  else point.setStart(range.startContainer, range.startOffset);
+  point.collapse(true);
+  point.insertNode(marker);
+  return marker;
+}
+
+function insertSelectionMarkers(range: Range): {
+  start: HTMLSpanElement;
+  end: HTMLSpanElement;
+} {
+  const end = insertBoundaryMarker(range, 'end');
+  const start = insertBoundaryMarker(range, 'start');
+  return { start, end };
+}
+
+/**
+ * Split the selected tag runs at a boundary marker.
+ *
+ * `before` moves the unselected prefix of every matching formatting ancestor
+ * into a same-tag clone before it; `after` moves the unselected suffix into a
+ * clone after it. The original ancestor then wraps only the selected slice (or
+ * only the caret marker), so unwrapping it never strips neighbouring text.
+ */
+function splitTagsAtMarker(
+  editor: HTMLElement,
+  marker: HTMLSpanElement,
+  tags: ReadonlySet<string>,
+  side: 'before' | 'after'
+): void {
+  const ancestors = formattingAncestors(editor, marker).filter((element) =>
+    tags.has(element.tagName.toLowerCase())
+  );
+  for (const element of ancestors) {
+    if (!element.isConnected || !element.contains(marker)) continue;
+    const cut = document.createRange();
+    cut.selectNodeContents(element);
+    if (side === 'before') cut.setEndBefore(marker);
+    else cut.setStartAfter(marker);
+    if (cut.collapsed) continue;
+    const moved = cut.extractContents();
+    if (!moved.hasChildNodes()) continue;
+    const clone = element.cloneNode(false) as HTMLElement;
+    clone.appendChild(moved);
+    if (side === 'before') {
+      element.parentNode?.insertBefore(clone, element);
+    } else {
+      element.parentNode?.insertBefore(clone, element.nextSibling);
+    }
+  }
+}
+
+/** Unwrap every matching formatting tag touched by the content between markers. */
+function unwrapTagsInSelection(
+  editor: HTMLElement,
+  startMarker: HTMLSpanElement,
+  endMarker: HTMLSpanElement,
+  tags: ReadonlySet<string>
+): void {
+  const selected = document.createRange();
+  selected.setStartAfter(startMarker);
+  selected.setEndBefore(endMarker);
+  const targets = [...editor.querySelectorAll<HTMLElement>(FORMATTING_SELECTOR)].filter(
+    (element) => tags.has(element.tagName.toLowerCase()) && selected.intersectsNode(element)
+  );
+  for (const target of targets) {
+    if (target.isConnected) unwrapElement(target);
+  }
+}
+
+/**
+ * Remove matching formatting from the selection without touching its neighbours.
+ *
+ * A collapsed caret unwraps the run around it, so the next keystroke is plain
+ * instead of nesting a second tag. A non-collapsed selection splits the
+ * boundary runs so only the selected slice loses the tag; the unselected text
+ * keeps its formatting. Links and non-matching marks stay, and the original
+ * selection is restored. This is the shared toggle path for bold/italic/
+ * underline/strike/code, highlight and clear formatting.
+ */
+function untagInlineRange(editor: HTMLElement, range: Range, tags: ReadonlySet<string>): void {
+  if (range.collapsed) {
+    const targets = formattingAncestors(editor, range.startContainer).filter((element) =>
+      tags.has(element.tagName.toLowerCase())
+    );
+    let restored: Range | null = null;
+    for (const target of targets) {
+      if (!target.isConnected) continue;
+      const next = unwrapElement(target);
+      if (next) restored = next;
+    }
+    focusRange(editor, restored ?? rangeAtEnd(editor));
+    return;
+  }
+
+  const startOffset = textOffsetAt(editor, range.startContainer, range.startOffset);
+  const endOffset = textOffsetAt(editor, range.endContainer, range.endOffset);
+  const { start, end } = insertSelectionMarkers(range);
+  splitTagsAtMarker(editor, start, tags, 'before');
+  splitTagsAtMarker(editor, end, tags, 'after');
+  unwrapTagsInSelection(editor, start, end, tags);
+  start.remove();
+  end.remove();
+  focusRange(editor, rangeAtTextOffsets(editor, startOffset, endOffset));
+}
+
+/**
+ * Clear inline formatting from the selection without `removeFormat`.
+ *
+ * A non-collapsed selection strips the matching formatting wrappers from the
+ * selected slice only, keeping the surrounding runs and links. A collapsed
+ * caret unwraps the formatting runs around it, so typing continues as plain
+ * text. Returns false when there was no formatting to clear, letting the caller
+ * leave the document and its input event alone.
+ */
+export function clearInlineFormat(editor: HTMLElement): boolean {
+  const range = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
+  if (!hasFormattingAroundRange(editor, range)) return false;
+  untagInlineRange(editor, range, FORMATTING_TAGS);
+  return true;
 }

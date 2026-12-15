@@ -104,13 +104,19 @@ formatting is a discrete undo step, not native `<b>`/`<i>` editing. The
 `EDITOR_FORMAT_SHORTCUTS` table is also the one source for toolbar titles and
 `aria-keyshortcuts`.
 
-The tag commands themselves are also one engine. `src/lib/rich-text-format.ts`
-reads the selection's active marks and applies `strong`, `em`, `u`, `s` and
-`code` by Range. `Editor.InlineRegion` and the composer call it; only structural
-commands (`formatBlock`, list insertion, clear formatting) still use
-`execCommand`, which has no block-model equivalent. A Range mutation does not
-fire `input` the way `execCommand` did, so the region dispatches one so the
-block editor's DOM-to-model bridge commits the format change.
+The inline commands themselves are also one deterministic engine.
+`src/lib/rich-text-format.ts` reads the selection's active marks and applies
+`strong`, `em`, `u`, `s`, `code`, highlight and clear formatting by Range;
+`src/lib/rich-text-dom.ts` owns the range-based unlink path.
+`Editor.InlineRegion` and the composer call them, and no editor command uses
+`document.execCommand`. `<mark>` is part of the shared inline allowlist, so a
+highlight survives save and reloads as the same stored inline HTML. Block-type commands (`h2`, `h3`, `paragraph`, lists,
+quote, callout, divider, code) are refused by the region: the in-page overlay
+routes them through `useVisualEditInlineConversion`, which folds any live inline
+typing into the block model, converts with `convertBlock`, closes the inline
+session, persists through the shared acknowledged write path and rolls back on
+failure. A Range mutation does not fire `input`, so the region dispatches one so
+the block editor's DOM-to-model bridge commits the format change.
 
 `Editor.Toolbar` takes `features` and remains the plain/email toolbar. A mode
 only renders the actions it declares: for example the ICE public summary

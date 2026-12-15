@@ -132,6 +132,178 @@ describe('Editor.InlineRegion', () => {
     }
   });
 
+  it('clears inline formatting across a selection with the Range engine', () => {
+    const { execCommand, restore } = installExecCommand();
+    try {
+      const { handle, editable } = render();
+      editable.innerHTML = '<strong>Hello</strong> <em>world</em>';
+      act(() => editable.focus());
+      const range = document.createRange();
+      range.selectNodeContents(editable);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      act(() => {
+        editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+
+      act(() => {
+        expect(handle.current?.apply('clear')).toBe(true);
+      });
+
+      expect(execCommand).not.toHaveBeenCalled();
+      expect(editable.innerHTML).toBe('Hello world');
+      expect(editable.textContent).toBe('Hello world');
+    } finally {
+      restore();
+    }
+  });
+
+  it('clears only the selected slice of a formatting run', () => {
+    const { handle, editable } = render();
+    editable.innerHTML = '<strong>Hello</strong> <em>world</em>';
+    act(() => editable.focus());
+    selectText(editable, 'ell');
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    act(() => {
+      expect(handle.current?.apply('clear')).toBe(true);
+    });
+
+    expect(editable.innerHTML).toBe('<strong>H</strong>ell<strong>o</strong> <em>world</em>');
+    expect(window.getSelection()?.toString()).toBe('ell');
+  });
+
+  it('turns bold off only on the selected slice of a strong run', () => {
+    const { handle, editable } = render();
+    editable.innerHTML = '<strong>Hello</strong>';
+    act(() => editable.focus());
+    selectText(editable, 'ell');
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    act(() => {
+      expect(handle.current?.apply('bold')).toBe(true);
+    });
+
+    expect(editable.innerHTML).toBe('<strong>H</strong>ell<strong>o</strong>');
+    expect(window.getSelection()?.toString()).toBe('ell');
+  });
+
+  it('removes highlight only from the selected slice of a mark run', () => {
+    const { handle, editable } = render();
+    editable.innerHTML = '<mark>Hello</mark>';
+    act(() => editable.focus());
+    selectText(editable, 'ell');
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    act(() => {
+      expect(handle.current?.apply('highlight')).toBe(true);
+    });
+
+    expect(editable.innerHTML).toBe('<mark>H</mark>ell<mark>o</mark>');
+    expect(window.getSelection()?.toString()).toBe('ell');
+  });
+
+  it('unwraps the formatting run when clearing at a caret', () => {
+    const { handle, editable } = render();
+    editable.innerHTML = '<strong>Hello</strong>';
+    act(() => editable.focus());
+    const text = editable.querySelector('strong')?.firstChild;
+    if (!text) throw new Error('expected bold text');
+    const range = document.createRange();
+    range.setStart(text, 2);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    act(() => {
+      expect(handle.current?.apply('clear')).toBe(true);
+    });
+
+    expect(editable.innerHTML).toBe('Hello');
+    expect(editable.querySelector('strong')).toBeNull();
+  });
+
+  it('removes links deterministically instead of running execCommand', () => {
+    const { execCommand, restore } = installExecCommand();
+    try {
+      const { handle, editable } = render();
+      editable.innerHTML = 'Read <a href="/guide">the guide</a> today';
+      act(() => editable.focus());
+      selectText(editable, 'the guide');
+      act(() => {
+        editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+
+      act(() => {
+        expect(handle.current?.apply('unlink')).toBe(true);
+      });
+
+      expect(execCommand).not.toHaveBeenCalled();
+      expect(editable.innerHTML).toBe('Read the guide today');
+      expect(editable.querySelector('a')).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  it('applies highlight through a Range and announces the input event', () => {
+    const { execCommand, restore } = installExecCommand();
+    try {
+      const { handle, editable } = render();
+      const input = vi.fn();
+      editable.addEventListener('input', input);
+      act(() => editable.focus());
+      selectText(editable, 'Hello');
+      act(() => {
+        editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+
+      act(() => {
+        expect(handle.current?.apply('highlight')).toBe(true);
+      });
+
+      expect(execCommand).not.toHaveBeenCalled();
+      expect(editable.innerHTML).toBe('<mark>Hello</mark> world');
+      expect(input).toHaveBeenCalledTimes(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses block-type commands so the block model owns conversion', () => {
+    const { execCommand, restore } = installExecCommand();
+    try {
+      const { handle, editable } = render();
+      const input = vi.fn();
+      editable.addEventListener('input', input);
+      act(() => editable.focus());
+      selectText(editable, 'Hello');
+      act(() => {
+        editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+
+      act(() => {
+        expect(handle.current?.apply('h2')).toBe(false);
+        expect(handle.current?.apply('bulletList')).toBe(false);
+      });
+
+      expect(execCommand).not.toHaveBeenCalled();
+      expect(editable.innerHTML).toBe('Hello world');
+      expect(input).not.toHaveBeenCalled();
+      expect(window.getSelection()?.toString()).toBe('Hello');
+    } finally {
+      restore();
+    }
+  });
+
   it('refuses a selection that belongs to another editable', () => {
     const { execCommand, restore } = installExecCommand();
     try {

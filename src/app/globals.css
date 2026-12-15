@@ -655,6 +655,19 @@ footer a:focus-visible {
     border-color: var(--border);
   }
 
+  /* The saved highlight mark. Its editor class is intentionally not part of
+     the stored inline vocabulary, so the reader and canvas style bare `<mark>`
+     with the same amber surface the live editor paints. */
+  .site-copy :where(mark),
+  .compose-canvas :where(mark),
+  .cw-editor-canvas :where(mark),
+  .visual-inline-active :where(mark) {
+    background-color: color-mix(in srgb, var(--accent-gold) 25%, transparent);
+    color: inherit;
+    border-radius: 0.25rem;
+    padding-inline: 0.25rem;
+  }
+
   .drawer-safe-padding {
     padding-block-start: calc(1.5rem + var(--safe-area-top));
     padding-block-end: calc(1.5rem + var(--safe-area-bottom));

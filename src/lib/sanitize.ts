@@ -279,6 +279,7 @@ const HTML_SANITIZE_OPTIONS: IOptions = {
     'i',
     'img',
     'li',
+    'mark',
     'ol',
     'p',
     'pre',

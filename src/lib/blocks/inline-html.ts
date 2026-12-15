@@ -51,7 +51,7 @@ const INLINE_MAP: Record<string, string> = {
   del: 's',
 };
 
-const INLINE_TAGS = new Set(['strong', 'em', 'u', 's', 'code', 'sub', 'sup']);
+const INLINE_TAGS = new Set(['strong', 'em', 'u', 's', 'code', 'mark', 'sub', 'sup']);
 
 /** True for a tag the inline allowlist keeps and the block model can write. */
 export function isInlineTag(tag: string): boolean {

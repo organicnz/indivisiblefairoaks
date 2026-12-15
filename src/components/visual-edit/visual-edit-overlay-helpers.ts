@@ -206,28 +206,6 @@ export const INLINE_EDITABLE_BLOCK_TYPES: ReadonlySet<Block['type']> = new Set([
   'code',
 ]);
 
-export function wrapSelectionInBlock(tagName: string, className?: string) {
-  if (typeof window === 'undefined') return;
-  const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return;
-  const range = selection.getRangeAt(0);
-  if (tagName === 'hr') {
-    const hr = document.createElement('hr');
-    if (className) hr.className = className;
-    range.deleteContents();
-    range.insertNode(hr);
-    return;
-  }
-  const el = document.createElement(tagName);
-  if (className) el.className = className;
-  try {
-    el.appendChild(range.extractContents());
-    range.insertNode(el);
-  } catch {
-    document.execCommand('formatBlock', false, tagName);
-  }
-}
-
 /**
  * The shape of an `id` attribute, shared by both anchor checks.
  *

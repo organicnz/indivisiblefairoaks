@@ -3,7 +3,9 @@
 import { useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { useLinkGate } from '@/components/admin/editorial/useLinkGate';
+import { isInlineFormatCommand } from '@/components/editor/inline-commands';
 import { focusEditorFallback } from '@/components/ui/focusable';
+import { visualSlashBlockCommand } from '@/lib/blocks';
 import type { LinkOverrideOptions } from '@/lib/content-links';
 import { clearDraft } from '@/lib/draft-recovery';
 import type { MediaTarget } from '@/types/unified';
@@ -17,6 +19,7 @@ import { useVisualEditCanvasInteractions } from './useVisualEditCanvasInteractio
 import { useVisualEditCopyRegionWriter } from './useVisualEditCopyRegionWriter';
 import { useVisualEditPageImport } from './useVisualEditHistory';
 import { useVisualEditImageEditing } from './useVisualEditImageEditing';
+import { useVisualEditInlineConversion } from './useVisualEditInlineConversion';
 import { useVisualEditLinkController } from './useVisualEditLinkController';
 import { useVisualEditMediaSelection } from './useVisualEditMediaSelection';
 import { useVisualEditPersistDocument } from './useVisualEditPersistDocument';
@@ -443,6 +446,7 @@ function useVisualEditShellAuthoringD(shell: Shell8a) {
     isComposerWorkspace,
     enabled,
     isAdmin,
+    activeRegionId,
     blocksRef,
     setPageFeaturedImage,
     documentReadRefusal,
@@ -467,6 +471,7 @@ function useVisualEditShellAuthoringD(shell: Shell8a) {
     closeContextMenu,
     locate,
     commitBlocks,
+    handlePersistBlocks,
     commitInlineEdit,
     cancelInlineEdit,
     saveDocument,
@@ -508,6 +513,26 @@ function useVisualEditShellAuthoringD(shell: Shell8a) {
     inline: { inlineSessionRef, inlineRegion },
     editing: { commitInlineEdit },
   });
+  const { convertInlineBlock } = useVisualEditInlineConversion({
+    activeRegionId,
+    blocksRef,
+    inlineSessionRef,
+    setInlineSession,
+    locate,
+    describeUnsaveableDocument,
+    commitBlocks,
+    persistBlocks: handlePersistBlocks,
+  });
+  const applyInlineCommand = useCallback(
+    (command: string) => {
+      if (visualSlashBlockCommand(command)) {
+        void convertInlineBlock(command);
+        return;
+      }
+      if (isInlineFormatCommand(command)) inlineRegion.apply(command);
+    },
+    [convertInlineBlock, inlineRegion]
+  );
   useVisualEditCanvasInteractions({
     enabled,
     isAdmin,
@@ -533,7 +558,7 @@ function useVisualEditShellAuthoringD(shell: Shell8a) {
     commitInlineEdit,
     cancelInlineEdit,
     restoreImageSession,
-    applyInlineCommand: inlineRegion.apply,
+    applyInlineCommand,
     openLinkModal,
   });
   return {
@@ -557,6 +582,7 @@ function useVisualEditShellAuthoringD(shell: Shell8a) {
     handleConfirmLink,
     quickLinkRoutes,
     handleLinkCancel,
+    applyInlineCommand,
   };
 }
 

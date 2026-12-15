@@ -21,9 +21,12 @@ import {
   rememberSelection,
   selectionRangeInEditor,
 } from '@/lib/rich-text-dom';
-import { applyInlineFormat, isInlineTagCommand } from '@/lib/rich-text-format';
 import { announceEditorProgrammaticEdit } from './editor-events';
-import { applyInlineFormatCommand, type InlineFormatCommand } from './inline-commands';
+import {
+  applyInlineFormatCommand,
+  type InlineFormatCommand,
+  isBlockFormatCommand,
+} from './inline-commands';
 
 type InlineRegionRootProps = {
   ref: (element: HTMLDivElement | null) => void;
@@ -56,7 +59,8 @@ export type EditorInlineRegionApi = {
   getEditableProps: () => InlineRegionEditableProps;
   /**
    * Apply an inline command to the active editable and remembered range.
-   * Link commands stay with the link surface; this returns false for them.
+   * Link commands stay with the link surface and block-type commands with the
+   * block model; this returns false for both.
    */
   apply: (command: InlineFormatCommand) => boolean;
   /**
@@ -95,12 +99,12 @@ function editableWithin(root: HTMLElement | null, target: EventTarget | null): H
  * The inline-region lifecycle shared by block text regions and the in-page
  * overlay.
  *
- * `execCommand` acts on the live selection, and every toolbar and dialog that
- * takes focus can collapse or replace that selection. The region remembers the
- * last range per editable through `rich-text-dom`, restores it only when it
- * still belongs to the region, and then runs the shared command vocabulary.
- * A selection that starts in another editable is refused rather than silently
- * redirected into this one.
+ * A toolbar or dialog that takes focus can collapse or replace the live
+ * selection. The region remembers the last range per editable through
+ * `rich-text-dom`, restores it only when it still belongs to the region, and
+ * then runs the shared range-based command vocabulary. A selection that starts
+ * in another editable is refused rather than silently redirected into this
+ * one.
  */
 export function useInlineRegion({ element }: UseInlineRegionOptions = {}): EditorInlineRegionApi {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -277,6 +281,9 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       // The link dialog owns URL capture, validation and apply; the region must
       // not turn a link command into a silent no-op or a browser prompt.
       if (command === 'link' || command === 'editLink') return false;
+      // A block-type command belongs to the block model; the surface that owns
+      // the block converts it instead of rewriting the live element's tag.
+      if (isBlockFormatCommand(command)) return false;
 
       const editable = getEditable();
       if (!editable) return false;
@@ -300,17 +307,12 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       // typing burst that preceded it.
       announceEditorProgrammaticEdit(editable);
 
-      // Marks share the Range engine with the visual composer; only structural
-      // commands fall back to `execCommand`.
-      if (isInlineTagCommand(command)) {
-        applyInlineFormat(editable, command);
-        // `execCommand` used to emit `input` as a side effect; a Range does not.
-        // The block editor's DOM-to-model bridge and the overlay's count both
-        // listen for it, so the command must announce the mutation it made.
-        editable.dispatchEvent(new Event('input', { bubbles: true }));
-      } else {
-        applyInlineFormatCommand(command);
-      }
+      // Every inline command shares the Range engine with the visual composer.
+      const changed = applyInlineFormatCommand(command, editable);
+      if (!changed) return false;
+      // A Range does not emit `input`. The block editor's DOM-to-model bridge
+      // and the overlay's count both listen for it, so announce the mutation.
+      editable.dispatchEvent(new Event('input', { bubbles: true }));
       rememberSelection(editable);
       return true;
     },
@@ -330,9 +332,9 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       // then carries the insertion as its own discrete undo step.
       announceEditorProgrammaticEdit(editable);
       if (!insertTextAtSelection(editable, text)) return false;
-      // A Range does not emit `input` like `execCommand` did. The block editor's
-      // DOM-to-model bridge and the overlay's count both listen for it, so the
-      // insertion must announce the mutation it made.
+      // A Range does not emit `input`. The block editor's DOM-to-model bridge
+      // and the overlay's count both listen for it, so the insertion must
+      // announce the mutation it made.
       editable.dispatchEvent(new Event('input', { bubbles: true }));
       rememberSelection(editable);
       return true;

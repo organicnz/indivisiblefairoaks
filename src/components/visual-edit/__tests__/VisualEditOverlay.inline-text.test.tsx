@@ -291,6 +291,81 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     return enter;
   };
 
+  it('keeps the toolbar Inline Code command inline instead of converting the block', async () => {
+    await withPage();
+    const heading = await activateHeading();
+    selectHeadingText(heading);
+    const inlineCode = container.querySelector<HTMLButtonElement>(
+      '[data-inline-toolbar="true"] button[aria-label="Inline Code"]'
+    );
+    expect(inlineCode).not.toBeNull();
+    await act(async () => {
+      inlineCode?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+
+    expect(heading.innerHTML).toBe('<code>Mission</code>');
+    saveContent.mockClear();
+    await saveWithShortcut();
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const written = saveContent.mock.calls[0]?.[0]?.body as string;
+    expect(written).toContain('<h2 class="cw cw--h2"><code>Mission</code></h2>');
+    expect(written).not.toContain('<pre');
+  });
+
+  it('converts a heading to a code block from the slash menu', async () => {
+    await withPage();
+    const heading = await activateHeading();
+    selectHeadingText(heading);
+
+    const slashButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open Slash Commands"]'
+    );
+    expect(slashButton).not.toBeNull();
+    await act(async () => {
+      slashButton?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      slashButton?.click();
+    });
+    window.getSelection()?.removeAllRanges();
+
+    const codeCommand = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="option"]')
+    ).find((button) => button.textContent?.includes('Code'));
+    expect(codeCommand).toBeDefined();
+
+    await act(async () => {
+      codeCommand?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const written = saveContent.mock.calls[0][0].body as string;
+    expect(written).toContain('<pre class="cw-code"><code>Mission</code></pre>');
+    expect(written).not.toContain('cw--h2');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('saves a highlight mark from the inline toolbar through the block body', async () => {
+    await withPage();
+    const heading = await activateHeading();
+    selectHeadingText(heading);
+    const highlight = container.querySelector<HTMLButtonElement>('button[aria-label="Highlight"]');
+    expect(highlight).not.toBeNull();
+    await act(async () => {
+      highlight?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+
+    expect(heading.innerHTML).toBe('<mark>Mission</mark>');
+    saveContent.mockClear();
+    await saveWithShortcut();
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const written = saveContent.mock.calls[0]?.[0]?.body as string;
+    expect(written).toContain('<mark>Mission</mark>');
+    expect(written).not.toContain('contenteditable');
+    expect(written).not.toContain('visual-inline-active');
+  });
+
   it('pastes only sanitized inline runs into live page text and saves that shape', async () => {
     await withPage();
 
@@ -888,7 +963,7 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     expect(document.activeElement).toBe(fallback);
   }, 90_000);
 
-  it('restores the inline selection before a slash command runs', async () => {
+  it('restores the inline selection before a slash block command converts the model', async () => {
     await withPage();
 
     const heading = document.querySelector('h2');
@@ -920,27 +995,19 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     selection?.removeAllRanges();
     expect(selection?.toString()).toBe('');
 
-    const h2Command = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
-      (button) => button.textContent?.includes('Heading 2')
+    const h3Command = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.includes('Heading 3')
     );
-    expect(h2Command).toBeDefined();
+    expect(h3Command).toBeDefined();
 
-    const selectedAtCommand: string[] = [];
-    const execCommand = vi.fn((command: string) => {
-      if (command === 'formatBlock') {
-        selectedAtCommand.push(window.getSelection()?.toString() ?? '');
-      }
-      return true;
-    });
+    const execCommand = vi.fn(() => true);
     const originalExecCommand = document.execCommand;
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      value: execCommand,
-    });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
 
     try {
       await act(async () => {
-        h2Command?.click();
+        h3Command?.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
       });
     } finally {
       if (originalExecCommand) {
@@ -953,8 +1020,13 @@ describe('VisualEditOverlay — inline text and link editing', () => {
       }
     }
 
-    expect(execCommand).toHaveBeenCalledWith('formatBlock', false, '<h2>');
-    expect(selectedAtCommand).toEqual(['Mission']);
+    expect(execCommand).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const written = saveContent.mock.calls[0][0].body as string;
+    expect(written).toContain('<h3 class="cw cw--h3">Mission</h3>');
+    expect(written).not.toContain('<h2');
+    expect(container.querySelector('[data-inline-toolbar="true"]')).toBeNull();
   }, 90_000);
 
   it('refuses a slash command after the captured text is removed', async () => {
@@ -997,34 +1069,114 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     );
     expect(h2Command).toBeDefined();
 
-    const execCommand = vi.fn();
-    const originalExecCommand = document.execCommand;
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      value: execCommand,
+    await act(async () => {
+      h2Command?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    try {
-      await act(async () => {
-        h2Command?.click();
-      });
-    } finally {
-      if (originalExecCommand) {
-        Object.defineProperty(document, 'execCommand', {
-          configurable: true,
-          value: originalExecCommand,
-        });
-      } else {
-        Reflect.deleteProperty(document, 'execCommand');
-      }
-    }
-
-    expect(execCommand).not.toHaveBeenCalled();
+    expect(saveContent).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(
       'The selected text is no longer editable. Select it again and retry.'
     );
     const fallback = document.querySelector<HTMLElement>('[data-editor-focus-fallback]');
     expect(fallback).not.toBeNull();
     expect(document.activeElement).toBe(fallback);
+  });
+
+  it('converts the edited inline block from the toolbar into the model with its typed text', async () => {
+    await withPage();
+
+    const heading = await activateHeading();
+    await act(async () => {
+      heading.innerHTML = 'Mission updated';
+      heading.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const paragraphCommand = container.querySelector<HTMLButtonElement>(
+      '[data-inline-toolbar="true"] button[aria-label="Paragraph"]'
+    );
+    expect(paragraphCommand).not.toBeNull();
+
+    await act(async () => {
+      paragraphCommand?.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const written = saveContent.mock.calls[0][0].body as string;
+    expect(written).toContain('<p>Mission updated</p>');
+    expect(written).not.toContain('cw--h2');
+    expect(written).toContain('<form>');
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-inline-toolbar="true"]')).toBeNull();
+    expect(heading.contentEditable).not.toBe('true');
+  });
+
+  it('converts a heading to a quote block from the slash menu without nesting markup', async () => {
+    await withPage();
+
+    const heading = await activateHeading();
+    selectHeadingText(heading);
+
+    const slashButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open Slash Commands"]'
+    );
+    expect(slashButton).not.toBeNull();
+    await act(async () => {
+      slashButton?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      slashButton?.click();
+    });
+    window.getSelection()?.removeAllRanges();
+
+    const quoteCommand = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="option"]')
+    ).find((button) => button.textContent?.includes('Quote'));
+    expect(quoteCommand).toBeDefined();
+
+    await act(async () => {
+      quoteCommand?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(saveContent).toHaveBeenCalledTimes(1);
+    const written = saveContent.mock.calls[0][0].body as string;
+    expect(written).toContain('<blockquote class="cw-quote"><p>Mission</p></blockquote>');
+    expect(written).not.toContain('cw--h2');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('rolls back a failed conversion while keeping the typed text in the original block', async () => {
+    await withPage();
+
+    const heading = await activateHeading();
+    await act(async () => {
+      heading.innerHTML = 'Mission draft';
+      heading.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    saveContent.mockResolvedValueOnce({ success: false, error: 'database offline' });
+
+    const paragraphCommand = container.querySelector<HTMLButtonElement>(
+      '[data-inline-toolbar="true"] button[aria-label="Paragraph"]'
+    );
+    expect(paragraphCommand).not.toBeNull();
+    await act(async () => {
+      paragraphCommand?.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(toast.error).toHaveBeenCalledWith('Convert rolled back: could not sync with backend.');
+    expect(saveContent.mock.calls[0][0].body as string).toContain('<p>Mission draft</p>');
+
+    await saveWithShortcut();
+    expect(saveContent).toHaveBeenCalledTimes(2);
+    const restored = saveContent.mock.calls[1][0].body as string;
+    expect(restored).toContain('<h2 class="cw cw--h2">Mission draft</h2>');
+    expect(restored).not.toContain('<p>Mission draft</p>');
   });
 });

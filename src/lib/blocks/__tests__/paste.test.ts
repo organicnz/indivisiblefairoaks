@@ -393,6 +393,13 @@ describe('inlineHtmlFromClipboard', () => {
     ).toBe('A<br><br>B<br><br>C<br><br>D');
   });
 
+  it('keeps a highlight mark in pasted and stored inline HTML', () => {
+    expect(inlineHtmlFromClipboard('<p>One <mark>key</mark> line</p>', '')).toBe(
+      'One <mark>key</mark> line'
+    );
+    expect(inlineHtmlFromStored('<mark>key</mark>')).toBe('<mark>key</mark>');
+  });
+
   it('normalizes a stored table cell for the cell editor without losing its marks', () => {
     // The inline table editor shows this value in a contentEditable. A cell that
     // held formatting used to be flattened to text before the writer could see

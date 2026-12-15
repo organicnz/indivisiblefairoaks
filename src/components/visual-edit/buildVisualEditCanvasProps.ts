@@ -11,7 +11,6 @@ import {
   setStylesClipboard,
 } from './VisualComposerInspector';
 import type { VisualEditComposerScope } from './visual-edit-composer-scope';
-import { wrapSelectionInBlock } from './visual-edit-overlay-helpers';
 
 type BannerProps = ComponentProps<typeof RecoveredDraftBanner>;
 type SectionProps = ComponentProps<typeof SectionOverlayLayer>;
@@ -123,26 +122,7 @@ export function buildVisualEditCanvasProps(scope: CanvasScope): VisualEditCanvas
         },
         onExecuteCommand: (command) => {
           link.runWithSlashSelection(() => {
-            if (
-              command === 'h2' ||
-              command === 'h3' ||
-              command === 'paragraph' ||
-              command === 'bulletList' ||
-              command === 'orderedList' ||
-              command === 'code' ||
-              command === 'clear'
-            ) {
-              inline.region.apply(command);
-            } else if (command === 'quote') {
-              wrapSelectionInBlock('blockquote', 'border-l-4 border-accent-gold pl-3 italic my-2');
-            } else if (command === 'divider') {
-              wrapSelectionInBlock('hr', 'my-4 border-t border-border');
-            } else if (command === 'callout') {
-              wrapSelectionInBlock(
-                'aside',
-                'my-2 rounded-xl border border-primary/30 bg-primary/10 p-3 text-sm'
-              );
-            }
+            inline.region.apply(command);
           });
         },
         onOpenGhostwriter: link.openGhostwriter,

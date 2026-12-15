@@ -50,6 +50,11 @@ describe('sanitizeWPContent() — XSS vectors', () => {
     expect(out).toBe('<p>hi</p>');
   });
 
+  it('keeps the inline highlight mark while stripping its event handlers', () => {
+    const out = sanitizeWPContent('<p>One <mark onclick="alert(1)">key</mark> line</p>');
+    expect(out).toBe('<p>One <mark>key</mark> line</p>');
+  });
+
   it('preserves safe inline styles and visual composer design attributes', () => {
     const input =
       '<p style="color: red; letter-spacing: 0.1em;" data-theme="dark" data-theme-mode="system">Custom design</p>';
@@ -60,7 +65,8 @@ describe('sanitizeWPContent() — XSS vectors', () => {
   });
 
   it('neutralizes dangerous schemes inside inline styles', () => {
-    const input = '<p style="color: red; background: url(javascript:alert(1)); outline: none;">XSS style</p>';
+    const input =
+      '<p style="color: red; background: url(javascript:alert(1)); outline: none;">XSS style</p>';
     const out = sanitizeWPContent(input);
     expect(out).not.toContain('javascript');
     expect(out).toContain('style="color:red;outline:none"');

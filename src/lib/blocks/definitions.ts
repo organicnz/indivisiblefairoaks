@@ -1081,9 +1081,16 @@ export const VISUAL_SLASH_BLOCK_COMMANDS: readonly VisualSlashBlockCommand[] = [
   { id: 'quote', type: 'quote', shortcut: '/quote' },
   { id: 'bulletList', type: 'bulletList', shortcut: '/bullet' },
   { id: 'orderedList', type: 'orderedList', shortcut: '/steps' },
-  { id: 'code', type: 'code', shortcut: '/code' },
+  // The inline toolbar already owns `code` for `<code>`; the slash block id
+  // stays distinct so that command never converts the block by accident.
+  { id: 'codeBlock', type: 'code', shortcut: '/code' },
   { id: 'divider', type: 'divider', shortcut: '/hr' },
 ];
+
+/** Resolve a visual command id to its block conversion, or null for inline-only commands. */
+export function visualSlashBlockCommand(id: string): VisualSlashBlockCommand | null {
+  return VISUAL_SLASH_BLOCK_COMMANDS.find((command) => command.id === id) ?? null;
+}
 
 /** One row of the visual "Turn into" menu. */
 export interface BlockConversionOption {

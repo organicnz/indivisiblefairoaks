@@ -258,6 +258,7 @@ large concerns live beside it and keep the overlay as composition:
 | Composer contract | `src/components/visual-edit/buildVisualComposerProps.ts` | Maps the active block or batch selection to the inspector's controlled contract. |
 | Selection | `src/components/visual-edit/useVisualEditSelection.ts` | Active block and id-based multi-selection. |
 | Inline text commit | `src/components/visual-edit/useInlineEditCommit.ts` | Commit, cancel and rollback for the live `contentEditable` element, including the data-point, copy-region and block write shapes. |
+| Inline block conversion | `src/components/visual-edit/useVisualEditInlineConversion.ts` | Model-backed block-type commands from the overlay toolbar and slash menu: reads the live DOM edit, converts with `convertBlock`, closes the inline session, persists and rolls back on failure. |
 | Autosave | `src/components/visual-edit/useVisualEditAutosave.ts` | Quiet-period write, failed-snapshot identity and the stop-after-failure rule. |
 | Publication | `src/components/visual-edit/useVisualEditPublication.ts` | Clean status-only write versus publishing the dirty document. |
 | Media selection | `src/components/visual-edit/useVisualEditMediaSelection.ts` | Featured image, image-block replace, new image block and open image session. |
@@ -318,9 +319,13 @@ link dialog. All three also mount the one shared emoji picker through
 remembered range and refuses a foreign selection, the composer captures its
 active editor when the picker opens so a list targets the right item, and the
 table cell keeps its toolbar up while the portalled picker has focus. The
-overlay's block-level slash transforms (quote/divider/callout)
-still use its block wrapper; the region owns the selection they restore, not
-their block semantics.
+overlay's block-level slash commands and toolbar conversions (`h2`, `h3`,
+`paragraph`, lists, quote, callout, divider, code) route through
+`useVisualEditInlineConversion`: the region restores the selection, then the
+conversion reads the live DOM edit into the block model, converts it with
+`convertBlock`, closes the inline session before the persist guard, and writes
+through the shared persist-and-rollback path. The region owns selection
+restoration; the block model owns the converted tag.
 
 ### Paste is one pipeline
 
@@ -349,8 +354,9 @@ calls it:
   words: a nested `<a>` is invalid markup and cannot be saved.
 - **The rules are the model's.** Paragraphs, headings (clamped to H2–H4),
   lists, quotes, code, dividers, images and tables map to their block types; a
-  table's first row becomes its header. Text and `strong`/`em`/`u`/`s`/`code`
-  survive, and a link keeps its destination only when
+  table's first row becomes its header. Text and
+  `strong`/`em`/`u`/`s`/`code`/`mark` survive, and a link keeps its destination
+  only when
   `isTrustedLinkHref` accepts it — the same predicate the publish sanitizer
   uses. Every `class`, `style`, `id` and `on*` attribute is dropped. An image
   inside a pasted paragraph, span or link becomes an image block, and the

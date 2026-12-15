@@ -1,7 +1,6 @@
 'use client';
 
 import { toast } from 'sonner';
-import type { InlineFormatCommand } from '@/components/editor/inline-commands';
 import { clearDraft } from '@/lib/draft-recovery';
 import { buildVisualComposerProps } from './buildVisualComposerProps';
 import { useVisualEditEditorEvents } from './useVisualEditEditorEvents';
@@ -375,6 +374,7 @@ function useVisualEditShellActionsC(shell: Shell12) {
     openLinkModal,
     runWithSlashSelection,
     quickLinkRoutes,
+    applyInlineCommand,
   } = shell;
   const inlineScope: Pick<VisualEditComposerScope, 'inline' | 'link'> = {
     inline: {
@@ -382,7 +382,7 @@ function useVisualEditShellActionsC(shell: Shell12) {
       counts: inlineCounts,
       setCounts: setInlineCounts,
       region: {
-        apply: (command) => inlineRegion.apply(command as InlineFormatCommand),
+        apply: (command) => applyInlineCommand(command),
         insertEmoji: (emoji) => inlineRegion.insertText(emoji),
       },
       imageSession,
