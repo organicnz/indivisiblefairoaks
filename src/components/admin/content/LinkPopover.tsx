@@ -2,6 +2,7 @@
 
 import { ExternalLink, Link2, Unlink, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useEscapeLayer } from '@/components/ui/useEscapeLayer';
 import { validateLinkTarget } from '@/lib/trusted-links';
 
 interface Props {
@@ -34,7 +35,10 @@ export function LinkPopover({ initialHref = '', onApply, onRemoveLink, onCancel 
   const [href, setHref] = useState(initialHref);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const editing = initialHref.trim().length > 0;
+  // Close the link editor without closing a bulletin dialog around it.
+  useEscapeLayer(true, popoverRef, onCancel);
 
   useEffect(() => {
     // Select the existing href so typing replaces it, the same gesture as
@@ -55,7 +59,7 @@ export function LinkPopover({ initialHref = '', onApply, onRemoveLink, onCancel 
   };
 
   return (
-    <div className="mb-1 rounded-lg border border-border bg-surface-muted p-2">
+    <div ref={popoverRef} className="mb-1 rounded-lg border border-border bg-surface-muted p-2">
       <div className="flex items-center gap-2">
         <Link2 size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -70,10 +74,6 @@ export function LinkPopover({ initialHref = '', onApply, onRemoveLink, onCancel 
             if (e.key === 'Enter') {
               e.preventDefault();
               submit();
-            }
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              onCancel();
             }
           }}
           placeholder="/contact or https://…"

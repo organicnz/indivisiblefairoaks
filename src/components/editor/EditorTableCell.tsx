@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEscapeLayer } from '@/components/ui/useEscapeLayer';
 import { stripTags } from '@/lib/blocks';
 import { inlineHtmlFromElement, inlineHtmlFromStored } from '@/lib/blocks/paste';
 import {
@@ -75,6 +76,14 @@ export function EditorTableCell({
   const lastValue = useRef<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [format, setFormat] = useState<SelectionFormat>(EMPTY_SELECTION_FORMAT);
+  // Escape leaves the cell and its formatting toolbar, not the bulletin dialog
+  // around the table. Radix claims the key at document capture, so the cell
+  // claims it at window capture while any part of the cell holds focus.
+  useEscapeLayer(focused, wrapperRef, () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && wrapperRef.current?.contains(active)) active.blur();
+    setFocused(false);
+  });
 
   const commit = useCallback(
     (editor: HTMLElement) => {
@@ -221,7 +230,7 @@ export function EditorTableCell({
         }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
-          if (event.key === 'Enter' || event.key === 'Escape') {
+          if (event.key === 'Enter') {
             event.preventDefault();
             event.currentTarget.blur();
             return;

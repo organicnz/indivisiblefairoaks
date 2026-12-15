@@ -373,8 +373,14 @@ admin document editor and the composer share one row implementation. The
 composer link remains a secondary route on a surface that has one.
 
 The admin document editor's footer offers both row starters from
-`ROW_TEMPLATES`; `materializeTemplate` gives each a fresh outer id and fresh
-column ids, the same path the element library uses.
+`ROW_TEMPLATES`; the visual editor's generic Add Row action reads the
+two-column starter through `rowStarterTemplate`; `materializeTemplate` gives
+each a fresh outer id and fresh column ids, the same path the element library
+uses. The admin row editor is a top-level Radix dialog, so it portals above the
+bulletin editor when the shared document is opened there instead of clipping
+inside that dialog's transformed panel. Escape belongs to the innermost layer:
+the row dialog, slash menu, link popover, table cell, confirmations and inline
+focus traps claim it before a surrounding dialog can close.
 
 Table rows and columns are edited through one module too.
 `src/lib/blocks/table-ops.ts` owns add, delete and move for both axes, including
@@ -953,11 +959,14 @@ factory. The inline editor asks for a `blank` seed because the caret lands in
 the new block; the composer asks for `sample` copy so the added block's shape is
 visible beside existing layout. The type, fields and serializer are identical.
 
-Rows are the one container. Their five edits — add or remove a column, add,
-reorder or remove a leaf — are pure functions beside the factory;
-`BlockContentStudio` only binds the selected row to them. The element library
-and the admin document editor's footer offer two- and three-column row
-starters, so the column count is chosen at insertion rather than changed after.
+Rows are the one container. Their seven edits — add, remove or move a column,
+and add, update, reorder or remove a leaf — are pure functions beside the
+factory; `BlockContentStudio` only binds the selected row to them. The element
+library, the visual editor's generic Add Row action and the admin document
+editor's footer read `ROW_TEMPLATES` through `materializeTemplate`: the library
+and footer offer both starters, and the generic action uses the two-column
+default. The column count is chosen at insertion, and the row editor can add or
+remove columns afterward.
 
 ### The block inventory, and the two rules the sanitizer imposes on it
 

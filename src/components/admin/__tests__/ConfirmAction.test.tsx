@@ -160,6 +160,26 @@ describe('ConfirmAction', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  it('cancels Escape before a parent dialog capture listener sees it', () => {
+    render();
+    click(button('🗑'));
+    const parent = vi.fn();
+    document.addEventListener('keydown', parent, { capture: true });
+    try {
+      act(() => {
+        const target = document.activeElement ?? container.querySelector('fieldset');
+        target?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        );
+      });
+
+      expect(container.textContent).not.toContain('This cannot be undone.');
+      expect(parent).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', parent, { capture: true });
+    }
+  });
+
   it('disables the whole step while busy', () => {
     render({ busy: true });
     click(button('🗑'));

@@ -149,6 +149,21 @@ describe('BlockEditor slash menu', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('keeps Escape from reaching a parent dialog when the menu closes', () => {
+    // The bulletin editor nests this document inside a Radix dialog. Escape
+    // belongs to the innermost layer, so the menu must stop it.
+    openMenu();
+    const parent = vi.fn();
+    document.addEventListener('keydown', parent, { capture: true });
+    try {
+      pressOn(searchInput(), 'Escape');
+      expect(menu()).toBeNull();
+      expect(parent).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', parent, { capture: true });
+    }
+  });
+
   it('closes on the backdrop without changing the document', () => {
     openMenu();
     onChange.mockClear();

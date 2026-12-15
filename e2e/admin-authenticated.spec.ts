@@ -254,6 +254,55 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(menu).toHaveCount(0);
   });
 
+  test('a blog/news row starter edits the row through the shared studio', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/admin/content/new?type=post');
+    await expect(page.getByPlaceholder('Post title')).toBeVisible({ timeout: 20_000 });
+
+    // A new post is transient: the starter and row edits stay in the browser,
+    // so this browser test never writes to the shared content table.
+    const starter = page.getByRole('button', { name: 'Two-Column Row', exact: true });
+    await starter.click();
+
+    const dialog = page.getByRole('dialog', { name: 'Edit row' });
+    await expect(dialog).toBeVisible();
+    const canvas = dialog.getByTestId('row-editor-canvas');
+    await expect(canvas).toBeVisible();
+    await expect(canvas.getByTestId('row-column-0')).toBeVisible();
+    await expect(canvas.getByTestId('row-column-1')).toBeVisible();
+    await expect(canvas.getByTestId('row-column-2')).toHaveCount(0);
+
+    // The shared modal moves focus into the row studio.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const modal = document.querySelector('[data-testid="admin-row-editor"]');
+          return Boolean(modal && document.activeElement && modal.contains(document.activeElement));
+        })
+      )
+      .toBe(true);
+
+    // Add a third column and a heading leaf through the same controls the
+    // composer uses.
+    await canvas.getByRole('button', { name: 'Add column' }).click();
+    await expect(canvas.getByTestId('row-column-2')).toBeVisible();
+    await canvas
+      .getByTestId('row-column-0')
+      .getByRole('combobox', { name: 'Add a block to column 1' })
+      .selectOption('heading');
+    await expect(canvas.getByTestId('row-block-0-0')).toContainText('New Section Heading');
+
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+
+    const rowCard = page.locator('[data-block-type="row"]').last();
+    await expect(rowCard).toContainText('Row · 3 columns');
+    await expect(rowCard).toContainText('New Section Heading');
+    await expect(
+      rowCard.getByRole('button', { name: 'Edit row with 3 columns', exact: true })
+    ).toBeVisible();
+  });
+
   test('a table cell keeps bold, italic and a link through a browser edit', async ({ page }) => {
     await page.goto('/admin/content/new?type=post');
     const blocks = page.getByRole('list', { name: 'Blog / news post content blocks' });
@@ -367,6 +416,21 @@ test.describe('admin surfaces with a seeded session', () => {
     await linkDialog.getByRole('button', { name: 'Add link' }).click();
     await expect(linkDialog).toHaveCount(0);
 
+    // Escape leaves the cell layer, from the editable and from its formatting
+    // toolbar, never closing or prompting to discard the bulletin.
+    await cell.click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('alertdialog')).toHaveCount(0);
+
+    await cell.click();
+    const bold = tableBlock.getByRole('button', { name: 'Bold', exact: true });
+    await expect(bold).toBeVisible();
+    await bold.focus();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('alertdialog')).toHaveCount(0);
+
     // The issue preview renders the same serialized body the reader gets, so
     // this proves the marks survive the block model, not only the edit DOM.
     await dialog.getByTestId('newsletter-preview-issue').click();
@@ -403,6 +467,47 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(menu.getByRole('listbox', { name: 'Block types' })).toContainText('Table');
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
+
+    // The bulletin gets the same row starter and shared row studio. The row
+    // dialog portals above the bulletin dialog instead of clipping inside its
+    // transformed panel, and Escape closes only the row layer.
+    const starter = dialog.getByRole('button', { name: 'Two-Column Row', exact: true });
+    await starter.click();
+    const rowDialog = page.getByRole('dialog', { name: 'Edit row' });
+    await expect(rowDialog).toBeVisible();
+    const rowCanvas = rowDialog.getByTestId('row-editor-canvas');
+    await expect(rowCanvas.getByTestId('row-column-0')).toBeVisible();
+    await expect(rowCanvas.getByTestId('row-column-1')).toBeVisible();
+    await expect(rowCanvas.getByTestId('row-column-2')).toHaveCount(0);
+
+    const backdrop = page.locator('.admin-row-editor-overlay');
+    await expect(backdrop).toBeVisible();
+    const backdropBox = await backdrop.boundingBox();
+    const layout = await page.evaluate(() => ({
+      width: document.body.getBoundingClientRect().width,
+      height: window.innerHeight,
+    }));
+    expect(backdropBox?.x).toBe(0);
+    expect(backdropBox?.y).toBe(0);
+    expect(backdropBox?.width).toBeGreaterThanOrEqual(layout.width - 1);
+    expect(backdropBox?.height).toBeGreaterThanOrEqual(layout.height - 1);
+
+    await rowCanvas.getByRole('button', { name: 'Add column' }).click();
+    await expect(rowCanvas.getByTestId('row-column-2')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(rowDialog).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(issue.locator('[data-block-type="row"]').last()).toContainText('Row · 3 columns');
+
+    // A destructive confirmation owns Escape too: it cancels the confirmation,
+    // while the bulletin stays open and never shows the discard prompt.
+    await first.hover();
+    await first.getByRole('button', { name: 'Delete block' }).click();
+    await expect(first.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(first.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('alertdialog')).toHaveCount(0);
   });
 
   test('bulletin Issue preview uses the public reader plate and typography', async ({ page }) => {

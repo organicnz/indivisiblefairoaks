@@ -2,6 +2,7 @@
 
 import { type KeyboardEvent, type RefObject, useEffect } from 'react';
 import { focusEditorFallback, getFocusableElements } from './focusable';
+import { useEscapeLayer } from './useEscapeLayer';
 
 interface FocusTrapOptions<T extends HTMLElement> {
   containerRef: RefObject<T | null>;
@@ -23,6 +24,9 @@ export function useFocusTrap<T extends HTMLElement>({
   onDismiss,
   restoreFocus = true,
 }: FocusTrapOptions<T>) {
+  // Claim Escape at window capture so a Radix dialog around this one cannot
+  // close first; the returned handler owns Tab only.
+  useEscapeLayer(true, containerRef, onDismiss);
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -45,13 +49,6 @@ export function useFocusTrap<T extends HTMLElement>({
   }, [containerRef, restoreFocus]);
 
   return (event: KeyboardEvent<T>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      onDismiss();
-      return;
-    }
-
     if (event.key !== 'Tab') return;
     const container = containerRef.current;
     if (!container) return;

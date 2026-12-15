@@ -502,6 +502,27 @@ describe('BlockEditor link editing', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('keeps Escape from reaching a parent dialog when the link editor cancels', () => {
+    const onChange = render('<p>Read <a href="/events">events</a> now</p>');
+    const parent = vi.fn();
+    document.addEventListener('keydown', parent, { capture: true });
+    try {
+      select('events');
+      openLinkEditor();
+      act(() => {
+        input()?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        );
+      });
+
+      expect(input()).toBeNull();
+      expect(parent).not.toHaveBeenCalled();
+      expect(onChange).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', parent, { capture: true });
+    }
+  });
+
   it('returns focus to the block when the link editor is cancelled', () => {
     render('<p>Read <a href="/events">events</a> now</p>');
     const element = editable();

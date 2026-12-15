@@ -5,6 +5,7 @@ import {
   type BlockTemplate,
   materializeTemplate,
   ROW_TEMPLATES,
+  rowStarterTemplate,
 } from '@/components/visual-edit/block-library-templates';
 import type { Block } from '@/lib/blocks';
 
@@ -39,6 +40,11 @@ describe('materializeTemplate', () => {
         expect(new Set(block.columns.map((column) => column.id)).size).toBe(block.columns.length);
       }
     }
+  });
+
+  it('resolves each column-count starter for the generic Add Row path', () => {
+    expect(rowStarterTemplate(2).id).toBe('row-two-columns');
+    expect(rowStarterTemplate(3).id).toBe('row-three-columns');
   });
 
   it('keeps the fresh id even when a template returns one', () => {

@@ -1,9 +1,13 @@
 'use client';
 
 import { toast } from 'sonner';
-import { type Block, createContentBlock, createRowBlock, nextBlockId } from '@/lib/blocks';
+import { type Block, createContentBlock, nextBlockId } from '@/lib/blocks';
 import type { LinkOverrideOptions } from '@/lib/content-links';
-import { type BlockTemplate, materializeTemplate } from './block-library-templates';
+import {
+  type BlockTemplate,
+  materializeTemplate,
+  rowStarterTemplate,
+} from './block-library-templates';
 import type { InlineEditSession } from './visual-edit-types';
 
 export interface VisualEditBlockAuthoringScope {
@@ -22,11 +26,10 @@ export function useVisualEditBlockAuthoring(scope: VisualEditBlockAuthoringScope
 
   const addSection = (type: Block['type'], insertAfterBlockIndex?: number) => {
     if (scope.refuseDocumentMutation()) return;
-    const id = nextBlockId();
     const block: Block =
       type === 'row'
-        ? createRowBlock(id)
-        : createContentBlock(type === 'unsupported' ? 'paragraph' : type, { id });
+        ? materializeTemplate(rowStarterTemplate(2))
+        : createContentBlock(type === 'unsupported' ? 'paragraph' : type, { id: nextBlockId() });
     const next = [...scope.blocksRef.current];
     let index: number;
     if (

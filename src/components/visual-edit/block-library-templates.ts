@@ -319,6 +319,20 @@ export const BLOCK_TEMPLATES: BlockTemplate[] = [
 export const ROW_TEMPLATES = BLOCK_TEMPLATES.filter((template) => template.container);
 
 /**
+ * Resolve one row starter by column count.
+ *
+ * The visual editor's generic Add Row action uses the two-column default from
+ * the same registry the element library and admin footer render, so it cannot
+ * carry a second row shape.
+ */
+export function rowStarterTemplate(columnCount: 2 | 3): BlockTemplate {
+  const id = columnCount === 3 ? 'row-three-columns' : 'row-two-columns';
+  const template = ROW_TEMPLATES.find((entry) => entry.id === id);
+  if (!template) throw new Error(`Missing row starter template: ${id}`);
+  return template;
+}
+
+/**
  * Turn a template into a block with a fresh outer id.
  *
  * The id goes after the spread on purpose. A template that returns a full

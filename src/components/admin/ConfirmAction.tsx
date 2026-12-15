@@ -1,6 +1,7 @@
 'use client';
 
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { useEscapeLayer } from '@/components/ui/useEscapeLayer';
 
 interface ConfirmActionProps {
   /** Idle button content — an icon, a label, or both. */
@@ -51,6 +52,9 @@ export function ConfirmAction({
   const messageId = useId();
   const idleRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const fieldsetRef = useRef<HTMLFieldSetElement>(null);
+  // Claim Escape before a surrounding Radix dialog closes around the confirmation.
+  useEscapeLayer(confirming, fieldsetRef, () => setConfirming(false));
   // A confirm is in progress, and focus must return to the idle control once the
   // action releases it. `busy` flips a render *after* `confirming` does, so an
   // effect keyed only on `confirming` tried to focus a button that had just
@@ -97,13 +101,8 @@ export function ConfirmAction({
 
   return (
     <fieldset
+      ref={fieldsetRef}
       disabled={busy}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          setConfirming(false);
-        }
-      }}
       className="inline-flex flex-wrap items-center gap-2"
     >
       <legend className="sr-only">{label}</legend>

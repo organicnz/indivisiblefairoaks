@@ -157,7 +157,7 @@ describe('ContentEditor row editing', () => {
       editButton?.click();
     });
 
-    const modal = container.querySelector<HTMLElement>('[data-testid="admin-row-editor"]');
+    const modal = document.querySelector<HTMLElement>('[data-testid="admin-row-editor"]');
     expect(modal).not.toBeNull();
     expect(modal?.querySelector('[data-testid="row-editor-canvas"]')).not.toBeNull();
 
@@ -187,7 +187,7 @@ describe('ContentEditor row editing', () => {
     await act(async () => {
       done?.click();
     });
-    expect(container.querySelector('[data-testid="admin-row-editor"]')).toBeNull();
+    expect(document.querySelector('[data-testid="admin-row-editor"]')).toBeNull();
 
     const payload = await saveAfterTitleChange('Meeting notes revised');
 
@@ -218,7 +218,7 @@ describe('ContentEditor row editing', () => {
     expect(rows).toHaveLength(2);
     expect(rows[1].textContent).toContain('Row · 3 columns');
 
-    const modal = container.querySelector<HTMLElement>('[data-testid="admin-row-editor"]');
+    const modal = document.querySelector<HTMLElement>('[data-testid="admin-row-editor"]');
     expect(modal).not.toBeNull();
     expect(modal?.querySelectorAll('[data-testid^="row-column-"]')).toHaveLength(3);
 

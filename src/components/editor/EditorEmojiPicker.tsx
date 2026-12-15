@@ -14,6 +14,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useEscapeLayer } from '@/components/ui/useEscapeLayer';
 import {
   EMOJI_GROUPS,
   type EmojiEntry,
@@ -83,6 +84,12 @@ export function EditorEmojiPicker({
     panelRef.current = node;
     setPanelNode(node);
   }, []);
+
+  // Escape closes the picker, never the surrounding civics/direct-email dialog.
+  useEscapeLayer(open, panelRef, () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  });
 
   const updatePosition = useCallback(() => {
     if (!open) return;
@@ -162,22 +169,8 @@ export function EditorEmojiPicker({
       if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
       setOpen(false);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      // Capture on `window`, before Radix's document capture handler. Escape
-      // closes the picker, never the surrounding civics/direct-email dialog.
-      event.preventDefault();
-      event.stopPropagation();
-      setOpen(false);
-      triggerRef.current?.focus();
-    };
-
     document.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown, { capture: true });
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown, { capture: true });
-    };
+    return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [open]);
 
   const entries = query.trim()

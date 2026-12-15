@@ -2,6 +2,7 @@
 
 import { Type as TypeIcon, X } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useRef } from 'react';
+import { useEscapeLayer } from '@/components/ui/useEscapeLayer';
 import type { BLOCK_DEFINITIONS, searchBlocks } from './block-definitions';
 
 export function SlashMenu({
@@ -25,6 +26,10 @@ export function SlashMenu({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Radix dialogs claim Escape at document capture, so the menu claims it one
+  // step earlier while it is open. Escape closes the menu, not the bulletin.
+  useEscapeLayer(true, panelRef, onClose);
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
@@ -41,8 +46,10 @@ export function SlashMenu({
   }, []);
 
   /**
-   * All menu keyboard handling lives here, on the dialog, rather than on the
-   * originating block.
+   * Arrow, Enter and Tab handling for the open menu lives here, on the dialog,
+   * rather than on the originating block. Escape is claimed one step earlier by
+   * `useEscapeLayer`, because a Radix dialog around this editor listens on
+   * `document` at capture and would otherwise close before this handler ran.
    *
    * The arrow/Enter handler used to sit in `onEditableKeyDown`, which is bound to
    * the block the menu was opened from — but opening the menu moves focus into
@@ -55,11 +62,6 @@ export function SlashMenu({
    * focus is free to move within the menu without losing the handling.
    */
   const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      onClose();
-      return;
-    }
     if (results.length === 0) return;
 
     if (event.key === 'ArrowDown') {
@@ -105,6 +107,7 @@ export function SlashMenu({
         className="fixed inset-0 z-40 cursor-default"
       />
       <div
+        ref={panelRef}
         role="dialog"
         aria-label="Insert block"
         onKeyDown={onMenuKeyDown}
