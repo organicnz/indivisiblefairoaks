@@ -1,37 +1,27 @@
 'use client';
 
-import { EditorDocumentField } from '@/components/admin/editorial/EditorDocumentField';
+import type { ReactNode } from 'react';
 import { EditorialPanel } from '@/components/admin/editorial/EditorialPanel';
-import type { EditorDocumentChange, EditorDocumentHandle } from '@/components/editor';
-import { surfaceForContentType } from '@/lib/blocks';
 import { type ContentType, contentTypeModule } from '@/lib/content-types';
 
 interface ContentEditorDocumentPanelProps {
   title: string;
   contentType: ContentType;
-  /** The parent's persisted body, parsed once and never round-tripped on mount. */
-  initialHtml: string;
-  stats: { words: number; minutes: number };
-  composeHref: string | null;
-  documentRef: { current: EditorDocumentHandle | null };
+  /** The shared document field, mounted by `EditorComposition`. */
+  documentField: ReactNode;
   onTitleChange: (value: string) => void;
-  onDocumentChange: (change: EditorDocumentChange) => void;
 }
 
 /**
- * The title and the block document, and the keyboard hints that make the block
- * editor discoverable. The document owns the blocks; the parent only sees the
- * serialized HTML and the commit callback.
+ * The title panel and the panel frame around the composition-mounted document
+ * field. The shared composition owns the field and its block editor; this
+ * panel only places them in the content editor's main column.
  */
 export function ContentEditorDocumentPanel({
   title,
   contentType,
-  initialHtml,
-  stats,
-  composeHref,
-  documentRef,
+  documentField,
   onTitleChange,
-  onDocumentChange,
 }: ContentEditorDocumentPanelProps) {
   const typeModule = contentTypeModule(contentType);
   const titlePlaceholder = `${typeModule.singular.charAt(0).toUpperCase()}${typeModule.singular.slice(1)} title`;
@@ -54,44 +44,7 @@ export function ContentEditorDocumentPanel({
         />
       </EditorialPanel>
 
-      <EditorialPanel>
-        <EditorDocumentField
-          label="Content"
-          aside={
-            <>
-              {stats.words} {stats.words === 1 ? 'word' : 'words'}
-              {stats.minutes > 0 && ` · ${stats.minutes} min read`}
-            </>
-          }
-          hints={
-            <>
-              <span className="inline-flex items-center gap-1.5">
-                <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
-                  /
-                </kbd>
-                to insert a block
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
-                  {'Ctrl/⌘'} K
-                </kbd>
-                to add a link
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
-                  {'Ctrl/⌘'} S
-                </kbd>
-                to save now
-              </span>
-            </>
-          }
-          documentRef={documentRef}
-          initialHtml={initialHtml}
-          onChange={onDocumentChange}
-          composeHref={composeHref}
-          surface={surfaceForContentType(contentType).id}
-        />
-      </EditorialPanel>
+      <EditorialPanel>{documentField}</EditorialPanel>
     </div>
   );
 }

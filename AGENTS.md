@@ -2300,11 +2300,19 @@ own docs, because their failure modes are invisible to review and to unit tests.
   shows what a restore would change with an inline confirm, never a native
   dialog. Every destructive action on both surfaces goes through the shared
   `ConfirmAction` component — `window.confirm()` asks a blind question and
-  cannot be automated, so the paths behind it went untested. Previews enter
-  through `EditorPreview`, fed by the live draft; it resolves a per-type
-  renderer under `src/lib/content-types/previews/`. Page, post, action and event
-  previews open the dialog and render through the same sanitizer and classes as
-  the public page; a bulletin renders its archive card inline. A row action
+  cannot be automated, so the paths behind it went untested. The blog/news post
+  editor and bulletin modal both mount `EditorComposition`, which owns the shared
+  workspace shell, action bar, alert stack, history scope, document field mount
+  and preview controller. The preview controller owns the dialog
+  trigger/open/close state for saved page, post, action and event previews and
+  the always-visible rail preview for bulletins; surfaces supply only the live
+  draft and mode (`preview: null` for a new unsaved content row).
+  `EditorPreview` resolves a per-type renderer under
+  `src/lib/content-types/previews/`; dialog previews render through the same
+  sanitizer and classes as the public page. `EditorActionBar` is driven by one
+  `EditorActionActivity` state (`idle`, `saving`, `working`) built by the shared
+  `editorActionBarState` helper and contract in `editor-action-state.ts`, so
+  status, spinner, save lock and history lock cannot contradict each other. A row action
   names the state it reaches: **View** only when a page is live, never a
   public-URL link for a draft, which resolves to a 200 "Page Not Found" that is
   indistinguishable from a typo. SEO

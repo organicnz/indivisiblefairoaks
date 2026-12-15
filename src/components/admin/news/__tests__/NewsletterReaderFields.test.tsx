@@ -4,10 +4,23 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NewsletterReaderFields } from '@/components/admin/news/NewsletterReaderFields';
+import { EditorDocumentField } from '@/components/admin/editorial/EditorDocumentField';
+import {
+  NewsletterReaderFields,
+  newsletterDocumentFieldProps,
+} from '@/components/admin/news/NewsletterReaderFields';
 import { NEWSLETTER_LIMITS } from '@/lib/newsletters';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+vi.mock('@/hooks/useDataPoints', () => ({
+  useDataPoints: () => ({
+    dataPoints: {},
+    get: () => '',
+    loading: false,
+    refresh: vi.fn(),
+  }),
+}));
 
 describe('NewsletterReaderFields', () => {
   let container: HTMLDivElement;
@@ -26,6 +39,18 @@ describe('NewsletterReaderFields', () => {
     container.remove();
   });
 
+  const renderDocumentField = async (body: string) => {
+    const props = newsletterDocumentFieldProps({
+      body,
+      onBodyChange: vi.fn(),
+    });
+    expect(props.surface).toBe('newsletter');
+    await act(async () => {
+      root.render(<EditorDocumentField {...props} />);
+    });
+    return props;
+  };
+
   const fieldRoot = (field: 'pdf' | 'archive') =>
     container.querySelector<HTMLElement>(
       `[data-testid="newsletter-link-field"][data-field="${field}"]`
@@ -39,19 +64,29 @@ describe('NewsletterReaderFields', () => {
     });
   };
 
-  it('opens the full issue in the shared block editor', async () => {
+  const renderReaderFields = async (
+    pdfUrl = '',
+    archiveUrl = '',
+    callbacks: {
+      onPdfUrlChange?: (value: string) => void;
+      onArchiveUrlChange?: (value: string) => void;
+    } = {}
+  ) => {
     await act(async () => {
       root.render(
         <NewsletterReaderFields
-          body="<h2>This month</h2><p>Join the action.</p>"
-          pdfUrl=""
-          archiveUrl=""
-          onBodyChange={vi.fn()}
-          onPdfUrlChange={vi.fn()}
-          onArchiveUrlChange={vi.fn()}
+          documentField={<span data-testid="shared-document-field">Full issue field</span>}
+          pdfUrl={pdfUrl}
+          archiveUrl={archiveUrl}
+          onPdfUrlChange={callbacks.onPdfUrlChange ?? vi.fn()}
+          onArchiveUrlChange={callbacks.onArchiveUrlChange ?? vi.fn()}
         />
       );
     });
+  };
+
+  it('builds the full issue config for the shared block editor', async () => {
+    await renderDocumentField('<h2>This month</h2><p>Join the action.</p>');
 
     const list = container.querySelector('ul[aria-label="Full issue content blocks"]');
     expect(list).not.toBeNull();
@@ -63,18 +98,7 @@ describe('NewsletterReaderFields', () => {
   });
 
   it('keeps a legacy plain-text issue editable', async () => {
-    await act(async () => {
-      root.render(
-        <NewsletterReaderFields
-          body={'First paragraph.\n\nSecond paragraph.'}
-          pdfUrl=""
-          archiveUrl=""
-          onBodyChange={vi.fn()}
-          onPdfUrlChange={vi.fn()}
-          onArchiveUrlChange={vi.fn()}
-        />
-      );
-    });
+    await renderDocumentField('First paragraph.\n\nSecond paragraph.');
 
     const list = container.querySelector('ul[aria-label="Full issue content blocks"]');
     const paragraphs = list?.querySelectorAll('li[data-block-type="paragraph"]') ?? [];
@@ -83,20 +107,15 @@ describe('NewsletterReaderFields', () => {
     expect(paragraphs[1]?.textContent).toContain('Second paragraph.');
   });
 
-  it('renders both optional links through the shared field', async () => {
-    await act(async () => {
-      root.render(
-        <NewsletterReaderFields
-          body=""
-          pdfUrl="https://example.org/bulletin.pdf"
-          archiveUrl="https://example.org/archive/issue"
-          onBodyChange={vi.fn()}
-          onPdfUrlChange={vi.fn()}
-          onArchiveUrlChange={vi.fn()}
-        />
-      );
-    });
+  it('renders both optional links through the shared field beside the document slot', async () => {
+    await renderReaderFields(
+      'https://example.org/bulletin.pdf',
+      'https://example.org/archive/issue'
+    );
 
+    expect(container.querySelector('[data-testid="shared-document-field"]')?.textContent).toBe(
+      'Full issue field'
+    );
     const fields = container.querySelectorAll<HTMLElement>('[data-testid="newsletter-link-field"]');
     expect(fields).toHaveLength(2);
 
@@ -141,18 +160,7 @@ describe('NewsletterReaderFields', () => {
   it('sends each link edit to its own callback', async () => {
     const onPdfUrlChange = vi.fn();
     const onArchiveUrlChange = vi.fn();
-    await act(async () => {
-      root.render(
-        <NewsletterReaderFields
-          body=""
-          pdfUrl=""
-          archiveUrl=""
-          onBodyChange={vi.fn()}
-          onPdfUrlChange={onPdfUrlChange}
-          onArchiveUrlChange={onArchiveUrlChange}
-        />
-      );
-    });
+    await renderReaderFields('', '', { onPdfUrlChange, onArchiveUrlChange });
 
     const pdfInput = container.querySelector<HTMLInputElement>('#civic-news-pdf-url');
     const archiveInput = container.querySelector<HTMLInputElement>('#civic-news-archive-url');
@@ -168,18 +176,7 @@ describe('NewsletterReaderFields', () => {
   });
 
   it('warns before a save that would exceed the server limit', async () => {
-    await act(async () => {
-      root.render(
-        <NewsletterReaderFields
-          body={'x'.repeat(NEWSLETTER_LIMITS.body + 1)}
-          pdfUrl=""
-          archiveUrl=""
-          onBodyChange={vi.fn()}
-          onPdfUrlChange={vi.fn()}
-          onArchiveUrlChange={vi.fn()}
-        />
-      );
-    });
+    await renderDocumentField('x'.repeat(NEWSLETTER_LIMITS.body + 1));
 
     const alert = container.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain(`The limit is ${NEWSLETTER_LIMITS.body}`);

@@ -5,14 +5,9 @@ import type { SaveFailure } from '@/components/admin/editorial/useDocumentSessio
 import type { StoredDraft } from '@/lib/draft-recovery';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
 import { DraftRecoveryNotice } from './DraftRecoveryNotice';
+import { saveFailureLabel } from './editor-action-state';
 
-/** The one label for a failed write, shared by every save-status readout. */
-export function saveFailureLabel(failure: SaveFailure | null): string | null {
-  if (!failure) return null;
-  return failure.via === 'manual' ? 'Save failed' : 'Autosave failed';
-}
-
-interface DocumentEditorAlertsProps {
+export interface DocumentEditorAlertsProps {
   error: string | null;
   recovered: StoredDraft | null;
   activeSaveFailure: SaveFailure | null;

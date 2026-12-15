@@ -17,6 +17,8 @@ export async function fulfillEditorSave(
     /** Selects the save action by its serialized arguments. */
     match: (payload: string) => boolean;
     result: (payload: string) => unknown;
+    /** Optional hold, so a browser test can assert the in-flight action state. */
+    beforeResponse?: () => void | Promise<void>;
   }
 ): Promise<string[]> {
   const buildId = (await Bun.file('.next/BUILD_ID').text()).trim();
@@ -31,6 +33,7 @@ export async function fulfillEditorSave(
     if (!options.match(payload)) return route.continue();
 
     payloads.push(payload);
+    await options.beforeResponse?.();
     const query = new URL(page.url()).search;
     const body =
       `0:{"a":"$@1","q":${JSON.stringify(query)},"i":false,"b":${JSON.stringify(buildId)}}\n` +

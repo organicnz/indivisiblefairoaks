@@ -8,25 +8,29 @@ import { contentTypeModule } from '@/lib/content-types';
  *
  * A type-specific editor is not one file with a wrong label: it is a second
  * `Editor.Document` mount, a direct `BlockEditor` import, a raw
- * `contentEditable` in the news or bulletin panels, or a surface that assembles
- * its own action bar and alert stack. The shared modules are the only places
- * any of those are allowed. A new surface passes by consuming the same
- * composition; a fork that mounts the pieces itself fails.
+ * `contentEditable` in the news or bulletin panels, or a surface that rebuilds
+ * the workspace, action bar, alert stack, preview trigger/state or block
+ * document field locally. The shared modules are the only places any of those
+ * are allowed. A new surface passes by consuming `EditorComposition`; a fork
+ * that assembles the pieces or raw markup itself fails.
  *
  * The marker assertion also keeps the client bundle marker and the deploy
  * script's grep from drifting apart.
  */
 const ROOT = process.cwd();
 const SHARED = 'src/components/admin/editorial/BlockDocumentEditor.tsx';
+const COMPOSITION = 'src/components/admin/editorial/EditorComposition.tsx';
 const DOCUMENT_FIELD = 'src/components/admin/editorial/EditorDocumentField.tsx';
 const ACTION_BAR = 'src/components/admin/editorial/EditorActionBar.tsx';
+const ACTION_STATE = 'src/components/admin/editorial/editor-action-state.ts';
 const ALERTS = 'src/components/admin/editorial/DocumentEditorAlerts.tsx';
 const WORKSPACE = 'src/components/admin/editorial/EditorWorkspace.tsx';
-const POST_PANEL = 'src/components/admin/content/ContentEditorDocumentPanel.tsx';
+const CONTENT_PANEL = 'src/components/admin/content/ContentEditorDocumentPanel.tsx';
 const NEWSLETTER_PANEL = 'src/components/admin/news/NewsletterReaderFields.tsx';
 const CONTENT_EDITOR = 'src/components/admin/content/ContentEditor.tsx';
-const CONTENT_HEADER = 'src/components/admin/content/ContentEditorHeader.tsx';
+const CONTENT_ACTIONS = 'src/components/admin/content/ContentEditorActions.tsx';
 const NEWSLETTER_MODAL = 'src/components/admin/civic/CivicNewsletterEditorModal.tsx';
+const VISUAL_COMPOSER_INSPECTOR = 'src/components/visual-edit/VisualComposerInspector.tsx';
 const MARKER = 'shared-block-document-editor';
 
 async function sourceFiles(): Promise<string[]> {
@@ -50,6 +54,80 @@ const importsFrom = (file: string, target: string): boolean => {
   return new RegExp(`from ['"]${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]`).test(source);
 };
 
+const importsModule = (file: string, moduleName: string): boolean => {
+  const source = sources.get(file) ?? '';
+  return new RegExp(`from ['"](?:[^'"]*/)?${moduleName}['"]`).test(source);
+};
+
+const importsValueModule = (file: string, moduleName: string): boolean => {
+  const source = stripComments(sources.get(file) ?? '');
+  const escaped = moduleName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`import\\s+(?!type\\b)[^;]*?from\\s+['"](?:[^'"]*/)?${escaped}['"]`).test(
+    source
+  );
+};
+
+const filesImporting = (moduleName: string) =>
+  files.filter((file) => importsModule(file, moduleName));
+
+const filesImportingValue = (moduleName: string) =>
+  files.filter((file) => importsValueModule(file, moduleName));
+
+const filesMounting = (tag: string) =>
+  files.filter((file) => {
+    const source = sources.get(file) ?? '';
+    return new RegExp(`<${tag}\\b`).test(source);
+  });
+
+const SURFACE_RULES: Array<{ label: string; pattern: RegExp }> = [
+  {
+    label: 'shared composition pieces',
+    pattern:
+      /\b(?:EditorPreview|EditorWorkspace|EditorActionBar|DocumentEditorAlerts|DocumentSaveStatus|DraftRecoveryNotice)\b/,
+  },
+  {
+    label: 'raw alert or undo icons',
+    pattern: /\b(?:AlertCircle|Undo2|Redo2)\b/,
+  },
+  {
+    label: 'local preview controller state',
+    pattern: /\b(?:showPreview|previewOpen|setPreviewOpen|onPreview)\b/,
+  },
+  {
+    label: 'useState preview state',
+    pattern: /const\s*\[[^\]\n]*preview[^\]\n]*\]\s*=\s*useState/i,
+  },
+  {
+    label: 'local preview trigger or dialog markup',
+    pattern: /data-editor-preview-trigger|aria-label=["'](?:Close preview|Draft preview)/,
+  },
+  {
+    label: 'local workspace or action-bar markup',
+    pattern: /data-editor-(?:workspace|action-bar|history-controls)/,
+  },
+  {
+    label: 'raw alert or status markup',
+    pattern: /\brole=["'](?:alert|status)["']/,
+  },
+  {
+    label: 'local preview or retry action',
+    pattern: />\s*(?:Preview|Try again)\s*</,
+  },
+  {
+    label: 'old contradictory action-bar props',
+    pattern: /\b(?:statusSaving|saveInFlight|saveDisabled|historyDisabled)\b/,
+  },
+  {
+    label: 'raw undo or redo labels',
+    pattern: /aria-label=["'](?:Undo|Redo)/,
+  },
+];
+
+const surfaceViolations = (source: string): string[] => {
+  const text = stripComments(source);
+  return SURFACE_RULES.filter(({ pattern }) => pattern.test(text)).map(({ label }) => label);
+};
+
 describe('admin shared editor surface', () => {
   it('mounts the document and block list in exactly one module', () => {
     const mounts = files.filter((file) =>
@@ -68,67 +146,165 @@ describe('admin shared editor surface', () => {
     expect(documentFieldConsumers).toEqual([DOCUMENT_FIELD]);
   });
 
-  it('sends posts and bulletins through the same document field and block component', () => {
-    const post = sources.get(POST_PANEL) ?? '';
-    const newsletter = sources.get(NEWSLETTER_PANEL) ?? '';
+  it('sends posts and bulletins through the composition-mounted document field', () => {
+    const composition = sources.get(COMPOSITION) ?? '';
     const field = sources.get(DOCUMENT_FIELD) ?? '';
+    const content = stripComments(sources.get(CONTENT_EDITOR) ?? '');
+    const newsletter = stripComments(sources.get(NEWSLETTER_PANEL) ?? '');
 
-    expect(importsFrom(POST_PANEL, '@/components/admin/editorial/EditorDocumentField')).toBe(true);
-    expect(post).toContain('<EditorDocumentField');
-    expect(post).toContain('surface={surfaceForContentType(contentType).id}');
+    expect(filesMounting('EditorDocumentField')).toEqual([COMPOSITION]);
+    expect(filesImportingValue('EditorDocumentField')).toEqual([COMPOSITION]);
+    expect(importsFrom(COMPOSITION, './EditorDocumentField')).toBe(true);
+    expect(composition).toContain('<EditorDocumentField {...documentField} />');
+    expect(content).toContain('documentField={{');
+    expect(content).toContain('surface: surfaceForContentType(fields.type).id');
+    expect(content).toContain('documentField={documentField}');
+    expect(newsletter).toContain("surface: 'newsletter'");
+    expect(newsletter).toContain('export function newsletterDocumentFieldProps');
+    expect(importsFrom(CONTENT_PANEL, '@/components/admin/editorial/EditorDocumentField')).toBe(
+      false
+    );
     expect(importsFrom(NEWSLETTER_PANEL, '@/components/admin/editorial/EditorDocumentField')).toBe(
       true
     );
-    expect(newsletter).toContain('<EditorDocumentField');
-    expect(newsletter).toContain('surface="newsletter"');
+
     expect(importsFrom(DOCUMENT_FIELD, './BlockDocumentEditor')).toBe(true);
     expect(field).toContain('<BlockDocumentEditor');
     expect(field).toContain('surface={surface}');
   });
 
-  it('composes both authoring surfaces from the same workspace, action bar and alerts', () => {
-    expect(sources.get(WORKSPACE) ?? '').toContain('<Editor.HistoryProvider');
-    expect(sources.get(ACTION_BAR) ?? '').toContain('<DocumentSaveStatus');
-    expect(sources.get(ALERTS) ?? '').toContain('<DraftRecoveryNotice');
+  it('mounts the workspace, action bar, alerts and preview only through one composition', () => {
+    expect(filesMounting('EditorWorkspace')).toEqual([COMPOSITION]);
+    expect(filesMounting('EditorActionBar')).toEqual([COMPOSITION]);
+    expect(filesMounting('DocumentEditorAlerts')).toEqual([COMPOSITION]);
+    expect(filesMounting('EditorPreview')).toEqual([COMPOSITION]);
 
-    const content = sources.get(CONTENT_EDITOR) ?? '';
-    const header = sources.get(CONTENT_HEADER) ?? '';
-    const newsletter = sources.get(NEWSLETTER_MODAL) ?? '';
+    expect(filesImporting('EditorWorkspace')).toEqual([COMPOSITION]);
+    expect(filesImporting('EditorActionBar')).toEqual([COMPOSITION]);
+    expect(filesImporting('DocumentEditorAlerts')).toEqual([COMPOSITION]);
+    expect(filesImporting('EditorPreview')).toEqual([COMPOSITION]);
 
-    expect(importsFrom(CONTENT_EDITOR, '@/components/admin/editorial/EditorWorkspace')).toBe(true);
-    expect(content).toContain('<EditorWorkspace');
-    expect(importsFrom(CONTENT_EDITOR, '@/components/admin/editorial/DocumentEditorAlerts')).toBe(
-      true
+    const composition = sources.get(COMPOSITION) ?? '';
+    expect(importsFrom(COMPOSITION, './EditorWorkspace')).toBe(true);
+    expect(importsFrom(COMPOSITION, './EditorActionBar')).toBe(true);
+    expect(importsFrom(COMPOSITION, './DocumentEditorAlerts')).toBe(true);
+    expect(importsFrom(COMPOSITION, './EditorPreview')).toBe(true);
+    expect(composition).toContain("mode: 'dialog'");
+    expect(composition).toContain("mode: 'rail'");
+    expect(composition).toContain('data-editor-preview-trigger="dialog"');
+    expect(composition).toContain('<EditorPreview input={preview.input} onClose=');
+  });
+
+  it('mounts DocumentSaveStatus and DraftRecoveryNotice only in their shared wrappers', () => {
+    expect(filesMounting('DocumentSaveStatus')).toEqual([ACTION_BAR]);
+    expect(filesImporting('DocumentSaveStatus')).toEqual([ACTION_BAR]);
+
+    expect(filesMounting('DraftRecoveryNotice')).toEqual([ALERTS, VISUAL_COMPOSER_INSPECTOR]);
+    expect(filesImporting('DraftRecoveryNotice')).toEqual([ALERTS, VISUAL_COMPOSER_INSPECTOR]);
+  });
+
+  it('rejects a surface that rebuilds the shell, toolbar, alerts or preview locally', () => {
+    const rebuilt = stripComments(`
+      'use client';
+      import { AlertCircle, Undo2 } from 'lucide-react';
+      export function RebuiltSurface() {
+        const [previewOpen, setPreviewOpen] = useState(false);
+        return (
+          <div data-editor-workspace="">
+            <button aria-label="Undo"><Undo2 /></button>
+            <button onClick={() => setPreviewOpen(true)}>Preview</button>
+            {previewOpen ? (
+              <div role="alert">Save failed <button>Try again</button></div>
+            ) : null}
+            <div data-editor-action-bar="header" role="status">Saving…</div>
+          </div>
+        );
+      }
+    `);
+
+    expect(surfaceViolations(rebuilt)).toEqual(
+      expect.arrayContaining([
+        'raw alert or undo icons',
+        'local preview controller state',
+        'useState preview state',
+        'local workspace or action-bar markup',
+        'raw alert or status markup',
+        'local preview or retry action',
+        'raw undo or redo labels',
+      ])
     );
-    expect(content).toContain('<DocumentEditorAlerts');
-    expect(content).toContain('<EditorPreview');
 
-    expect(importsFrom(CONTENT_HEADER, '@/components/admin/editorial/EditorActionBar')).toBe(true);
-    expect(header).toContain('<EditorActionBar');
+    const alertOnly = stripComments(`
+      export function AlertFork() {
+        return <div role="alert"><AlertCircle /> Save failed <button>Try again</button></div>;
+      }
+    `);
+    expect(surfaceViolations(alertOnly)).toEqual(
+      expect.arrayContaining(['raw alert or undo icons', 'raw alert or status markup'])
+    );
 
-    expect(importsFrom(NEWSLETTER_MODAL, '@/components/admin/editorial/EditorWorkspace')).toBe(
-      true
-    );
-    expect(newsletter).toContain('<EditorWorkspace');
-    expect(importsFrom(NEWSLETTER_MODAL, '@/components/admin/editorial/DocumentEditorAlerts')).toBe(
-      true
-    );
-    expect(newsletter).toContain('<DocumentEditorAlerts');
-    expect(importsFrom(NEWSLETTER_MODAL, '@/components/admin/editorial/EditorActionBar')).toBe(
-      true
-    );
-    expect(newsletter).toContain('<EditorActionBar');
-    expect(newsletter).toContain('<EditorPreview');
-
-    // Neither surface keeps its own history controls, status or alert markup.
-    for (const source of [header, newsletter]) {
-      expect(source).not.toContain('DocumentSaveStatus');
-      expect(source).not.toContain('<Undo2');
-      expect(source).not.toContain('<Redo2');
-      expect(source).not.toContain('Editor.HistoryProvider');
+    for (const surface of [CONTENT_EDITOR, CONTENT_ACTIONS, NEWSLETTER_MODAL]) {
+      expect(surfaceViolations(sources.get(surface) ?? '')).toEqual([]);
     }
-    expect(newsletter).not.toContain('DraftRecoveryNotice');
-    expect(newsletter).not.toContain('AlertCircle');
+  });
+
+  it('makes both authoring surfaces consume the shared composition, not its pieces', () => {
+    expect(importsFrom(CONTENT_EDITOR, '@/components/admin/editorial/EditorComposition')).toBe(
+      true
+    );
+    expect(importsFrom(NEWSLETTER_MODAL, '@/components/admin/editorial/EditorComposition')).toBe(
+      true
+    );
+
+    const content = stripComments(sources.get(CONTENT_EDITOR) ?? '');
+    expect(content).toContain('<EditorComposition');
+    expect(content).toContain('editorActionBarState({');
+    expect(content).not.toContain('<EditorPreview');
+    expect(content).not.toContain('<EditorActionBar');
+    expect(content).not.toContain('<EditorWorkspace');
+    expect(content).not.toContain('<DocumentEditorAlerts');
+    expect(content).not.toContain('<EditorDocumentField');
+    expect(content).not.toMatch(/\bshowPreview\b/);
+
+    const newsletter = stripComments(sources.get(NEWSLETTER_MODAL) ?? '');
+    expect(newsletter).toContain('<EditorComposition');
+    expect(newsletter).toContain('editorActionBarState({');
+    expect(newsletter).toContain("mode: 'rail'");
+    expect(newsletter).not.toContain('<EditorPreview');
+    expect(newsletter).not.toContain('<EditorActionBar');
+    expect(newsletter).not.toContain('<EditorWorkspace');
+    expect(newsletter).not.toContain('<DocumentEditorAlerts');
+    expect(newsletter).not.toContain('<EditorDocumentField');
+  });
+
+  it('keeps the action bar state coherent and the history provider scoped to the document area', () => {
+    const actionState = stripComments(sources.get(ACTION_STATE) ?? '');
+    expect(actionState).toContain('export interface EditorWorkspaceHistory');
+    expect(actionState).toContain('export type EditorActionActivity');
+    expect(actionState).toContain("kind: 'idle'");
+    expect(actionState).toContain("kind: 'saving'");
+    expect(actionState).toContain("kind: 'working'");
+    expect(actionState).toContain('export function editorActionBarState');
+
+    const actionBar = stripComments(sources.get(ACTION_BAR) ?? '');
+    expect(actionBar).toContain("from './editor-action-state'");
+    expect(actionBar).not.toContain("from './EditorWorkspace'");
+    expect(actionBar).not.toMatch(/\b(?:statusSaving|saveInFlight|saveDisabled|historyDisabled)\b/);
+    expect(actionBar).toContain('const saveLocked = activity.kind !==');
+    expect(actionBar).toContain('<HistoryControls history={history} disabled={busy}');
+
+    const workspace = stripComments(sources.get(WORKSPACE) ?? '');
+    expect(workspace).toContain("from './editor-action-state'");
+    expect(workspace).toContain('<Editor.HistoryProvider');
+    expect(workspace).toMatch(
+      /<Editor\.HistoryProvider[\s\S]*<div data-editor-workspace-main=""[\s\S]*<\/Editor\.HistoryProvider>/
+    );
+    expect(workspace).toMatch(
+      /<\/Editor\.HistoryProvider>[\s\S]*<div\s+data-editor-workspace-rail=""/
+    );
+    expect(workspace).not.toMatch(
+      /<Editor\.HistoryProvider[\s\S]*data-editor-workspace-rail[\s\S]*<\/Editor\.HistoryProvider>/
+    );
   });
 
   it('keeps the shared modules free of type branches and raw body editables', () => {

@@ -3,18 +3,12 @@
 import type { ReactNode } from 'react';
 import { Editor } from '@/components/editor';
 import { cn } from '@/lib/utils';
-
-export interface EditorWorkspaceHistory {
-  canUndo: boolean;
-  canRedo: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
-}
+import type { EditorWorkspaceHistory } from './editor-action-state';
 
 interface EditorWorkspaceProps {
-  /** The history stack every rich toolbar inside the workspace reads. */
+  /** The history stack the rich toolbars inside the document area read. */
   history: EditorWorkspaceHistory;
-  /** The authoring column: title, fields, document and alerts. */
+  /** The authoring column: alerts, fields and the block document. */
   children: ReactNode;
   /** The companion column: settings, or the live bulletin preview. */
   rail: ReactNode;
@@ -25,13 +19,10 @@ interface EditorWorkspaceProps {
 /**
  * The shared two-column document workspace.
  *
- * The content editor and the bulletin modal previously assembled the same
- * grid, main column, rail and `Editor.HistoryProvider` independently. One
- * shell means a new authoring surface gets the same history wiring and
- * responsive structure by composition instead of copying the layout.
- *
- * The surfaces keep their distinct framing: the content editor sits in the
- * admin page, while the bulletin renders this workspace inside its modal form.
+ * `Editor.HistoryProvider` wraps only the main document column, not the rail
+ * or the surrounding page/modal chrome. Rich toolbars inside the document get
+ * the stack they need; settings controls and the header/footer action bar are
+ * outside that context (the action bar receives history explicitly).
  */
 export function EditorWorkspace({
   history,
@@ -41,25 +32,25 @@ export function EditorWorkspace({
   mainClassName,
 }: EditorWorkspaceProps) {
   return (
-    <Editor.HistoryProvider
-      canUndo={history.canUndo}
-      canRedo={history.canRedo}
-      onUndo={history.onUndo}
-      onRedo={history.onRedo}
-    >
-      <div data-editor-workspace="" className={cn('grid', className)}>
-        <div data-editor-workspace-main="" className={mainClassName}>
+    <div data-editor-workspace="" className={cn('grid', className)}>
+      <Editor.HistoryProvider
+        canUndo={history.canUndo}
+        canRedo={history.canRedo}
+        onUndo={history.onUndo}
+        onRedo={history.onRedo}
+      >
+        <div data-editor-workspace-main="" className={cn('min-w-0', mainClassName)}>
           {children}
         </div>
-        {/*
-          The rail fills the row and lets its single child stretch both ways.
-          A plain wrapper would leave the bulletin preview's bordered surface
-          only as tall as its content.
-        */}
-        <div data-editor-workspace-rail="" className="flex min-w-0 [&>*]:min-w-0 [&>*]:flex-1">
-          {rail}
-        </div>
+      </Editor.HistoryProvider>
+      {/*
+        The rail fills the row and lets its single child stretch both ways.
+        A plain wrapper would leave the bulletin preview's bordered surface
+        only as tall as its content.
+      */}
+      <div data-editor-workspace-rail="" className="flex min-w-0 [&>*]:min-w-0 [&>*]:flex-1">
+        {rail}
       </div>
-    </Editor.HistoryProvider>
+    </div>
   );
 }

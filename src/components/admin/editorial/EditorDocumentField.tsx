@@ -6,7 +6,7 @@ import type { BlockSurfaceId } from '@/lib/blocks/surfaces';
 import { BlockDocumentEditor } from './BlockDocumentEditor';
 import { EditorialPanelHeading } from './EditorialPanel';
 
-interface EditorDocumentFieldProps {
+export interface EditorDocumentFieldProps {
   label: ReactNode;
   /** Reading stats or character count, aligned opposite the label. */
   aside?: ReactNode;

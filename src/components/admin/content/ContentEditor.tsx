@@ -1,13 +1,11 @@
 'use client';
 
+import { ArrowLeft } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
-import {
-  DocumentEditorAlerts,
-  saveFailureLabel,
-} from '@/components/admin/editorial/DocumentEditorAlerts';
-import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
-import { EditorWorkspace } from '@/components/admin/editorial/EditorWorkspace';
+import { EditorComposition } from '@/components/admin/editorial/EditorComposition';
+import { editorActionBarState } from '@/components/admin/editorial/editor-action-state';
 import { LinkGateWarning } from '@/components/admin/editorial/LinkGateWarning';
 import { useDocumentSession } from '@/components/admin/editorial/useDocumentSession';
 import {
@@ -16,12 +14,13 @@ import {
 } from '@/components/admin/editorial/useDraftRecovery';
 import { useEditorHistory } from '@/components/admin/editorial/useEditorHistory';
 import type { EditorDocumentChange } from '@/components/editor';
+import { surfaceForContentType } from '@/lib/blocks';
 import { contentComposeHref } from '@/lib/content';
 import { contentTypeModule } from '@/lib/content-types';
 import { editorialReadingStatsFromHtml } from '@/lib/editorial-metrics';
 import { htmlToExcerpt } from '@/lib/sanitize';
+import { ContentEditorActions } from './ContentEditorActions';
 import { ContentEditorDocumentPanel } from './ContentEditorDocumentPanel';
-import { ContentEditorHeader } from './ContentEditorHeader';
 import { ContentEditorSettingsPanel } from './ContentEditorSettingsPanel';
 import type { ContentEditorInitial } from './content-editor-model';
 import { RevisionsPanel } from './RevisionsPanel';
@@ -40,15 +39,17 @@ interface Props {
 /**
  * The page/post/news editor shell.
  *
- * This component now only composes focused units:
+ * This component only composes focused units:
  *
  * - `useContentEditorFields` owns the editable document and its block handle.
  * - `useDocumentSession` owns document identity, dirty state, save failures and
  *   the close warning. Both this editor and the bulletin modal use it.
  * - `useContentEditorSave` owns persistence, autosave and the guarded status
  *   change; `useContentEditorActions` owns duplicate, delete and revisions.
- * - The header, document panel, settings, preview, revision panel and alert
- *   banners are separate components with narrow props.
+ * - `EditorComposition` owns the shared workspace, action bar, alert stack,
+ *   history scope and preview controller.
+ * - `ContentEditorActions` owns the content-row secondary actions; the document
+ *   panel and settings panel stay independent components.
  *
  * Nothing here redefines what "same document" means. Every comparison is the
  * shared session's serialization of the one `EditorFields` object below.
@@ -56,7 +57,6 @@ interface Props {
 export function ContentEditor({ initial, siteHost }: Props) {
   const router = useRouter();
   const [showRevisions, setShowRevisions] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
   /** A link banner is holding a write, so autosave must not go behind it. */
   const [linkGatePending, setLinkGatePending] = useState(false);
 
@@ -160,72 +160,138 @@ export function ContentEditor({ initial, siteHost }: Props) {
     [handleDocumentChange, noteEdit]
   );
 
+  const busy = saving || linkCheck.checking;
+  const actionBarState = editorActionBarState({
+    dirty,
+    failure: activeSaveFailure,
+    activity: saving
+      ? { kind: 'saving', busyLabel: 'Save' }
+      : linkCheck.checking
+        ? { kind: 'saving', statusLabel: 'Checking links…', busyLabel: 'Save' }
+        : saveState === 'saving'
+          ? { kind: 'idle', autoSaving: true, canSave: true }
+          : { kind: 'idle', canSave: true },
+  });
+
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <ContentEditorHeader
-        title={fields.title}
-        contentType={fields.type}
-        initialId={initial.id}
-        slug={fields.slug}
-        status={fields.status}
-        saveState={saveState}
-        dirty={dirty}
-        saveFailureLabel={saveFailureLabel(activeSaveFailure)}
-        canUndo={canUndo}
-        canRedo={canRedo}
-        onUndo={undo}
-        onRedo={redo}
-        onSetStatus={(next) => void linkCheck.requestStatus(next)}
-        onDuplicate={() => void actions.duplicatePage()}
-        showRevisions={showRevisions}
-        onToggleRevisions={() => setShowRevisions((visible) => !visible)}
-        onPreview={() => setShowPreview(true)}
-        onDelete={() => void actions.deletePage()}
-        onSave={linkCheck.requestSave}
-        saving={saving || linkCheck.checking}
-      />
-
-      <DocumentEditorAlerts
-        error={error}
-        recovered={recovered}
-        activeSaveFailure={activeSaveFailure}
-        saving={saving}
-        onDiscardRecovery={discardRecovery}
-        onAcceptRecovery={acceptRecovery}
-        onRetrySave={() => void linkCheck.requestSave()}
-      />
-
-      <LinkGateWarning
-        links={linkCheck.broken}
-        intent={linkCheck.intent}
-        onConfirm={linkCheck.confirm}
-      />
-
-      {showRevisions && initial.id && (
-        <RevisionsPanel
-          revisions={actions.revisions}
-          current={fields}
-          onLoad={actions.loadRevisions}
-          onRestore={actions.restoreRevision}
-        />
-      )}
-
-      {showPreview && (
-        <EditorPreview
-          input={{
-            previewKey: contentTypeModule(fields.type).type,
-            title: fields.title,
-            body: fields.body,
-            featuredImage: fields.featuredImage,
-            createdAt: initial.createdAt ?? null,
-          }}
-          onClose={() => setShowPreview(false)}
-        />
-      )}
-
-      <EditorWorkspace
+    <div className="mx-auto max-w-5xl">
+      <EditorComposition
+        placement="header"
         history={{ canUndo, canRedo, onUndo: undo, onRedo: redo }}
-        className="gap-6 lg:grid-cols-[1fr_18rem]"
+        alerts={{
+          error,
+          recovered,
+          activeSaveFailure,
+          saving,
+          onDiscardRecovery: discardRecovery,
+          onAcceptRecovery: acceptRecovery,
+          onRetrySave: () => void linkCheck.requestSave(),
+        }}
+        documentField={{
+          label: 'Content',
+          aside: (
+            <>
+              {stats.words} {stats.words === 1 ? 'word' : 'words'}
+              {stats.minutes > 0 && ` · ${stats.minutes} min read`}
+            </>
+          ),
+          hints: (
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
+                  /
+                </kbd>
+                to insert a block
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
+                  {'Ctrl/⌘'} K
+                </kbd>
+                to add a link
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
+                  {'Ctrl/⌘'} S
+                </kbd>
+                to save now
+              </span>
+            </>
+          ),
+          // The same `fields.body` that autosave persists seeds the document.
+          // There is no second copy of the initial body: the raw stored string
+          // is shown once and saved unchanged until the author edits content.
+          initialHtml: fields.body,
+          documentRef,
+          onChange: onDocumentChange,
+          composeHref,
+          surface: surfaceForContentType(fields.type).id,
+        }}
+        preview={
+          initial.id
+            ? {
+                mode: 'dialog',
+                input: {
+                  previewKey: contentTypeModule(fields.type).type,
+                  title: fields.title,
+                  body: fields.body,
+                  featuredImage: fields.featuredImage,
+                  createdAt: initial.createdAt ?? null,
+                },
+              }
+            : null
+        }
+        actionBar={{
+          state: actionBarState,
+          cleanLabel: initial.id ? 'All changes saved' : 'Not saved yet',
+          actions: (
+            <ContentEditorActions
+              title={fields.title}
+              contentType={fields.type}
+              initialId={initial.id}
+              slug={fields.slug}
+              status={fields.status}
+              busy={busy}
+              showRevisions={showRevisions}
+              onSetStatus={(next) => void linkCheck.requestStatus(next)}
+              onDuplicate={() => void actions.duplicatePage()}
+              onToggleRevisions={() => setShowRevisions((visible) => !visible)}
+              onDelete={() => void actions.deletePage()}
+            />
+          ),
+          save: {
+            label: 'Save',
+            onSave: linkCheck.requestSave,
+            icon: true,
+          },
+        }}
+        headerLeading={
+          <Link
+            href="/admin/content"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-primary dark:text-primary-on-dark transition-colors hover:text-primary-dark focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            All content
+          </Link>
+        }
+        beforeWorkspace={
+          <>
+            <LinkGateWarning
+              links={linkCheck.broken}
+              intent={linkCheck.intent}
+              onConfirm={linkCheck.confirm}
+            />
+            {showRevisions && initial.id && (
+              <RevisionsPanel
+                revisions={actions.revisions}
+                current={fields}
+                onLoad={actions.loadRevisions}
+                onRestore={actions.restoreRevision}
+              />
+            )}
+          </>
+        }
+        workspaceClassName="gap-6 lg:grid-cols-[1fr_18rem]"
+        mainClassName="space-y-4"
         rail={
           <ContentEditorSettingsPanel
             title={fields.title}
@@ -262,20 +328,15 @@ export function ContentEditor({ initial, siteHost }: Props) {
           />
         }
       >
-        <ContentEditorDocumentPanel
-          title={fields.title}
-          contentType={fields.type}
-          // The same `fields.body` that autosave persists seeds the document.
-          // There is no second copy of the initial body: the raw stored string
-          // is shown once and saved unchanged until the author edits content.
-          initialHtml={fields.body}
-          stats={stats}
-          composeHref={composeHref}
-          documentRef={documentRef}
-          onTitleChange={onTitleChange}
-          onDocumentChange={onDocumentChange}
-        />
-      </EditorWorkspace>
+        {(documentField) => (
+          <ContentEditorDocumentPanel
+            title={fields.title}
+            contentType={fields.type}
+            documentField={documentField}
+            onTitleChange={onTitleChange}
+          />
+        )}
+      </EditorComposition>
     </div>
   );
 }

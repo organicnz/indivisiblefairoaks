@@ -277,13 +277,21 @@ test.describe('admin surfaces with a seeded session', () => {
     const title = `Shared composition post ${Date.now().toString(36)}`;
     await page.getByPlaceholder('Post title').fill(title);
 
-    // The header, workspace and block field are the same shared composition
-    // the bulletin modal consumes, not a per-surface shell.
+    // The header, workspace, preview controller and block field are the same
+    // shared composition the bulletin modal consumes, not a per-surface shell.
     await expect(page.locator('[data-editor-workspace]')).toBeVisible();
+    await expect(page.locator('[data-editor-composition="header"]')).toHaveAttribute(
+      'data-editor-preview-mode',
+      'none'
+    );
     await expect(page.locator('[data-editor-document-field="post"]')).toBeVisible();
     const actionBar = page.locator('[data-editor-action-bar="header"]');
     await expect(actionBar).toBeVisible();
+    await expect(actionBar).toHaveAttribute('data-editor-action-activity', 'idle');
     await expect(actionBar.getByRole('status')).toContainText('Unsaved changes');
+
+    // A brand-new unsaved post keeps the prior control set: no preview yet.
+    await expect(page.locator('[data-editor-preview-trigger]')).toHaveCount(0);
 
     const blocks = page.getByRole('list', { name: 'Blog / news post content blocks' });
     const editable = blocks
@@ -294,10 +302,28 @@ test.describe('admin surfaces with a seeded session', () => {
     await page.keyboard.type('Edited from the shared workspace.');
     await expect(page.getByText(/[1-9]\d* words/)).toBeVisible({ timeout: 10_000 });
 
+    // Undo/redo from the shared header action bar addresses the document, not
+    // the browser's native editable history.
+    const undo = actionBar.getByRole('button', { name: 'Undo', exact: true });
+    const redo = actionBar.getByRole('button', { name: 'Redo', exact: true });
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect(editable).not.toContainText('Edited from the shared workspace.');
+    await expect(redo).toBeEnabled();
+    await redo.click();
+    await expect(editable).toContainText('Edited from the shared workspace.');
+
     // The response is fulfilled in the browser so the shared suite never writes
     // the shared Supabase project; the editor still runs its real save path.
+    // Holding the response lets the browser assert the shared action bar's
+    // saving activity state before the synthetic success lands.
+    let releaseSave: () => void = () => {};
+    const heldSave = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
     const writes = await fulfillEditorSave(page, {
       match: (payload) => payload.includes('"type":"post"') && payload.includes('"title"'),
+      beforeResponse: () => heldSave,
       result: () => ({
         success: true,
         data: {
@@ -308,11 +334,36 @@ test.describe('admin surfaces with a seeded session', () => {
       }),
     });
 
-    await actionBar.getByRole('button', { name: 'Save', exact: true }).click();
+    const saveButton = actionBar.getByRole('button', { name: 'Save', exact: true });
+    await saveButton.click();
+    await expect(actionBar).toHaveAttribute('data-editor-action-activity', 'saving');
+    await expect(actionBar.getByRole('status')).toContainText('Saving…');
+    await expect(saveButton).toBeDisabled();
+    await expect(saveButton.locator('.animate-spin')).toHaveCount(1);
+    await expect(actionBar.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+    releaseSave();
+
     await expect(page.getByText('Draft saved').first()).toBeVisible({ timeout: 30_000 });
     await expect(page).toHaveURL(new RegExp(`/admin/content/${existingId}$`), {
       timeout: 30_000,
     });
+    const savedComposition = page
+      .locator('[data-editor-composition="header"]')
+      .filter({ hasText: 'All changes saved' });
+    await expect(savedComposition).toHaveAttribute('data-editor-preview-mode', 'dialog');
+    await expect(
+      page.locator('[data-editor-action-bar="header"]').filter({ hasText: 'All changes saved' })
+    ).toHaveAttribute('data-editor-action-activity', 'idle');
+
+    // The shared composition owns the preview trigger, open state and close
+    // state for the post editor's modal presentation on a saved row.
+    const previewTrigger = savedComposition.locator('[data-editor-preview-trigger="dialog"]');
+    await expect(previewTrigger).toBeVisible();
+    await previewTrigger.click();
+    const previewDialog = page.getByRole('dialog').filter({ hasText: 'Draft preview' });
+    await expect(previewDialog).toBeVisible();
+    await previewDialog.getByRole('button', { name: 'Close preview' }).click();
+    await expect(previewDialog).toHaveCount(0);
     expect(writes).toHaveLength(1);
     expect(writes[0]).toContain(title);
     expect(writes[0]).toContain('Edited from the shared workspace.');
@@ -563,15 +614,23 @@ test.describe('admin surfaces with a seeded session', () => {
       .fill('A bulletin that saves through the shared composition.');
 
     await expect(dialog.locator('[data-editor-workspace]')).toBeVisible();
+    await expect(dialog.locator('[data-editor-composition="footer"]')).toHaveAttribute(
+      'data-editor-preview-mode',
+      'rail'
+    );
     await expect(dialog.locator('[data-editor-document-field="newsletter"]')).toBeVisible();
     const actionBar = dialog.locator('[data-editor-action-bar="footer"]');
     await expect(actionBar).toBeVisible();
+    await expect(actionBar).toHaveAttribute('data-editor-action-activity', 'idle');
     await expect(dialog.getByTestId('draft-recovery-notice')).toHaveCount(0);
 
-    // The preview is a full-height rail, not a content-height card floating in
-    // a taller grid row.
+    // The shared composition renders the rail preview without a dialog
+    // trigger, and the preview is a full-height rail, not a content-height
+    // card floating in a taller grid row.
+    await expect(dialog.locator('[data-editor-preview-trigger]')).toHaveCount(0);
     const previewRail = dialog.locator('[data-editor-workspace-rail]');
     const preview = dialog.getByLabel('Public archive preview');
+    await expect(preview).toContainText(title);
     const [railBox, previewBox] = await Promise.all([
       previewRail.boundingBox(),
       preview.boundingBox(),
@@ -589,11 +648,31 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(dialog.getByText(/[1-9]\d*\/100000 chars/)).toBeVisible({ timeout: 10_000 });
     await expect(actionBar.getByRole('status')).toContainText('Unsaved changes');
 
+    // Footer undo/redo is part of the shared action bar and addresses the
+    // bulletin draft, not the browser's native editable history.
+    const undo = actionBar.getByRole('button', { name: 'Undo last bulletin change' });
+    const redo = actionBar.getByRole('button', { name: 'Redo last undone bulletin change' });
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect(editable).not.toContainText('Edited from the shared workspace.');
+    await expect(redo).toBeEnabled();
+    await redo.click();
+    await expect(editable).toContainText('Edited from the shared workspace.');
+    await expect(actionBar.getByRole('status')).toContainText('Unsaved changes');
+    await expect(actionBar).toHaveAttribute('data-editor-action-activity', 'idle');
+
     // Let the read-only link check reach the real server, but fulfill the
     // bulletin save itself so the shared database is never written. This still
     // runs the real footer submit, session baseline update, close and toast.
+    // Holding the response lets the browser assert the shared footer action
+    // bar's saving activity state before the synthetic success lands.
+    let releaseSave: () => void = () => {};
+    const heldSave = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
     const writes = await fulfillEditorSave(page, {
       match: (payload) => payload.includes('"date_label"'),
+      beforeResponse: () => heldSave,
       result: (payload) => {
         const input = firstActionArgument(payload);
         return {
@@ -610,6 +689,17 @@ test.describe('admin surfaces with a seeded session', () => {
     });
 
     await actionBar.getByRole('button', { name: 'Add bulletin' }).click();
+    await expect(actionBar).toHaveAttribute('data-editor-action-activity', 'saving');
+    await expect(actionBar.getByRole('status')).toContainText('Saving bulletin…');
+    const submitting = actionBar.locator('button[type="submit"]');
+    await expect(submitting).toBeDisabled();
+    await expect(submitting).toContainText('Saving…');
+    await expect(submitting.locator('.animate-spin')).toHaveCount(1);
+    await expect(
+      actionBar.getByRole('button', { name: 'Undo last bulletin change' })
+    ).toBeDisabled();
+    releaseSave();
+
     await expect(dialog).toHaveCount(0, { timeout: 30_000 });
     await expect(page.getByText('Bulletin added').first()).toBeVisible();
     expect(writes).toHaveLength(1);
