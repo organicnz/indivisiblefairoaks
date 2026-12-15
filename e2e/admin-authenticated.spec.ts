@@ -254,6 +254,41 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(menu).toHaveCount(0);
   });
 
+  test('a blog/news post formats from shared shortcuts and undoes each step', async ({ page }) => {
+    await page.goto('/admin/content/new?type=post');
+    await expect(page.getByPlaceholder('Post title')).toBeVisible({ timeout: 20_000 });
+
+    const blocks = page.getByRole('list', { name: 'Blog / news post content blocks' });
+    const editable = blocks
+      .locator('li[data-block-type="paragraph"] [contenteditable="true"]')
+      .first();
+    await expect(editable).toBeVisible({ timeout: 20_000 });
+    await editable.click();
+    await page.keyboard.type('Civic action');
+
+    // The four rich surfaces share one shortcut rule; block paragraphs use the
+    // shared Range engine, not the browser's native bold/italic tags. Pressing
+    // a chord before the typing debounce lands must still keep its mark.
+    await selectEditableText(editable, 'Civic');
+    await page.keyboard.press('Control+b');
+    await expect(editable.locator('strong')).toHaveText('Civic');
+    await page.keyboard.press('Control+i');
+    await expect(editable.locator('em')).toHaveText('Civic');
+    await page.keyboard.press('Control+u');
+    await expect(editable.locator('u')).toHaveText('Civic');
+    await expect(editable.locator('b')).toHaveCount(0);
+    await page.waitForTimeout(250);
+
+    // Every chord is its own history step, so undo removes only underline and
+    // redo puts it back without touching the earlier marks.
+    await page.keyboard.press('Control+z');
+    await expect(editable.locator('u')).toHaveCount(0);
+    await expect(editable.locator('strong')).toHaveText('Civic');
+    await expect(editable.locator('em')).toHaveText('Civic');
+    await page.keyboard.press('Control+Shift+z');
+    await expect(editable.locator('u')).toHaveText('Civic');
+  });
+
   test('a blog/news row starter edits the row through the shared studio', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/admin/content/new?type=post');
@@ -330,8 +365,12 @@ test.describe('admin surfaces with a seeded session', () => {
     const neighbour = tableBlock.locator('[contenteditable="true"][aria-label="Row 1 column 2"]');
     await expect(cell).toHaveText('Erin');
 
-    // The real keyboard path: select the word, then bold and italic.
+    // The real keyboard path: select the word, try an unsupported mark, then
+    // bold and italic. Underline must be consumed, not left to native editing.
     await selectEditableText(cell, 'Erin');
+    await page.keyboard.press('Control+U');
+    await expect(cell.locator('u')).toHaveCount(0);
+    await expect(cell).toHaveText('Erin');
     await page.keyboard.press('Control+B');
     await page.keyboard.press('Control+I');
     await expect(cell.locator('strong')).toHaveText('Erin');
@@ -356,9 +395,9 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(cell.locator('strong')).toHaveText('Erin B.');
     await expect(cell.locator('em')).toHaveText('Erin B.');
 
-    // The cell's own toolbar opens the shared, validated link dialog.
+    // The shared link chord opens the cell's validated link dialog.
     await selectEditableText(cell, 'Erin B.');
-    await tableBlock.getByRole('button', { name: 'Insert link' }).click();
+    await page.keyboard.press('Control+K');
     const dialog = page.getByRole('dialog', { name: 'Cell link' });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('URL').fill('/news');

@@ -160,6 +160,31 @@ describe('BlockEditor list inline editing', () => {
     expect(onChange.mock.calls.at(-1)?.[1]).toBeNull();
   });
 
+  it('formats the selected list item from the keyboard as a discrete step', () => {
+    const onChange = render();
+    const second = items()[1];
+    selectText(second, 'Organize');
+
+    act(() => {
+      second.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'i',
+          metaKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    expect(second.innerHTML).toBe('<em>Organize</em>');
+    expect(items()[0].innerHTML).toBe('Vote');
+    expect(onChange.mock.calls.at(-1)?.[1]).toBeNull();
+    expect(onChange.mock.calls.at(-1)?.[0][0]).toMatchObject({
+      type: 'bulletList',
+      items: ['Vote', '<em>Organize</em>'],
+    });
+  });
+
   it('inserts an emoji into a list item as a discrete null-intent step', () => {
     const onChange = render();
     const second = items()[1];

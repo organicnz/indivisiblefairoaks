@@ -50,6 +50,8 @@ export interface BlockDraftBridge {
    * to cancel an uncommitted typing burst before an undo or a snapshot swap.
    */
   cancelPending: () => boolean;
+  /** Whether a block's DOM input is still waiting for the debounce to commit. */
+  hasPendingInput: (blockId: string) => boolean;
 }
 
 /**
@@ -178,6 +180,11 @@ export function useBlockDraftBridge(
     return hadPending;
   }, [takePending]);
 
+  const hasPendingInput = useCallback(
+    (blockId: string): boolean => pendingHtml.current.has(blockId),
+    []
+  );
+
   const scheduleUpdate = useCallback(
     (block: Block, html: string, intent?: string | null) => {
       pendingHtml.current.set(block.id, html);
@@ -198,5 +205,5 @@ export function useBlockDraftBridge(
     []
   );
 
-  return { liveBlocks, structural, scheduleUpdate, flushPending, cancelPending };
+  return { liveBlocks, structural, scheduleUpdate, flushPending, cancelPending, hasPendingInput };
 }

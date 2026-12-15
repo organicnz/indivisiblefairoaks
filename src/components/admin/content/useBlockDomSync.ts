@@ -41,7 +41,10 @@ export interface BlockDomSync {
  * through JSX. Keeping that rule in one hook means every structural operation
  * reaches the DOM the same way.
  */
-export function useBlockDomSync(blocks: Block[]): BlockDomSync {
+export function useBlockDomSync(
+  blocks: Block[],
+  hasPendingInput?: (blockId: string) => boolean
+): BlockDomSync {
   const blockRefs = useRef(new Map<string, HTMLElement>());
   const regions = useRef(new Map<string, EditorInlineRegionHandle>());
   const domHtml = useRef(new Map<string, string>());
@@ -83,18 +86,29 @@ export function useBlockDomSync(blocks: Block[]): BlockDomSync {
   }, []);
 
   /** Push model HTML into the DOM for one block, leaving the caret alone when possible. */
-  const writeBlockDom = useCallback((block: Block) => {
-    const el = blockRefs.current.get(block.id);
-    if (!el) return;
-    const next = isTextualBlock(block) ? block.html : '';
-    if (el.innerHTML === next) return;
-    // The early return above is what protects the caret: while typing, the DOM
-    // already holds the new value, so a model round trip is a no-op. innerHTML is
-    // only ever replaced when the value genuinely differs, which happens on a
-    // structural change (convert, duplicate) and never mid-keystroke.
-    el.innerHTML = next;
-    domHtml.current.set(block.id, next);
-  }, []);
+  const writeBlockDom = useCallback(
+    (block: Block) => {
+      const el = blockRefs.current.get(block.id);
+      if (!el) return;
+      const next = isTextualBlock(block) ? block.html : '';
+      if (el.innerHTML === next) return;
+      /*
+       * A shortcut flushes the previous step, mutates the DOM, and queues its own
+       * input in the same keydown. React then renders the flushed model before
+       * the shortcut's input commits. Writing that older HTML would erase the new
+       * mark and collapse the selection, so pending DOM input stays authoritative
+       * until its own commit lands.
+       */
+      if (hasPendingInput?.(block.id)) return;
+      // The early return above is what protects the caret: while typing, the DOM
+      // already holds the new value, so a model round trip is a no-op. innerHTML is
+      // only ever replaced when the value genuinely differs, which happens on a
+      // structural change (convert, duplicate) and never mid-keystroke.
+      el.innerHTML = next;
+      domHtml.current.set(block.id, next);
+    },
+    [hasPendingInput]
+  );
 
   /** Rewrite the mounted editables from a committed block array. */
   const resyncDom = useCallback(

@@ -16,6 +16,7 @@ import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { Editor, useLinkEntryDialog } from '@/components/editor';
 import { RichTextCanvas } from '@/components/editor/blocks/rich-text';
 import type { InlineFormatCommand } from '@/components/editor/inline-commands';
+import { formatShortcutCommand } from '@/components/editor/inline-shortcuts';
 import { stripTags } from '@/lib/blocks';
 import { countEditorialWords } from '@/lib/editorial-metrics';
 import {
@@ -56,22 +57,6 @@ function isInlineTextCommand(command: InlineFormatCommand): command is InlineTex
 function textStats(html: string): { words: number; chars: number } {
   const text = stripTags(html);
   return { words: countEditorialWords(text), chars: text.length };
-}
-
-function shortcutFor(event: ReactKeyboardEvent<HTMLElement>): InlineTextCommand | null {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;
-  switch (event.key.toLowerCase()) {
-    case 'b':
-      return 'bold';
-    case 'i':
-      return 'italic';
-    case 'u':
-      return 'underline';
-    case 'k':
-      return 'link';
-    default:
-      return null;
-  }
 }
 
 interface RichTextToolbarProps {
@@ -364,7 +349,7 @@ function EditableInline({
           if ((event.target as HTMLElement).closest('a')) event.preventDefault();
         }}
         onKeyDown={(event) => {
-          const shortcut = shortcutFor(event);
+          const shortcut = formatShortcutCommand(event.nativeEvent);
           if (shortcut) {
             event.preventDefault();
             onFormatShortcut?.(shortcut);

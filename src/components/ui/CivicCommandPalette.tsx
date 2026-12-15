@@ -43,6 +43,9 @@ export function CivicCommandPalette({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // An editor that already claimed Command-K (for example a rich-text link
+      // dialog) owns the chord; opening site search too would steal focus.
+      if (event.defaultPrevented) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         // The visual editor owns Command-K while its overlay is mounted: it
         // opens its own command palette. Two window listeners otherwise both

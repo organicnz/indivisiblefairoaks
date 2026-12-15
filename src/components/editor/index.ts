@@ -32,6 +32,16 @@ export type {
 } from './EditorLinkDialog';
 export type { EditorTableCellProps } from './EditorTableCell';
 export type { EditorFeature, EditorVariant } from './editor-context';
+export type {
+  EditorFormatShortcut,
+  EditorFormatShortcutEvent,
+  EditorFormatShortcutSpec,
+} from './inline-shortcuts';
+export {
+  EDITOR_FORMAT_SHORTCUTS,
+  formatShortcutCommand,
+  formatShortcutSpec,
+} from './inline-shortcuts';
 export { useEditorHistoryShortcuts } from './useEditorHistoryShortcuts';
 export {
   EditorConsumer,

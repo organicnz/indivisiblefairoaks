@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 import type { InlineFormatCommand } from '@/components/editor/inline-commands';
+import { formatShortcutCommand } from '@/components/editor/inline-shortcuts';
 import type { Block } from '@/lib/blocks';
 import { countEditorialWords } from '@/lib/editorial-metrics';
 import {
@@ -493,13 +494,7 @@ function useVisualEditInlineSessionHandlers(scope: CanvasInteractionScope): void
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (inlineSession) {
-        const combo: Record<string, InlineFormatCommand> = {
-          b: 'bold',
-          i: 'italic',
-          u: 'underline',
-          k: 'link',
-        };
-        const command = event.metaKey || event.ctrlKey ? combo[event.key.toLowerCase()] : undefined;
+        const command = formatShortcutCommand(event);
         if (event.key === 'Escape') {
           event.preventDefault();
           cancelInlineEdit(inlineSession);

@@ -110,6 +110,17 @@ describe('inline table editor actions', () => {
     act(() => cell.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
   };
 
+  const pressShortcut = (cell: HTMLElement, key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    act(() => cell.dispatchEvent(event));
+    return event;
+  };
+
   const lastPatch = (onUpdate: ReturnType<typeof vi.fn>) => {
     const call = onUpdate.mock.calls.at(-1) as [string, { rows: string[][] }, string | null];
     return call[1];
@@ -229,6 +240,47 @@ describe('inline table editor actions', () => {
     expect(saved).toContain(
       '<td><strong>Erin B.</strong> and <em>ready</em> with <a href="/news">news</a></td>'
     );
+  });
+
+  it('supports bold, italic and link shortcuts while consuming unsupported underline', () => {
+    const onUpdate = render({ id: 'shortcuts', type: 'table', head: ['Name'], rows: [['Erin']] });
+    const cell = richCell('Row 1 column 1');
+    selectCellContents(cell);
+
+    const bold = pressShortcut(cell, 'b', { ctrlKey: true });
+    expect(bold.defaultPrevented).toBe(true);
+    expect(lastPatch(onUpdate).rows[0][0]).toBe('<strong>Erin</strong>');
+
+    const italic = pressShortcut(cell, 'i', { metaKey: true });
+    expect(italic.defaultPrevented).toBe(true);
+    expect(lastPatch(onUpdate).rows[0][0]).toBe('<strong><em>Erin</em></strong>');
+
+    // A cell cannot serialize underline. The chord must still be consumed, or
+    // Chromium falls through to native editing and inserts a <u> element.
+    const underline = pressShortcut(cell, 'u', { ctrlKey: true });
+    expect(underline.defaultPrevented).toBe(true);
+    expect(lastPatch(onUpdate).rows[0][0]).toBe('<strong><em>Erin</em></strong>');
+    expect(cell.querySelector('u')).toBeNull();
+
+    const shifted = pressShortcut(cell, 'b', { ctrlKey: true, shiftKey: true });
+    expect(shifted.defaultPrevented).toBe(false);
+    expect(lastPatch(onUpdate).rows[0][0]).toBe('<strong><em>Erin</em></strong>');
+
+    const link = pressShortcut(cell, 'k', { ctrlKey: true });
+    expect(link.defaultPrevented).toBe(true);
+    const input = document.querySelector<HTMLInputElement>('#link-url');
+    if (!input) throw new Error('No cell link dialog');
+    act(() => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setValue?.call(input, '/news');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const confirm = document.querySelector<HTMLButtonElement>('button[data-confirm]');
+    if (!confirm) throw new Error('No link confirm control');
+    act(() => confirm.click());
+
+    expect(cell.querySelector('a[href="/news"]')?.textContent).toBe('Erin');
+    expect(lastPatch(onUpdate).rows[0][0]).toContain('<a href="/news">Erin</a>');
   });
 
   it('keeps the cell toolbar when focus moves to a format button', async () => {

@@ -94,7 +94,15 @@ discrete from a typing burst, and opening the picker or running a command
 flushes pending typing first. The same events let the block document cancel an
 uncommitted debounce burst on undo and clear pending edits before a restore.
 The shared `useEditorHistoryShortcuts` hook owns Cmd/Ctrl+Z, Shift+Z, Y and
-optional S across the block document, bulletin modal and composer.
+optional S across the block document, bulletin modal and composer. The shared
+`formatShortcutCommand` rule owns Cmd/Ctrl+B, I, U and K for every rich
+surface: the block editor and list items apply marks through
+`Editor.InlineRegion`, table cells accept only the commands their toolbar can
+serialize and consume the rest, and the composer and in-page overlay call the
+same rule. Alt, Shift and IME-composition chords are left to the browser;
+formatting is a discrete undo step, not native `<b>`/`<i>` editing. The
+`EDITOR_FORMAT_SHORTCUTS` table is also the one source for toolbar titles and
+`aria-keyshortcuts`.
 
 The tag commands themselves are also one engine. `src/lib/rich-text-format.ts`
 reads the selection's active marks and applies `strong`, `em`, `u`, `s` and

@@ -102,6 +102,7 @@ describe('EditorInlineToolbar keyboard access', () => {
     const button = container.querySelector<HTMLButtonElement>('button');
     expect(button?.title).toBe('Bold (Ctrl+B)');
     expect(button?.getAttribute('aria-label')).toBe('Bold');
+    expect(button?.getAttribute('aria-keyshortcuts')).toBe('Meta+B Control+B');
 
     await act(async () => {
       button?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));

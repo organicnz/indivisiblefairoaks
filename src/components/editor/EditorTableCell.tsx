@@ -26,9 +26,11 @@ import { isInsideEditorEmojiPicker } from './EditorEmojiPicker';
 import { EditorInlineToolbar } from './EditorInlineToolbar';
 import { LinkEntryDialog, useLinkEntryDialog } from './EditorLinkDialog';
 import type { InlineFormatCommand } from './inline-commands';
+import { formatShortcutCommand } from './inline-shortcuts';
 
 const CELL_COMMANDS = ['bold', 'italic', 'link'] as const;
 const CELL_COMMANDS_WITH_UNLINK = ['bold', 'italic', 'link', 'unlink'] as const;
+const CELL_SHORTCUT_COMMANDS: ReadonlySet<InlineFormatCommand> = new Set(CELL_COMMANDS);
 
 function isTextCommand(command: InlineFormatCommand): command is 'bold' | 'italic' {
   return command === 'bold' || command === 'italic';
@@ -256,17 +258,19 @@ export function EditorTableCell({
           if ((event.target as HTMLElement).closest('a')) event.preventDefault();
         }}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === 'Enter') {
+          const shortcut = formatShortcutCommand(event.nativeEvent);
+          if (shortcut) {
+            // Consume every recognized chord, even one this cell cannot store:
+            // falling through would let the browser's native editing command
+            // insert a mark outside the cell's serializable vocabulary.
             event.preventDefault();
-            event.currentTarget.blur();
+            if (CELL_SHORTCUT_COMMANDS.has(shortcut)) handleCommand(shortcut);
             return;
           }
-          if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-          const key = event.key.toLowerCase();
-          if (key !== 'b' && key !== 'i' && key !== 'k') return;
-          event.preventDefault();
-          handleCommand(key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'link');
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
         }}
         onPaste={(event) => {
           event.preventDefault();

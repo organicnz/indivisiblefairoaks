@@ -1,5 +1,7 @@
 // @vitest-environment jsdom-same-realm
-import { act } from 'react';
+'use client';
+
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BlockEditor } from '@/components/admin/content/BlockEditor';
@@ -54,6 +56,35 @@ describe('BlockEditor DOM/model bridge', () => {
       el.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
+  const selectText = (element: HTMLElement, needle: string) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node) {
+      const index = node.textContent?.indexOf(needle) ?? -1;
+      if (index >= 0) {
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + needle.length);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        act(() => {
+          element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        });
+        return;
+      }
+      node = walker.nextNode();
+    }
+    throw new Error(`No text ${needle}`);
+  };
+
+  const pressShortcut = (element: HTMLElement, key: string, init: KeyboardEventInit = {}) =>
+    act(() => {
+      element.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
+      );
+    });
+
   it('renders one editable element per block', () => {
     render(parseHtml('<p>One</p><p>Two</p><hr class="cw-divider" />'), vi.fn());
     // Two paragraphs; the divider renders an <hr>, not a textbox.
@@ -79,6 +110,84 @@ describe('BlockEditor DOM/model bridge', () => {
       type: 'paragraph',
       html: 'Join us <strong>Saturday</strong>',
     });
+  });
+
+  it('formats the selection from the shared keyboard shortcuts as discrete steps', () => {
+    const onChange = vi.fn();
+    render(parseHtml('<p>Civic action</p>'), onChange);
+    const el = editable();
+    act(() => el.focus());
+    selectText(el, 'Civic');
+
+    pressShortcut(el, 'b', { ctrlKey: true });
+    expect(el.innerHTML).toBe('<strong>Civic</strong> action');
+    expect(el.querySelector('b')).toBeNull();
+    expect(flush(onChange)[0]).toMatchObject({
+      type: 'paragraph',
+      html: '<strong>Civic</strong> action',
+    });
+    expect(onChange.mock.calls.at(-1)?.[1]).toBeNull();
+
+    // The shared Range engine selected the wrapped run, so a second chord
+    // nests the next mark instead of flattening or replacing the first.
+    pressShortcut(el, 'i', { metaKey: true });
+    pressShortcut(el, 'u', { ctrlKey: true });
+    expect(el.innerHTML).toBe('<strong><em><u>Civic</u></em></strong> action');
+  });
+
+  it('keeps rapid shortcuts when earlier edits are still waiting to commit', () => {
+    const seen: Array<{ blocks: Block[]; intent: string | null | undefined }> = [];
+    function Harness() {
+      const [blocks, setBlocks] = useState<Block[]>(() => parseHtml('<p></p>'));
+      return (
+        <BlockEditor
+          blocks={blocks}
+          onChange={(next, intent) => {
+            seen.push({ blocks: next, intent });
+            setBlocks(next);
+          }}
+        />
+      );
+    }
+    act(() => root.render(<Harness />));
+    const el = editable();
+    act(() => el.focus());
+    typeInto(el, 'Civic action');
+    selectText(el, 'Civic');
+
+    // No debounce tick between steps: each shortcut flushes the previous model
+    // update and mutates the DOM in one keydown, so the render from that flush
+    // must not overwrite the mark the shortcut just made.
+    pressShortcut(el, 'b', { ctrlKey: true });
+    expect(el.innerHTML).toBe('<strong>Civic</strong> action');
+    pressShortcut(el, 'i', { metaKey: true });
+    expect(el.innerHTML).toBe('<strong><em>Civic</em></strong> action');
+    pressShortcut(el, 'u', { ctrlKey: true });
+    expect(el.innerHTML).toBe('<strong><em><u>Civic</u></em></strong> action');
+    expect(window.getSelection()?.toString()).toBe('Civic');
+
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(seen.at(-1)?.blocks[0]).toMatchObject({
+      type: 'paragraph',
+      html: '<strong><em><u>Civic</u></em></strong> action',
+    });
+    expect(seen.at(-1)?.intent).toBeNull();
+  });
+
+  it('leaves shifted formatting chords to the browser', () => {
+    const onChange = vi.fn();
+    render(parseHtml('<p>Civic action</p>'), onChange);
+    const el = editable();
+    act(() => el.focus());
+    selectText(el, 'Civic');
+
+    pressShortcut(el, 'b', { ctrlKey: true, shiftKey: true });
+    pressShortcut(el, 'i', { ctrlKey: true, altKey: true });
+
+    expect(el.innerHTML).toBe('Civic action');
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('does not push an unchanged value upstream', () => {

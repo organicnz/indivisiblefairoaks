@@ -16,6 +16,7 @@ import {
   EDITOR_PROGRAMMATIC_EDIT_EVENT,
   type EditorProgrammaticEditDetail,
 } from '@/components/editor/editor-events';
+import { formatShortcutCommand } from '@/components/editor/inline-shortcuts';
 import {
   type BlockTemplate,
   materializeTemplate,
@@ -105,7 +106,7 @@ export function BlockEditor({
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
 
-  const { liveBlocks, structural, scheduleUpdate, flushPending, cancelPending } =
+  const { liveBlocks, structural, scheduleUpdate, flushPending, cancelPending, hasPendingInput } =
     useBlockDraftBridge(blocks, onChange);
   const rootRef = useRef<HTMLDivElement>(null);
   const pendingInputIntentRef = useRef<string | null | undefined>(undefined);
@@ -120,7 +121,7 @@ export function BlockEditor({
     pendingFocus,
     pendingListItem,
     resyncDom,
-  } = useBlockDomSync(blocks);
+  } = useBlockDomSync(blocks, hasPendingInput);
 
   const clearPendingInputIntent = useCallback(() => {
     pendingInputIntentRef.current = undefined;
@@ -264,6 +265,21 @@ export function BlockEditor({
       return;
     }
 
+    // Inline formatting shortcuts share one rule across the block editor, the
+    // composer, the table cells and the in-page overlay. The command runs
+    // through the block's inline region, so it uses the shared Range engine and
+    // is recorded as a discrete undo step rather than the browser's native edit.
+    const shortcut = formatShortcutCommand(event.nativeEvent);
+    if (shortcut) {
+      event.preventDefault();
+      if (shortcut === 'link') {
+        openLinkEditor(block.id);
+        return;
+      }
+      regions.current.get(block.id)?.apply(shortcut);
+      return;
+    }
+
     const isList = isListBlock(block);
     const listItem = isList && itemIndex !== undefined ? event.currentTarget : null;
     const emptyListItem = listItem ? stripTags(listItem.innerHTML).trim() === '' : false;
@@ -339,14 +355,6 @@ export function BlockEditor({
         return;
       }
       removeAt(index);
-      return;
-    }
-
-    // Ctrl/Cmd+K: the keyboard route to a link, since the toolbar route needs a
-    // pointer selection. The range is captured before the popover takes focus.
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-      event.preventDefault();
-      openLinkEditor(block.id);
       return;
     }
 

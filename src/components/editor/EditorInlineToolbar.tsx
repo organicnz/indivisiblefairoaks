@@ -25,6 +25,7 @@ import {
 import { EditorEmojiPicker } from './EditorEmojiPicker';
 import { useEditorHistoryControls } from './EditorHistory';
 import type { InlineFormatCommand } from './inline-commands';
+import { formatShortcutSpec } from './inline-shortcuts';
 import { RovingToolbar } from './RovingToolbar';
 
 type ToolbarIcon = ComponentType<{ size?: number; className?: string }>;
@@ -47,9 +48,24 @@ interface CommandSpec {
 }
 
 const COMMANDS: Record<InlineFormatCommand, CommandSpec> = {
-  bold: { label: 'Bold', title: 'Bold (⌘B)', icon: Bold, group: 'text' },
-  italic: { label: 'Italic', title: 'Italic (⌘I)', icon: Italic, group: 'text' },
-  underline: { label: 'Underline', title: 'Underline (⌘U)', icon: Underline, group: 'text' },
+  bold: {
+    label: 'Bold',
+    title: 'Bold',
+    icon: Bold,
+    group: 'text',
+  },
+  italic: {
+    label: 'Italic',
+    title: 'Italic',
+    icon: Italic,
+    group: 'text',
+  },
+  underline: {
+    label: 'Underline',
+    title: 'Underline',
+    icon: Underline,
+    group: 'text',
+  },
   strikethrough: {
     label: 'Strikethrough',
     title: 'Strikethrough',
@@ -62,15 +78,20 @@ const COMMANDS: Record<InlineFormatCommand, CommandSpec> = {
   orderedList: { label: 'Numbered list', title: 'Numbered list', icon: ListOrdered, group: 'list' },
   link: {
     label: 'Insert link',
-    title: 'Insert link (⌘K)',
+    title: 'Insert link',
     activeLabel: 'Edit link',
-    activeTitle: 'Edit link (⌘K)',
+    activeTitle: 'Edit link',
     icon: LinkIcon,
     group: 'link',
   },
   unlink: { label: 'Remove link', title: 'Remove link', icon: Unlink, group: 'link' },
   clear: { label: 'Clear formatting', title: 'Clear formatting', icon: Eraser, group: 'link' },
-  editLink: { label: 'Edit link', title: 'Edit link (⌘K)', icon: LinkIcon, group: 'link' },
+  editLink: {
+    label: 'Edit link',
+    title: 'Edit link',
+    icon: LinkIcon,
+    group: 'link',
+  },
   h2: { label: 'Heading 2', title: 'Format as Heading 2', glyph: 'H2', group: 'block' },
   h3: { label: 'Heading 3', title: 'Format as Heading 3', glyph: 'H3', group: 'block' },
   paragraph: { label: 'Paragraph', title: 'Format as Paragraph', glyph: '¶', group: 'block' },
@@ -242,7 +263,9 @@ export function EditorInlineToolbar({
         const Icon = icons?.[command] ?? spec.icon;
         const isActive = activeCommands?.includes(command) ?? false;
         const actionLabel = isActive ? (spec.activeLabel ?? spec.label) : spec.label;
-        const defaultTitle = isActive ? (spec.activeTitle ?? spec.title) : spec.title;
+        const shortcut = formatShortcutSpec(command);
+        const baseTitle = isActive ? (spec.activeTitle ?? spec.title) : spec.title;
+        const defaultTitle = shortcut ? `${baseTitle} (${shortcut.label})` : baseTitle;
         const title = titleFor ? titleFor(command, defaultTitle) : defaultTitle;
         /*
          * The pill and block variants live over a contentEditable (or a
@@ -287,6 +310,7 @@ export function EditorInlineToolbar({
               title={title}
               aria-label={actionLabel}
               aria-pressed={TOGGLE_COMMANDS.has(command) ? isActive : undefined}
+              aria-keyshortcuts={shortcut?.ariaKeyshortcuts}
             >
               {Icon ? <Icon size={styles.icon} /> : spec.glyph}
             </button>
