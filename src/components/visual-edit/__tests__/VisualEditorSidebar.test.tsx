@@ -150,6 +150,7 @@ describe('VisualEditorSidebar', () => {
       inlineSession: null,
       inlineCounts: { chars: 25, words: 4 },
       onApplyInlineCommand: vi.fn(),
+      onInsertEmoji: vi.fn(),
       onCommitInlineEdit: vi.fn(),
       onCancelInlineEdit: vi.fn(),
       onSetLinkModal: vi.fn(),

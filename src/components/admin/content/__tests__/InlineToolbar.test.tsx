@@ -13,6 +13,7 @@ describe('admin block InlineToolbar', () => {
   let root: Root;
 
   beforeEach(() => {
+    localStorage.clear();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -26,11 +27,13 @@ describe('admin block InlineToolbar', () => {
 
   const render = async () => {
     const onApply = vi.fn();
+    const onEmojiSelect = vi.fn(() => true);
     const onOpenLinkEditor = vi.fn();
     await act(async () => {
       root.render(
         <InlineToolbar
           onApply={onApply}
+          onEmojiSelect={onEmojiSelect}
           onOpenLinkEditor={onOpenLinkEditor}
           onCloseLinkEditor={vi.fn()}
           onApplyLink={() => null}
@@ -40,7 +43,7 @@ describe('admin block InlineToolbar', () => {
         />
       );
     });
-    return { onApply, onOpenLinkEditor };
+    return { onApply, onEmojiSelect, onOpenLinkEditor };
   };
 
   const button = (label: string) =>
@@ -79,5 +82,22 @@ describe('admin block InlineToolbar', () => {
       link?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     });
     expect(onOpenLinkEditor).toHaveBeenCalledTimes(1);
+  });
+
+  it('mounts the shared emoji picker and forwards the chosen emoji', async () => {
+    const { onEmojiSelect } = await render();
+    const trigger = button('Insert emoji');
+    expect(trigger).not.toBeNull();
+    await act(async () => {
+      trigger?.click();
+    });
+    const option = document.querySelector<HTMLButtonElement>(
+      '[data-emoji-option][aria-label="grinning face emoji"]'
+    );
+    if (!option) throw new Error('expected the shared emoji picker');
+    await act(async () => {
+      option.click();
+    });
+    expect(onEmojiSelect).toHaveBeenCalledWith('😀');
   });
 });

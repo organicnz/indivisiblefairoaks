@@ -76,6 +76,19 @@ their selection-aware link command. A command added to the shared vocabulary
 appears everywhere that can perform it, and the three surfaces cannot drift on
 labels, grouping, active state or keyboard behaviour.
 
+The same toolbar mounts the shared emoji picker when a surface passes
+`onInsertEmoji`: the block editor (paragraphs, headings, quotes, callouts,
+lists and table cells), the composer's rich-text blocks and lists, and the
+in-page overlay all get it from one implementation. Selecting an emoji inserts
+literal text at the selection the author made before the picker's search field
+took focus. `Editor.InlineRegion.insertText` owns that insertion for the block
+editor and the overlay (remembered range, foreign-selection refusal and the
+`input` event the DOM-to-model bridge needs); the composer captures its target
+editor when the picker opens so a list toolbar inserts into the active item,
+not the first one. The table cell keeps its toolbar mounted while the
+portalled picker has focus, because searching in the picker is still an edit in
+that cell.
+
 The tag commands themselves are also one engine. `src/lib/rich-text-format.ts`
 reads the selection's active marks and applies `strong`, `em`, `u`, `s` and
 `code` by Range. `Editor.InlineRegion` and the composer call it; only structural
@@ -128,6 +141,12 @@ field nor treats choosing an emoji as an outside click. The panel also sets
 `pointer-events: auto`: a modal Radix dialog disables pointer events on `body`
 outside its layer, and an inherited `none` would make the visible panel inert.
 
+Its layer is one constant, `EDITOR_EMOJI_PICKER_Z_INDEX = 10040`, above every
+editor host: the row studio dialog (`10021`), the composer top bar (`10030`), the
+composer and row sidebars (`10010`) and the overlay sidebar (`9998`). A picker
+opened from any of those surfaces must paint and hit-test above its host, not
+just exist in the DOM.
+
 ## Migrated surfaces
 
 | Surface | Field | Limit |
@@ -143,6 +162,9 @@ outside its layer, and an inherited `none` would make the visible panel inert.
 | `CivicLinkEditorModal` | description | no limit; shared picker |
 | `CRMContactEmailTab` | subject + body | no limit; email variant |
 | `BroadcastMessageEditor` | subject + body | no limit; email variant, block parse preserved |
+| Block document (pages, posts, news, bulletins) | text, heading, quote, callout, list items, table cells | rich HTML; shared picker through `Editor.InlineToolbar`; inserts at the remembered caret |
+| Visual composer rich text | paragraph, heading, quote, callout, list items, table cells | rich HTML; same picker and target capture for lists; table cells use the shared cell editor |
+| In-page overlay inline edit | selected page element | live DOM; same picker, remembered selection on the element |
 
 `CivicNewsletterEditorModal` inherits the summary migration through
 `NewsSummaryField`, and its full issue uses the shared block document through
@@ -171,9 +193,10 @@ constituent input from the editorial family.
   remains its own compact field, backed by the same trusted-link rule and DOM
   layer. List items now render the same inline toolbar as textual blocks; its
   link action uses the block's region and writes back the changed item. The
-  block toolbar and the overlay pill both render `Editor.InlineToolbar`; their
-  remaining difference is the link control, which is the compact block
-  popover versus the overlay's shared link dialog.
+  block toolbar and the overlay pill both render `Editor.InlineToolbar`, now
+  including the shared emoji picker; their remaining difference is the link
+  control, which is the compact block popover versus the overlay's shared link
+  dialog.
 - **Shortcodes, skin tones, custom emoji and uploads.** These need a product
   choice (Erin / #193), not another local table.
 - **Browser-level admin verification.** The seeded Playwright suites
@@ -206,7 +229,8 @@ credential is involved.
   text splits.
 - `src/components/visual-edit/__tests__/RichTextEditor.test.tsx` — the visual
   composer's paste path: formatting survives, an untrusted destination does
-  not, and a paste inside an existing link does not nest a second anchor.
+  not, and a paste inside an existing link does not nest a second anchor; the
+  shared emoji picker inserts at the caret and into the active list item.
 - `src/components/visual-edit/__tests__/VisualEditOverlay.inline-text.test.tsx`
   — the in-page overlay's DOM paste: a multi-block clipboard becomes safe
   inline runs with no nested block markup, script/style/class attributes are
@@ -214,29 +238,34 @@ credential is involved.
   destination become words, the saved body keeps that shape, a code block
   takes literal text with no inline tags, a paste inside an existing link adds
   no second anchor whether the session starts on the link or on its paragraph,
-  and closing the edit removes the paste rule.
+  closing the edit removes the paste rule, and the shared emoji picker inserts
+  at the remembered inline caret and updates the word count.
 - `src/components/editor/__tests__/Editor.test.tsx` — selection and toolbar-first
   insertion, refusal/caret, transactional emoji refusal at the limit, picker
-  search/Escape/Tab trap/outside click, external replacement without a notice
-  key, single-line picker and grapheme ceiling, measured (markup-stripped)
-  values.
+  search/Escape/Tab trap/outside click, the picker layer above editor chrome,
+  external replacement without a notice key, single-line picker and grapheme
+  ceiling, measured (markup-stripped) values.
 - `src/components/editor/__tests__/EditorDocument.test.tsx` — initial block
   composition, ordering and serialization with undo intent, external `replaceHtml`
   without a spurious edit, and the transient-document boundary.
 - `src/components/editor/__tests__/EditorInlineToolbar.test.tsx` — the shared
   rich shell's one-tab-stop roving focus, pill keyboard activation, the block
-  variant's pointer activation and caller-supplied title, and the link
-  command's deliberate no-op without a dialog.
+  variant's pointer activation and caller-supplied title, the emoji picker
+  mounting when supported, and the link command's deliberate no-op without a
+  dialog.
 - `src/components/editor/__tests__/RovingToolbar.test.tsx` — one tab stop,
   Arrow/Home/End movement and disabled-control skipping.
 - `src/components/admin/content/__tests__/InlineToolbar.test.tsx` — the admin
   block wrapper renders the shared shell, keeps its Ctrl-key titles, runs a
-  format command by pointer and keyboard, and reaches its compact link popover.
+  format command by pointer and keyboard, reaches its compact link popover,
+  and forwards the chosen emoji from the shared picker.
 - `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command
   application to the remembered range after the toolbar takes focus, refusal of
   a foreign selection (including after the region has remembered a range),
-  range capture/restore, active-editable targeting, the external in-page
-  adapter and its link-command boundary, and the shared contentEditable
+  literal-text insertion at the remembered caret with its `input` event and
+  refusal of another editable or ordinary page-text selection, range
+  capture/restore, active-editable targeting, the external in-page adapter with
+  its remembered range and link-command boundary, and the shared contentEditable
   contract.
 - `src/components/editor/__tests__/EditorLinkDialog.test.tsx` — inline refusal
   stays open, modal trimming/confirm, caller-supplied quick routes, shared
@@ -246,6 +275,9 @@ credential is involved.
   insert/update/remove changes only that item, Enter splits and focuses the new
   item, empty-item Backspace and exit remove the bullet, and cancel restores
   the item selection.
+- `e2e/visual-editor-shell.spec.ts` — the overlay sidebar picker paints above
+the sidebar, inserts an emoji at the remembered caret and cancels with Escape
+without saving the draft.
 - `src/components/admin/civic/__tests__/CivicEventEditorModal.test.tsx` — the
   picker is portalled outside the clipping form and dialog, computes
   `pointer-events: auto` while the modal body is `none`, is focused on its search

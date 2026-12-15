@@ -29,6 +29,7 @@ function formatTitle(command: InlineFormatCommand, defaultTitle: string) {
  */
 export function InlineToolbar({
   onApply,
+  onEmojiSelect,
   onOpenLinkEditor,
   onCloseLinkEditor,
   onApplyLink,
@@ -38,6 +39,7 @@ export function InlineToolbar({
   linkNotice,
 }: {
   onApply: (command: InlineFormatCommand) => void;
+  onEmojiSelect: (emoji: string) => boolean;
   onOpenLinkEditor: () => void;
   onCloseLinkEditor: () => void;
   onApplyLink: (href: string) => string | null;
@@ -52,6 +54,7 @@ export function InlineToolbar({
       commands={FORMAT_COMMANDS}
       icons={FORMAT_ICONS}
       onCommand={onApply}
+      onInsertEmoji={onEmojiSelect}
       titleFor={formatTitle}
       className="mb-1 flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface-muted p-1"
       trailing={

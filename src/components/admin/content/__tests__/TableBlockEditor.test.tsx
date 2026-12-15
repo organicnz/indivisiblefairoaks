@@ -264,6 +264,38 @@ describe('inline table editor actions', () => {
     expect(container.querySelector('button[aria-label="Bold"]')).toBeNull();
   });
 
+  it('inserts an emoji from the cell toolbar and keeps the toolbar while the picker searches', async () => {
+    const onUpdate = render({ id: 'emoji-cell', type: 'table', head: ['Name'], rows: [['Erin']] });
+
+    const cell = richCell('Row 1 column 1');
+    selectCellContents(cell);
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Insert emoji"]');
+    if (!trigger) throw new Error('No cell emoji control');
+    await act(async () => {
+      trigger.click();
+    });
+    const picker = document.querySelector<HTMLElement>('[data-emoji-picker]');
+    const search = picker?.querySelector<HTMLInputElement>('input[aria-label="Search emoji"]');
+    // Focus moving into the portalled picker is still this cell's edit.
+    await act(async () => search?.focus());
+    expect(container.querySelector('button[aria-label="Bold"]')).not.toBeNull();
+
+    const option = picker?.querySelector<HTMLButtonElement>(
+      '[data-emoji-option][aria-label="grinning face emoji"]'
+    );
+    if (!option) throw new Error('No emoji option');
+    await act(async () => {
+      option.click();
+    });
+
+    const patch = lastPatch(onUpdate);
+    expect(patch.rows[0][0]).toBe('😀');
+    expect(
+      serializeBlocks([{ id: 'emoji-cell', type: 'table', head: ['Name'], ...patch }])
+    ).toContain('<td>😀</td>');
+  });
+
   it('adds a link inside a cell from the cell toolbar', () => {
     const onUpdate = render({ id: 'linked', type: 'table', head: ['Name'], rows: [['Erin']] });
 

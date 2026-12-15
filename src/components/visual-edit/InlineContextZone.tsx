@@ -145,6 +145,7 @@ export function InlineContextZone(
       <Editor.InlineToolbar
         variant="pill"
         commands={formatCommands}
+        onInsertEmoji={props.onInsertEmoji}
         onCommand={(command) => {
           if (command === 'link') {
             props.onSetLinkModal({ url: '' });

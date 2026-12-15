@@ -183,6 +183,66 @@ describe('Editor.InlineRegion', () => {
     }
   });
 
+  it('inserts literal text at the remembered caret and announces input', () => {
+    const { handle, editable, toolbar } = render();
+    const input = vi.fn();
+    editable.addEventListener('input', input);
+    act(() => editable.focus());
+    selectText(editable, 'Hello');
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    act(() => toolbar.focus());
+    act(() => {
+      expect(handle.current?.insertText('👋')).toBe(true);
+    });
+
+    expect(editable.textContent).toBe('👋 world');
+    expect(input).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(editable);
+  });
+
+  it('refuses literal-text insertion for a foreign selection', () => {
+    const { handle, editable } = render();
+    const outside = document.createElement('p');
+    outside.tabIndex = 0;
+    outside.contentEditable = 'true';
+    outside.textContent = 'Outside';
+    document.body.appendChild(outside);
+
+    act(() => outside.focus());
+    selectText(outside, 'Outside');
+    act(() => {
+      expect(handle.current?.insertText('😀')).toBe(false);
+    });
+
+    expect(editable.textContent).toBe('Hello world');
+    expect(window.getSelection()?.toString()).toBe('Outside');
+  });
+
+  it('refuses literal-text insertion when the live selection is ordinary page text', () => {
+    const { handle, editable } = render();
+    const outside = document.createElement('p');
+    outside.textContent = 'Page copy';
+    document.body.appendChild(outside);
+
+    act(() => editable.focus());
+    selectText(editable, 'Hello');
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    act(() => {
+      selectText(outside, 'Page');
+    });
+    act(() => {
+      expect(handle.current?.insertText('😀')).toBe(false);
+    });
+
+    expect(editable.textContent).toBe('Hello world');
+    expect(window.getSelection()?.toString()).toBe('Page');
+  });
+
   it('captures and restores a range after focus moves away', () => {
     const { handle, editable, toolbar } = render();
     act(() => editable.focus());
@@ -303,6 +363,41 @@ describe('Editor.InlineRegion', () => {
     } finally {
       restore();
     }
+  });
+
+  it('inserts at the remembered range of an in-page element after focus moves away', () => {
+    const pageElement = document.createElement('p');
+    pageElement.tabIndex = 0;
+    pageElement.contentEditable = 'true';
+    pageElement.textContent = 'In-page copy';
+    document.body.appendChild(pageElement);
+    let api: EditorInlineRegionApi | null = null;
+    function ExternalRegionHarness() {
+      api = useInlineRegion({ element: pageElement });
+      return null;
+    }
+    act(() => {
+      root.render(<ExternalRegionHarness />);
+    });
+
+    const input = vi.fn();
+    pageElement.addEventListener('input', input);
+    act(() => pageElement.focus());
+    selectText(pageElement, 'copy');
+    act(() => {
+      pageElement.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    act(() => {
+      window.getSelection()?.removeAllRanges();
+    });
+
+    act(() => {
+      expect(api?.insertText('→')).toBe(true);
+    });
+
+    expect(pageElement.textContent).toBe('In-page →');
+    expect(input).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(pageElement);
   });
 
   it('exposes the shared contentEditable contract', () => {

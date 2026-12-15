@@ -218,6 +218,46 @@ test.describe('visual editor shell', () => {
     expect(serious.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
   });
 
+  test('the overlay sidebar picker paints above the sidebar and inserts at the caret', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await blockVisualEditorServerActions(page);
+    await mockSavedDocument(page);
+
+    await page.goto('/?visual-edit=1');
+    const sidebar = page.getByTestId('visual-edit-overlay');
+    await expect(sidebar).toBeVisible();
+
+    const mission = page
+      .locator('main p')
+      .filter({ hasText: 'The mission of the Fair Oaks-Carmichael chapter' })
+      .first();
+    await expect(mission).toBeVisible();
+    await mission.click();
+    await expect(mission).toHaveAttribute('contenteditable', 'true');
+
+    await placeCaretAtEnd(mission);
+    // A pointer gesture is what the region records; the search field will
+    // take the live selection afterward.
+    await mission.dispatchEvent('mouseup');
+    await sidebar.getByRole('button', { name: 'Insert emoji' }).click();
+    const picker = page.getByRole('dialog', { name: 'Emoji picker' });
+    await expect(picker).toBeVisible();
+    await expect(picker).toHaveCSS('z-index', '10040');
+
+    // Hit-testing is the regression: below the sidebar layer the option would
+    // paint under the sidebar and this click would never reach it.
+    await picker.getByRole('button', { name: 'grinning face emoji', exact: true }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(mission).toHaveText(/😀$/);
+    await expect(mission).toBeFocused();
+
+    // Escape cancels the inline draft instead of saving the emoji to the page.
+    await page.keyboard.press('Escape');
+    await expect(mission).not.toHaveAttribute('contenteditable', 'true');
+  });
+
   test('a real browser paste keeps the overlay and composer to safe inline runs', async ({
     page,
   }) => {

@@ -106,6 +106,33 @@ describe('BlockEditor DOM/model bridge', () => {
     expect(editable().innerHTML).toBe('Stable');
   });
 
+  it('inserts an emoji at the caret through the shared toolbar picker', () => {
+    const onChange = vi.fn();
+    render(parseHtml('<p>Hello</p>'), onChange);
+    const el = editable();
+    el.focus();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    act(() => {
+      el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Insert emoji"]');
+    if (!trigger) throw new Error('expected the block emoji trigger');
+    act(() => trigger.click());
+    const option = document.querySelector<HTMLButtonElement>(
+      '[data-emoji-option][aria-label="grinning face emoji"]'
+    );
+    if (!option) throw new Error('expected the shared emoji picker');
+    act(() => option.click());
+
+    expect(flush(onChange)[0]).toMatchObject({ type: 'paragraph', html: 'Hello😀' });
+  });
+
   it('adds a paragraph when Enter is pressed', () => {
     const onChange = vi.fn();
     render(parseHtml('<p>First</p>'), onChange);

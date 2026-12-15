@@ -113,7 +113,10 @@ export interface VisualEditComposerScope {
     session: InlineEditSession | null;
     counts: { chars: number; words: number };
     setCounts: (counts: { chars: number; words: number }) => void;
-    region: { apply: (command: string) => void };
+    region: {
+      apply: (command: string) => void;
+      insertEmoji: (emoji: string) => boolean;
+    };
     imageSession: ImageEditSession | null;
     isUploadingImage: boolean;
     imageFileInputRef: { current: HTMLInputElement | null };

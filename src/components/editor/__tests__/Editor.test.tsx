@@ -210,6 +210,12 @@ describe('Editor family', () => {
       trigger.click();
     });
 
+    const panel = document.querySelector<HTMLElement>('[aria-label="Emoji picker"]');
+    if (!panel) throw new Error('emoji picker panel did not render');
+    // Body-portalled: it must paint above the overlay sidebar (9998), row
+    // studio (10021) and composer top bar (10030).
+    expect(Number(panel.style.zIndex)).toBeGreaterThan(10030);
+
     const search = document.querySelector<HTMLInputElement>('[aria-label="Search emoji"]');
     if (!search) throw new Error('emoji search did not render');
     await act(async () => {

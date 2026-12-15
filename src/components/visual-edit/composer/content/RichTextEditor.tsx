@@ -27,6 +27,7 @@ import {
   type InlineTextCommand,
   insertLineBreakAtSelection,
   insertLinkAtSelection,
+  insertTextAtSelection,
   linkInsertionRefusal,
   pasteInlineAtSelection,
   placeCaretAtEnd,
@@ -141,6 +142,29 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
     };
   }, [syncSelectionFormat]);
 
+  /*
+   * The picker's search field takes focus after it opens. Capture the target
+   * editor while the author's selection still points at it, or a list toolbar
+   * would fall back to the first item when the emoji is chosen.
+   */
+  const emojiEditorRef = useRef<HTMLElement | null>(null);
+  const handleEmojiOpenChange = useCallback((open: boolean) => {
+    emojiEditorRef.current = open ? getEditorRef.current() : null;
+  }, []);
+  const handleInsertEmoji = useCallback(
+    (emoji: string): boolean => {
+      const captured = emojiEditorRef.current;
+      const editor = captured?.isConnected ? captured : getEditorRef.current();
+      emojiEditorRef.current = null;
+      if (!editor) return false;
+      if (!insertTextAtSelection(editor, emoji)) return false;
+      onCommit(editor);
+      syncSelectionFormat();
+      return true;
+    },
+    [onCommit, syncSelectionFormat]
+  );
+
   const linkEntry = useLinkEntryDialog<{ editor: HTMLElement; range: Range }>({
     onConfirm: (target, context) => {
       if (!context.editor.isConnected) {
@@ -226,6 +250,8 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
         commands={commands}
         activeCommands={activeCommands}
         onCommand={handleCommand}
+        onInsertEmoji={handleInsertEmoji}
+        onEmojiOpenChange={handleEmojiOpenChange}
         className={
           className ??
           'flex flex-wrap items-center gap-0.5 border-b border-white/10 bg-slate-900/70 px-2 py-1.5'

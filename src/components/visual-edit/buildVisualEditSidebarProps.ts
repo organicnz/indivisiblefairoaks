@@ -69,6 +69,7 @@ export function buildVisualEditSidebarProps(scope: SidebarScope): SidebarProps {
     inlineSession: inline.session,
     inlineCounts: inline.counts,
     onApplyInlineCommand: (command) => inline.region.apply(command),
+    onInsertEmoji: (emoji) => inline.region.insertEmoji(emoji),
     onCommitInlineEdit: (session) => void actions.commitInline(session),
     onCancelInlineEdit: actions.cancelInline,
     onSetLinkModal: scope.link.open,

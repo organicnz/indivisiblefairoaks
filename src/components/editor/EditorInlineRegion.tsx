@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type Ref,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -15,6 +16,7 @@ import {
 import {
   editableForNode,
   focusRange,
+  insertTextAtSelection,
   placeCaretAtEnd,
   rememberSelection,
   selectionRangeInEditor,
@@ -56,6 +58,11 @@ export type EditorInlineRegionApi = {
    * Link commands stay with the link surface; this returns false for them.
    */
   apply: (command: InlineFormatCommand) => boolean;
+  /**
+   * Insert literal text (for example an emoji) at the active editable and
+   * remembered range. A foreign selection is refused like `apply`.
+   */
+  insertText: (text: string) => boolean;
   /** Clone the range a toolbar or dialog is about to replace. */
   captureRange: () => Range | null;
   /** Restore a captured range and return focus to its editable. */
@@ -99,6 +106,27 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
   const activeRef = useRef<HTMLElement | null>(null);
   const externalRef = useRef<HTMLElement | null>(null);
   externalRef.current = element ?? null;
+
+  /*
+   * An in-page editable lives outside React, so no region prop records its
+   * gestures. Listening here keeps the last caret in the same map the block
+   * surfaces use, which is what lets a toolbar picker insert at the place the
+   * author selected instead of appending at the end.
+   */
+  useEffect(() => {
+    if (!element) return;
+    const remember = () => rememberSelection(element);
+    element.addEventListener('focus', remember);
+    element.addEventListener('keyup', remember);
+    element.addEventListener('mouseup', remember);
+    element.addEventListener('input', remember);
+    return () => {
+      element.removeEventListener('focus', remember);
+      element.removeEventListener('keyup', remember);
+      element.removeEventListener('mouseup', remember);
+      element.removeEventListener('input', remember);
+    };
+  }, [element]);
 
   const setContainer = useCallback((next: HTMLDivElement | null) => {
     containerRef.current = next;
@@ -211,6 +239,38 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
     return true;
   }, [getEditable]);
 
+  /**
+   * The range a toolbar action may use. `selectionRangeInEditor` refuses a
+   * live range that crosses the editable boundary or is a non-collapsed
+   * selection in ordinary page text, so both commands and literal insertion
+   * agree instead of treating a refused selection as a caret at the end.
+   */
+  const usableRange = useCallback((editable: HTMLElement): Range | null => {
+    const range = selectionRangeInEditor(editable);
+    if (!range) return null;
+
+    const focused = document.activeElement;
+    const focusedEditable =
+      focused instanceof HTMLElement
+        ? focused.closest<HTMLElement>('[contenteditable="true"]')
+        : null;
+    if (focusedEditable && focusedEditable !== editable) return null;
+
+    const live = window.getSelection();
+    const liveRange = live && live.rangeCount > 0 ? live.getRangeAt(0) : null;
+    if (liveRange) {
+      const startEditable = editableForNode(liveRange.startContainer);
+      const endEditable = editableForNode(liveRange.endContainer);
+      if (
+        (startEditable && startEditable !== editable) ||
+        (endEditable && endEditable !== editable)
+      ) {
+        return null;
+      }
+    }
+    return range;
+  }, []);
+
   const apply = useCallback(
     (command: InlineFormatCommand): boolean => {
       // The link dialog owns URL capture, validation and apply; the region must
@@ -220,29 +280,12 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       const editable = getEditable();
       if (!editable) return false;
       activeRef.current = editable;
-      const range = selectionRangeInEditor(editable);
+      const range = usableRange(editable);
       if (!range) return false;
-
-      const focused = document.activeElement;
-      const focusedEditable =
-        focused instanceof HTMLElement
-          ? focused.closest<HTMLElement>('[contenteditable="true"]')
-          : null;
-      if (focusedEditable && focusedEditable !== editable) return false;
 
       const live = window.getSelection();
       const liveRange = live && live.rangeCount > 0 ? live.getRangeAt(0) : null;
-      if (liveRange) {
-        const startEditable = editableForNode(liveRange.startContainer);
-        const endEditable = editableForNode(liveRange.endContainer);
-        if (
-          (startEditable && startEditable !== editable) ||
-          (endEditable && endEditable !== editable)
-        ) {
-          return false;
-        }
-      }
-
+      const focused = document.activeElement;
       const liveInside = liveRange !== null && editable.contains(liveRange.commonAncestorContainer);
       if (focused !== editable || !liveInside) {
         try {
@@ -266,7 +309,26 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       rememberSelection(editable);
       return true;
     },
-    [getEditable]
+    [getEditable, usableRange]
+  );
+
+  const insertText = useCallback(
+    (text: string): boolean => {
+      if (!text) return false;
+      const editable = getEditable();
+      if (!editable) return false;
+      activeRef.current = editable;
+      if (!usableRange(editable)) return false;
+
+      if (!insertTextAtSelection(editable, text)) return false;
+      // A Range does not emit `input` like `execCommand` did. The block editor's
+      // DOM-to-model bridge and the overlay's count both listen for it, so the
+      // insertion must announce the mutation it made.
+      editable.dispatchEvent(new Event('input', { bubbles: true }));
+      rememberSelection(editable);
+      return true;
+    },
+    [getEditable, usableRange]
   );
 
   return useMemo(
@@ -274,11 +336,12 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
       getRegionProps,
       getEditableProps,
       apply,
+      insertText,
       captureRange,
       restoreRange,
       focusEnd,
     }),
-    [apply, captureRange, focusEnd, getEditableProps, getRegionProps, restoreRange]
+    [apply, captureRange, focusEnd, getEditableProps, getRegionProps, insertText, restoreRange]
   );
 }
 

@@ -8,6 +8,7 @@ import {
   currentLinkHref,
   focusRange,
   insertLinkAtSelection,
+  insertTextAtSelection,
   linkInsertionRefusal,
   pasteInlineAtSelection,
   rangeAtEnd,
@@ -21,6 +22,7 @@ import {
   readSelectionFormat,
   type SelectionFormat,
 } from '@/lib/rich-text-format';
+import { isInsideEditorEmojiPicker } from './EditorEmojiPicker';
 import { EditorInlineToolbar } from './EditorInlineToolbar';
 import { LinkEntryDialog, useLinkEntryDialog } from './EditorLinkDialog';
 import type { InlineFormatCommand } from './inline-commands';
@@ -122,7 +124,12 @@ export function EditorTableCell({
      */
     const hideWhenFocusLeaves = (event: FocusEvent) => {
       const wrapper = wrapperRef.current;
-      if (wrapper && !wrapper.contains(event.target as Node)) setFocused(false);
+      if (!wrapper) return;
+      // The shared emoji picker is portalled to the body so a scroller cannot
+      // clip it. Choosing an emoji is still an edit in this cell.
+      const target = event.target;
+      if (isInsideEditorEmojiPicker(target)) return;
+      if (!wrapper.contains(target as Node)) setFocused(false);
     };
     document.addEventListener('selectionchange', sync);
     document.addEventListener('focusin', hideWhenFocusLeaves);
@@ -178,6 +185,17 @@ export function EditorTableCell({
     [commit, openLink]
   );
 
+  const insertEmoji = useCallback(
+    (emoji: string): boolean => {
+      const editor = editorRef.current;
+      if (!editor) return false;
+      if (!insertTextAtSelection(editor, emoji)) return false;
+      commit(editor);
+      return true;
+    },
+    [commit]
+  );
+
   const commands = format.link ? CELL_COMMANDS_WITH_UNLINK : CELL_COMMANDS;
   const activeCommands = [...format.commands, ...(format.link ? (['link'] as const) : [])];
   const showPlaceholder = Boolean(placeholder) && stripTags(value).trim().length === 0;
@@ -218,7 +236,12 @@ export function EditorTableCell({
            */
           const wrapper = wrapperRef.current;
           queueMicrotask(() => {
-            if (!wrapper?.contains(document.activeElement)) setFocused(false);
+            if (!wrapper) return;
+            const active = document.activeElement;
+            // The shared emoji picker is portalled to the body; searching in
+            // it is still an edit in this cell, so the toolbar must stay up.
+            if (isInsideEditorEmojiPicker(active)) return;
+            if (!wrapper.contains(active)) setFocused(false);
           });
         }}
         onInput={(event) => commit(event.currentTarget)}
@@ -266,6 +289,7 @@ export function EditorTableCell({
             commands={commands}
             activeCommands={activeCommands}
             onCommand={handleCommand}
+            onInsertEmoji={insertEmoji}
             label="Cell formatting"
           />
         </div>

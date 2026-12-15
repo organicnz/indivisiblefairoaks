@@ -378,7 +378,10 @@ function useVisualEditShellActionsC(shell: Shell12) {
       session: inlineSession,
       counts: inlineCounts,
       setCounts: setInlineCounts,
-      region: { apply: (command) => inlineRegion.apply(command as InlineFormatCommand) },
+      region: {
+        apply: (command) => inlineRegion.apply(command as InlineFormatCommand),
+        insertEmoji: (emoji) => inlineRegion.insertText(emoji),
+      },
       imageSession,
       isUploadingImage,
       imageFileInputRef,

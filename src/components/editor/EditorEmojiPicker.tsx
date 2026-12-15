@@ -30,7 +30,32 @@ type EditorEmojiPickerProps = {
   onSelect: (emoji: string) => boolean | undefined;
   disabled?: boolean;
   className?: string;
+  /** Icon-only trigger, for a rich-formatting toolbar. */
+  compact?: boolean;
+  /** Trigger styling override so the picker matches its toolbar variant. */
+  triggerClassName?: string;
+  /** Icon size override for a compact toolbar. */
+  iconSize?: number;
+  /**
+   * Notified when the panel opens or closes. A rich-text surface captures its
+   * active editor while the panel opens, before the search field takes focus.
+   */
+  onOpenChange?: (open: boolean) => void;
 };
+
+/**
+ * The portalled panel sits above every editor host layer: the row studio
+ * dialog (`10021`), the composer top bar (`10030`), the composer/row sidebars
+ * (`10010`) and the overlay sidebar (`9998`). A picker opened from any of them
+ * must stay clickable instead of painting under its host.
+ */
+export const EDITOR_EMOJI_PICKER_Z_INDEX = 10040;
+export const EDITOR_EMOJI_PICKER_SELECTOR = '[data-emoji-picker]';
+
+/** Whether focus or a pointer event is inside the shared picker's panel. */
+export function isInsideEditorEmojiPicker(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(EDITOR_EMOJI_PICKER_SELECTOR) !== null;
+}
 
 const PANEL_WIDTH = 288;
 const PANEL_ESTIMATE = 360;
@@ -62,8 +87,18 @@ export function EditorEmojiPicker({
   onSelect,
   disabled = false,
   className,
+  compact = false,
+  triggerClassName,
+  iconSize = 13,
+  onOpenChange,
 }: EditorEmojiPickerProps) {
   const [open, setOpen] = useState(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  const setOpenState = useCallback((next: boolean) => {
+    setOpen(next);
+    onOpenChangeRef.current?.(next);
+  }, []);
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState<EmojiGroupId | 'recents'>('smileys');
   const [recents, setRecents] = useState<EmojiEntry[]>([]);
@@ -87,7 +122,7 @@ export function EditorEmojiPicker({
 
   // Escape closes the picker, never the surrounding civics/direct-email dialog.
   useEscapeLayer(open, panelRef, () => {
-    setOpen(false);
+    setOpenState(false);
     triggerRef.current?.focus();
   });
 
@@ -116,7 +151,7 @@ export function EditorEmojiPicker({
       left,
       width,
       maxHeight,
-      zIndex: 140,
+      zIndex: EDITOR_EMOJI_PICKER_Z_INDEX,
       // A modal Radix Dialog disables pointer events on `body` outside its
       // layer. The panel is a body child, so it must explicitly re-enable them
       // or every mouse click lands on an inert surface.
@@ -167,11 +202,11 @@ export function EditorEmojiPicker({
       const target = event.target as Node | null;
       if (!target) return;
       if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      setOpen(false);
+      setOpenState(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [open]);
+  }, [open, setOpenState]);
 
   const entries = query.trim()
     ? searchEmoji(query)
@@ -191,12 +226,12 @@ export function EditorEmojiPicker({
       // The editor refused the insertion (over-limit). Close the panel so the
       // refusal notice beside the editor is visible, but do not record an
       // emoji that was never inserted.
-      setOpen(false);
+      setOpenState(false);
       return;
     }
     rememberEmoji(entry.emoji);
     setRecents(recentEmojiEntries());
-    setOpen(false);
+    setOpenState(false);
   };
 
   const handlePanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -245,15 +280,19 @@ export function EditorEmojiPicker({
         type="button"
         disabled={disabled}
         aria-label="Insert emoji"
+        title="Insert emoji"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setOpen((current) => !current)}
-        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-border bg-surface-card px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
+        onClick={() => setOpenState(!open)}
+        className={
+          triggerClassName ??
+          'inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-border bg-surface-card px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40'
+        }
       >
-        <Smile size={13} aria-hidden="true" />
-        Emoji
+        <Smile size={iconSize} aria-hidden="true" />
+        {compact ? null : 'Emoji'}
       </button>
 
       {open && typeof document !== 'undefined'
@@ -263,6 +302,7 @@ export function EditorEmojiPicker({
               id={panelId}
               role="dialog"
               aria-label="Emoji picker"
+              data-emoji-picker="true"
               onKeyDown={handlePanelKeyDown}
               style={
                 panelStyle ?? {
@@ -270,11 +310,12 @@ export function EditorEmojiPicker({
                   left: 0,
                   top: 0,
                   width: PANEL_WIDTH,
+                  zIndex: EDITOR_EMOJI_PICKER_Z_INDEX,
                   visibility: 'hidden',
                   pointerEvents: 'auto',
                 }
               }
-              className="z-[140] overflow-y-auto rounded-xl border border-border bg-surface-card p-2 shadow-xl"
+              className="z-[10040] overflow-y-auto rounded-xl border border-border bg-surface-card p-2 shadow-xl"
             >
               <div className="flex items-center gap-1.5">
                 <div className="relative min-w-0 flex-1">
@@ -311,7 +352,7 @@ export function EditorEmojiPicker({
                   type="button"
                   aria-label="Close emoji picker"
                   onClick={() => {
-                    setOpen(false);
+                    setOpenState(false);
                     triggerRef.current?.focus();
                   }}
                   className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"

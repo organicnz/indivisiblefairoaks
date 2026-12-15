@@ -656,6 +656,31 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(first.locator('a[href="/calendar"]')).toHaveText('/calendar');
   });
 
+  test('the block editor inserts an emoji at the caret from the shared picker', async ({
+    page,
+  }) => {
+    await page.goto('/admin/content/new?type=post');
+    const blocks = page.getByRole('list', { name: 'Blog / news post content blocks' });
+    const first = blocks.locator('li[data-block-type="paragraph"]').first();
+    const editable = first.locator('[contenteditable="true"]');
+    await expect(editable).toBeVisible({ timeout: 20_000 });
+
+    await editable.click();
+    await page.keyboard.type('Join us');
+    await page.waitForTimeout(250);
+
+    await first.getByRole('button', { name: 'Insert emoji' }).click();
+    const picker = page.getByRole('dialog', { name: 'Emoji picker' });
+    await expect(picker).toBeVisible();
+    await picker.getByLabel('Search emoji').fill('grinning face');
+    await picker.getByRole('button', { name: 'grinning face emoji', exact: true }).click();
+    await expect(picker).toHaveCount(0);
+
+    // The emoji lands at the remembered caret, not appended by the picker.
+    await expect(editable).toContainText('Join us😀');
+    await expect(editable).toBeFocused();
+  });
+
   test('a paste inside a heading link keeps one block and no nested anchor', async ({ page }) => {
     await page.goto('/admin/content/new?type=post');
     const blocks = page.getByRole('list', { name: 'Blog / news post content blocks' });

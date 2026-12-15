@@ -768,6 +768,53 @@ describe('visual rich-text content editors', () => {
     expect(items()).toEqual(['Second', 'Third', 'First']);
   });
 
+  const chooseEmoji = async (name = 'grinning face emoji') => {
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Insert emoji"]');
+    if (!trigger) throw new Error('expected the emoji trigger');
+    await act(async () => {
+      trigger.click();
+    });
+    const option = document.querySelector<HTMLButtonElement>(
+      `[data-emoji-option][aria-label="${name}"]`
+    );
+    if (!option) throw new Error('expected the shared emoji picker');
+    await act(async () => {
+      option.click();
+    });
+  };
+
+  it('inserts an emoji at the caret through the shared picker and serializes it', async () => {
+    await act(async () => {
+      root.render(
+        <BlockHarness initial={{ id: 'emoji', type: 'paragraph', html: 'Civic action' }} />
+      );
+    });
+
+    const editor = contentEditor();
+    placeCaretAtText(editor, 'Civic action', 5);
+    dispatchSelectionGesture(editor);
+    await chooseEmoji();
+
+    expect(editor.textContent).toBe('Civic😀 action');
+    expect(serialized()).toContain('<p>Civic😀 action</p>');
+  });
+
+  it('inserts an emoji into the active list item, not the first item', async () => {
+    await act(async () => {
+      root.render(
+        <ListHarness initial={{ id: 'l', type: 'bulletList', items: ['Vote', 'Organize'] }} />
+      );
+    });
+
+    const second = container.querySelectorAll<HTMLElement>('[contenteditable="true"]')[1];
+    second.focus();
+    placeCaretAtText(second, 'Organize', 8);
+    dispatchSelectionGesture(second);
+    await chooseEmoji();
+
+    expect(items()).toEqual(['Vote', 'Organize😀']);
+  });
+
   function contentEditor(): HTMLElement {
     const editor = container.querySelector<HTMLElement>('[contenteditable="true"]');
     if (!editor) throw new Error('expected a visual content editor');

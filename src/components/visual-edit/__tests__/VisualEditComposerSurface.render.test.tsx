@@ -174,7 +174,7 @@ function makeScope(): VisualEditComposerScope {
       session: null,
       counts: { chars: 0, words: 0 },
       setCounts: vi.fn(),
-      region: { apply: vi.fn() },
+      region: { apply: vi.fn(), insertEmoji: vi.fn(() => true) },
       imageSession: null,
       isUploadingImage: false,
       imageFileInputRef: { current: null },

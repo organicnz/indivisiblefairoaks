@@ -5,6 +5,7 @@ export {
   focusRange,
   insertHtmlAtSelection,
   insertLinkAtSelection,
+  insertTextAtSelection,
   linkInsertionRefusal,
   pasteInlineAtSelection,
   placeCaretAtEnd,

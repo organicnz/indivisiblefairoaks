@@ -20,6 +20,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
+import { EditorEmojiPicker } from './EditorEmojiPicker';
 import type { InlineFormatCommand } from './inline-commands';
 import { RovingToolbar } from './RovingToolbar';
 
@@ -76,6 +77,8 @@ const VARIANT_STYLES = {
   /** Dark chrome, floating over the page. */
   pill: {
     icon: 13,
+    emojiButton:
+      'cursor-pointer rounded p-1 text-slate-300 transition-colors hover:bg-white/15 hover:text-white',
     button:
       'rounded p-1 text-slate-300 hover:bg-white/15 hover:text-white transition-colors cursor-pointer',
     glyphButton:
@@ -89,6 +92,7 @@ const VARIANT_STYLES = {
   /** Light chrome, inside a modal's form. */
   panel: {
     icon: 14,
+    emojiButton: 'rounded p-1.5 text-foreground transition-colors hover:bg-border',
     button: 'p-1.5 rounded hover:bg-border text-foreground transition-colors',
     glyphButton:
       'px-1.5 py-1 rounded hover:bg-border text-foreground font-bold text-[11px] transition-colors',
@@ -100,6 +104,8 @@ const VARIANT_STYLES = {
   /** Light chrome, inside the admin block editor. */
   block: {
     icon: 14,
+    emojiButton:
+      'rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-surface-card hover:text-primary dark:hover:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary',
     button:
       'rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-surface-card hover:text-primary dark:hover:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary',
     glyphButton:
@@ -132,6 +138,13 @@ export interface EditorInlineToolbarProps {
   /** Commands the current selection already carries, rendered as pressed. */
   activeCommands?: readonly InlineFormatCommand[];
   onCommand: (command: InlineFormatCommand) => void;
+  /**
+   * Insert an emoji at this surface's preserved selection. When provided, the
+   * toolbar mounts the one shared picker; the callback owns insertion and focus.
+   */
+  onInsertEmoji?: (emoji: string) => boolean;
+  /** Notified when the emoji picker opens/closes, so a surface can capture its target. */
+  onEmojiOpenChange?: (open: boolean) => void;
   /** Rendered after the last command (counters, hints, status). */
   trailing?: ReactNode;
   className?: string;
@@ -165,6 +178,8 @@ export function EditorInlineToolbar({
   commands,
   activeCommands,
   onCommand,
+  onInsertEmoji,
+  onEmojiOpenChange,
   trailing,
   className,
   label = 'Text formatting',
@@ -231,6 +246,16 @@ export function EditorInlineToolbar({
           </Fragment>
         );
       })}
+      {onInsertEmoji ? (
+        <EditorEmojiPicker
+          onSelect={onInsertEmoji}
+          onOpenChange={onEmojiOpenChange}
+          compact
+          iconSize={styles.icon}
+          triggerClassName={styles.emojiButton}
+          className="inline-flex"
+        />
+      ) : null}
       {trailing}
     </RovingToolbar>
   );

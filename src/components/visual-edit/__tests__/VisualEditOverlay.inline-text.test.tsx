@@ -836,6 +836,40 @@ describe('VisualEditOverlay — inline text and link editing', () => {
     expect(document.activeElement).toBe(heading);
   });
 
+  it('inserts an emoji at the remembered inline caret from the shared sidebar picker', async () => {
+    await withPage();
+
+    const heading = await activateHeading();
+    heading.tabIndex = 0;
+    placeCaretAtEnd(heading);
+    await act(async () => {
+      heading.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Insert emoji"]');
+    if (!trigger) throw new Error('expected the sidebar emoji trigger');
+    await act(async () => {
+      trigger.click();
+    });
+    const option = document.querySelector<HTMLButtonElement>(
+      '[data-emoji-option][aria-label="grinning face emoji"]'
+    );
+    if (!option) throw new Error('expected the shared emoji picker');
+    // A real browser drops the page selection when the search field takes
+    // focus; the region must insert at the caret it remembered.
+    act(() => {
+      window.getSelection()?.removeAllRanges();
+    });
+    await act(async () => {
+      option.click();
+    });
+
+    expect(heading.textContent).toBe('Mission😀');
+    const badge = container.querySelector('[data-inline-toolbar="true"]')?.textContent ?? '';
+    const count = badge.match(/(\d+)w · (\d+)c/);
+    expect(count?.[2]).toBe(String('Mission😀'.length));
+  });
+
   it('returns focus to the editor fallback when a cancelled link range is stale', async () => {
     await withPage();
 

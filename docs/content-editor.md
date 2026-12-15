@@ -77,7 +77,7 @@ a private HTML shape or a special-case save path.
 | Shared block renderer | `src/lib/blocks/renderer.ts` | One block-to-output pipeline for public web and email: canonical block HTML for the reader and plain-text copy for email. Web and email both dispatch from the same `BLOCK_DEFINITIONS` entries. |
 | Server parse fallback | `src/lib/blocks/html-fallback.ts` | Read-only DOM fallback used when `DOMParser` is absent (server actions and node tests). It feeds the same `parseFragment` and block `parse` functions as the browser parser. |
 | Document | `src/components/editor/EditorDocument.tsx` | Owns the live `Block[]`, its order, and parse/serialize. External replacement returns canonical HTML. |
-| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return and inline command application for block text, list items and the in-page overlay. |
+| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Owns the active contentEditable, remembered range, focus return, inline command application and literal-text (emoji) insertion for block text, list items and the in-page overlay. |
 | Editor shell | `src/components/admin/content/ContentEditor.tsx` | Composition only: fields, session, save, history, actions and the panels below. |
 | Document fields | `src/components/admin/content/useContentEditorFields.ts` | One `EditorFields` object, the block-document handle, external replacement and per-field edit handlers. |
 | Content model | `src/components/admin/content/content-editor-model.ts` | Initial row shape, row-to-fields conversion and the one save-failure label. |
@@ -129,7 +129,7 @@ a private HTML shape or a special-case save path.
 | Block operations | `.../useBlockMutations.ts` | Insert, move, duplicate, remove and convert, all built from the live document. |
 | Slash menu | `.../useBlockSlashMenu.ts` | Where `/` opens, what it lists, and convert-versus-insert when a row is picked. |
 | Block row controls | `.../BlockToolbar.tsx` | The insert, drag, move, duplicate and delete controls, with their touch and keyboard reveal rule. |
-| Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer and overlay; the block wrapper keeps the Ctrl-key titles and compact link popover. |
+| Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer and overlay, with the shared emoji picker when a surface passes `onInsertEmoji`; the block wrapper keeps the Ctrl-key titles and compact link popover. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, upload and library pick. The trigger markup and the library are `MediaSelectionControl`; the rule and the upload transaction are shared with the composer's inspector through `src/lib/content-image.ts` and `use-image-upload.ts`. |
 | Block inventory | `.../block-definitions.tsx` | The slash-menu view derived from the shared definitions: icons, labels, hints and search keywords. It does not keep a second block list. |
 | Block factory | `src/lib/blocks/create.ts` | Thin dispatch to each definition's `create`; `blank` seeds the inline caret, `sample` seeds the visual composer. |
@@ -254,7 +254,12 @@ writes the changed item back through the list model. That toolbar and the
 overlay's formatting pill are both `Editor.InlineToolbar`, so their command
 labels, grouping, active states and roving focus cannot drift; the block
 surface adds its compact link popover, and the overlay adds its selection-aware
-link dialog. The overlay's block-level slash transforms (quote/divider/callout)
+link dialog. All three also mount the one shared emoji picker through
+`Editor.InlineToolbar`: `Editor.InlineRegion.insertText` inserts at the
+remembered range and refuses a foreign selection, the composer captures its
+active editor when the picker opens so a list targets the right item, and the
+table cell keeps its toolbar up while the portalled picker has focus. The
+overlay's block-level slash transforms (quote/divider/callout)
 still use its block wrapper; the region owns the selection they restore, not
 their block semantics.
 
@@ -1646,7 +1651,7 @@ handle used to be a decorative `<span>`.
 ## Testing
 
 - `src/components/editor/__tests__/EditorDocument.test.tsx` — initial composition, order + serialization with undo intent, external replacement and the transient-document boundary
-- `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command application after toolbar focus, foreign-selection refusal, range capture/restore, active-editable targeting, the in-page adapter and its link-command boundary
+- `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command application after toolbar focus, foreign-selection refusal, literal-text (emoji) insertion at the remembered caret and its `input` event, range capture/restore, active-editable targeting, the in-page adapter with its remembered range and link-command boundary
 - `__tests__/BlockEditor.test.tsx` — one editable per block, list items share the inline-region contract, the type menu, conversion keeps the words, `unsupported` stays read-only and serializable
 - `__tests__/useBlockDraftBridge.test.tsx` — a burst across two blocks is one change with one sorted intent, a structural operation folds the pending words without a second change, `liveBlocks()` sees what the model has not, and unmount never commits a flush
 - `src/components/admin/editorial/__tests__/useAutoSlug.test.tsx` — derives until the author touches the field, a stored row starts touched, and a new document derives again
@@ -1654,7 +1659,8 @@ handle used to be a decorative `<span>`.
 - `src/components/editorial/__tests__/shared-block-renderer.test.tsx` — one document built from every insertable leaf type plus a row renders identical block markup through the blog post reader, the news item reader and the bulletin preview
 - `src/components/editorial/__tests__/block-surface-editor-save.test.tsx` — one document built from every leaf type, preserved markup and a row round-trips through the real blog/news `ContentEditor`, the bulletin modal save/reload and both public readers, with the button link and image dimensions intact
 - `src/lib/__tests__/block-renderer.test.ts` — every insertable block type renders for web and plain-text email from its definition, with node fallback parsing, named entities, ragged table cells, migrated wrappers and script/style stripping
-- `e2e/admin-authenticated.spec.ts` — a real browser paste creates a table; typing inside a bold/italic cell keeps both marks and the neighbouring cell unchanged, the cell toolbar adds a validated link, and the bulletin's live issue preview renders all three marks from the serialized body
+- `e2e/admin-authenticated.spec.ts` — a real browser paste creates a table; typing inside a bold/italic cell keeps both marks and the neighbouring cell unchanged, the cell toolbar adds a validated link, the block editor inserts an emoji at the caret from the shared picker, the overlay sidebar picker paints above the sidebar and inserts at the remembered caret, and the bulletin's live issue preview renders all three marks from the serialized body
+- `src/components/admin/content/__tests__/TableBlockEditor.test.tsx` — a cell inserts an emoji from the shared picker, the toolbar stays mounted while its search field has focus, and the saved table HTML keeps the emoji
 - `e2e/visual-editor-shell.spec.ts` — a table inserted from the library into the composer studio keeps bold, italic and a link through typing and two tab remounts, the mini preview renders all three with the neighbouring cell unchanged, and the latest autosave body parsed from the wire carries the same marks in the edited cell
 - `src/lib/__tests__/block-definitions.test.ts` — every definition validates its own sample, rejects a malformed one, creates blank and sample content, renders its persisted HTML, and round-trips through parse/serialize
 - `__tests__/BlockEditor.list.test.tsx` — stored list items render, the toolbar targets the selected item, link insert/update/remove changes only that item, Enter splits and focuses the new item, empty-item Backspace and exit remove the bullet, a foreign caret is refused, and cancel restores its selection

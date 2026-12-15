@@ -140,6 +140,7 @@ export function TextBlockEditor({
           toolbar={
             <InlineToolbar
               onApply={region.apply}
+              onEmojiSelect={region.insertText}
               onOpenLinkEditor={onOpenLinkEditor}
               onCloseLinkEditor={onCloseLinkEditor}
               onApplyLink={onApplyLink}

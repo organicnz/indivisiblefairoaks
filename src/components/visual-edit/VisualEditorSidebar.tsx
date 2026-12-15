@@ -114,6 +114,7 @@ export interface VisualEditorSidebarProps {
   inlineSession: InlineEditSession | null;
   inlineCounts: { chars: number; words: number };
   onApplyInlineCommand: (command: InlineFormatCommand) => void;
+  onInsertEmoji: (emoji: string) => boolean;
   onCommitInlineEdit: (session: InlineEditSession) => void;
   onCancelInlineEdit: (session: InlineEditSession) => void;
   onSetLinkModal: (state: LinkModalRequest) => void;
