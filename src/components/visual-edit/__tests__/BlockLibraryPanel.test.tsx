@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BLOCK_TEMPLATES } from '@/components/visual-edit/BlockLibraryModal';
 import { BlockLibraryPanel } from '@/components/visual-edit/BlockLibraryPanel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -36,16 +37,25 @@ describe('BlockLibraryPanel', () => {
     expect(container.textContent).toContain('Structure');
     expect(container.textContent).toContain('Hero Heading H1');
     expect(container.textContent).toContain('Data Table Grid');
+    expect(container.textContent).toContain('Two-Column Row');
+    expect(container.textContent).toContain('Three-Column Row');
+  });
+
+  it('offers row starters with the column count they promise', () => {
+    const rows = BLOCK_TEMPLATES.filter((template) => template.id.startsWith('row-'));
+    expect(rows.map((template) => template.title)).toEqual(['Two-Column Row', 'Three-Column Row']);
+    expect(
+      rows.map((template) => {
+        const block = template.createBlock();
+        return block.type === 'row' ? block.columns.length : 0;
+      })
+    ).toEqual([2, 3]);
   });
 
   it('shows target insertion index when insertTargetIndex is provided', async () => {
     await act(async () => {
       root.render(
-        <BlockLibraryPanel
-          onInsertBlock={vi.fn()}
-          insertTargetIndex={3}
-          embedded={true}
-        />
+        <BlockLibraryPanel onInsertBlock={vi.fn()} insertTargetIndex={3} embedded={true} />
       );
     });
 
@@ -57,9 +67,9 @@ describe('BlockLibraryPanel', () => {
       root.render(<BlockLibraryPanel onInsertBlock={vi.fn()} embedded={true} />);
     });
 
-    const mediaCategoryBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
-      (b) => b.textContent?.trim() === 'Media'
-    );
+    const mediaCategoryBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button')
+    ).find((b) => b.textContent?.trim() === 'Media');
     expect(mediaCategoryBtn).toBeDefined();
 
     await act(async () => {
@@ -91,7 +101,9 @@ describe('BlockLibraryPanel', () => {
     expect(container.textContent).not.toContain('Hero Heading H1');
 
     // Click clear search button
-    const clearBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Clear search"]');
+    const clearBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Clear search"]'
+    );
     expect(clearBtn).not.toBeNull();
 
     await act(async () => {

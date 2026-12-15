@@ -90,13 +90,13 @@ test.describe('composer row editor', () => {
     await expect(canvas.getByTestId('row-block-0-0')).toContainText('Add section copy here...');
     await expect(canvas.getByTestId('row-block-0-1')).toContainText('New Section Heading');
 
-    // Column 2 gets a list. The row label names the block type, and the saved
-    // body below proves its two sample items survived.
+    // Column 2 gets a list. The row label now names it by its items, and the
+    // saved body below proves both sample items survived.
     const secondColumn = canvas.getByTestId('row-column-1');
     await secondColumn
       .getByRole('combobox', { name: 'Add a block to column 2' })
       .selectOption('bulletList');
-    await expect(canvas.getByTestId('row-block-1-0')).toContainText('Bulleted list');
+    await expect(canvas.getByTestId('row-block-1-0')).toContainText('Action item 1');
 
     // A third column, and its quote, then a real column move. One left move
     // puts the quote before the list, which is the order the body must keep.
@@ -110,7 +110,7 @@ test.describe('composer row editor', () => {
 
     await canvas.getByRole('button', { name: 'Move column 3 left' }).click();
     await expect(canvas.getByTestId('row-column-1')).toContainText('Inspiring constituent quote.');
-    await expect(canvas.getByTestId('row-column-2')).toContainText('Bulleted list');
+    await expect(canvas.getByTestId('row-column-2')).toContainText('Action item 1');
 
     // Remove the quote column. It merges left, so the quote joins the first
     // column's blocks and the list becomes the second column.
@@ -123,7 +123,7 @@ test.describe('composer row editor', () => {
     await expect(canvas.getByTestId('row-block-0-0')).toContainText('Add section copy here...');
     await expect(canvas.getByTestId('row-block-0-1')).toContainText('New Section Heading');
     await expect(canvas.getByTestId('row-block-0-2')).toContainText('Inspiring constituent quote.');
-    await expect(canvas.getByTestId('row-block-1-0')).toContainText('Bulleted list');
+    await expect(canvas.getByTestId('row-block-1-0')).toContainText('Action item 1');
 
     // Commit the row. Clear the capture first so the body parsed below is
     // provably the one this save produced, not an earlier autosave.

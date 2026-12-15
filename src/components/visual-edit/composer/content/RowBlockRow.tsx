@@ -2,7 +2,7 @@
 
 import { ChevronDown, ChevronUp, GripVertical, Trash2 } from 'lucide-react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
-import { blockDefinitionView, type ContentBlock, stripTags } from '@/lib/blocks';
+import { blockDefinitionView, type ContentBlock, summaryLeafBlock } from '@/lib/blocks';
 import { LeafContentStudio } from './LeafContentStudio';
 
 /**
@@ -14,23 +14,9 @@ import { LeafContentStudio } from './LeafContentStudio';
  * label, not a second type table.
  */
 function leafLabel(block: ContentBlock): string {
-  const text = stripTags(
-    block.type === 'image'
-      ? block.alt || block.caption
-      : block.type === 'button'
-        ? block.label
-        : block.type === 'table'
-          ? block.head.join(' ')
-          : 'html' in block
-            ? block.html
-            : block.type === 'code'
-              ? block.text
-              : ''
-  )
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (text) return text.length > 48 ? `${text.slice(0, 48)}…` : text;
-  return blockDefinitionView(block.type).label;
+  const text = summaryLeafBlock(block).replace(/\s+/g, ' ').trim();
+  if (!text) return blockDefinitionView(block.type).label;
+  return text.length > 48 ? `${text.slice(0, 48)}…` : text;
 }
 
 export interface RowBlockRowProps {

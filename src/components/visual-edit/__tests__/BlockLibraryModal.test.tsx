@@ -61,7 +61,25 @@ describe('BlockLibraryModal', () => {
   it('every library template creates a block the block model accepts', () => {
     for (const template of BLOCK_TEMPLATES) {
       const block = { id: template.id, ...template.createBlock() } as Block;
-      if (block.type === 'row') throw new Error(`${template.title} created a row`);
+      if (block.type === 'row') {
+        // A row is a container, not a leaf. Accept its own contract: the
+        // parser's column range, unique column ids, and leaves that validate.
+        expect(block.columns.length, template.title).toBeGreaterThanOrEqual(1);
+        expect(block.columns.length, template.title).toBeLessThanOrEqual(3);
+        expect(new Set(block.columns.map((column) => column.id)).size, template.title).toBe(
+          block.columns.length
+        );
+        for (const column of block.columns) {
+          for (const child of column.blocks) {
+            const childResult = validateLeafBlock(child);
+            expect(
+              childResult.ok,
+              `${template.title}: ${childResult.ok ? '' : childResult.reason}`
+            ).toBe(true);
+          }
+        }
+        continue;
+      }
       const result = validateLeafBlock(block);
       expect(result.ok, `${template.title}: ${result.ok ? '' : result.reason}`).toBe(true);
     }

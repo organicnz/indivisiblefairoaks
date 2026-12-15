@@ -6,6 +6,7 @@ import {
   blockText,
   type ContentBlock,
   createContentBlock,
+  createRowBlock,
   INSERTABLE_BLOCK_TYPES,
   isLeafBlockPopulated,
   LEAF_BLOCK_TYPES,
@@ -16,6 +17,7 @@ import {
   serializeBlocks,
   validateLeafBlock,
 } from '@/lib/blocks';
+import { sanitizeWPContent } from '@/lib/sanitize';
 
 /** Block identity is session-scoped and irrelevant to round-trip equality. */
 function withoutIds(blocks: Block[]) {
@@ -101,6 +103,40 @@ describe('the one definition per block type', () => {
     expect(html.length).toBeGreaterThan(0);
     expect(serializeBlocks([block])).toBe(html);
     expect(withoutIds(parseHtml(html))).toEqual(withoutIds([block]));
+  });
+
+  it.each(INSERTABLE_BLOCK_TYPES)('%s survives the save sanitizer', (type) => {
+    const block = sampleBlock(type);
+    const saved = serializeBlocks([block]);
+
+    expect(sanitizeWPContent(saved)).toBe(saved);
+    expect(withoutIds(parseHtml(sanitizeWPContent(saved)))).toEqual(withoutIds([block]));
+  });
+
+  it('unwraps an unsupported block to its text in the save sanitizer', () => {
+    // The sanitizer has no allowlist entry for a legacy wrapper. It removes the
+    // wrapper rather than the copy, so a definition list still reads as text.
+    const saved = serializeBlocks([sampleBlock('unsupported')]);
+    expect(sanitizeWPContent(saved)).toBe('Archived note');
+  });
+
+  it('keeps a row and its columns through the save sanitizer', () => {
+    const row = createRowBlock('row', 2);
+    row.columns[0].blocks.push(createContentBlock('paragraph', { id: 'p' }));
+    row.columns[1].blocks.push(createContentBlock('bulletList', { id: 'list' }));
+
+    const saved = serializeBlocks([row]);
+    expect(sanitizeWPContent(saved)).toBe(saved);
+
+    const parsed = parseHtml(saved);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].type).toBe('row');
+    if (parsed[0].type === 'row') {
+      expect(parsed[0].columns.map((column) => column.blocks.map((block) => block.type))).toEqual([
+        ['paragraph'],
+        ['bulletList'],
+      ]);
+    }
   });
 
   it.each(LEAF_BLOCK_TYPES)(

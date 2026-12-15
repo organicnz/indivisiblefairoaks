@@ -654,7 +654,7 @@ export const BLOCK_DEFINITIONS = {
       ...ctx.carried,
     }),
     text: (block) => [block.alt, block.caption].filter(Boolean).join(' '),
-    summary: (block) => block.alt || 'Image',
+    summary: (block) => block.alt || stripTags(block.caption).trim() || 'Image',
     contentText: (block) => block.caption || block.alt || '',
     isPopulated: (block) => Boolean(block.src),
     textual: false,

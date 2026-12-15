@@ -45,6 +45,18 @@ export function createRowBlock(id: string, columnCount = 2): RowBlock {
   };
 }
 
+/**
+ * Append one empty column, or return null at the three-column ceiling.
+ *
+ * The editor disables its Add control at the ceiling, but the model enforces
+ * it too: a caller that forgets the check must not produce a row the parser
+ * would reject on the next read.
+ */
+export function addRowColumn(columns: readonly RowColumn[]): RowColumn[] | null {
+  if (columns.length >= MAX_ROW_COLUMNS) return null;
+  return [...columns, createRowColumn()];
+}
+
 export interface RowColumnRemovalTarget {
   /** The surviving column that receives the removed blocks, after the splice. */
   mergeIndex: number;
@@ -80,6 +92,35 @@ export function rowColumnRemovalTarget(
         : null,
     side,
   };
+}
+
+/**
+ * Remove one column and merge its blocks into the surviving neighbour.
+ *
+ * The merge side comes from `rowColumnRemovalTarget`, so the result, the
+ * control's wording and the focus handoff cannot describe different moves.
+ * Returns null for the one-column floor or an out-of-range index.
+ */
+export function removeRowColumn(
+  columns: readonly RowColumn[],
+  columnIndex: number
+): RowColumn[] | null {
+  const removal = rowColumnRemovalTarget(columns, columnIndex);
+  if (!removal) return null;
+
+  const next = [...columns];
+  const [removed] = next.splice(columnIndex, 1);
+  const target = next[removal.mergeIndex];
+  if (!removed || !target) return null;
+
+  next[removal.mergeIndex] = {
+    ...target,
+    blocks:
+      removal.side === 'left'
+        ? [...target.blocks, ...removed.blocks]
+        : [...removed.blocks, ...target.blocks],
+  };
+  return next;
 }
 
 /**
@@ -124,6 +165,67 @@ export function updateRowLeaf(
     ...column,
     blocks: column.blocks.map((child) => (child.id === blockId ? next : child)),
   }));
+}
+
+/**
+ * Append one starter block to a column, or return null for an unknown column.
+ *
+ * The sample seed is the composer's: a new block sits beside existing layout
+ * and its shape should be visible immediately. The inline editor asks the
+ * factory for a blank seed itself, so this stays a row-only operation.
+ */
+export function addRowLeaf(
+  columns: readonly RowColumn[],
+  columnIndex: number,
+  kind: InsertableBlockType
+): RowColumn[] | null {
+  const column = columns[columnIndex];
+  if (!column) return null;
+  return columns.map((item, index) =>
+    index === columnIndex ? { ...item, blocks: [...item.blocks, createContentBlock(kind)] } : item
+  );
+}
+
+/**
+ * Move a leaf block within its own column.
+ *
+ * Returns null for a no-op or an out-of-range target, so a drag that lands on
+ * itself does not create an undo step. Moving between columns is a different
+ * operation; this one deliberately keeps the column list unchanged.
+ */
+export function reorderRowLeaf(
+  columns: readonly RowColumn[],
+  columnIndex: number,
+  blockId: string,
+  targetIndex: number
+): RowColumn[] | null {
+  const column = columns[columnIndex];
+  if (!column) return null;
+  const from = column.blocks.findIndex((child) => child.id === blockId);
+  if (from === -1 || from === targetIndex) return null;
+  if (targetIndex < 0 || targetIndex >= column.blocks.length) return null;
+
+  const blocks = [...column.blocks];
+  const [moved] = blocks.splice(from, 1);
+  blocks.splice(targetIndex, 0, moved);
+  return columns.map((item, index) => (index === columnIndex ? { ...item, blocks } : item));
+}
+
+/**
+ * Remove one leaf block from whichever column holds it.
+ *
+ * Returns null when the id is not in the row, so a stale click cannot commit
+ * an identical row and add an undo step for nothing.
+ */
+export function removeRowLeaf(columns: readonly RowColumn[], blockId: string): RowColumn[] | null {
+  let changed = false;
+  const next = columns.map((column) => {
+    const blocks = column.blocks.filter((child) => child.id !== blockId);
+    if (blocks.length === column.blocks.length) return column;
+    changed = true;
+    return { ...column, blocks };
+  });
+  return changed ? next : null;
 }
 
 /**

@@ -1,13 +1,14 @@
 'use client';
 
 import {
+  addRowColumn,
+  addRowLeaf,
   type Block,
-  createContentBlock,
   type InsertableBlockType,
-  MAX_ROW_COLUMNS,
-  rowColumnRemovalTarget,
+  removeRowColumn,
+  removeRowLeaf,
+  reorderRowLeaf,
 } from '@/lib/blocks';
-import { createRowColumn } from '@/lib/blocks/create';
 import {
   BlockTypeConverter,
   ButtonBlockEditor,
@@ -85,68 +86,28 @@ export function BlockContentStudio({
   }
 
   const addColumn = () => {
-    if (currentBlock.columns.length >= MAX_ROW_COLUMNS) return;
-    setCurrentBlock({
-      ...currentBlock,
-      columns: [...currentBlock.columns, createRowColumn()],
-    });
+    const columns = addRowColumn(currentBlock.columns);
+    if (columns) setCurrentBlock({ ...currentBlock, columns });
   };
 
   const removeColumn = (columnIndex: number) => {
-    const columns = currentBlock.columns;
-    const removal = rowColumnRemovalTarget(columns, columnIndex);
-    if (!removal) return;
-
-    const nextColumns = [...columns];
-    const [removed] = nextColumns.splice(columnIndex, 1);
-    const target = nextColumns[removal.mergeIndex];
-    nextColumns[removal.mergeIndex] = {
-      ...target,
-      blocks:
-        removal.side === 'left'
-          ? [...target.blocks, ...removed.blocks]
-          : [...removed.blocks, ...target.blocks],
-    };
-
-    setCurrentBlock({ ...currentBlock, columns: nextColumns });
+    const columns = removeRowColumn(currentBlock.columns, columnIndex);
+    if (columns) setCurrentBlock({ ...currentBlock, columns });
   };
 
   const addBlock = (columnIndex: number, kind: InsertableBlockType) => {
-    setCurrentBlock({
-      ...currentBlock,
-      columns: currentBlock.columns.map((column, index) =>
-        index === columnIndex
-          ? { ...column, blocks: [...column.blocks, createContentBlock(kind)] }
-          : column
-      ),
-    });
+    const columns = addRowLeaf(currentBlock.columns, columnIndex, kind);
+    if (columns) setCurrentBlock({ ...currentBlock, columns });
   };
 
   const reorderBlock = (columnIndex: number, blockId: string, targetIndex: number) => {
-    const column = currentBlock.columns[columnIndex];
-    if (!column) return;
-    const from = column.blocks.findIndex((child) => child.id === blockId);
-    if (from === -1 || from === targetIndex) return;
-    if (targetIndex < 0 || targetIndex >= column.blocks.length) return;
-    const blocks = [...column.blocks];
-    const [moved] = blocks.splice(from, 1);
-    blocks.splice(targetIndex, 0, moved);
-    setCurrentBlock({
-      ...currentBlock,
-      columns: currentBlock.columns.map((item, index) =>
-        index === columnIndex ? { ...item, blocks } : item
-      ),
-    });
+    const columns = reorderRowLeaf(currentBlock.columns, columnIndex, blockId, targetIndex);
+    if (columns) setCurrentBlock({ ...currentBlock, columns });
   };
 
   const removeBlock = (blockId: string) => {
-    setCurrentBlock({
-      ...currentBlock,
-      columns: currentBlock.columns.map((column) => ({
-        ...column,
-        blocks: column.blocks.filter((child) => child.id !== blockId),
-      })),
-    });
+    const columns = removeRowLeaf(currentBlock.columns, blockId);
+    if (columns) setCurrentBlock({ ...currentBlock, columns });
   };
 
   return (

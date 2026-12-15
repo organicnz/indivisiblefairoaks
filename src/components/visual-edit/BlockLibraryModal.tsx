@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Calendar,
   Code,
+  Columns3,
   Heading,
   HeartHandshake,
   Image as ImageIcon,
@@ -20,10 +21,18 @@ import {
   Users,
 } from 'lucide-react';
 import type React from 'react';
-import type { Block, HeadingLevel } from '@/lib/blocks';
+import { type Block, createRowBlock, type HeadingLevel } from '@/lib/blocks';
 import type { VisualComposerBlockCategory } from '@/types/unified';
 import { BlockLibraryPanel } from './BlockLibraryPanel';
 import { ModalDialog } from './ModalDialog';
+
+/**
+ * `Omit` over a union keeps only shared keys, which would hide a row's
+ * `columns` from every template. Distribute the omission so each variant keeps
+ * its own fields and the insertion path can still add the outer id.
+ */
+type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
+type TemplateBlock = WithoutId<Block>;
 
 export interface BlockTemplate {
   id: string;
@@ -31,7 +40,7 @@ export interface BlockTemplate {
   title: string;
   description: string;
   icon: React.ComponentType<{ size?: number; className?: string }>;
-  createBlock: () => Omit<Block, 'id'>;
+  createBlock: () => TemplateBlock;
 }
 
 export const BLOCK_TEMPLATES: BlockTemplate[] = [
@@ -277,6 +286,29 @@ export const BLOCK_TEMPLATES: BlockTemplate[] = [
         ['Post-Election Debrief', 'Nov 8, 7:00 PM', 'Online Zoom', 'RSVP Required'],
       ],
     }),
+  },
+  {
+    id: 'row-two-columns',
+    category: 'Structure',
+    title: 'Two-Column Row',
+    description: 'Two equal columns for copy, media or calls to action',
+    icon: Columns3,
+    createBlock: () => {
+      // The insertion path assigns the outer block id; the columns keep fresh ids.
+      const row = createRowBlock('library-row');
+      return { type: 'row', columns: row.columns };
+    },
+  },
+  {
+    id: 'row-three-columns',
+    category: 'Structure',
+    title: 'Three-Column Row',
+    description: 'Three equal columns for features, steps or contacts',
+    icon: Columns3,
+    createBlock: () => {
+      const row = createRowBlock('library-row', 3);
+      return { type: 'row', columns: row.columns };
+    },
   },
 ];
 

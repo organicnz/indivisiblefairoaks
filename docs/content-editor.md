@@ -945,6 +945,12 @@ factory. The inline editor asks for a `blank` seed because the caret lands in
 the new block; the composer asks for `sample` copy so the added block's shape is
 visible beside existing layout. The type, fields and serializer are identical.
 
+Rows are the one container. Their five edits — add or remove a column, add,
+reorder or remove a leaf — are pure functions beside the factory;
+`BlockContentStudio` only binds the selected row to them. The element library
+offers two- and three-column row starters, so a row does not have to begin as an
+empty grid from the command palette.
+
 ### The block inventory, and the two rules the sanitizer imposes on it
 
 Twelve types exist; **eleven are insertable** from the slash menu. The

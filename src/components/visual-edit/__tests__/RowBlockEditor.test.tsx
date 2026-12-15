@@ -39,6 +39,36 @@ describe('RowBlockEditor', () => {
     ],
   };
 
+  it('names a list block by its items in the column', async () => {
+    const listRow: RowBlock = {
+      id: 'row-list',
+      type: 'row',
+      columns: [
+        {
+          id: 'col-list',
+          blocks: [{ id: 'list-1', type: 'bulletList', items: ['Water', 'Sun hat'] }],
+        },
+      ],
+    };
+
+    await act(async () => {
+      root.render(
+        <RowBlockEditor
+          currentBlock={listRow}
+          setCurrentBlock={vi.fn()}
+          onAddColumn={vi.fn()}
+          onRemoveColumn={vi.fn()}
+          onAddBlock={vi.fn()}
+          onReorderBlock={vi.fn()}
+          onRemoveBlock={vi.fn()}
+        />
+      );
+    });
+
+    expect(container.textContent).toContain('Bulleted list');
+    expect(container.textContent).toContain('Water · Sun hat');
+  });
+
   it('renders columns and child blocks', async () => {
     await act(async () => {
       root.render(
