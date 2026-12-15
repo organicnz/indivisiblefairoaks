@@ -20,24 +20,24 @@ import {
  * Client-only: it reads the selection and writes DOM nodes.
  */
 
-/** The inline commands the visual content editor offers in its strip. */
-export const INLINE_TEXT_COMMANDS = [
+/** The inline marks the range engine wraps; `highlight` has its own Run rule. */
+const INLINE_TAG_COMMANDS = [
   'bold',
   'italic',
   'underline',
   'strikethrough',
   'code',
-  'link',
 ] as const satisfies readonly InlineFormatCommand[];
 
-export type InlineTextCommand = (typeof INLINE_TEXT_COMMANDS)[number];
+export type InlineTagCommand = (typeof INLINE_TAG_COMMANDS)[number];
 
-export type InlineTagCommand = Exclude<InlineTextCommand, 'link'>;
+/** Marks the format strip can show as pressed for the current selection. */
+export type InlineSelectionCommand = InlineTagCommand | 'highlight';
 
 /** What the format strip should show as pressed for the current selection. */
 export interface SelectionFormat {
-  /** Inline tags every selected character carries, or the caret sits inside. */
-  commands: InlineTagCommand[];
+  /** Inline marks every selected character carries, or the caret sits inside. */
+  commands: InlineSelectionCommand[];
   /** Whether every selected character is linked, or the caret sits in a link. */
   link: boolean;
 }
@@ -72,7 +72,7 @@ const FORMATTING_SELECTOR = [...FORMATTING_TAGS].join(',');
 
 /** Whether the shared range engine owns this command. */
 export function isInlineTagCommand(command: InlineFormatCommand): command is InlineTagCommand {
-  return (INLINE_TEXT_COMMANDS as readonly InlineFormatCommand[]).includes(command);
+  return (INLINE_TAG_COMMANDS as readonly InlineFormatCommand[]).includes(command);
 }
 
 /** Every text node touched by the range, in document order. */
@@ -141,9 +141,16 @@ export function readSelectionFormat(editor: HTMLElement): SelectionFormat {
   const range = selectionRangeInEditor(editor);
   if (!range) return EMPTY_SELECTION_FORMAT;
 
-  const commands = (Object.keys(TAG_FOR_COMMAND) as InlineTagCommand[]).filter(
-    (command) => tagsCarryingRange(editor, range, TAG_FOR_COMMAND[command]).length > 0
-  );
+  const commands: InlineSelectionCommand[] = (
+    Object.keys(TAG_FOR_COMMAND) as InlineTagCommand[]
+  ).filter((command) => tagsCarryingRange(editor, range, TAG_FOR_COMMAND[command]).length > 0);
+  /*
+   * Highlight is a selected-range mark: a caret inside a mark is not shown as
+   * active because the command deliberately does nothing at a collapsed range.
+   */
+  if (!range.collapsed && tagsCarryingRange(editor, range, 'mark').length > 0) {
+    commands.push('highlight');
+  }
   const anchors = anchorsCarryingRange(editor, range);
 
   return { commands, link: anchors.length > 0 };
@@ -198,7 +205,8 @@ export function applyInlineFormat(editor: HTMLElement, command: InlineTagCommand
  * Highlight is a persisted inline mark: `<mark>` is in the shared inline
  * allowlist and its surface is styled in the editor and reader CSS. A partial
  * selection inside an existing mark is lifted into one clean mark rather than
- * nesting `<mark>` inside `<mark>`.
+ * nesting `<mark>` inside `<mark>`. A collapsed caret returns false, matching
+ * the active state `readSelectionFormat` reports for a caret.
  */
 export function applyInlineHighlight(editor: HTMLElement): boolean {
   const range = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
@@ -298,6 +306,20 @@ function insertSelectionMarkers(range: Range): {
 }
 
 /**
+ * Whether a range contains anything besides empty wrapper elements.
+ *
+ * `Range` boundaries can sit in different containers with no content between
+ * them, such as an ancestor's start and its first child's start. `collapsed`
+ * is false there, and extracting the range can clone empty tags, so check the
+ * actual content before splitting.
+ */
+function rangeHasContent(range: Range): boolean {
+  if (range.collapsed) return false;
+  if (range.toString().length > 0) return true;
+  return range.cloneContents().querySelector('br,img,svg,video,audio,iframe,picture') !== null;
+}
+
+/**
  * Split the selected tag runs at a boundary marker.
  *
  * `before` moves the unselected prefix of every matching formatting ancestor
@@ -320,7 +342,7 @@ function splitTagsAtMarker(
     cut.selectNodeContents(element);
     if (side === 'before') cut.setEndBefore(marker);
     else cut.setStartAfter(marker);
-    if (cut.collapsed) continue;
+    if (!rangeHasContent(cut)) continue;
     const moved = cut.extractContents();
     if (!moved.hasChildNodes()) continue;
     const clone = element.cloneNode(false) as HTMLElement;
@@ -348,6 +370,19 @@ function unwrapTagsInSelection(
   );
   for (const target of targets) {
     if (target.isConnected) unwrapElement(target);
+  }
+}
+
+/**
+ * Remove empty formatting wrappers left behind when a boundary split nests
+ * marks: extracting the prefix or suffix can leave an empty child clone.
+ */
+function pruneEmptyFormatting(editor: HTMLElement): void {
+  const elements = [...editor.querySelectorAll<HTMLElement>(FORMATTING_SELECTOR)].reverse();
+  for (const element of elements) {
+    if ((element.textContent ?? '').length > 0) continue;
+    if (element.querySelector('br,img,svg,video,audio,iframe,picture')) continue;
+    element.remove();
   }
 }
 
@@ -384,6 +419,7 @@ function untagInlineRange(editor: HTMLElement, range: Range, tags: ReadonlySet<s
   unwrapTagsInSelection(editor, start, end, tags);
   start.remove();
   end.remove();
+  pruneEmptyFormatting(editor);
   focusRange(editor, rangeAtTextOffsets(editor, startOffset, endOffset));
 }
 

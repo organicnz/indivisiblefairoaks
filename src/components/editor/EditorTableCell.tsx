@@ -14,10 +14,8 @@ import {
   rangeAtEnd,
   rememberSelection,
   selectionRangeInEditor,
-  unlinkSelection,
 } from '@/lib/rich-text-dom';
 import {
-  applyInlineFormat,
   EMPTY_SELECTION_FORMAT,
   readSelectionFormat,
   type SelectionFormat,
@@ -25,16 +23,12 @@ import {
 import { isInsideEditorEmojiPicker } from './EditorEmojiPicker';
 import { EditorInlineToolbar } from './EditorInlineToolbar';
 import { LinkEntryDialog, useLinkEntryDialog } from './EditorLinkDialog';
-import type { InlineFormatCommand } from './inline-commands';
+import {
+  applyInlineFormatCommand,
+  INLINE_EDITING_COMMANDS,
+  type InlineFormatCommand,
+} from './inline-commands';
 import { formatShortcutCommand } from './inline-shortcuts';
-
-const CELL_COMMANDS = ['bold', 'italic', 'link'] as const;
-const CELL_COMMANDS_WITH_UNLINK = ['bold', 'italic', 'link', 'unlink'] as const;
-const CELL_SHORTCUT_COMMANDS: ReadonlySet<InlineFormatCommand> = new Set(CELL_COMMANDS);
-
-function isTextCommand(command: InlineFormatCommand): command is 'bold' | 'italic' {
-  return command === 'bold' || command === 'italic';
-}
 
 export interface EditorTableCellProps {
   /** The cell's stored inline HTML. */
@@ -63,9 +57,12 @@ export interface EditorTableCellProps {
  * Table cells store inline HTML, but both table editors used a plain `<input>`
  * and wrote its text back — so opening a cell that held `<strong>`, `<em>` or a
  * link and typing in it silently dropped the formatting. The cell now edits the
- * same inline vocabulary the parser and serializer use: bold, italic and a
+ * same inline vocabulary the parser and serializer use: every allowed mark
+ * (bold, italic, underline, strikethrough, inline code and highlight) and a
  * trusted link survive a render → edit → serialize round trip, and paste runs
- * through the shared clipboard allowlist instead of inserting raw markup.
+ * through the shared clipboard allowlist instead of inserting raw markup. Its
+ * toolbar and commands come from the same shared registry and dispatcher as
+ * the block editor and composer.
  *
  * The component is shared by the post/newsletter inline editor and the
  * newsletter composer, so the two cannot drift on what a cell can hold.
@@ -175,17 +172,11 @@ export function EditorTableCell({
     (command: InlineFormatCommand) => {
       const editor = editorRef.current;
       if (!editor) return;
-      if (command === 'link') {
+      if (command === 'link' || command === 'editLink') {
         openLink();
         return;
       }
-      if (command === 'unlink') {
-        if (!unlinkSelection(editor)) return;
-        commit(editor, null);
-        return;
-      }
-      if (!isTextCommand(command)) return;
-      applyInlineFormat(editor, command);
+      if (!applyInlineFormatCommand(command, editor)) return;
       commit(editor, null);
     },
     [commit, openLink]
@@ -202,7 +193,9 @@ export function EditorTableCell({
     [commit]
   );
 
-  const commands = format.link ? CELL_COMMANDS_WITH_UNLINK : CELL_COMMANDS;
+  const commands = INLINE_EDITING_COMMANDS.filter(
+    (command) => command !== 'editLink' && (command !== 'unlink' || format.link)
+  );
   const activeCommands = [...format.commands, ...(format.link ? (['link'] as const) : [])];
   const showPlaceholder = Boolean(placeholder) && stripTags(value).trim().length === 0;
 
@@ -260,11 +253,10 @@ export function EditorTableCell({
         onKeyDown={(event) => {
           const shortcut = formatShortcutCommand(event.nativeEvent);
           if (shortcut) {
-            // Consume every recognized chord, even one this cell cannot store:
-            // falling through would let the browser's native editing command
-            // insert a mark outside the cell's serializable vocabulary.
+            // Every shared chord routes through the same range engine and is
+            // consumed, so the browser never inserts native markup.
             event.preventDefault();
-            if (CELL_SHORTCUT_COMMANDS.has(shortcut)) handleCommand(shortcut);
+            handleCommand(shortcut);
             return;
           }
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {

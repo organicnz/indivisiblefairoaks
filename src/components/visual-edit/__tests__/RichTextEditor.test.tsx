@@ -157,6 +157,7 @@ describe('visual rich-text content editors', () => {
     { label: 'Underline', tag: 'u' },
     { label: 'Strikethrough', tag: 's' },
     { label: 'Inline Code', tag: 'code' },
+    { label: 'Highlight', tag: 'mark' },
   ])('shows $label as pressed and toggles it off', async ({ label, tag }) => {
     await act(async () => {
       root.render(
@@ -189,6 +190,29 @@ describe('visual rich-text content editors', () => {
     expect(control()?.getAttribute('aria-pressed')).toBe('false');
   });
 
+  it('routes strikethrough, inline code, highlight and clear formatting through the shared dispatcher', async () => {
+    await act(async () => {
+      root.render(<BlockHarness initial={{ id: 'p', type: 'paragraph', html: 'Civic action' }} />);
+    });
+
+    const apply = async (label: string) => {
+      selectContents(contentEditor());
+      await act(async () => {
+        mousedown(container.querySelector(`button[aria-label="${label}"]`));
+      });
+    };
+
+    await apply('Strikethrough');
+    expect(serialized()).toContain('<p><s>Civic action</s></p>');
+    await apply('Inline Code');
+    expect(serialized()).toContain('<p><code><s>Civic action</s></code></p>');
+    await apply('Highlight');
+    expect(serialized()).toContain('<p><mark><code><s>Civic action</s></code></mark></p>');
+    await apply('Clear formatting');
+    expect(serialized()).toBe('<p>Civic action</p>');
+    expect(contentEditor().textContent).toBe('Civic action');
+  });
+
   it('turns an active format off from a caret instead of nesting a second tag', async () => {
     await act(async () => {
       root.render(
@@ -214,6 +238,31 @@ describe('visual rich-text content editors', () => {
     expect(contentEditor().innerHTML).toBe('Mission');
     expect(contentEditor().querySelector('strong')).toBeNull();
     expect(serialized()).toBe('<p>Mission</p>');
+  });
+
+  it('marks highlight pressed only for a selected mark range, not a caret', async () => {
+    await act(async () => {
+      root.render(
+        <BlockHarness
+          initial={{ id: 'caret-mark', type: 'paragraph', html: '<mark>Mission</mark>' }}
+        />
+      );
+    });
+
+    const highlight = () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Highlight"]');
+
+    await act(async () => {
+      placeCaretAtText(contentEditor(), 'Mission', 4);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    expect(highlight()?.getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => {
+      selectContents(contentEditor());
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    expect(highlight()?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keeps the strip in sync as the caret moves and typing changes the run', async () => {

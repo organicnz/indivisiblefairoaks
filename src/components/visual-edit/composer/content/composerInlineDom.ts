@@ -16,11 +16,7 @@ export {
 } from '@/lib/rich-text-dom';
 
 export {
-  applyInlineFormat,
   EMPTY_SELECTION_FORMAT,
-  INLINE_TEXT_COMMANDS,
-  type InlineTagCommand,
-  type InlineTextCommand,
   readSelectionFormat,
   type SelectionFormat,
 } from '@/lib/rich-text-format';

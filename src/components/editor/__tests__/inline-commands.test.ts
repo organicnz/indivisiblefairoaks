@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   findBlockCommand,
+  INLINE_EDITING_COMMANDS,
   INLINE_FORMAT_COMMANDS,
   isBlockCommand,
   isInlineFormatCommand,
@@ -45,6 +46,19 @@ describe('editor command registry', () => {
       'h3',
       'paragraph',
     ]);
+    expect(INLINE_EDITING_COMMANDS).toEqual([
+      'bold',
+      'italic',
+      'underline',
+      'strikethrough',
+      'code',
+      'highlight',
+      'link',
+      'unlink',
+      'clear',
+      'editLink',
+    ]);
+    expect(INLINE_EDITING_COMMANDS.every((command) => !isBlockCommand(command))).toBe(true);
   });
 
   it('routes every slash block command to conversion and never to inline formatting', () => {

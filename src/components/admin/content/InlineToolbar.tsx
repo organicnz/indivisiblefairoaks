@@ -3,18 +3,79 @@
 import { Link2 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { Editor } from '@/components/editor';
-import type { InlineFormatCommand } from '@/components/editor/inline-commands';
-import { INLINE_FORMATS } from './block-definitions';
+import {
+  INLINE_EDITING_COMMANDS,
+  type InlineFormatCommand,
+} from '@/components/editor/inline-commands';
 import { LinkPopover } from './LinkPopover';
 
-const FORMAT_COMMANDS = INLINE_FORMATS.map((format) => format.command);
+/* Small inline SVGs: these are typographic marks, not layout, and pulling three
+   more lucide nodes in for them would bloat the editor bundle for no gain. */
+function BoldIcon({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M7 4h6.5a4.5 4.5 0 0 1 3.2 7.7A5 5 0 0 1 14.5 20H7V4zm3 3v4h3.2a2 2 0 1 0 0-4H10zm0 7v4h4a2 2 0 1 0 0-4h-4z" />
+    </svg>
+  );
+}
 
-const FORMAT_ICONS = Object.fromEntries(
-  INLINE_FORMATS.map((format) => [format.command, format.icon])
-) as Partial<Record<InlineFormatCommand, ComponentType<{ size?: number; className?: string }>>>;
+function ItalicIcon({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M10 4h8v3h-2.7l-3.2 10H14v3H6v-3h2.7l3.2-10H10V4z" />
+    </svg>
+  );
+}
+
+function UnderlineIcon({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M7 4h3v7a5 5 0 0 0 10 0V4h3v7a8 8 0 0 1-16 0V4zM5 19h14v2H5v-2z" />
+    </svg>
+  );
+}
+
+const FORMAT_COMMANDS: readonly InlineFormatCommand[] = INLINE_EDITING_COMMANDS.filter(
+  (command) => command !== 'link' && command !== 'unlink' && command !== 'editLink'
+);
+
+const FORMAT_ICONS: Partial<
+  Record<InlineFormatCommand, ComponentType<{ size?: number; className?: string }>>
+> = {
+  bold: BoldIcon,
+  italic: ItalicIcon,
+  underline: UnderlineIcon,
+};
+
+const CTRL_TITLES: Partial<Record<InlineFormatCommand, { label: string; key: string }>> = {
+  bold: { label: 'Bold', key: 'Ctrl+B' },
+  italic: { label: 'Italic', key: 'Ctrl+I' },
+  underline: { label: 'Underline', key: 'Ctrl+U' },
+};
 
 function formatTitle(command: InlineFormatCommand, defaultTitle: string) {
-  const format = INLINE_FORMATS.find((item) => item.command === command);
+  const format = CTRL_TITLES[command];
   return format ? `${format.label} (${format.key})` : defaultTitle;
 }
 
@@ -22,10 +83,12 @@ function formatTitle(command: InlineFormatCommand, defaultTitle: string) {
  * The admin block toolbar: the shared formatting shell plus this surface's
  * compact link popover.
  *
- * The formatting buttons, grouping and keyboard model now come from
- * `Editor.InlineToolbar`; this wrapper keeps only what is specific to the
- * block editor — the Ctrl-key titles, the typographic SVGs and the inline
- * link field that writes through the block's captured range.
+ * The formatting buttons, grouping and shared mark commands (including
+ * strikethrough, inline code, highlight and clear formatting) come from the
+ * registry-derived `INLINE_EDITING_COMMANDS` list and `Editor.InlineToolbar`;
+ * this wrapper keeps only what is specific to the block editor — the Ctrl-key
+ * titles, the typographic SVGs and the inline link field that writes through
+ * the block's captured range.
  */
 export function InlineToolbar({
   onApply,

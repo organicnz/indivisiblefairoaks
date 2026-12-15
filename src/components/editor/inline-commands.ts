@@ -116,6 +116,19 @@ function isToolbarCommand(
 export const INLINE_FORMAT_COMMANDS: readonly InlineFormatCommand[] =
   EDITOR_COMMAND_REGISTRY.filter(isToolbarCommand).map((command) => command.id);
 
+/**
+ * Every inline-only command in registry order, without block conversions.
+ *
+ * Each rich surface starts here and keeps only the commands it owns a control
+ * for: the block toolbar and table cells use their own link control, the
+ * composer lets link state decide whether Remove link is shown, and the overlay
+ * swaps Insert link for Edit link when the anchor exists. No surface keeps a
+ * second formatting list.
+ */
+export const INLINE_EDITING_COMMANDS: readonly InlineCommandId[] = EDITOR_COMMAND_REGISTRY.filter(
+  (command): command is InlineCommandEntry => command.kind !== 'block'
+).map((command) => command.id);
+
 function isBlockCommandEntry(command: EditorCommandEntry): command is BlockCommandEntry {
   return command.kind === 'block';
 }

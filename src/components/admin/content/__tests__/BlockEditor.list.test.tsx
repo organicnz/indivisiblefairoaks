@@ -138,7 +138,16 @@ describe('BlockEditor list inline editing', () => {
     render();
     expect(items()).toHaveLength(2);
     expect(items().map((item) => item.innerHTML)).toEqual(['Vote', 'Organize']);
-    for (const label of ['Bold', 'Italic', 'Underline', 'Add or edit link']) {
+    for (const label of [
+      'Bold',
+      'Italic',
+      'Underline',
+      'Strikethrough',
+      'Inline Code',
+      'Highlight',
+      'Clear formatting',
+      'Add or edit link',
+    ]) {
       expect(toolbarButton(label)).toBeDefined();
     }
   });
@@ -158,6 +167,31 @@ describe('BlockEditor list inline editing', () => {
     expect(window.getSelection()?.toString()).toBe('Organize');
     // A list toolbar command is a discrete step, never merged with typing.
     expect(onChange.mock.calls.at(-1)?.[1]).toBeNull();
+  });
+
+  it('applies highlight, inline code and clear formatting to the selected list item', () => {
+    const onChange = render();
+    const second = items()[1];
+
+    const apply = (label: string) => {
+      selectText(second, 'Organize');
+      const control = toolbarButton(label);
+      if (!control) throw new Error(`No ${label} toolbar button`);
+      act(() => {
+        control.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      });
+    };
+
+    apply('Highlight');
+    expect(second.innerHTML).toBe('<mark>Organize</mark>');
+    apply('Inline Code');
+    expect(second.innerHTML).toBe('<mark><code>Organize</code></mark>');
+    apply('Clear formatting');
+    expect(second.innerHTML).toBe('Organize');
+
+    const last = onChange.mock.calls.at(-1);
+    expect(last?.[1]).toBeNull();
+    expect(last?.[0][0]).toMatchObject({ type: 'bulletList', items: ['Vote', 'Organize'] });
   });
 
   it('formats the selected list item from the keyboard as a discrete step', () => {

@@ -15,17 +15,18 @@ import {
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { Editor, useLinkEntryDialog } from '@/components/editor';
 import { RichTextCanvas } from '@/components/editor/blocks/rich-text';
-import type { InlineFormatCommand } from '@/components/editor/inline-commands';
+import {
+  applyInlineFormatCommand,
+  INLINE_EDITING_COMMANDS,
+  type InlineFormatCommand,
+} from '@/components/editor/inline-commands';
 import { formatShortcutCommand } from '@/components/editor/inline-shortcuts';
 import { stripTags } from '@/lib/blocks';
 import { countEditorialWords } from '@/lib/editorial-metrics';
 import {
-  applyInlineFormat,
   currentLinkHref,
   EMPTY_SELECTION_FORMAT,
   focusRange,
-  INLINE_TEXT_COMMANDS,
-  type InlineTextCommand,
   insertLineBreakAtSelection,
   insertLinkAtSelection,
   insertTextAtSelection,
@@ -37,21 +38,16 @@ import {
   rememberSelection,
   type SelectionFormat,
   selectionRangeInEditor,
-  unlinkSelection,
 } from './composerInlineDom';
 
 /** The imperative actions a toolbar offers to the editor it formats. */
 export interface RichTextActions {
-  applyCommand: (command: InlineTextCommand) => void;
+  applyCommand: (command: InlineFormatCommand) => void;
 }
 
 /** A stable ref the toolbar fills, so keyboard shortcuts can use the same path. */
 export interface RichTextActionsRef {
   current: RichTextActions | null;
-}
-
-function isInlineTextCommand(command: InlineFormatCommand): command is InlineTextCommand {
-  return (INLINE_TEXT_COMMANDS as readonly InlineFormatCommand[]).includes(command);
 }
 
 function textStats(html: string): { words: number; chars: number } {
@@ -184,21 +180,13 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
 
   const handleCommand = useCallback(
     (command: InlineFormatCommand) => {
-      if (command === 'unlink') {
-        const editor = getEditor();
-        if (!editor || !unlinkSelection(editor)) return;
-        onCommit(editor, null);
-        syncSelectionFormat();
-        return;
-      }
-      if (!isInlineTextCommand(command)) return;
       const editor = getEditor();
       if (!editor) return;
-      if (command === 'link') {
+      if (command === 'link' || command === 'editLink') {
         openLink(editor);
         return;
       }
-      applyInlineFormat(editor, command);
+      if (!applyInlineFormatCommand(command, editor)) return;
       onCommit(editor, null);
       syncSelectionFormat();
     },
@@ -207,7 +195,9 @@ function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTex
 
   const commands = useMemo(
     () =>
-      selectionFormat.link ? [...INLINE_TEXT_COMMANDS, 'unlink' as const] : INLINE_TEXT_COMMANDS,
+      INLINE_EDITING_COMMANDS.filter(
+        (command) => command !== 'editLink' && (command !== 'unlink' || selectionFormat.link)
+      ),
     [selectionFormat.link]
   );
 
@@ -270,7 +260,7 @@ interface EditableInlineProps {
   minHeightClassName?: string;
   editorRef?: RefObject<HTMLDivElement | null>;
   dataListIndex?: number;
-  onFormatShortcut?: (command: InlineTextCommand) => void;
+  onFormatShortcut?: (command: InlineFormatCommand) => void;
   onEnter?: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
   onBackspace?: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
 }
@@ -475,7 +465,7 @@ export function RichTextBlockEditor({
   const [raw, setRaw] = useState(false);
   const { words, chars } = textStats(value);
 
-  const handleShortcut = useCallback((command: InlineTextCommand) => {
+  const handleShortcut = useCallback((command: InlineFormatCommand) => {
     actionsRef.current?.applyCommand(command);
   }, []);
 

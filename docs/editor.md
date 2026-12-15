@@ -70,12 +70,19 @@ root has committed the value, so it does not coalesce with preceding typing.
 ### One toolbar authority
 
 `Editor.InlineToolbar` owns the rich formatting vocabulary in one place. The
-admin block toolbar, the composer's rich-text strip and the in-page overlay's
-formatting pill all render it; the block surface supplies its Ctrl-key titles,
-typographic marks and compact link popover, while the visual surfaces supply
-their selection-aware link command. A command added to the shared vocabulary
-appears everywhere that can perform it, and the three surfaces cannot drift on
-labels, grouping, active state or keyboard behaviour.
+admin block toolbar, the composer's rich-text strip, table cells and the
+in-page overlay's formatting pill all render it; the block surface supplies its
+Ctrl-key titles, typographic marks and compact link popover, while the visual
+surfaces supply their selection-aware link command. The block toolbar, composer
+and table cells derive their formatting buttons from the registry's
+`INLINE_EDITING_COMMANDS` list, so strikethrough, inline code, highlight and
+clear formatting appear wherever the serialized inline HTML can hold them. The
+overlay uses the full `INLINE_FORMAT_COMMANDS` toolbar list because it can also
+route block conversions (`h2`, `h3`, `paragraph`, lists) through the same
+registry, and it drops `editLink` when the edited element has no anchor. A
+command added to the shared vocabulary appears everywhere that can perform it,
+and the surfaces cannot drift on labels, grouping or keyboard behaviour; the
+composer and table cells share selection-aware pressed state.
 
 The same toolbar mounts the shared emoji picker when a surface passes
 `onInsertEmoji`: the block editor (paragraphs, headings, quotes, callouts,
@@ -98,23 +105,27 @@ The shared `useEditorHistoryShortcuts` hook owns Cmd/Ctrl+Z, Shift+Z, Y and
 optional S across the block document, bulletin modal and composer. The shared
 `formatShortcutCommand` rule owns Cmd/Ctrl+B, I, U and K for every rich
 surface: the block editor and list items apply marks through
-`Editor.InlineRegion`, table cells accept only the commands their toolbar can
-serialize and consume the rest, and the composer and in-page overlay call the
-same rule. Alt, Shift and IME-composition chords are left to the browser;
-formatting is a discrete undo step, not native `<b>`/`<i>` editing. The
-`EDITOR_FORMAT_SHORTCUTS` table is also the one source for toolbar titles and
-`aria-keyshortcuts`.
+`Editor.InlineRegion`, table cells and the composer route the chord through
+the shared command dispatcher, and the in-page overlay calls the same rule.
+Every rich surface supports all four commands now. Alt, Shift and
+IME-composition chords are left to the browser; formatting is a discrete undo
+step, not native `<b>`/`<i>` editing. The `EDITOR_FORMAT_SHORTCUTS` table is
+also the one source for toolbar titles and `aria-keyshortcuts`.
 
 The inline commands themselves are also one deterministic engine.
-`src/lib/rich-text-format.ts` reads the selection's active marks and applies
+`src/lib/rich-text-format.ts` reads the selection's active marks (including a
+selected range inside `<mark>`, so highlight reports pressed state; a caret is
+not reported active because highlight is a selected-range mark) and applies
 `strong`, `em`, `u`, `s`, `code`, highlight and clear formatting by Range;
-`src/lib/rich-text-dom.ts` owns the range-based unlink path.
-`Editor.InlineRegion` and the composer call them, and no editor command uses
-`document.execCommand`. `src/components/editor/inline-commands.ts` owns the one
-typed command-id registry and router: the toolbar vocabulary and slash block
-list are derived from it, `isBlockCommand` refuses every block id in the
-region, and `routeEditorCommand` sends inline ids to the range engine and block
-ids to model conversion. `<mark>` is part of the shared inline allowlist, so a
+`src/lib/rich-text-dom.ts` owns the range-based unlink path. `Editor.InlineRegion`,
+the composer and table cells call them through `applyInlineFormatCommand`, and
+no editor command uses `document.execCommand`. `src/components/editor/inline-commands.ts` owns the one
+typed command-id registry and router: the toolbar vocabulary, inline-only
+`INLINE_EDITING_COMMANDS` list and slash block list are derived from it,
+`isBlockCommand` refuses every block id in the region, and `routeEditorCommand`
+sends inline ids to the range engine and block ids to model conversion. A
+boundary split that nests formatting is pruned so missing tags never survive as
+empty wrappers. `<mark>` is part of the shared inline allowlist, so a
 highlight survives save and reloads as the same stored inline HTML; its surface
 styling covers `.site-copy`, `.compose-canvas`, `.cw-editor-canvas`,
 `.cw-inline-editor`, `.cw-inline-preview` and `.visual-inline-active`, and
@@ -275,6 +286,9 @@ credential is involved.
   composer's paste path: formatting survives, an untrusted destination does
   not, and a paste inside an existing link does not nest a second anchor; the
   shared emoji picker inserts at the caret and into the active list item.
+  Highlight reports pressed state for a selected mark range, not a caret, and
+  toggles off; strikethrough, inline code, highlight and clear formatting route
+  through the shared dispatcher.
 - `src/components/visual-edit/__tests__/VisualEditOverlay.inline-text.test.tsx`
   — the in-page overlay's DOM paste: a multi-block clipboard becomes safe
   inline runs with no nested block markup, script/style/class attributes are
@@ -307,8 +321,9 @@ credential is involved.
   Arrow/Home/End movement and disabled-control skipping.
 - `src/components/admin/content/__tests__/InlineToolbar.test.tsx` — the admin
   block wrapper renders the shared shell, keeps its Ctrl-key titles, runs a
-  format command by pointer and keyboard, reaches its compact link popover,
-  and forwards the chosen emoji from the shared picker.
+  format command by pointer and keyboard, exposes every registry-derived inline
+  mark and clear command, reaches its compact link popover, and forwards the
+  chosen emoji from the shared picker.
 - `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command
   application to the remembered range after the toolbar takes focus, refusal of
   a foreign selection (including after the region has remembered a range),
@@ -316,12 +331,13 @@ credential is involved.
   refusal of another editable or ordinary page-text selection, range
   capture/restore, active-editable targeting, the external in-page adapter with
   its remembered range and link-command boundary, selection-scoped partial
-  clear/bold/highlight inside formatting runs, and the shared contentEditable
-  contract.
+  clear/bold/highlight inside formatting runs, partial clear inside nested marks
+  and emphasis without empty wrappers, and the shared contentEditable contract.
 - `src/components/editor/__tests__/inline-commands.test.ts` — the one typed
-  registry derives the toolbar vocabulary and slash block order, keeps inline
-  `code` distinct from slash `codeBlock`, routes every block id only to
-  conversion, and routes toolbar ids by kind.
+  registry derives the toolbar vocabulary, the inline-only
+  `INLINE_EDITING_COMMANDS` list and slash block order, keeps inline `code`
+  distinct from slash `codeBlock`, routes every block id only to conversion,
+  and routes toolbar ids by kind.
 - `src/components/editor/__tests__/highlight-surfaces.test.ts` — source guard
   proving the stored `<mark>` rule covers reader, `.compose-canvas`, admin
   editor, inline editor, composer preview and live overlay surfaces, and that
@@ -330,10 +346,10 @@ credential is involved.
   stays open, modal trimming/confirm, caller-supplied quick routes, shared
   cancel/Escape path.
 - `src/components/admin/content/__tests__/BlockEditor.list.test.tsx` — stored
-  list items render, the list toolbar targets the selected item, link
-  insert/update/remove changes only that item, Enter splits and focuses the new
-  item, empty-item Backspace and exit remove the bullet, and cancel restores
-  the item selection.
+  list items render, the list toolbar targets the selected item, highlight,
+  inline code and clear formatting target that item, link insert/update/remove
+  changes only that item, Enter splits and focuses the new item, empty-item
+  Backspace and exit remove the bullet, and cancel restores the item selection.
 - `e2e/visual-editor-shell.spec.ts` — the overlay sidebar picker paints above
 the sidebar, inserts an emoji at the remembered caret and cancels with Escape
 without saving the draft.

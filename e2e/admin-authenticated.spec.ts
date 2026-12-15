@@ -453,7 +453,7 @@ test.describe('admin surfaces with a seeded session', () => {
     ).toBeVisible();
   });
 
-  test('a table cell keeps bold, italic and a link through a browser edit', async ({ page }) => {
+  test('a table cell keeps inline marks and a link through a browser edit', async ({ page }) => {
     await page.goto('/admin/content/new?type=post');
     const blocks = page.getByRole('list', { name: 'Blog / news post content blocks' });
     const paragraph = blocks
@@ -480,12 +480,12 @@ test.describe('admin surfaces with a seeded session', () => {
     const neighbour = tableBlock.locator('[contenteditable="true"][aria-label="Row 1 column 2"]');
     await expect(cell).toHaveText('Erin');
 
-    // The real keyboard path: select the word, try an unsupported mark, then
-    // bold and italic. Underline must be consumed, not left to native editing.
+    // The real keyboard path: select the word and apply underline, bold and
+    // italic. Every shared chord runs through the Range engine, never native
+    // editing; the cell can serialize all of them.
     await selectEditableText(cell, 'Erin');
     await page.keyboard.press('Control+U');
-    await expect(cell.locator('u')).toHaveCount(0);
-    await expect(cell).toHaveText('Erin');
+    await expect(cell.locator('u')).toHaveText('Erin');
     await page.keyboard.press('Control+B');
     await page.keyboard.press('Control+I');
     await expect(cell.locator('strong')).toHaveText('Erin');
@@ -519,7 +519,7 @@ test.describe('admin surfaces with a seeded session', () => {
     await dialog.getByRole('button', { name: 'Add link' }).click();
     await expect(dialog).toHaveCount(0);
 
-    // All three marks live in the one cell, in any nesting order.
+    // All the marks live in the one cell, in any nesting order.
     await expect(cell.locator('strong')).toHaveText('Erin B.');
     await expect(cell.locator('em')).toHaveText('Erin B.');
     await expect(cell.locator('a[href="/news"]')).toHaveText('Erin B.');

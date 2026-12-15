@@ -75,6 +75,23 @@ describe('admin block InlineToolbar', () => {
     expect(onApply).toHaveBeenCalledTimes(2);
   });
 
+  it('exposes every shared inline mark and clear command from the registry', async () => {
+    const { onApply } = await render();
+    for (const [label, command] of [
+      ['Strikethrough', 'strikethrough'],
+      ['Inline Code', 'code'],
+      ['Highlight', 'highlight'],
+      ['Clear formatting', 'clear'],
+    ] as const) {
+      const control = button(label);
+      if (!control) throw new Error(`No button labelled ${label}`);
+      await act(async () => {
+        control.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      });
+      expect(onApply).toHaveBeenLastCalledWith(command);
+    }
+  });
+
   it('keeps the block-specific link popover route', async () => {
     const { onOpenLinkEditor } = await render();
     const link = button('Add or edit link');

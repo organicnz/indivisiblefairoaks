@@ -242,7 +242,7 @@ describe('inline table editor actions', () => {
     );
   });
 
-  it('supports bold, italic and link shortcuts while consuming unsupported underline', () => {
+  it('supports the shared bold, italic and link shortcuts in a cell', () => {
     const onUpdate = render({ id: 'shortcuts', type: 'table', head: ['Name'], rows: [['Erin']] });
     const cell = richCell('Row 1 column 1');
     selectCellContents(cell);
@@ -254,13 +254,6 @@ describe('inline table editor actions', () => {
     const italic = pressShortcut(cell, 'i', { metaKey: true });
     expect(italic.defaultPrevented).toBe(true);
     expect(lastPatch(onUpdate).rows[0][0]).toBe('<strong><em>Erin</em></strong>');
-
-    // A cell cannot serialize underline. The chord must still be consumed, or
-    // Chromium falls through to native editing and inserts a <u> element.
-    const underline = pressShortcut(cell, 'u', { ctrlKey: true });
-    expect(underline.defaultPrevented).toBe(true);
-    expect(lastPatch(onUpdate).rows[0][0]).toBe('<strong><em>Erin</em></strong>');
-    expect(cell.querySelector('u')).toBeNull();
 
     const shifted = pressShortcut(cell, 'b', { ctrlKey: true, shiftKey: true });
     expect(shifted.defaultPrevented).toBe(false);
@@ -281,6 +274,41 @@ describe('inline table editor actions', () => {
 
     expect(cell.querySelector('a[href="/news"]')?.textContent).toBe('Erin');
     expect(lastPatch(onUpdate).rows[0][0]).toContain('<a href="/news">Erin</a>');
+  });
+
+  it('applies underline, highlight, inline code and clear formatting to a cell', () => {
+    const onUpdate = render({
+      id: 'rich-cell',
+      type: 'table',
+      head: ['Name'],
+      rows: [['<em>Erin</em>']],
+    });
+    const cell = richCell('Row 1 column 1');
+    expect(cell.innerHTML).toBe('<em>Erin</em>');
+    selectCellContents(cell);
+
+    const underline = pressShortcut(cell, 'u', { ctrlKey: true });
+    expect(underline.defaultPrevented).toBe(true);
+    expect(lastPatch(onUpdate).rows[0][0]).toBe('<u><em>Erin</em></u>');
+
+    const click = (label: string) => {
+      selectCellContents(cell);
+      const control = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+      if (!control) throw new Error(`No ${label} control`);
+      act(() => {
+        control.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      });
+    };
+
+    click('Highlight');
+    expect(lastPatch(onUpdate).rows[0][0]).toBe('<mark><u><em>Erin</em></u></mark>');
+    click('Inline Code');
+    expect(lastPatch(onUpdate).rows[0][0]).toBe('<code><mark><u><em>Erin</em></u></mark></code>');
+    click('Clear formatting');
+    expect(lastPatch(onUpdate).rows[0][0]).toBe('Erin');
+    expect(
+      serializeBlocks([{ id: 'rich-cell', type: 'table', head: ['Name'], ...lastPatch(onUpdate) }])
+    ).toContain('<td>Erin</td>');
   });
 
   it('keeps the cell toolbar when focus moves to a format button', async () => {

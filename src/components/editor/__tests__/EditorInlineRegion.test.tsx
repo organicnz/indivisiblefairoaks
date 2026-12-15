@@ -176,6 +176,45 @@ describe('Editor.InlineRegion', () => {
     expect(window.getSelection()?.toString()).toBe('ell');
   });
 
+  it('clears a selected word inside nested marks without leaving empty wrappers', () => {
+    const { handle, editable } = render();
+    editable.innerHTML = '<mark><code>Organize now</code></mark>';
+    act(() => editable.focus());
+    selectText(editable, 'gani');
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    act(() => {
+      expect(handle.current?.apply('clear')).toBe(true);
+    });
+
+    expect(editable.innerHTML).toBe(
+      '<mark><code>Or</code></mark>gani<mark><code>ze now</code></mark>'
+    );
+    expect(editable.querySelectorAll('mark code')).toHaveLength(2);
+    expect(window.getSelection()?.toString()).toBe('gani');
+  });
+
+  it('clears nested emphasis inside strong without leaving empty wrappers', () => {
+    const { handle, editable } = render();
+    editable.innerHTML = '<strong>Hello <em>world</em> today</strong>';
+    act(() => editable.focus());
+    selectText(editable, 'world');
+    act(() => {
+      editable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    act(() => {
+      expect(handle.current?.apply('clear')).toBe(true);
+    });
+
+    expect(editable.innerHTML).toBe('<strong>Hello </strong>world<strong> today</strong>');
+    expect(editable.querySelector('em')).toBeNull();
+    expect(editable.querySelectorAll('strong')).toHaveLength(2);
+    expect(window.getSelection()?.toString()).toBe('world');
+  });
+
   it('turns bold off only on the selected slice of a strong run', () => {
     const { handle, editable } = render();
     editable.innerHTML = '<strong>Hello</strong>';
