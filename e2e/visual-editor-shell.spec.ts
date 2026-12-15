@@ -9,6 +9,7 @@ import {
   selectEditableText,
 } from './helpers/clipboard';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
+import { blockVisualEditorServerActions, captureVisualEditSaves } from './helpers/visual-edit';
 
 /** The saved document the shell reads while its admin routes are mocked. */
 const MOCK_BODY = '<p>Mock intro block</p><h2>Mock heading block</h2><ul><li>One</li></ul>';
@@ -44,25 +45,6 @@ async function mockSavedDocument(page: Page): Promise<void> {
         })
       : route.fallback()
   );
-}
-
-/**
- * Keep a browser test read-only.
- *
- * A dirty visual-editor document autosaves after 2.5 s, and the composer's
- * draft dirties it as soon as copy changes. Server actions are the only write
- * path the browser has, and Next marks them with a `next-action` header.
- * Aborting those keeps the draft local; the composer test captures its own
- * autosave JSON and fulfils it instead of writing a row.
- */
-async function blockServerActionWrites(page: Page): Promise<void> {
-  await page.route('**/*', (route) => {
-    const request = route.request();
-    if (request.method() === 'POST' && request.headers()['next-action']) {
-      return route.abort();
-    }
-    return route.continue();
-  });
 }
 
 /**
@@ -240,7 +222,7 @@ test.describe('visual editor shell', () => {
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await blockServerActionWrites(page);
+    await blockVisualEditorServerActions(page);
     await mockSavedDocument(page);
 
     await page.goto('/?visual-edit=1');
@@ -414,7 +396,7 @@ test.describe('visual editor shell', () => {
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await blockServerActionWrites(page);
+    await blockVisualEditorServerActions(page);
 
     /*
      * This test uses the real saved document, not `mockSavedDocument`: the
@@ -427,21 +409,7 @@ test.describe('visual editor shell', () => {
      * payload instead of writing the shared row: the assertion below parses
      * what the app would have saved, which is the serializer, not the canvas.
      */
-    const saves: string[] = [];
-    await page.route('**/api/visual-edit/content', async (route) => {
-      const request = route.request();
-      if (request.method() !== 'POST') return route.fallback();
-      const payload = request.postDataJSON() as { body?: string };
-      if (payload.body) saves.push(payload.body);
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: { id: 1, updatedAt: new Date().toISOString() },
-        }),
-      });
-    });
+    const saves = await captureVisualEditSaves(page);
 
     await page.goto('/?visual-edit=1');
     const sidebar = page.getByTestId('visual-edit-overlay');
@@ -563,24 +531,10 @@ test.describe('visual editor shell', () => {
 
   test('the composer callout is inserted, edited as rich text and previewed', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await blockServerActionWrites(page);
+    await blockVisualEditorServerActions(page);
 
     // Keep the shared home row read-only while still capturing the serializer.
-    const saves: string[] = [];
-    await page.route('**/api/visual-edit/content', async (route) => {
-      const request = route.request();
-      if (request.method() !== 'POST') return route.fallback();
-      const payload = request.postDataJSON() as { body?: string };
-      if (payload.body) saves.push(payload.body);
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: { id: 1, updatedAt: new Date().toISOString() },
-        }),
-      });
-    });
+    const saves = await captureVisualEditSaves(page);
 
     await page.goto('/?visual-edit=1');
     const sidebar = page.getByTestId('visual-edit-overlay');

@@ -96,9 +96,9 @@ export const SPEC_SECONDS: Readonly<Record<string, number>> = {
   'primary-nav-order.spec.ts': 0.5,
   'visual-editor-shell.spec.ts': 20.0,
   // One row insertion, three columns, four blocks and two reorders through the
-  // rendered controls, then the captured autosave parse. This is a local
-  // allowance; the next timing artifact should replace it.
-  'composer-row-editor.spec.ts': 20.0,
+  // rendered controls, then the captured autosave parse. Measured 7.3 s
+  // locally; 12.0 is the allowance.
+  'composer-row-editor.spec.ts': 12.0,
   'mfa-challenge.spec.ts': 11.5,
   // Disposable-account lifecycle. Skips without `E2E_ALLOW_DB_WRITES=1`, so
   // the CI cost is its worker startup only; 20.0 s is the measured enabled run
@@ -261,7 +261,7 @@ export const SHARD_SPECS: Record<number, readonly string[]> = {
   // 94.8 s — the two-route axe sweep, the structure sweep and the account
   // load spec (also self-signing).
   2: ['a11y.spec.ts', 'structure.spec.ts', 'account-load.spec.ts'],
-  // 125.5 s plus 10.3 s of setup — the authenticated/admin surface together.
+  // 117.5 s plus 10.3 s of setup — the authenticated/admin surface together.
   // All storage consumers live here: the config's `admin-session` project runs
   // them before this shard's MFA verifies, so the seeded session is still valid.
   3: [

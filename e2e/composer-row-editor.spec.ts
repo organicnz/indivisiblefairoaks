@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { ADMIN_STORAGE_STATE } from './helpers/admin-auth';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
+import { blockVisualEditorServerActions, captureVisualEditSaves } from './helpers/visual-edit';
 
 /**
  * The composer's row surface, clicked rather than modelled.
@@ -32,25 +33,12 @@ test.describe('composer row editor', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
 
     /*
-     * Keep the shared home row untouched and hold every autosave payload. The
-     * last one is the document after Save Block, which is what a reader would
-     * get from the database.
+     * Keep the shared home row untouched. Server actions are the other browser
+     * write path, so abort those; the autosave endpoint is fulfilled by the
+     * capture below.
      */
-    const saves: string[] = [];
-    await page.route('**/api/visual-edit/content', async (route) => {
-      const request = route.request();
-      if (request.method() !== 'POST') return route.fallback();
-      const payload = request.postDataJSON() as { body?: string };
-      if (payload.body) saves.push(payload.body);
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: { id: 1, updatedAt: new Date().toISOString() },
-        }),
-      });
-    });
+    await blockVisualEditorServerActions(page);
+    const saves = await captureVisualEditSaves(page);
 
     await page.goto('/?visual-edit=1');
     const sidebar = page.getByTestId('visual-edit-overlay');
@@ -87,7 +75,9 @@ test.describe('composer row editor', () => {
 
     // Column 1 gets two blocks; the second one moves above the first.
     const firstColumn = canvas.getByTestId('row-column-0');
-    const firstColumnSelect = firstColumn.locator('select');
+    const firstColumnSelect = firstColumn.getByRole('combobox', {
+      name: 'Add a block to column 1',
+    });
     await firstColumnSelect.selectOption('heading');
     await expect(canvas.getByTestId('row-block-0-0')).toContainText('New Section Heading');
     await firstColumnSelect.selectOption('paragraph');
@@ -103,14 +93,19 @@ test.describe('composer row editor', () => {
     // Column 2 gets a list. The row label names the block type, and the saved
     // body below proves its two sample items survived.
     const secondColumn = canvas.getByTestId('row-column-1');
-    await secondColumn.locator('select').selectOption('bulletList');
+    await secondColumn
+      .getByRole('combobox', { name: 'Add a block to column 2' })
+      .selectOption('bulletList');
     await expect(canvas.getByTestId('row-block-1-0')).toContainText('Bulleted list');
 
     // A third column, and its quote, then a real column move. One left move
     // puts the quote before the list, which is the order the body must keep.
     await canvas.getByRole('button', { name: 'Add column' }).click();
     await expect(canvas.getByTestId('row-column-2')).toBeVisible();
-    await canvas.getByTestId('row-column-2').locator('select').selectOption('quote');
+    await canvas
+      .getByTestId('row-column-2')
+      .getByRole('combobox', { name: 'Add a block to column 3' })
+      .selectOption('quote');
     await expect(canvas.getByTestId('row-block-2-0')).toContainText('Inspiring constituent quote.');
 
     await canvas.getByRole('button', { name: 'Move column 3 left' }).click();
@@ -130,7 +125,9 @@ test.describe('composer row editor', () => {
     await expect(canvas.getByTestId('row-block-0-2')).toContainText('Inspiring constituent quote.');
     await expect(canvas.getByTestId('row-block-1-0')).toContainText('Bulleted list');
 
-    // Commit the row. The page autosave then posts the whole document.
+    // Commit the row. Clear the capture first so the body parsed below is
+    // provably the one this save produced, not an earlier autosave.
+    saves.length = 0;
     await studio.getByRole('button', { name: 'Save Block' }).click();
     await expect(studio.getByText('Row Layout')).toHaveCount(0);
 
@@ -147,9 +144,9 @@ test.describe('composer row editor', () => {
 
     const savedRow = await page.evaluate((html) => {
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      const row = [...doc.querySelectorAll('.cw-row')].find((element) =>
-        element.textContent?.includes('Inspiring constituent quote.')
-      );
+      const rows = [...doc.querySelectorAll('.cw-row')];
+      // The command palette appends at the bottom, so the inserted row is last.
+      const row = rows.at(-1);
       const columns = row
         ? [...row.children].filter((child) => child.classList.contains('cw-column'))
         : [];

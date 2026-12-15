@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
 import { ADMIN_STORAGE_STATE } from './helpers/admin-auth';
 import { GRANT_MARKER, MFA_ENROLLMENT_MARKER } from './helpers/e2e-seeds';
+import { captureVisualEditSaves } from './helpers/visual-edit';
 
 /**
  * The media-selection path, driven through the real surfaces.
@@ -62,26 +63,6 @@ async function seedAsset(context: BrowserContext): Promise<void> {
   if (!filename) throw new Error(`Seeded asset URL has no filename: ${assetUrl}`);
   assetName = decodeURIComponent(filename);
   await page.close();
-}
-
-/**
- * Keep the composer's autosave off the shared project's home row, and keep the
- * bodies so a test can prove what would have been written.
- */
-async function fakeVisualEditWrites(page: Page, saves: string[] = []): Promise<void> {
-  await page.route('**/api/visual-edit/content', (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    const payload = route.request().postDataJSON() as { body?: string };
-    if (payload.body) saves.push(payload.body);
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        success: true,
-        data: { id: 1, updatedAt: new Date().toISOString() },
-      }),
-    });
-  });
 }
 
 async function mediaDialog(page: Page): Promise<Locator> {
@@ -158,7 +139,7 @@ test.describe('media selection in the browser', () => {
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const saves: string[] = [];
-    await fakeVisualEditWrites(page, saves);
+    await captureVisualEditSaves(page, saves);
     await page.goto('/?visual-edit=1');
     const studio = await openImageStudio(page);
 
@@ -209,7 +190,7 @@ test.describe('media selection in the browser', () => {
 
   test('a pick that lands after switching blocks leaves both blocks alone', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await fakeVisualEditWrites(page);
+    await captureVisualEditSaves(page);
     /*
      * The probe uses `new window.Image()` and the library thumbnail is already
      * in the renderer's memory cache, where CDP cache shaping does not reach.
