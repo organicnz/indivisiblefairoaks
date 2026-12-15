@@ -25,6 +25,9 @@ export const SHARED_BLOCK_EDITOR_MARKER = 'shared-block-document-editor';
  * gets. The insert menu and slash menu read it from the provider, so the
  * composition is one entry in `src/lib/blocks/surfaces.ts` rather than a list
  * repeated in each menu.
+ *
+ * Rows are edited in the shared row studio inside `BlockEditor`; the composer
+ * link is an optional secondary route on a surface that has one.
  */
 export function BlockDocumentEditor({
   initialHtml,
@@ -37,7 +40,7 @@ export function BlockDocumentEditor({
 }: {
   initialHtml: string;
   onChange: (change: EditorDocumentChange) => void;
-  /** Where the visual composer opens, when the document has a saved row. */
+  /** Optional secondary route to the visual composer for a saved row. */
   composeHref?: string | null;
   documentRef?: Ref<EditorDocumentHandle>;
   ariaLabel?: string;

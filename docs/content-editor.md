@@ -75,7 +75,7 @@ a private HTML shape or a special-case save path.
 | Inline adapter frame | `src/components/admin/content/blocks/BlockFrame.tsx` | The one block-type menu and wrapper for the inline leaf adapters. `card` wraps image, button, code and table; `plain` wraps paragraph, heading, quote, callout and list, with optional controls beside the menu. An adapter supplies fields, a canvas and a model write only. |
 | Rich-text canvas | `src/components/editor/blocks/rich-text/RichTextCanvas.tsx` | One header, frame, toolbar strip, edit body and footer for paragraphs, headings, quotes, callouts and lists. `inline` and `inspector` presets select the chrome. The inline adapter passes the document region and compact link popover; the inspector passes its raw-HTML toggle and form toolbar as explicit slots. |
 | Table canvas | `src/components/editor/blocks/table/TableEditorCanvas.tsx` | One owner for table read, normalization, add, delete, move and cell writes. `inline` renders the compact toolbar and grid; `inspector` adds the column and row studios, drag reorder and raw CSV mode. Both use `EditorTableCell` and the same `table-ops` calls. |
-| Row canvas | `src/components/visual-edit/composer/content/RowEditorCanvas.tsx` | One owner for the editable row: column cards, column add, remove, reorder and the merge rule, the nested block rows with drag and arrow-key reorder, delete confirmation and the add-block menu. The menu labels come from the shared block definitions. `RowBlockEditor` passes the row and the studio's model writes; the inline editor's `RowBlockCard` remains the read-only summary, because that surface cannot edit nested blocks. |
+| Row canvas | `src/components/visual-edit/composer/content/RowEditorCanvas.tsx` | One owner for the editable row: column cards, column add, remove, reorder and the merge rule, the nested block rows with drag and arrow-key reorder, delete confirmation and the add-block menu. The menu labels come from the shared block definitions. `RowBlockEditor` passes the row and the studio's model writes; the content editor's `RowBlockCard` is a summary whose Edit row button opens the same studio in a modal. |
 | Block icons | `src/components/editor/blocks/block-icons.ts` | One icon map shared by the slash menu and the visual navigator. |
 | Inline block editors | `src/components/admin/content/blocks/` | The markup for each inline presentation. They are selected only through `BLOCK_MODULES`; a surface does not keep its own type list. |
 | Visual block inspectors | `src/components/visual-edit/composer/content/` | The visual composer's inspector presentations, selected through the same `BLOCK_MODULES` entry as the inline editor. |
@@ -367,8 +367,14 @@ transforms in `src/lib/blocks/create.ts`, beside `rowColumnRemovalTarget`;
 `BlockContentStudio` binds all seven to the selected row. The menu's labels
 come from `blockDefinitionView`, the same definitions the slash menu and the
 type menu read. `RowBlockEditor` is a thin adapter over the row and the studio's
-writes; the content editor's `RowBlockCard` stays a read-only summary because
-that surface sends nested-block editing to the composer.
+writes. The content editor's `RowBlockCard` is a summary with an Edit row
+button; it opens the same `BlockContentStudio` row editor in a modal, so the
+admin document editor and the composer share one row implementation. The
+composer link remains a secondary route on a surface that has one.
+
+The admin document editor's footer offers both row starters from
+`ROW_TEMPLATES`; `materializeTemplate` gives each a fresh outer id and fresh
+column ids, the same path the element library uses.
 
 Table rows and columns are edited through one module too.
 `src/lib/blocks/table-ops.ts` owns add, delete and move for both axes, including
@@ -950,8 +956,8 @@ visible beside existing layout. The type, fields and serializer are identical.
 Rows are the one container. Their five edits — add or remove a column, add,
 reorder or remove a leaf — are pure functions beside the factory;
 `BlockContentStudio` only binds the selected row to them. The element library
-offers two- and three-column row starters, so the column count is chosen at
-insertion rather than changed after.
+and the admin document editor's footer offer two- and three-column row
+starters, so the column count is chosen at insertion rather than changed after.
 
 ### The block inventory, and the two rules the sanitizer imposes on it
 
@@ -966,7 +972,9 @@ rendered read-only, so that opening a page in the editor and saving it does not
 delete content it cannot represent. The parser preserves the wrapper; the
 render-time sanitizer has no allowlist entry for it, so its text survives and
 the wrapper is flattened. Copy is never lost, but unknown structure is not
-promised.
+promised. Rows are containers, not leaves: the admin document editor offers the
+two row starters from the same registry, and the visual composer offers them in
+the element library.
 
 ### Adding a block, or a surface
 

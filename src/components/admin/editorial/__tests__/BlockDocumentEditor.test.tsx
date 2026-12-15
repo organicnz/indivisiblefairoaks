@@ -120,6 +120,7 @@ describe('BlockDocumentEditor', () => {
     expect(container.querySelector('a[href="/compose/7"]')?.textContent).toContain(
       'Edit in Composer'
     );
+    expect(container.querySelector('button[aria-label^="Edit row"]')).not.toBeNull();
 
     // A bulletin gets the same blocks but no composer, so a stale link on the
     // row must not reach the editor.
@@ -136,5 +137,7 @@ describe('BlockDocumentEditor', () => {
       );
     });
     expect(container.querySelector('a[href="/compose/7"]')).toBeNull();
+    // The newsletter surface gets the same row editor, even without a composer.
+    expect(container.querySelector('button[aria-label^="Edit row"]')).not.toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import {
   BLOCK_TEMPLATES,
   type BlockTemplate,
   materializeTemplate,
+  ROW_TEMPLATES,
 } from '@/components/visual-edit/block-library-templates';
 import type { Block } from '@/lib/blocks';
 
@@ -21,6 +22,22 @@ describe('materializeTemplate', () => {
       expect(first.columns.map((column) => column.id)).not.toEqual(
         second.columns.map((column) => column.id)
       );
+    }
+  });
+
+  it('exposes both row starters as containers with valid columns', () => {
+    expect(ROW_TEMPLATES.map((template) => template.id)).toEqual([
+      'row-two-columns',
+      'row-three-columns',
+    ]);
+
+    for (const template of ROW_TEMPLATES) {
+      const block = materializeTemplate(template);
+      expect(block.type).toBe('row');
+      if (block.type === 'row') {
+        expect(block.columns.length).toBe(template.id === 'row-two-columns' ? 2 : 3);
+        expect(new Set(block.columns.map((column) => column.id)).size).toBe(block.columns.length);
+      }
     }
   });
 

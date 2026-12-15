@@ -4,6 +4,10 @@ import { Plus } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useCallback, useState } from 'react';
 import { useBlockSurface } from '@/components/editor/blocks/block-surface-context';
 import {
+  type BlockTemplate,
+  materializeTemplate,
+} from '@/components/visual-edit/block-library-templates';
+import {
   type Block,
   type CalloutTone,
   isListBlock,
@@ -11,11 +15,13 @@ import {
   nextBlockId,
   stripTags,
 } from '@/lib/blocks';
+import { AdminRowEditorDialog } from './AdminRowEditorDialog';
 import { BlockBody } from './BlockBody';
 import { BlockToolbar } from './BlockToolbar';
 import type { BlockKind } from './block-definitions';
 import { listItemHtml, splitListItemAtCaret } from './list-dom';
 import { RowBlockCard } from './RowBlockCard';
+import { RowStarterButtons } from './RowStarterButtons';
 import { SlashMenu } from './SlashMenu';
 import { useBlockDomSync } from './useBlockDomSync';
 import { type BlockChangeHandler, useBlockDraftBridge } from './useBlockDraftBridge';
@@ -35,10 +41,10 @@ interface Props {
    * Where this document's visual composer opens, or null before the page has
    * been saved once.
    *
-   * A row is a layout container and the only block this editor cannot edit: its
-   * columns and nested blocks live in the composer. The dependency is passed in
-   * rather than built here because the composer address is a property of the
-   * document (a copy region opens its host page), not of the block.
+   * Rows are edited in the shared row studio modal; this link is a secondary
+   * route for page-level design. The dependency is passed in rather than built
+   * here because the composer address is a property of the document (a copy
+   * region opens its host page), not of the block.
    */
   composeHref?: string | null;
   /**
@@ -61,6 +67,10 @@ interface Props {
  * `useBlockSlashMenu` owns the `/` menu. What is left here is the keyboard
  * grammar and the list chrome, which is the part a reader of this file needs to
  * see whole.
+ *
+ * A row is a layout container. Its columns and nested blocks are edited in the
+ * shared `BlockContentStudio` row surface, opened from the row card; the row is
+ * never converted to a leaf.
  */
 export function BlockEditor({
   blocks,
@@ -80,6 +90,7 @@ export function BlockEditor({
   const surface = useBlockSurface();
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [editingRowId, setEditingRowId] = useState<string | null>(null);
 
   const { liveBlocks, structural, scheduleUpdate } = useBlockDraftBridge(blocks, onChange);
 
@@ -100,6 +111,13 @@ export function BlockEditor({
     pendingListItem,
   });
   const { insertAt, removeAt, moveTo, move, duplicateAt, convert } = mutations;
+
+  const editingRow = editingRowId
+    ? blocks.find(
+        (block): block is Extract<Block, { type: 'row' }> =>
+          block.id === editingRowId && block.type === 'row'
+      )
+    : undefined;
 
   const slash = useBlockSlashMenu({
     blockRefs,
@@ -141,6 +159,13 @@ export function BlockEditor({
     },
     [liveBlocks, update, domHtml]
   );
+
+  const insertRow = (template: BlockTemplate) => {
+    const block = materializeTemplate(template);
+    if (block.type !== 'row') return;
+    insertAt(liveBlocks().length, block);
+    setEditingRowId(block.id);
+  };
 
   const {
     linkEditor,
@@ -331,7 +356,11 @@ export function BlockEditor({
               />
 
               {isRow ? (
-                <RowBlockCard block={block} composeHref={composeHref} />
+                <RowBlockCard
+                  block={block}
+                  composeHref={composeHref}
+                  onEdit={() => setEditingRowId(block.id)}
+                />
               ) : (
                 <BlockBody
                   block={block}
@@ -375,21 +404,32 @@ export function BlockEditor({
         />
       )}
 
-      <button
-        type="button"
-        onClick={() => {
-          const created = insertAt(blocks.length, {
-            id: nextBlockId(),
-            type: 'paragraph',
-            html: '',
-          });
-          pendingFocus.current = created.id;
-        }}
-        className="flex w-full items-center gap-2 rounded-xl border border-dashed border-border px-4 py-3 text-sm font-medium text-muted-foreground transition-colors hover:border-primary hover:text-primary dark:hover:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary"
-      >
-        <Plus size={16} aria-hidden="true" />
-        Add a block
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            const created = insertAt(blocks.length, {
+              id: nextBlockId(),
+              type: 'paragraph',
+              html: '',
+            });
+            pendingFocus.current = created.id;
+          }}
+          className="flex min-w-[12rem] flex-1 items-center gap-2 rounded-xl border border-dashed border-border px-4 py-3 text-sm font-medium text-muted-foreground transition-colors hover:border-primary hover:text-primary dark:hover:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <Plus size={16} aria-hidden="true" />
+          Add a block
+        </button>
+        <RowStarterButtons onInsert={insertRow} />
+      </div>
+
+      {editingRow ? (
+        <AdminRowEditorDialog
+          row={editingRow}
+          onUpdate={(next, intent) => update(editingRow.id, next, intent)}
+          onClose={() => setEditingRowId(null)}
+        />
+      ) : null}
     </div>
   );
 }

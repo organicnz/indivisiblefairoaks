@@ -36,6 +36,8 @@ export interface BlockTemplate {
   title: string;
   description: string;
   icon: React.ComponentType<{ size?: number; className?: string }>;
+  /** True for a container starter (a row), not a leaf block. */
+  container?: boolean;
   createBlock: () => TemplateBlock;
 }
 
@@ -289,6 +291,7 @@ export const BLOCK_TEMPLATES: BlockTemplate[] = [
     title: 'Two-Column Row',
     description: 'Two equal columns for copy, media or calls to action',
     icon: Columns3,
+    container: true,
     createBlock: () => {
       // The insertion path assigns the outer block id; the columns keep fresh ids.
       const row = createRowBlock('library-row');
@@ -301,12 +304,19 @@ export const BLOCK_TEMPLATES: BlockTemplate[] = [
     title: 'Three-Column Row',
     description: 'Three equal columns for features, steps or contacts',
     icon: Columns3,
+    container: true,
     createBlock: () => {
       const row = createRowBlock('library-row', 3);
       return { type: 'row', columns: row.columns };
     },
   },
 ];
+
+/**
+ * The row starters, in the same registry the element library renders. The
+ * admin document editor uses this list so it cannot drift from the overlay.
+ */
+export const ROW_TEMPLATES = BLOCK_TEMPLATES.filter((template) => template.container);
 
 /**
  * Turn a template into a block with a fresh outer id.

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContentEditor } from '@/components/admin/content/ContentEditor';
+import { sanitizeWPContent } from '@/lib/sanitize';
 
 const saveContent = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
@@ -16,16 +17,16 @@ vi.mock('next/navigation', () => ({
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /**
- * A row is a layout, not a leaf. The content editor cannot edit one, but it is
- * the default destination from the content list, so it has to keep the row
- * intact while the author edits the rest of the document.
+ * A row is a layout, not a leaf. The content editor edits it through the same
+ * `BlockContentStudio` row surface the visual composer uses, and the save path
+ * must receive the edited structure.
  *
- * The previous behaviour made the row a blank paragraph card whose type menu
- * replaced it with a leaf; any save after that wrote a flat body. This test
- * drives the real autosave path and asserts the row markup that reaches
- * `saveContent` is the markup the editor was given.
+ * The previous behaviour made the row a read-only summary whose only route was
+ * the composer. These tests drive the admin path: open the row, add a column,
+ * add a leaf, insert a row starter from the shared registry, and assert the
+ * body that reaches `saveContent` keeps the row and survives the sanitizer.
  */
-describe('ContentEditor keeps a row intact through a save', () => {
+describe('ContentEditor row editing', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -41,7 +42,7 @@ describe('ContentEditor keeps a row intact through a save', () => {
     title: 'Meeting notes',
     body: rowBody,
     excerpt: '',
-    type: 'page',
+    type: 'post',
     status: 'publish' as const,
     featuredImage: '',
     publishedAt: null as string | null,
@@ -69,6 +70,17 @@ describe('ContentEditor keeps a row intact through a save', () => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
     setter?.call(el, value);
     el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  const saveAfterTitleChange = async (title: string) => {
+    const titleInput = container.querySelector('input[type="text"]') as HTMLInputElement;
+    act(() => setNativeValue(titleInput, title));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+
+    return saveContent.mock.calls.at(-1)?.[0];
   };
 
   it('seeds the document from the stored HTML, not a second serialization', () => {
@@ -104,22 +116,15 @@ describe('ContentEditor keeps a row intact through a save', () => {
       );
     });
 
-    const titleInput = container.querySelector('input[type="text"]') as HTMLInputElement;
-    act(() => setNativeValue(titleInput, 'Meeting notes revised'));
+    const payload = await saveAfterTitleChange('Meeting notes revised');
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
-    });
-
-    expect(saveContent).toHaveBeenCalledTimes(1);
-    const payload = saveContent.mock.calls[0][0];
     expect(payload.title).toBe('Meeting notes revised');
     expect(payload.body).toBe(stored);
     expect(payload.body).toContain('<h2></h2>');
     expect(payload.body).toContain('<td>Nested cell</td>');
   });
 
-  it('renders a non-convertible row card and writes the row back unchanged', async () => {
+  it('keeps a row intact through a title-only save', async () => {
     act(() => {
       root.render(<ContentEditor initial={initial} siteHost="indivisiblefairoaks.org" />);
     });
@@ -133,15 +138,105 @@ describe('ContentEditor keeps a row intact through a save', () => {
       'Edit in Composer'
     );
 
-    const titleInput = container.querySelector('input[type="text"]') as HTMLInputElement;
-    act(() => setNativeValue(titleInput, 'Meeting notes revised'));
+    const payload = await saveAfterTitleChange('Meeting notes revised');
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
+    expect(payload.title).toBe('Meeting notes revised');
+    expect(payload.body).toBe(rowBody);
+  });
+
+  it('edits a row through the shared studio and saves the new structure', async () => {
+    act(() => {
+      root.render(<ContentEditor initial={initial} siteHost="indivisiblefairoaks.org" />);
     });
 
-    expect(saveContent).toHaveBeenCalledTimes(1);
-    expect(saveContent.mock.calls[0][0].title).toBe('Meeting notes revised');
-    expect(saveContent.mock.calls[0][0].body).toBe(rowBody);
+    const rowCard = container.querySelector('[data-block-type="row"]');
+    const editButton = rowCard?.querySelector<HTMLButtonElement>('button[aria-label^="Edit row"]');
+    expect(editButton).not.toBeNull();
+
+    await act(async () => {
+      editButton?.click();
+    });
+
+    const modal = container.querySelector<HTMLElement>('[data-testid="admin-row-editor"]');
+    expect(modal).not.toBeNull();
+    expect(modal?.querySelector('[data-testid="row-editor-canvas"]')).not.toBeNull();
+
+    const addColumn = modal?.querySelector<HTMLButtonElement>('button[aria-label="Add column"]');
+    expect(addColumn).not.toBeNull();
+    await act(async () => {
+      addColumn?.click();
+    });
+
+    expect(rowCard?.textContent).toContain('Row · 3 columns');
+    expect(modal?.querySelector('[data-testid="row-column-2"]')).not.toBeNull();
+
+    const addBlock = modal?.querySelector<HTMLSelectElement>('select');
+    expect(addBlock).not.toBeNull();
+    await act(async () => {
+      if (addBlock) {
+        addBlock.value = 'paragraph';
+        addBlock.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+
+    expect(rowCard?.textContent).toContain('Add section copy here...');
+
+    const done = Array.from(modal?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(
+      (button) => button.textContent?.trim() === 'Done'
+    );
+    await act(async () => {
+      done?.click();
+    });
+    expect(container.querySelector('[data-testid="admin-row-editor"]')).toBeNull();
+
+    const payload = await saveAfterTitleChange('Meeting notes revised');
+
+    expect(payload.title).toBe('Meeting notes revised');
+    expect(payload.body).toContain('cw-row--3');
+    expect(payload.body.match(/cw-column/g)).toHaveLength(3);
+
+    const sanitized = sanitizeWPContent(payload.body);
+    expect(sanitized).toContain('cw-row--3');
+    expect(sanitized.match(/cw-column/g)).toHaveLength(3);
+  });
+
+  it('inserts a three-column row starter from the shared registry', async () => {
+    act(() => {
+      root.render(<ContentEditor initial={initial} siteHost="indivisiblefairoaks.org" />);
+    });
+
+    const starter = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.trim() === 'Three-Column Row'
+    );
+    expect(starter).not.toBeNull();
+
+    await act(async () => {
+      starter?.click();
+    });
+
+    const rows = container.querySelectorAll('[data-block-type="row"]');
+    expect(rows).toHaveLength(2);
+    expect(rows[1].textContent).toContain('Row · 3 columns');
+
+    const modal = container.querySelector<HTMLElement>('[data-testid="admin-row-editor"]');
+    expect(modal).not.toBeNull();
+    expect(modal?.querySelectorAll('[data-testid^="row-column-"]')).toHaveLength(3);
+
+    const done = Array.from(modal?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(
+      (button) => button.textContent?.trim() === 'Done'
+    );
+    await act(async () => {
+      done?.click();
+    });
+
+    const payload = await saveAfterTitleChange('Meeting notes with a new row');
+
+    expect(payload.body.match(/cw-row--2/g)).toHaveLength(1);
+    expect(payload.body.match(/cw-row--3/g)).toHaveLength(1);
+    expect(payload.body.match(/cw-column/g)).toHaveLength(5);
+
+    const sanitized = sanitizeWPContent(payload.body);
+    expect(sanitized).toContain('cw-row--3');
+    expect(sanitized.match(/cw-column/g)).toHaveLength(5);
   });
 });

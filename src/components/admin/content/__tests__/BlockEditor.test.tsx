@@ -271,7 +271,7 @@ describe('BlockEditor DOM/model bridge', () => {
     expect(last[0]).toMatchObject({ type: 'bulletList', items: ['One', ''] });
   });
 
-  it('renders a row as a read-only layout instead of a convertible text block', () => {
+  it('renders a row as a layout with an editor entry point, not a convertible text block', () => {
     const onChange = vi.fn();
     const rowBody =
       '<div class="cw-row cw-row--2">' +
@@ -293,6 +293,7 @@ describe('BlockEditor DOM/model bridge', () => {
     expect(rowCard?.querySelector('a[href="/compose/42"]')?.textContent).toContain(
       'Edit in Composer'
     );
+    expect(rowCard?.querySelector('button[aria-label^="Edit row"]')).not.toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -300,7 +301,8 @@ describe('BlockEditor DOM/model bridge', () => {
     render(parseHtml('<div class="cw-row cw-row--1"><div class="cw-column"></div></div>'), vi.fn());
     expect(container.textContent).toContain('Row · 1 column');
     expect(container.textContent).toContain('Empty column');
-    expect(container.textContent).toContain('Save this page once');
+    expect(container.textContent).toContain('Edit its columns and nested blocks here.');
+    expect(container.querySelector('button[aria-label^="Edit row"]')).not.toBeNull();
   });
 
   it('duplicates a row with fresh column and leaf ids, keeping the layout serializable', () => {
