@@ -54,7 +54,10 @@ describe('shared inline format controller wiring', () => {
     ).toContain('useSelectionFormat(');
     expect(
       read('src/components/visual-edit/composer/content/rich-text/RichTextEditable.tsx')
-    ).toContain('cw-inline-editor');
+    ).toContain('useContentEditableBinding(');
+    expect(
+      read('src/components/visual-edit/composer/content/rich-text/RichTextEditable.tsx')
+    ).not.toContain('cw-inline-editor');
     expect(
       read('src/components/visual-edit/composer/content/rich-text/RichTextListEditor.tsx')
     ).toContain('RichTextToolbar');

@@ -1,14 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useEscapeLayer } from '@/components/ui/useEscapeLayer';
 import { stripTags } from '@/lib/blocks';
 import { inlineHtmlFromElement, inlineHtmlFromStored } from '@/lib/blocks/paste';
-import { pasteInlineAtSelection, rememberSelection } from '@/lib/rich-text-dom';
+import { rememberSelection } from '@/lib/rich-text-dom';
+import { moveTableCellFocus } from './blocks/table/table-cell-navigation';
 import { isInsideEditorEmojiPicker } from './EditorEmojiPicker';
 import { EditorInlineToolbar } from './EditorInlineToolbar';
 import { LinkEntryDialog } from './EditorLinkDialog';
-import { formatShortcutCommand } from './inline-shortcuts';
+import type { InlineFormatCommand } from './inline-commands';
+import { useContentEditableBinding } from './useContentEditableBinding';
 import { useInlineFormatController } from './useInlineFormatController';
 import { useSelectionFormat } from './useSelectionFormat';
 
@@ -36,18 +38,19 @@ export interface EditorTableCellProps {
 /**
  * One table cell as a rich-text surface.
  *
- * Table cells store inline HTML, but both table editors used a plain `<input>`
- * and wrote its text back — so opening a cell that held `<strong>`, `<em>` or a
- * link and typing in it silently dropped the formatting. The cell now edits the
- * same inline vocabulary the parser and serializer use: every allowed mark
- * (bold, italic, underline, strikethrough, inline code and highlight) and a
- * trusted link survive a render → edit → serialize round trip, and paste runs
- * through the shared clipboard allowlist instead of inserting raw markup. Its
- * toolbar and commands come from the same shared registry and dispatcher as
- * the block editor and composer.
+ * The cell edits the same inline vocabulary the parser and serializer use: every
+ * allowed mark (bold, italic, underline, strikethrough, inline code and
+ * highlight) and a trusted link survive a render → edit → serialize round trip.
+ * Its DOM behavior — external sync, selection memory, link-click/drop
+ * suppression, paste allowlist, shortcut dispatch and Enter/Tab handling — comes
+ * from the shared `useContentEditableBinding`; its toolbar and commands come
+ * from the shared registry and controller. Tab and Shift+Tab walk to the next or
+ * previous adjacent cell when no table control lies between, and F10 focuses
+ * the cell formatting toolbar.
  *
  * The component is shared by the post/newsletter inline editor and the
- * newsletter composer, so the two cannot drift on what a cell can hold.
+ * newsletter composer, so the two cannot drift on what a cell can hold or how
+ * it behaves.
  */
 export function EditorTableCell({
   value,
@@ -60,7 +63,7 @@ export function EditorTableCell({
 }: EditorTableCellProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
-  const lastValue = useRef<string | null>(null);
+  const applyCommandRef = useRef<(command: InlineFormatCommand) => void>(() => {});
   const [focused, setFocused] = useState(false);
   const { format, refresh: syncFormat } = useSelectionFormat({
     getEditor: () => editorRef.current,
@@ -78,36 +81,46 @@ export function EditorTableCell({
     setFocused(false);
   });
 
-  const writeEditor = useCallback(
-    (editor: HTMLElement, intent?: string | null) => {
-      const html = inlineHtmlFromElement(editor);
-      lastValue.current = html;
-      onChange(html, intent);
+  const binding = useContentEditableBinding({
+    value,
+    onChange,
+    editorRef,
+    readValue: inlineHtmlFromElement,
+    toDom: inlineHtmlFromStored,
+    onDomEdit: syncFormat,
+    ariaLabel,
+    placeholder,
+    multiline: false,
+    className,
+    tableCell: true,
+    oneLine: true,
+    ariaKeyShortcuts: 'F10',
+    onFormatShortcut: (command) => applyCommandRef.current(command),
+    onFormatToolbarShortcut: focusFormattingToolbar,
+    onEnter: (event) => event.currentTarget.blur(),
+    onTab: (event, direction) => moveTableCellFocus(event.currentTarget, direction),
+    onFocus: (event) => {
+      setFocused(true);
+      syncFormat(event.currentTarget);
     },
-    [onChange]
-  );
-
-  const commit = useCallback(
-    (editor: HTMLElement, intent?: string | null) => {
-      writeEditor(editor, intent);
-      syncFormat(editor);
+    onBlur: () => {
+      /*
+       * The toolbar is inside this cell, so focus moving from the editable
+       * to a format button is still the cell's focus. Owning it on the
+       * editable alone unmounted the only controls a keyboard user could
+       * reach; ask the wrapper after the move instead.
+       */
+      const wrapper = wrapperRef.current;
+      queueMicrotask(() => {
+        if (!wrapper) return;
+        const active = document.activeElement;
+        // The shared emoji picker is portalled to the body; searching in
+        // it is still an edit in this cell, so the toolbar must stay up.
+        if (isInsideEditorEmojiPicker(active)) return;
+        if (!wrapper.contains(active)) setFocused(false);
+      });
     },
-    [syncFormat, writeEditor]
-  );
-
-  /*
-   * React must not rewrite `innerHTML` on every keystroke: that resets the
-   * caret. The sync runs only when the parent value changes for a reason this
-   * editor did not emit — undo, redo, a block swap or an external restore.
-   */
-  useLayoutEffect(() => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    if (lastValue.current === value) return;
-    lastValue.current = value;
-    const next = inlineHtmlFromStored(value);
-    if (editor.innerHTML !== next) editor.innerHTML = next;
-  }, [value]);
+  });
 
   useEffect(() => {
     if (!focused) return;
@@ -135,14 +148,29 @@ export function EditorTableCell({
       surface: 'table',
       format,
       getEditor: () => editorRef.current,
-      onCommit: writeEditor,
+      onCommit: binding.commit,
       refresh: syncFormat,
       unavailable: { reason: 'The table cell is no longer on the page.', keepOpen: false },
     });
+  applyCommandRef.current = applyCommand;
   const showPlaceholder = Boolean(placeholder) && stripTags(value).trim().length === 0;
 
+  function focusFormattingToolbar(): boolean {
+    const toolbar = wrapperRef.current?.querySelector<HTMLElement>('[role="toolbar"]');
+    const target =
+      toolbar?.querySelector<HTMLElement>('button[tabindex="0"]:not([disabled])') ??
+      toolbar?.querySelector<HTMLElement>('button:not([disabled])');
+    if (!target) return false;
+    target.focus();
+    return true;
+  }
+
   return (
-    <div ref={wrapperRef} className={`relative ${wrapperClassName ?? ''}`.trim()}>
+    <div
+      ref={wrapperRef}
+      data-editor-table-cell-wrapper=""
+      className={`relative ${wrapperClassName ?? ''}`.trim()}
+    >
       {showPlaceholder ? (
         <span
           aria-hidden="true"
@@ -151,75 +179,7 @@ export function EditorTableCell({
           {placeholder}
         </span>
       ) : null}
-      {/* biome-ignore lint/a11y/useSemanticElements: a contentEditable cell has no form-element equivalent; role="textbox" gives it the accessible role. */}
-      <div
-        ref={editorRef}
-        role="textbox"
-        tabIndex={0}
-        aria-multiline="false"
-        aria-label={ariaLabel}
-        aria-placeholder={placeholder}
-        contentEditable
-        suppressContentEditableWarning
-        spellCheck
-        onFocus={(event) => {
-          setFocused(true);
-          rememberSelection(event.currentTarget);
-          syncFormat(event.currentTarget);
-        }}
-        onBlur={(event) => {
-          rememberSelection(event.currentTarget);
-          /*
-           * The toolbar is inside this cell, so focus moving from the editable
-           * to a format button is still the cell's focus. Owning it on the
-           * editable alone unmounted the only controls a keyboard user could
-           * reach; ask the wrapper after the move instead.
-           */
-          const wrapper = wrapperRef.current;
-          queueMicrotask(() => {
-            if (!wrapper) return;
-            const active = document.activeElement;
-            // The shared emoji picker is portalled to the body; searching in
-            // it is still an edit in this cell, so the toolbar must stay up.
-            if (isInsideEditorEmojiPicker(active)) return;
-            if (!wrapper.contains(active)) setFocused(false);
-          });
-        }}
-        onInput={(event) => commit(event.currentTarget)}
-        onClick={(event) => {
-          // A link is copy being edited, not a destination to follow.
-          if ((event.target as HTMLElement).closest('a')) event.preventDefault();
-        }}
-        onKeyDown={(event) => {
-          const shortcut = formatShortcutCommand(event.nativeEvent);
-          if (shortcut) {
-            // Every shared chord routes through the same range engine and is
-            // consumed, so the browser never inserts native markup.
-            event.preventDefault();
-            applyCommand(shortcut);
-            return;
-          }
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            event.currentTarget.blur();
-          }
-        }}
-        onPaste={(event) => {
-          event.preventDefault();
-          const editor = event.currentTarget;
-          const html = event.clipboardData?.getData('text/html') ?? '';
-          const text = event.clipboardData?.getData('text/plain') ?? '';
-          if (!html && !text) return;
-          if (!pasteInlineAtSelection(editor, { html, text }, { oneLine: true })) return;
-          rememberSelection(editor);
-          commit(editor);
-        }}
-        onDrop={(event) => {
-          // Dropped HTML can carry tags a cell cannot store; paste is the path.
-          event.preventDefault();
-        }}
-        className={`cw-inline-editor relative z-10 outline-none ${className ?? ''}`.trim()}
-      />
+      <div {...binding.editableProps} />
       {/* In flow, not floating: the table scroller clips an absolutely placed
           toolbar, which is exactly where the first row's controls would sit. */}
       {focused ? (

@@ -20,6 +20,7 @@ the server schemas measure the same thing as the UI.
 | Inline region | `src/components/editor/EditorInlineRegion.tsx` | Active contentEditable, remembered range, focus, inline command application and the shared selection `format` state from `useSelectionFormat`; no `value`/`onChange` |
 | Selection format | `src/components/editor/useSelectionFormat.ts` | The one hook that subscribes to document `selectionchange` and each surface's gesture signals, reads `readSelectionFormat` and returns the equality-guarded inline `format`; consumed by `useInlineRegion`, the composer's `RichTextToolbar` and `EditorTableCell` |
 | Inline format actions | `src/components/editor/useInlineFormatController.ts` | One controller for the composer toolbar and table cells: derives registry surface state, applies inline commands, routes link commands through the shared dialog with captured-range validation and cancel restore, inserts emoji at the captured editor, commits with the programmatic-edit intent and refreshes the surface format |
+| ContentEditable binding | `src/components/editor/useContentEditableBinding.ts` | One DOM binding for the composer rich-text editor and table cells: external value sync, selection memory on focus/gestures/blur, link-click and drop suppression, the shared paste pipeline, Cmd/Ctrl format shortcut dispatch and Enter/Backspace/Tab hooks. Table cells add Tab and Shift+Tab between adjacent cells without skipping interleaved table controls, and F10 to focus the active cell toolbar |
 | Link dialog | `src/components/editor/EditorLinkDialog.tsx` | The rich link controller and its inline/modal presentations; validates through `trusted-links.ts`, and takes quick routes from the caller rather than owning site navigation |
 | Root/context | `src/components/editor/EditorRoot.tsx` | Grapheme limit, refusal, caret/selection preservation, insertion, replacement |
 | Single line | `src/components/editor/EditorField.tsx` | The same contract for an `<input>` (email subjects) |
@@ -320,6 +321,21 @@ credential is involved.
   composer refusal open and closes the table dialog when the editor
   disconnects, and inserts emoji into the editor captured when the picker
   opened.
+- `src/components/editor/__tests__/useContentEditableBinding.test.tsx` —
+  the shared DOM binding renders the editable contract, syncs only external
+  value changes, keeps each surface's stored-to-DOM and DOM-to-stored boundary,
+  remembers selection across focus and gestures, suppresses link clicks and
+  drops, pastes through the shared allowlist with one-line collapse, dispatches
+  the shared format shortcuts, and routes Enter, Backspace and Tab to surface
+  hooks.
+- `src/components/editor/__tests__/content-editable-binding-wiring.test.ts` —
+  guard that the composer rich-text editor and table cell both consume the
+  shared `contentEditable` binding with no local paste, selection-memory,
+  shortcut or drop/link-click copy.
+- `src/components/editor/__tests__/table-cell-navigation.test.ts` — table-cell
+  `Tab` and `Shift+Tab` move between adjacent cells in DOM reading order, ignore
+  the current cell toolbar, refuse to jump across another keyboard control,
+  place the caret at the end and return false at the edges or without a scope.
 - `src/components/editor/__tests__/inline-format-controller-wiring.test.ts` —
   guard that the composer rich-text toolbar and table cell consume the shared
   controller without local link, emoji or command wiring, and that the

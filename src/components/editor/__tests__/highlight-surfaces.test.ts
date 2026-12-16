@@ -29,13 +29,15 @@ describe('stored highlight surface coverage', () => {
     expect(read('src/components/admin/crm/composer/VisualComposerCanvas.tsx')).toContain(
       'compose-canvas'
     );
-    expect(
-      read('src/components/visual-edit/composer/content/rich-text/RichTextEditable.tsx')
-    ).toContain('cw-inline-editor');
-    expect(
-      read('src/components/visual-edit/composer/content/rich-text/RichTextEditable.tsx')
-    ).not.toContain('cw-editor-canvas');
-    expect(read('src/components/editor/EditorTableCell.tsx')).toContain('cw-inline-editor');
+    expect(read('src/components/editor/useContentEditableBinding.ts')).toContain(
+      'cw-inline-editor'
+    );
+    for (const consumer of [
+      'src/components/visual-edit/composer/content/rich-text/RichTextEditable.tsx',
+      'src/components/editor/EditorTableCell.tsx',
+    ]) {
+      expect(read(consumer), consumer).not.toContain('cw-editor-canvas');
+    }
     expect(read('src/components/visual-edit/composer/DevicePreviewFrame.tsx')).toContain(
       'cw-inline-preview'
     );

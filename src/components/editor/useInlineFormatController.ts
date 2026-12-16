@@ -65,8 +65,8 @@ export interface InlineFormatController {
  *
  * Those two surfaces used to duplicate the same registry lookup, link-dialog
  * lifecycle, link insertion checks and captured emoji target. This hook owns
- * those actions while each surface keeps its own DOM binding and
- * selection-format subscription.
+ * those actions while each surface keeps its own selection-format subscription
+ * and consumes the shared `useContentEditableBinding` for DOM behavior.
  */
 export function useInlineFormatController({
   surface,

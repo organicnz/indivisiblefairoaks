@@ -132,7 +132,12 @@ export function TableEditorCanvas({
 
   if (surface === 'inline') {
     return (
-      <div data-testid="table-editor-canvas" data-surface="inline" className={preset.root}>
+      <div
+        data-testid="table-editor-canvas"
+        data-surface="inline"
+        data-table-editor-scope=""
+        className={preset.root}
+      >
         <div className={preset.toolbar}>
           <button
             type="button"
@@ -240,7 +245,12 @@ export function TableEditorCanvas({
   }));
 
   return (
-    <div data-testid="table-editor-canvas" data-surface="inspector" className={preset.root}>
+    <div
+      data-testid="table-editor-canvas"
+      data-surface="inspector"
+      data-table-editor-scope=""
+      className={preset.root}
+    >
       <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
           Table Data Studio
@@ -384,7 +394,7 @@ export function TableEditorCanvas({
           <TableStudioSection
             title="Table Data Rows"
             badge={`${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`}
-            description="Manage rows and table cells. Drag rows to reorder, or delete with confirmation."
+            description="Manage rows and table cells. Use Tab and Shift+Tab to move between cells. Drag rows to reorder, or delete with confirmation."
             action={
               <button
                 type="button"
@@ -579,7 +589,7 @@ function TableGrid({
       className="overflow-x-auto"
       // biome-ignore lint/a11y/noNoninteractiveTabindex: WAI-ARIA scrollable region, see AGENTS.md "Scrollable regions must be focusable"
       tabIndex={0}
-      aria-label="Table block, scrollable"
+      aria-label="Table block, scrollable. Use Tab and Shift+Tab to move between cells."
     >
       <table className="cw-table">
         <thead>

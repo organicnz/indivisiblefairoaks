@@ -483,6 +483,32 @@ test.describe('visual editor shell', () => {
     await expect(cell).toHaveText(cellText);
     await expect(neighbour).toHaveText(neighbourText);
 
+    // Tab walks to the next cell in the row and Shift+Tab returns.
+    await cell.focus();
+    await page.keyboard.press('Tab');
+    const focusedCell = studio.locator('[contenteditable="true"]:focus');
+    await expect(focusedCell).toHaveCount(1);
+    await expect(focusedCell).toHaveAttribute('aria-label', 'Row 1 Date');
+    await expect(studio.getByRole('toolbar', { name: 'Cell formatting' })).toHaveCount(1);
+    await page.keyboard.press('Shift+Tab');
+    await expect(studio.locator('[contenteditable="true"]:focus')).toHaveAttribute(
+      'aria-label',
+      'Row 1 Event'
+    );
+
+    // F10 reaches the cell toolbar directly; at the final cell a Tab without a
+    // next cell leaves the editable in normal browser order without adding text.
+    await page.keyboard.press('F10');
+    await expect(
+      studio.locator('[role="toolbar"][aria-label="Cell formatting"] button:focus')
+    ).toHaveCount(1);
+    const lastCell = studio.locator('[contenteditable="true"]').last();
+    const lastCellText = await lastCell.textContent();
+    await lastCell.focus();
+    await page.keyboard.press('Tab');
+    await expect(studio.locator('[contenteditable="true"]:focus')).toHaveCount(0);
+    expect(await lastCell.textContent()).toBe(lastCellText);
+
     // The real keyboard path inside the composer studio.
     await selectEditableText(cell, cellText);
     await page.keyboard.press('Control+B');

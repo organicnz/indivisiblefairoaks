@@ -328,6 +328,67 @@ describe('inline table editor actions', () => {
     expect(lastPatch(onUpdate).rows[0][0]).toContain('<a href="/news">Erin</a>');
   });
 
+  it('moves between cells with Tab and Shift+Tab and leaves the edges to normal focus order', async () => {
+    render(TABLE);
+    const firstHeader = richCell('Column 1 heading');
+    const secondHeader = richCell('Column 2 heading');
+    const pressTab = async (cell: HTMLElement, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      await act(async () => {
+        cell.dispatchEvent(event);
+        await Promise.resolve();
+      });
+      return event;
+    };
+    await act(async () => firstHeader.focus());
+
+    const forward = await pressTab(firstHeader);
+    expect(forward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(secondHeader);
+
+    const backward = await pressTab(secondHeader, { shiftKey: true });
+    expect(backward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(firstHeader);
+
+    const edgeBack = await pressTab(firstHeader, { shiftKey: true });
+    expect(edgeBack.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(firstHeader);
+
+    const lastCell = richCell('Row 3 column 3');
+    await act(async () => lastCell.focus());
+    const edgeForward = await pressTab(lastCell);
+    expect(edgeForward.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(lastCell);
+
+    const ctrlTab = await pressTab(firstHeader, { ctrlKey: true });
+    expect(ctrlTab.defaultPrevented).toBe(false);
+  });
+
+  it('focuses the cell formatting toolbar with F10', async () => {
+    render(TABLE);
+    const cell = richCell('Column 1 heading');
+    expect(cell.getAttribute('aria-keyshortcuts')).toBe('F10');
+    selectCellContents(cell);
+    const bold = button('Bold');
+    await act(async () => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'F10',
+        bubbles: true,
+        cancelable: true,
+      });
+      cell.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      await Promise.resolve();
+    });
+    expect(document.activeElement).toBe(bold);
+    expect(container.querySelector('button[aria-label="Bold"]')).not.toBeNull();
+  });
+
   it('applies underline, highlight, inline code and clear formatting to a cell', () => {
     const onUpdate = render({
       id: 'rich-cell',

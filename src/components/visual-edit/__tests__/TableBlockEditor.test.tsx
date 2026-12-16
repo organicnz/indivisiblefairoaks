@@ -215,6 +215,63 @@ describe('TableBlockEditor Atomic Operations', () => {
     expect(committed.at(-1)?.rows[0]).toEqual(['', '']);
   });
 
+  it('moves between adjacent studio row cells with Tab and leaves column controls reachable', async () => {
+    const tableBlock: Extract<Block, { type: 'table' }> = {
+      id: 'tbl-1',
+      type: 'table',
+      head: ['Event', 'Location'],
+      rows: [
+        ['Rally', 'Fair Oaks Park'],
+        ['Town Hall', 'Community Center'],
+      ],
+    };
+
+    await act(async () => {
+      root.render(<TableHarness initial={tableBlock} />);
+    });
+
+    const headerOne = container.querySelector<HTMLElement>(
+      '[contenteditable="true"][aria-label="Column 1 header"]'
+    );
+    const headerTwo = container.querySelector<HTMLElement>(
+      '[contenteditable="true"][aria-label="Column 2 header"]'
+    );
+    const rowEvent = container.querySelector<HTMLElement>(
+      '[contenteditable="true"][aria-label="Row 1 Event"]'
+    );
+    const rowLocation = container.querySelector<HTMLElement>(
+      '[contenteditable="true"][aria-label="Row 1 Location"]'
+    );
+    if (!headerOne || !headerTwo || !rowEvent || !rowLocation) {
+      throw new Error('No studio cells');
+    }
+
+    await act(async () => rowEvent.focus());
+    let forward = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    await act(async () => rowEvent.dispatchEvent(forward));
+    expect(forward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(rowLocation);
+
+    const backward = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => rowLocation.dispatchEvent(backward));
+    expect(backward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(rowEvent);
+
+    // Column reorder/delete buttons sit between header cells, so Tab must not
+    // consume the key and must leave the control in normal focus order.
+    await act(async () => headerOne.focus());
+    forward = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    await act(async () => headerOne.dispatchEvent(forward));
+    expect(forward.defaultPrevented).toBe(false);
+    expect(container.querySelector('button[aria-label="Delete column 1"]')).not.toBeNull();
+    expect(document.activeElement).not.toBe(headerTwo);
+  });
+
   it('keeps inline formatting in a cell and leaves its neighbours alone', async () => {
     const committed: Extract<Block, { type: 'table' }>[] = [];
     const tableBlock: Extract<Block, { type: 'table' }> = {

@@ -18,7 +18,7 @@ Do not publish a one-off news item as a new permanent page unless it needs a sta
 1. Select **Add News** on `/news` or `/admin/news`, or open `/admin/content/new?type=post` directly.
 2. Add a title. The slug is generated from it; change the slug only if you need a specific URL.
 3. Write a short excerpt. This is the summary shown in news lists and search results.
-4. Build the body with the block editor. Add images with alt text when they carry meaning.
+4. Build the body with the block editor. Add images with alt text when they carry meaning. In a table, press Tab or Shift+Tab to move between cells.
 5. Use **Preview** to check the draft. A draft has no public page until it is published.
 6. Choose **Publish**. If you are not ready, leave it as a draft and return later.
 7. Open `/news` and confirm the post appears in the right order.
