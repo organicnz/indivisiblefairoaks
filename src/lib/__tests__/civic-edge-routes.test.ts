@@ -368,6 +368,184 @@ describe('Civic Newsletters Edge API Route (/api/civic/newsletters)', () => {
     );
   });
 
+  it('GET normalizes each public row field independently and sanitizes only the body', async () => {
+    const rows = [
+      {
+        slug: 'full',
+        title: 'Full',
+        date_label: 'October 2026',
+        description: 'All fields',
+        body: '<p>Hello</p><script>alert(1)</script>',
+        pdf_url: '  https://example.test/full.pdf  ',
+        archive_url: 'https://example.test/full',
+        topics: ['Elections', 'Community'],
+        sort_order: 10,
+        published_at: '2026-10-01T00:00:00Z',
+        extra: 'kept',
+      },
+      {
+        slug: 'legacy',
+        title: 'Legacy',
+        date_label: 'September 2026',
+        description: 'Missing reader fields',
+        sort_order: 20,
+        published_at: null,
+      },
+      {
+        slug: 'blank',
+        title: 'Blank',
+        date_label: 'August 2026',
+        description: 'Blank and non-string fields',
+        body: null,
+        pdf_url: '   ',
+        archive_url: '',
+        topics: null,
+        sort_order: 30,
+        published_at: null,
+      },
+      {
+        slug: 'pdf-only',
+        title: 'PDF only',
+        date_label: 'July 2026',
+        description: 'One destination',
+        body: 42,
+        pdf_url: 'https://example.test/pdf-only.pdf',
+        archive_url: '   ',
+        topics: 'not-an-array',
+        sort_order: 40,
+        published_at: null,
+      },
+      {
+        slug: 'archive-only',
+        title: 'Archive only',
+        date_label: 'June 2026',
+        description: 'Archive destination and padded body',
+        body: '  ',
+        pdf_url: null,
+        archive_url: '  https://example.test/archive  ',
+        topics: [],
+        sort_order: 50,
+        published_at: null,
+      },
+    ];
+    const secondOrder = vi.fn(async () => ({ data: rows, error: null }));
+    const order = vi.fn(() => ({ order: secondOrder }));
+    const or = vi.fn(() => ({ order }));
+    const from = vi.fn(() => ({ select: () => ({ or }) }));
+    createPublicClient.mockReturnValue({ from });
+
+    const res = await getNewsletters();
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe(
+      'public, s-maxage=60, stale-while-revalidate=300'
+    );
+    expect(await res.json()).toEqual({
+      success: true,
+      newsletters: [
+        { ...rows[0], body: '<p>Hello</p>' },
+        { ...rows[1], body: '', pdf_url: null, archive_url: null, topics: [] },
+        { ...rows[2], body: '', pdf_url: null, archive_url: null, topics: [] },
+        {
+          ...rows[3],
+          body: '',
+          pdf_url: 'https://example.test/pdf-only.pdf',
+          archive_url: null,
+          topics: [],
+        },
+        {
+          ...rows[4],
+          body: '  ',
+          pdf_url: null,
+          archive_url: '  https://example.test/archive  ',
+          topics: [],
+        },
+      ],
+    });
+    expect(from).toHaveBeenCalledWith('newsletters');
+    expect(or).toHaveBeenCalledWith(
+      expect.stringMatching(/^published_at\.is\.null,published_at\.lte\./)
+    );
+    expect(order).toHaveBeenCalledWith('sort_order', { ascending: true });
+    expect(secondOrder).toHaveBeenCalledWith('published_at', { ascending: false });
+  });
+
+  it('GET returns an empty list when the query returns no rows', async () => {
+    for (const data of [null, undefined]) {
+      const order = vi.fn(() => ({ order: async () => ({ data, error: null }) }));
+      createPublicClient.mockReturnValue({
+        from: () => ({ select: () => ({ or: () => ({ order }) }) }),
+      });
+
+      const res = await getNewsletters();
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true, newsletters: [] });
+    }
+  });
+
+  it('GET returns 500 when the newsletters query reports an error', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const order = vi.fn(() => ({
+        order: async () => ({ data: null, error: { message: 'db down' } }),
+      }));
+      createPublicClient.mockReturnValue({
+        from: () => ({ select: () => ({ or: () => ({ order }) }) }),
+      });
+
+      const res = await getNewsletters();
+
+      expect(res.status).toBe(500);
+      expect(res.headers.get('Cache-Control')).toBeNull();
+      expect(await res.json()).toEqual({ error: 'Failed to fetch newsletters from database' });
+      expect(errorSpy).toHaveBeenCalledWith('Civic newsletters query failed:', {
+        message: 'db down',
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('GET returns 500 when the public client throws', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      createPublicClient.mockImplementationOnce(() => {
+        throw new Error('boom');
+      });
+
+      const res = await getNewsletters();
+
+      expect(res.status).toBe(500);
+      expect(res.headers.get('Cache-Control')).toBeNull();
+      expect(await res.json()).toEqual({ error: 'Failed to fetch newsletters from database' });
+      expect(errorSpy).toHaveBeenCalledWith('Civic newsletters route failed:', expect.any(Error));
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('GET returns 500 when the newsletters query rejects', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const order = vi.fn(() => ({
+        order: () => Promise.reject(new Error('rejected down')),
+      }));
+      createPublicClient.mockReturnValue({
+        from: () => ({ select: () => ({ or: () => ({ order }) }) }),
+      });
+
+      const res = await getNewsletters();
+
+      expect(res.status).toBe(500);
+      expect(res.headers.get('Cache-Control')).toBeNull();
+      expect(await res.json()).toEqual({ error: 'Failed to fetch newsletters from database' });
+      expect(errorSpy).toHaveBeenCalledWith('Civic newsletters route failed:', expect.any(Error));
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it('POST creates a newsletter when the slug is free', async () => {
     const rows: Record<string, unknown>[] = [];
     const audits: Record<string, unknown>[] = [];

@@ -10,6 +10,7 @@ import {
   getFallbackMeeting,
   selectUpcomingMeetingEvent,
 } from '@/lib/civic-events';
+import { normalizeNewsletterPublicRow } from '@/lib/newsletter-public-row';
 import { createPublicClient } from '@/lib/supabase-server';
 import { projectPublicDataPoints } from '../../../supabase/functions/_shared/ice-source-policy';
 
@@ -80,18 +81,6 @@ export interface NewsletterRow {
  */
 export function buildNewsletterVisibilityFilter(nowISO: string): string {
   return `published_at.is.null,published_at.lte.${nowISO}`;
-}
-
-/** Fill fields that may be absent while a deployment predates its migration. */
-function normalizeNewsletterRow(row: NewsletterRow): NewsletterRow {
-  return {
-    ...row,
-    body: typeof row.body === 'string' ? row.body : '',
-    pdf_url: typeof row.pdf_url === 'string' && row.pdf_url.trim() ? row.pdf_url : null,
-    archive_url:
-      typeof row.archive_url === 'string' && row.archive_url.trim() ? row.archive_url : null,
-    topics: Array.isArray(row.topics) ? row.topics : [],
-  };
 }
 
 export interface FAQRow {
@@ -242,7 +231,7 @@ export async function getNewsletters(): Promise<NewsletterRow[]> {
       .or(buildNewsletterVisibilityFilter(new Date().toISOString()))
       .order('sort_order', { ascending: true });
     const rows = (data ?? []) as NewsletterRow[];
-    return rows.map(normalizeNewsletterRow);
+    return rows.map(normalizeNewsletterPublicRow);
   } catch {
     return [];
   }
@@ -264,7 +253,7 @@ export async function getNewsletterBySlug(slug: string): Promise<NewsletterRow |
       .eq('slug', slug)
       .or(buildNewsletterVisibilityFilter(new Date().toISOString()))
       .maybeSingle();
-    return data ? normalizeNewsletterRow(data as NewsletterRow) : null;
+    return data ? normalizeNewsletterPublicRow(data as NewsletterRow) : null;
   } catch {
     return null;
   }

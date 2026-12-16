@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { requireAdminApi } from '@/lib/admin-api-auth';
+import { normalizeNewsletterPublicRow } from '@/lib/newsletter-public-row';
 import { deleteNewsletter, saveNewsletter } from '@/lib/newsletter-write';
 import { buildNewsletterVisibilityFilter } from '@/lib/queries/civic';
 import { readJsonBodyWithLimit } from '@/lib/request-body';
@@ -25,7 +26,7 @@ export async function GET() {
     const { data, error } = await supabase
       .from('newsletters')
       // `*` keeps this endpoint working if it is deployed before the migration
-      // that adds the reader fields. The normalizer below fills their defaults.
+      // that adds the reader fields. The shared public-row normalizer fills their defaults.
       .select('*')
       .or(buildNewsletterVisibilityFilter(new Date().toISOString()))
       .order('sort_order', { ascending: true })
@@ -39,16 +40,15 @@ export async function GET() {
       );
     }
 
-    const newsletters = (data ?? []).map((row: Record<string, unknown>) => ({
-      ...row,
-      // The reader sanitizes on render. The public API is a second consumer,
-      // so it gets the same sanitized HTML instead of raw authored markup.
-      body: typeof row.body === 'string' ? sanitizeWPContent(row.body) : '',
-      pdf_url: typeof row.pdf_url === 'string' && row.pdf_url.trim() ? row.pdf_url : null,
-      archive_url:
-        typeof row.archive_url === 'string' && row.archive_url.trim() ? row.archive_url : null,
-      topics: Array.isArray(row.topics) ? row.topics : [],
-    }));
+    const newsletters = (data ?? []).map((row: Record<string, unknown>) => {
+      const normalized = normalizeNewsletterPublicRow(row);
+      return {
+        ...normalized,
+        // The reader sanitizes on render. The public API is a second consumer,
+        // so it gets the same sanitized HTML instead of raw authored markup.
+        body: sanitizeWPContent(normalized.body),
+      };
+    });
 
     return NextResponse.json(
       { success: true, newsletters },
