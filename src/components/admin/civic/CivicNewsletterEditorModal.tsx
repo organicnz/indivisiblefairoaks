@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/Dialog';
 import type { CivicNewsletterRecord } from '@/lib/actions/civic';
 import { NEWSLETTER_CARD_EXCERPT_LENGTH } from '@/lib/news-text';
+import { bulletinLinkGateInput } from '@/lib/newsletter-links';
 import { NEWSLETTER_LIMITS } from '@/lib/newsletters';
 
 interface CivicNewsletterEditorModalProps {
@@ -84,16 +85,16 @@ export function CivicNewsletterEditorModal({
    * it is the copy the list will receive, even though it reaches only the
    * signed-in admin.
    */
-  const linkGate = useLinkGate({
-    body: draft.body,
-    slug: '',
-    // The email prints these fields, so a deleted upload is a dead link the
-    // body never anchors. The server runs the same check before it writes.
-    attachments: [
-      { url: draft.pdfUrl, label: 'PDF' },
-      { url: draft.archiveUrl, label: 'Archive' },
-    ],
-  });
+  // The email prints these fields, so a deleted upload is a dead link the
+  // body never anchors. The shared bulletin input keeps the editor and server
+  // gates on the same PDF/Archive destinations.
+  const linkGate = useLinkGate(
+    bulletinLinkGateInput({
+      body: draft.body,
+      pdfUrl: draft.pdfUrl,
+      archiveUrl: draft.archiveUrl,
+    })
+  );
   // The write closures are rebuilt on every render; the gate may hold one for a
   // while, so they must read the newest one when the author overrides.
   const submitRef = useRef(save.submit);

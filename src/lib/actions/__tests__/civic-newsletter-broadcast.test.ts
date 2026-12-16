@@ -224,17 +224,48 @@ describe('sendCivicNewsletterTest', () => {
     expect(mockSendSelfTest).not.toHaveBeenCalled();
   });
 
-  it('sends the test only with the explicit override', async () => {
-    const result = await sendCivicNewsletterTest(
-      {
+  it.each([
+    {
+      label: 'PDF',
+      links: { pdfUrl: MISSING_PDF },
+      path: '/uploads/deleted-issue.pdf',
+    },
+    {
+      label: 'Archive',
+      links: { archiveUrl: MISSING_ARCHIVE },
+      path: '/uploads/deleted-archive.pdf',
+    },
+  ])(
+    'refuses a missing internal $label URL on its own before a test send',
+    async ({ label, links, path }) => {
+      const result = await sendCivicNewsletterTest({
         title: 'November Bulletin',
         dateLabel: 'November 2026',
         description: 'What we are doing this month.',
-        body: BROKEN_BODY,
+        ...links,
         slug: 'november-bulletin',
-      },
-      { allowBrokenLinks: true }
-    );
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain(path);
+      expect(result.error).toContain(label);
+      expect(mockSendSelfTest).not.toHaveBeenCalled();
+    }
+  );
+
+  it('sends the test only with the explicit override', async () => {
+    const draft = {
+      title: 'November Bulletin',
+      dateLabel: 'November 2026',
+      description: 'What we are doing this month.',
+      body: BROKEN_BODY,
+      slug: 'november-bulletin',
+    };
+    const refused = await sendCivicNewsletterTest(draft, { allowBrokenLinks: false });
+    expect(refused.success).toBe(false);
+    expect(mockSendSelfTest).not.toHaveBeenCalled();
+
+    const result = await sendCivicNewsletterTest(draft, { allowBrokenLinks: true });
 
     expect(result).toEqual({ success: true, testRecipient: 'admin@example.org' });
     expect(mockSendSelfTest).toHaveBeenCalledTimes(1);
@@ -397,7 +428,46 @@ describe('sendCivicNewsletterBroadcast', () => {
     expect(mockSendBroadcast).not.toHaveBeenCalled();
   });
 
+  it.each([
+    {
+      label: 'PDF',
+      links: { pdf_url: MISSING_PDF },
+      path: '/uploads/deleted-issue.pdf',
+    },
+    {
+      label: 'Archive',
+      links: { archive_url: MISSING_ARCHIVE },
+      path: '/uploads/deleted-archive.pdf',
+    },
+  ])(
+    'refuses a missing internal $label URL on its own in the saved issue',
+    async ({ label, links, path }) => {
+      mockMaybeSingle.mockResolvedValueOnce({
+        data: { ...newsletter, ...links },
+        error: null,
+      });
+
+      const result = await sendCivicNewsletterBroadcast('november-bulletin');
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain(path);
+      expect(result.error).toContain(label);
+      expect(mockSendBroadcast).not.toHaveBeenCalled();
+    }
+  );
+
   it('sends only with the explicit override', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { ...newsletter, body: BROKEN_BODY },
+      error: null,
+    });
+
+    const refused = await sendCivicNewsletterBroadcast('november-bulletin', {
+      allowBrokenLinks: false,
+    });
+    expect(refused.success).toBe(false);
+    expect(mockSendBroadcast).not.toHaveBeenCalled();
+
     mockMaybeSingle.mockResolvedValueOnce({
       data: { ...newsletter, body: BROKEN_BODY },
       error: null,
@@ -409,6 +479,24 @@ describe('sendCivicNewsletterBroadcast', () => {
 
     expect(result.success).toBe(true);
     expect(mockSendBroadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a saved PDF-only bulletin whose body is null', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: {
+        ...newsletter,
+        body: null,
+        pdf_url: 'https://example.org/issue.pdf',
+        archive_url: null,
+      },
+      error: null,
+    });
+
+    const result = await sendCivicNewsletterBroadcast('november-bulletin');
+
+    expect(result.success).toBe(true);
+    const payload = mockSendBroadcast.mock.calls[0][0] as { body: string };
+    expect(payload.body).toContain('PDF: https://example.org/issue.pdf');
   });
 
   it('refuses a missing internal PDF stored in the media bucket', async () => {

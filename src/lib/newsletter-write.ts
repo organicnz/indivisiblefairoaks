@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { type AdminAuditMfaLevel, recordAdminAudit } from '@/lib/admin-audit';
 import { enforceContentLinks } from '@/lib/link-check';
+import { bulletinLinkCheckInput } from '@/lib/newsletter-links';
 import {
   newsletterInputSchema,
   normalizeNewsletterTopics,
@@ -19,8 +20,9 @@ import type { Database } from '@/types/supabase';
  *   slug and `original_slug` with `slugifyNewsletter`;
  * - reading the existing row through the injected `writeClient`, then refusing
  *   a missing edit target or a create slug conflict before any write;
- * - calling the shared `enforceContentLinks` gate with the bulletin's internal
- *   PDF and archive attachments before any write;
+ * - building the bulletin's internal PDF and archive destinations through
+ *   `bulletinLinkCheckInput` (`src/lib/newsletter-links.ts`) and calling the
+ *   shared `enforceContentLinks` gate before any write;
  * - building the persisted row, choosing insert versus update, normalizing the
  *   saved row's topics through `normalizeNewsletterTopics`, and mapping `23505`
  *   / `PGRST116` write errors;
@@ -31,6 +33,10 @@ import type { Database } from '@/types/supabase';
  *
  * The exported `CivicNewsletterRecord` shape is owned here and re-exported by
  * the server action module so consumers keep their existing import path.
+ *
+ * The PDF/archive destination list and the gate input shape are delegated to
+ * `src/lib/newsletter-links.ts`; the link rule, lookup and override decision
+ * stay with `src/lib/link-check.ts`.
  *
  * It does NOT own authentication (`requireAdmin` / `requireAdminApi`), the HTTP
  * body/query parsing, response envelopes or status-code mapping, the server
@@ -222,15 +228,15 @@ export async function saveNewsletter(
      * its page is `/newsletters/<slug>`, which the rule treats as a deeper
      * route. An empty own slug keeps `/<slug>` from looking like a known page.
      */
-    const gate = await enforceContentLinks(deps.adminClient, {
-      body: payload.body,
-      status: 'publish',
-      allowBrokenLinks: options.allowBrokenLinks,
-      attachments: [
-        { url: payload.pdf_url, label: 'PDF' },
-        { url: payload.archive_url, label: 'Archive' },
-      ],
-    });
+    const gate = await enforceContentLinks(
+      deps.adminClient,
+      bulletinLinkCheckInput({
+        body: payload.body,
+        pdfUrl: payload.pdf_url,
+        archiveUrl: payload.archive_url,
+        allowBrokenLinks: options.allowBrokenLinks,
+      })
+    );
     if (!gate.ok) {
       return {
         ok: false,

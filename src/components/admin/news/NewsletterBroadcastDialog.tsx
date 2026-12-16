@@ -18,6 +18,7 @@ import {
   type NewsletterBroadcastResult,
   sendCivicNewsletterBroadcast,
 } from '@/lib/actions/civic-newsletter-broadcast';
+import { bulletinLinkGateInput } from '@/lib/newsletter-links';
 import { newsletterPublicationState } from '@/lib/newsletters';
 
 type NewsletterBroadcastDialogProps = {
@@ -49,16 +50,16 @@ export function NewsletterBroadcastDialog({
   const [step, setStep] = useState<Step>('review');
   const [result, setResult] = useState<NewsletterBroadcastResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const linkGate = useLinkGate({
-    body: newsletter?.body ?? '',
-    slug: '',
-    // The broadcast prints these fields. An internal upload that was deleted
-    // is as dead as a link in the body, and the email cannot be recalled.
-    attachments: [
-      { url: newsletter?.pdf_url, label: 'PDF' },
-      { url: newsletter?.archive_url, label: 'Archive' },
-    ],
-  });
+  // The broadcast prints these fields. An internal upload that was deleted
+  // is as dead as a link in the body, and the email cannot be recalled. The
+  // shared bulletin input keeps the dialog and server gates on the same list.
+  const linkGate = useLinkGate(
+    bulletinLinkGateInput({
+      body: newsletter?.body,
+      pdfUrl: newsletter?.pdf_url,
+      archiveUrl: newsletter?.archive_url,
+    })
+  );
 
   useEffect(() => {
     // A new opening is a new decision. Drop a banner and held send from the

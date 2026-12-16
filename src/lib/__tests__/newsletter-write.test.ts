@@ -322,6 +322,16 @@ describe('shared newsletter write core', () => {
     expect(audits).toHaveLength(0);
     expect(revalidateTag).not.toHaveBeenCalled();
 
+    const explicitFalse = await saveNewsletter(deps, input, { allowBrokenLinks: false });
+    expect(explicitFalse.ok).toBe(false);
+    if (!explicitFalse.ok) {
+      expect(explicitFalse.kind).toBe('link_refused');
+      expect(explicitFalse.error).toContain('/not-a-page');
+    }
+    expect(rows).toHaveLength(0);
+    expect(audits).toHaveLength(0);
+    expect(revalidateTag).not.toHaveBeenCalled();
+
     const allowed = await saveNewsletter(deps, input, { allowBrokenLinks: true });
     expect(allowed.ok).toBe(true);
     expect(rows).toHaveLength(1);
@@ -366,6 +376,38 @@ describe('shared newsletter write core', () => {
       expect(result.error).toContain('/uploads/deleted-archive.pdf');
       expect(result.error).toContain('PDF');
       expect(result.error).toContain('Archive');
+    }
+    expect(rows).toHaveLength(0);
+  });
+
+  it.each([
+    {
+      label: 'PDF',
+      field: {
+        pdf_url: 'https://indivisiblefairoaks.org/uploads/deleted-issue.pdf',
+      },
+      path: '/uploads/deleted-issue.pdf',
+    },
+    {
+      label: 'Archive',
+      field: {
+        archive_url: 'https://indivisiblefairoaks.org/uploads/deleted-archive.pdf',
+      },
+      path: '/uploads/deleted-archive.pdf',
+    },
+  ])('passes an internal $label URL to the gate on its own', async ({ label, field, path }) => {
+    const rows: Record<string, unknown>[] = [];
+    const { deps } = setup({
+      newsletters: { rows },
+      admin_audit_log: { rows: [] },
+    });
+
+    const result = await saveNewsletter(deps, { ...baseInput, ...field });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.kind).toBe('link_refused');
+      expect(result.error).toContain(path);
+      expect(result.error).toContain(label);
     }
     expect(rows).toHaveLength(0);
   });

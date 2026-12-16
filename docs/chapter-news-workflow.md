@@ -37,7 +37,7 @@ The editor autosaves and keeps revisions. The **View** action only appears for a
 
 ## Where the link check runs
 
-The server is the authority for the same rule. The bulletin server action and `POST /api/civic/newsletters` both run the shared bulletin write core (`src/lib/newsletter-write.ts`). Every save reads the internal destinations: links in the full issue and the internal PDF and archive URLs the email prints. A missing page or a deleted internal upload stops the write and names the destination. The PDF and archive fields may hold durable external links; only internal ones are checked.
+The server is the authority for the same rule. The bulletin server action and `POST /api/civic/newsletters` both run the shared bulletin write core (`src/lib/newsletter-write.ts`), and the broadcast actions run the same server gate for the test and subscriber sends. The editor/dialog gates and all three server gates build their PDF and archive destinations through `src/lib/newsletter-links.ts`, so the banner and the server refusal check the same list. Every save reads the internal destinations: links in the full issue and the internal PDF and archive URLs the email prints. A missing page or a deleted internal upload stops the write and names the destination. The PDF and archive fields may hold durable external links; only internal ones are checked.
 
 The only bypass is explicit. **Save anyway** and **Send anyway** send `allowBrokenLinks: true` to the server action; an API caller sends `allow_broken_links: true` in the JSON body. An omitted value, `false`, or a non-boolean string leaves the rule in force, so a direct call cannot bypass it by accident.
 

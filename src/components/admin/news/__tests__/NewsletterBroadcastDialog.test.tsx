@@ -32,6 +32,8 @@ vi.mock('sonner', () => ({ toast }));
 
 const BODY = '<p>Read <a href="/not-a-page">the plan</a>.</p>';
 const BROKEN = { href: '/not-a-page', text: 'the plan', path: '/not-a-page' };
+const PDF_URL = 'https://indivisiblefairoaks.org/uploads/gone.pdf';
+const ARCHIVE_URL = 'https://indivisiblefairoaks.org/uploads/gone-archive.pdf';
 
 const newsletter: CivicNewsletterRecord = {
   slug: 'summer-bulletin',
@@ -117,24 +119,51 @@ describe('NewsletterBroadcastDialog link gate', () => {
   });
 
   it('checks the saved PDF field and names it', async () => {
-    const pdf = 'https://indivisiblefairoaks.org/uploads/gone.pdf';
     checkContentLinks.mockResolvedValue({
       success: true,
       data: {
-        broken: [{ href: pdf, text: 'PDF', path: '/uploads/gone.pdf' }],
+        broken: [{ href: PDF_URL, text: 'PDF', path: '/uploads/gone.pdf' }],
         checked: 1,
       },
     });
-    await render({ ...newsletter, pdf_url: pdf });
+    await render({ ...newsletter, pdf_url: PDF_URL });
 
     await click('Send to subscribers');
     await click('Confirm & send');
 
-    expect(checkContentLinks).toHaveBeenCalledWith(BODY, '', [{ url: pdf, label: 'PDF' }]);
+    expect(checkContentLinks).toHaveBeenCalledWith(BODY, '', [{ url: PDF_URL, label: 'PDF' }]);
     const banner = document.querySelector('[data-testid="publish-link-warning"]');
     expect(banner?.textContent).toContain('/uploads/gone.pdf');
     expect(banner?.textContent).toContain('PDF');
     expect(sendBroadcast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      label: 'Archive',
+      row: { archive_url: ARCHIVE_URL },
+      expected: [{ url: ARCHIVE_URL, label: 'Archive' }],
+    },
+    {
+      label: 'PDF and Archive',
+      row: { pdf_url: PDF_URL, archive_url: ARCHIVE_URL },
+      expected: [
+        { url: PDF_URL, label: 'PDF' },
+        { url: ARCHIVE_URL, label: 'Archive' },
+      ],
+    },
+  ])('checks the $label field(s) in bulletin order', async ({ row, expected }) => {
+    checkContentLinks.mockResolvedValue({
+      success: true,
+      data: { broken: [], checked: 1 },
+    });
+    await render({ ...newsletter, ...row });
+
+    await click('Send to subscribers');
+    await click('Confirm & send');
+
+    expect(checkContentLinks).toHaveBeenCalledWith(BODY, '', expected);
+    expect(sendBroadcast).toHaveBeenCalledTimes(1);
   });
 
   it('does not carry an in-flight check from one bulletin to the next', async () => {

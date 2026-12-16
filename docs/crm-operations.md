@@ -264,7 +264,10 @@ The bulletin editor, the shared bulletin write core (`src/lib/newsletter-write.t
 used by both the server action and `POST /api/civic/newsletters`) and the
 broadcast send actions check every internal destination before a save, a test
 email, or a real send: links in the issue plus the internal PDF and archive URLs
-printed into the email. A missing page or deleted internal upload stops the write
+printed into the email. The editor/dialog gates and all three server gates build
+those PDF and archive destinations through `src/lib/newsletter-links.ts`; the
+link rule, lookup, override decision and refusal copy stay with the shared
+gates. A missing page or deleted internal upload stops the write
 and names it; the author can fix it or
 use the one override, **Save anyway** / **Send anyway**. The server accepts the
 override only as a literal `allowBrokenLinks: true` on the action or

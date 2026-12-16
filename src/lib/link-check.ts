@@ -87,6 +87,10 @@ export interface LinkGateInput {
  * `kind` separates the author's decision from the checker's failure. The
  * bulletin API answers 422 for the first and 500 for the second, so a caller
  * can keep its status codes without repeating the rule.
+ *
+ * Bulletin callers construct their PDF/archive destinations and gate options
+ * through `src/lib/newsletter-links.ts`; this module still owns the scan,
+ * lookup, override decision, refusal copy and gate result.
  */
 export async function enforceContentLinks(
   adminClient: LinkCheckClient,

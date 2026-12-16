@@ -30,6 +30,8 @@ vi.mock('sonner', () => ({ toast }));
 
 const BODY = '<p>Read <a href="/not-a-page">the plan</a>.</p>';
 const BROKEN = { href: '/not-a-page', text: 'the plan', path: '/not-a-page' };
+const PDF_URL = 'https://indivisiblefairoaks.org/uploads/gone.pdf';
+const ARCHIVE_URL = 'https://indivisiblefairoaks.org/uploads/gone-archive.pdf';
 
 const newsletter: CivicNewsletterRecord = {
   slug: 'summer-bulletin',
@@ -166,27 +168,49 @@ describe('CivicNewsletterEditorModal link gate', () => {
   });
 
   it('checks the PDF and archive fields with the body', async () => {
-    const pdf = 'https://indivisiblefairoaks.org/uploads/gone.pdf';
-    const archive = 'https://indivisiblefairoaks.org/uploads/gone-archive.pdf';
     checkContentLinks.mockResolvedValue({
       success: true,
       data: {
-        broken: [{ href: pdf, text: 'PDF', path: '/uploads/gone.pdf' }],
+        broken: [{ href: PDF_URL, text: 'PDF', path: '/uploads/gone.pdf' }],
         checked: 1,
       },
     });
-    await render({ ...newsletter, pdf_url: pdf, archive_url: archive });
+    await render({ ...newsletter, pdf_url: PDF_URL, archive_url: ARCHIVE_URL });
 
     await submit();
 
     expect(checkContentLinks).toHaveBeenCalledWith(BODY, '', [
-      { url: pdf, label: 'PDF' },
-      { url: archive, label: 'Archive' },
+      { url: PDF_URL, label: 'PDF' },
+      { url: ARCHIVE_URL, label: 'Archive' },
     ]);
     const banner = document.querySelector('[data-testid="publish-link-warning"]');
     expect(banner?.textContent).toContain('/uploads/gone.pdf');
     expect(banner?.textContent).toContain('PDF');
     expect(saveNewsletter).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      label: 'PDF',
+      row: { pdf_url: PDF_URL },
+      expected: [{ url: PDF_URL, label: 'PDF' }],
+    },
+    {
+      label: 'Archive',
+      row: { archive_url: ARCHIVE_URL },
+      expected: [{ url: ARCHIVE_URL, label: 'Archive' }],
+    },
+  ])('checks the $label field independently with the body', async ({ row, expected }) => {
+    checkContentLinks.mockResolvedValue({
+      success: true,
+      data: { broken: [], checked: 1 },
+    });
+    await render({ ...newsletter, ...row });
+
+    await submit();
+
+    expect(checkContentLinks).toHaveBeenCalledWith(BODY, '', expected);
+    expect(saveNewsletter).toHaveBeenCalledTimes(1);
   });
 
   it('runs one check and one save when the form is submitted twice', async () => {

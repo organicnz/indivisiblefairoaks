@@ -10,6 +10,7 @@ import { requireAdmin } from '@/lib/admin-auth';
 import type { LinkOverrideOptions } from '@/lib/content-links';
 import { isWithinGraphemeLimit } from '@/lib/editor/graphemes';
 import { enforceContentLinks } from '@/lib/link-check';
+import { bulletinLinkCheckInput } from '@/lib/newsletter-links';
 import { buildBulletinBroadcast } from '@/lib/newsletter-subscription';
 import {
   NEWSLETTER_LIMITS,
@@ -80,16 +81,16 @@ export async function sendCivicNewsletterTest(
   const ownSlug = draft.slug?.trim() || slugifyNewsletter(draft.title) || 'bulletin';
   // Empty own slug: the bulletin page is `/newsletters/<slug>`, not
   // `/<slug>`, so its slug is not a known single-segment page.
-  const gate = await enforceContentLinks(adminClient, {
-    body: draft.body,
-    status: 'publish',
-    allowBrokenLinks: options?.allowBrokenLinks,
-    write: 'send',
-    attachments: [
-      { url: draft.pdfUrl, label: 'PDF' },
-      { url: draft.archiveUrl, label: 'Archive' },
-    ],
-  });
+  const gate = await enforceContentLinks(
+    adminClient,
+    bulletinLinkCheckInput({
+      body: draft.body,
+      pdfUrl: draft.pdfUrl,
+      archiveUrl: draft.archiveUrl,
+      allowBrokenLinks: options?.allowBrokenLinks,
+      write: 'send',
+    })
+  );
   if (!gate.ok) return { success: false, error: gate.error };
 
   const { subject, body } = buildBulletinBroadcast({
@@ -183,16 +184,16 @@ export async function sendCivicNewsletterBroadcast(
      * the override check; the dialog's Send anyway is the only caller that
      * passes it.
      */
-    const gate = await enforceContentLinks(adminClient, {
-      body: newsletter.body,
-      status: 'publish',
-      allowBrokenLinks: options?.allowBrokenLinks,
-      write: 'send',
-      attachments: [
-        { url: newsletter.pdf_url, label: 'PDF' },
-        { url: newsletter.archive_url, label: 'Archive' },
-      ],
-    });
+    const gate = await enforceContentLinks(
+      adminClient,
+      bulletinLinkCheckInput({
+        body: newsletter.body,
+        pdfUrl: newsletter.pdf_url,
+        archiveUrl: newsletter.archive_url,
+        allowBrokenLinks: options?.allowBrokenLinks,
+        write: 'send',
+      })
+    );
     if (!gate.ok) return { success: false, error: gate.error };
 
     const { subject, body } = buildBulletinBroadcast({
