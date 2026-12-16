@@ -2,6 +2,7 @@
 
 import { Archive, ArrowRight, FileText } from 'lucide-react';
 import Link from 'next/link';
+import { ArchiveCardShare } from '@/components/content/ArchiveCardShare';
 import { DataPoint } from '@/components/ui/DataPoint';
 import type { NewsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import { NEWSLETTER_CARD_COPY } from './newsletter-card-copy';
@@ -13,6 +14,8 @@ type NewsletterCardFooterProps = {
   archiveUrl?: string | null;
   /** The public card links to the issue; the editor preview renders the same markup without a destination. */
   href?: string;
+  /** Required with `href` on the public card; omitted in the draft preview so drafts cannot be shared. */
+  title?: string;
   dataPoints?: Record<string, string>;
 };
 
@@ -31,10 +34,12 @@ export function NewsletterCardFooter({
   pdfUrl,
   archiveUrl,
   href,
+  title,
   dataPoints,
 }: NewsletterCardFooterProps) {
   const pdf = pdfUrl?.trim() || null;
   const archive = archiveUrl?.trim() || null;
+  const share = href && title ? <ArchiveCardShare href={href} title={title} /> : null;
 
   const cta = (
     <>
@@ -63,36 +68,39 @@ export function NewsletterCardFooter({
         <span className={ctaClass}>{cta}</span>
       )}
 
-      {pdf || archive ? (
-        <div className="flex flex-wrap items-center justify-end gap-3 text-[11px] font-bold text-muted-foreground dark:text-ink-muted-on-dark">
-          {pdf ? (
-            <a
-              href={pdf}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-6 items-center gap-1 hover:text-primary-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:hover:text-primary-on-dark"
-            >
-              <FileText size={12} aria-hidden="true" />
-              {NEWSLETTER_CARD_COPY.pdf}
-            </a>
-          ) : null}
-          {archive ? (
-            <a
-              href={archive}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-6 items-center gap-1 hover:text-primary-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:hover:text-primary-on-dark"
-            >
-              <Archive size={12} aria-hidden="true" />
-              {NEWSLETTER_CARD_COPY.archive}
-            </a>
-          ) : null}
-        </div>
-      ) : (
-        <span className="text-[11px] text-muted-foreground dark:text-ink-muted-on-dark">
-          {NEWSLETTER_CARD_COPY.onsiteIssue}
-        </span>
-      )}
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {pdf || archive ? (
+          <div className="flex flex-wrap items-center justify-end gap-3 text-[11px] font-bold text-muted-foreground dark:text-ink-muted-on-dark">
+            {pdf ? (
+              <a
+                href={pdf}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-6 items-center gap-1 hover:text-primary-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:hover:text-primary-on-dark"
+              >
+                <FileText size={12} aria-hidden="true" />
+                {NEWSLETTER_CARD_COPY.pdf}
+              </a>
+            ) : null}
+            {archive ? (
+              <a
+                href={archive}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-6 items-center gap-1 hover:text-primary-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:hover:text-primary-on-dark"
+              >
+                <Archive size={12} aria-hidden="true" />
+                {NEWSLETTER_CARD_COPY.archive}
+              </a>
+            ) : null}
+          </div>
+        ) : (
+          <span className="text-[11px] text-muted-foreground dark:text-ink-muted-on-dark">
+            {NEWSLETTER_CARD_COPY.onsiteIssue}
+          </span>
+        )}
+        {share}
+      </div>
     </div>
   );
 }

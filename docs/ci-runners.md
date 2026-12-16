@@ -1220,7 +1220,7 @@ queue long.
 | types | `bun --bun tsrs --noEmit` |
 | e2e build (pre-push) | `NEXT_E2E_BUILD=true bun run build` — the production build is `bun run build` without the flag |
 | peer deps | `bun scripts/check-peer-deps.mjs --all` |
-| e2e | `bun node_modules/@playwright/test/cli.js test --workers=1` — 195 specs |
+| e2e | `bun node_modules/@playwright/test/cli.js test --workers=1` — 197 specs |
 
 A merge is only as trustworthy as the last full local run, so run all of them
 before merging anything that CI would otherwise have gated.
@@ -1310,7 +1310,10 @@ The host is ~887 MiB RAM with ~6 GiB swap; each runner container is capped at
 5. **Prerender slug pruning.** In `NEXT_E2E_BUILD`, `getAllProductSlugs()` and
    `getAllPublishedSlugs()` return a few fixture routes instead of the full
    catalog and CMS set; `dynamicParams = true` still serves unprerendered routes
-   at runtime. This drops the e2e prerender set to ~20 routes.
+   at runtime. This drops the e2e prerender set to ~20 routes. In
+   `NEXT_E2E_BUILD`, `/news` adds two fixture stories and `getPublishedContent()`
+   serves their fixture articles, so archive-card browser tests cover the lead story
+   and a grid card on real markup; production pages and feeds never receive them.
 6. **E2E gallery fixtures.** `src/lib/e2e-image-loader.ts` resolves remote
    gallery media through local `public/images/gallery` fixtures, so the browser
    suite does not wait on a slow Supabase Storage fetch. Production keeps Next's

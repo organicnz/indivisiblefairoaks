@@ -60,7 +60,7 @@ export function LeadStory({ post, isAdmin, searchQuery }: LeadStoryProps) {
             ) : null}
           </div>
 
-          <StoryCardFooter href={`/${post.slug}`} variant="lead" />
+          <StoryCardFooter href={`/${post.slug}`} title={post.title} variant="lead" />
         </div>
       </div>
     </article>

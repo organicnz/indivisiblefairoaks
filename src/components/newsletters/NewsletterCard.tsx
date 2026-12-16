@@ -80,6 +80,7 @@ export function NewsletterCard({
         pdfUrl={newsletter.pdf_url}
         archiveUrl={newsletter.archive_url}
         href={`/newsletters/${newsletter.slug}`}
+        title={newsletter.title}
         dataPoints={dataPoints}
       />
     </article>

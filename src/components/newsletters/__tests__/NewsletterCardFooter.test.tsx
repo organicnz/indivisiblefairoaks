@@ -4,9 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
 import { NewsletterCardFooter } from '@/components/newsletters/NewsletterCardFooter';
+import { CARD_BULLETIN as BULLETIN } from '@/lib/__tests__/fixtures/card-fixtures';
 import { NewsletterPreview } from '@/lib/content-types/previews/newsletter';
 import { newsletterIssuePresentation } from '@/lib/newsletter-presentation';
-import type { NewsletterRow } from '@/lib/queries/civic';
 
 vi.mock('@/hooks/useDataPoints', () => ({
   useDataPoints: () => ({
@@ -20,19 +20,6 @@ vi.mock('@/hooks/useDataPoints', () => ({
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PUBLIC_HREF = '/newsletters/test-bulletin';
-
-const BULLETIN: NewsletterRow = {
-  slug: 'test-bulletin',
-  title: 'Test Bulletin',
-  date_label: 'July 2026',
-  description: 'A short bulletin summary.',
-  body: '<p>The complete bulletin.</p>',
-  pdf_url: null,
-  archive_url: null,
-  topics: [],
-  sort_order: 0,
-  published_at: '2026-07-01T00:00:00Z',
-};
 
 /**
  * The footer is the one place that decides "Read Full Issue" or "Read Summary".
@@ -148,6 +135,7 @@ describe('NewsletterCardFooter', () => {
     const previewCta = container.querySelector('[data-data-point="news.read_bulletin"]');
     expect(previewCta?.textContent).toBe('Read Full Issue');
     expect(previewCta?.closest('a')).toBeNull();
+    expect(container.querySelector('[data-testid="share-link-button"]')).toBeNull();
     expect(container.textContent).toContain('On-site issue');
   });
 });

@@ -4,19 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LeadStory } from '@/components/news/LeadStory';
 import { PostCard } from '@/components/news/PostCard';
-import type { PublishedPostSummary } from '@/lib/queries/content';
+import { CARD_POST as POST } from '@/lib/__tests__/fixtures/card-fixtures';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-const POST: PublishedPostSummary = {
-  id: 101,
-  title: 'Why Fair Oaks Needs Strong Public Schools',
-  slug: 'fair-oaks-public-schools',
-  excerpt: 'A deep look at local school board policies and community funding.',
-  featured_image: null,
-  published_at: '2026-10-10T12:00:00Z',
-  created_at: '2026-10-09T10:00:00Z',
-};
 
 /**
  * The two post-card surfaces now render the same footer component. These tests

@@ -2,6 +2,7 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { isLegacySlug } from '@/config/legacy-redirects';
 import { unreachableContentSlugs } from '@/lib/content';
 import { isCopyRegionSlug } from '@/lib/copy-regions';
+import { findE2ENewsFixtureContent } from '@/lib/e2e-news-fixture';
 import { env } from '@/lib/env';
 import { createPublicClient } from '@/lib/supabase-server';
 
@@ -77,6 +78,10 @@ export async function getPublishedContent(slug: string) {
   'use cache';
   cacheLife('hours');
   cacheTag('content', `content-${slug}`);
+  if (env.NEXT_E2E_BUILD === 'true') {
+    const fixture = findE2ENewsFixtureContent(slug);
+    if (fixture) return fixture;
+  }
   const supabase = createPublicClient();
   const { data } = await supabase
     .from('content')

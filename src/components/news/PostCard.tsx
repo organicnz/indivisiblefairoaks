@@ -55,7 +55,7 @@ export function PostCard({ post, isAdmin, searchQuery }: PostCardProps) {
           ) : null}
         </div>
 
-        <StoryCardFooter href={`/${post.slug}`} variant="card" />
+        <StoryCardFooter href={`/${post.slug}`} title={post.title} variant="card" />
       </div>
     </article>
   );

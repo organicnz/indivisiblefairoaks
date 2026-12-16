@@ -1,4 +1,8 @@
-import { expect, type Page, test } from '@playwright/test';
+import { type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
+import {
+  E2E_NEWS_FIXTURE_GRID_POST,
+  E2E_NEWS_FIXTURE_LEAD_POST,
+} from '../src/lib/e2e-news-fixture';
 import { gotoRoute } from './helpers/navigation';
 
 type FilterLayout = {
@@ -52,6 +56,69 @@ async function readFilterLayout(page: Page): Promise<FilterLayout> {
   });
 }
 
+async function installClipboardShareFallback(
+  page: Page,
+  context: BrowserContext,
+  browserName: string
+): Promise<void> {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: undefined,
+    });
+  });
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  }
+}
+
+async function readCanonical(page: Page): Promise<string> {
+  const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
+  if (!canonical) throw new Error('The page did not render a canonical link.');
+  return canonical;
+}
+
+async function expectShareCopy(
+  page: Page,
+  share: Locator,
+  expectedUrl: string,
+  browserName: string
+): Promise<void> {
+  await share.focus();
+  await share.click();
+
+  await expect(share).toContainText('Link copied');
+  await expect(share).toHaveAccessibleName(/^Link copied /i);
+  await expect(share).toBeFocused();
+  await expect(share.locator('..').getByTestId('share-link-status')).toHaveText(
+    'Link copied to clipboard'
+  );
+
+  if (browserName === 'chromium') {
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expectedUrl);
+  }
+}
+
+async function expectArchiveCardShare({
+  page,
+  browserName,
+  cardText,
+  shareName,
+  expectedUrl,
+}: {
+  page: Page;
+  browserName: string;
+  cardText: string | RegExp;
+  shareName: string | RegExp;
+  expectedUrl: string;
+}): Promise<void> {
+  const card = page.locator('article').filter({ hasText: cardText }).first();
+  const share = card.getByTestId('share-link-button');
+  await expect(share).toBeVisible();
+  await expect(share).toHaveAccessibleName(shareName);
+  await expectShareCopy(page, share, expectedUrl, browserName);
+}
+
 test.describe('/newsletters filter layout', () => {
   test('desktop keeps the search field wide when the topic list is short', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -93,40 +160,66 @@ test.describe('/newsletters filter layout', () => {
   });
 });
 
-test.describe('/newsletters issue share action', () => {
+test.describe('reader share actions', () => {
   test('copies and announces the canonical issue URL when native sharing is unavailable', async ({
     page,
     context,
     browserName,
   }) => {
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'share', {
-        configurable: true,
-        value: undefined,
-      });
-    });
-    if (browserName === 'chromium') {
-      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    }
-
+    await installClipboardShareFallback(page, context, browserName);
     await gotoRoute(page, '/newsletters/summer-action-bulletin-2026');
-    const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
-    expect(canonical).toBeTruthy();
+    const canonical = await readCanonical(page);
     expect(canonical).toContain('/newsletters/summer-action-bulletin-2026');
 
     const share = page.getByTestId('share-link-button');
     await expect(share).toBeVisible();
-    await expect(share).toHaveAccessibleName(/Share .*Summer Action Bulletin/i);
-    await share.focus();
-    await share.click();
+    await expect(share).toHaveAccessibleName(/^Share .*Summer Action Bulletin/i);
+    await expectShareCopy(page, share, canonical, browserName);
+  });
 
-    await expect(share).toContainText('Link copied');
-    await expect(share).toHaveAccessibleName(/Link copied .*Summer Action Bulletin/i);
-    await expect(share).toBeFocused();
-    await expect(page.getByTestId('share-link-status')).toHaveText('Link copied to clipboard');
+  test('copies the canonical URL from a bulletin archive card on /newsletters', async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    await installClipboardShareFallback(page, context, browserName);
+    await gotoRoute(page, '/newsletters');
+    const archiveCanonical = await readCanonical(page);
+    expect(archiveCanonical).toContain('/newsletters');
 
-    if (browserName === 'chromium') {
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(canonical);
-    }
+    const expectedUrl = `${archiveCanonical.replace(/\/$/, '')}/summer-action-bulletin-2026`;
+    await expectArchiveCardShare({
+      page,
+      browserName,
+      cardText: 'Summer Action Bulletin',
+      shareName: /^Share .*Summer Action Bulletin/i,
+      expectedUrl,
+    });
+  });
+
+  test('copies canonical URLs from the lead and grid archive cards on /news', async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    await installClipboardShareFallback(page, context, browserName);
+    await gotoRoute(page, '/news');
+    const archiveCanonical = await readCanonical(page);
+    expect(archiveCanonical).toContain('/news');
+
+    await expectArchiveCardShare({
+      page,
+      browserName,
+      cardText: E2E_NEWS_FIXTURE_LEAD_POST.title,
+      shareName: `Share ${E2E_NEWS_FIXTURE_LEAD_POST.title}`,
+      expectedUrl: new URL(`/${E2E_NEWS_FIXTURE_LEAD_POST.slug}`, archiveCanonical).toString(),
+    });
+    await expectArchiveCardShare({
+      page,
+      browserName,
+      cardText: E2E_NEWS_FIXTURE_GRID_POST.title,
+      shareName: `Share ${E2E_NEWS_FIXTURE_GRID_POST.title}`,
+      expectedUrl: new URL(`/${E2E_NEWS_FIXTURE_GRID_POST.slug}`, archiveCanonical).toString(),
+    });
   });
 });

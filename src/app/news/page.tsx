@@ -6,6 +6,8 @@ import { ActionAlertsSubscription } from '@/components/ui/ActionAlertsSubscripti
 import { InteractivePostsList } from '@/components/ui/InteractivePostsList';
 import { MeetingMaterials } from '@/components/ui/MeetingMaterials';
 import { siteUrl } from '@/config/site';
+import { withE2ENewsFixtures } from '@/lib/e2e-news-fixture';
+import { env } from '@/lib/env';
 import { pageMetadata } from '@/lib/metadata';
 import { selectLatestNewsletter } from '@/lib/news-text';
 import { getDataPoints, getNewsletters } from '@/lib/queries/civic';
@@ -26,13 +28,15 @@ export default async function NewsPage() {
     getNewsletters().catch(() => []),
   ]);
 
+  const posts = withE2ENewsFixtures(postsRows, env.NEXT_E2E_BUILD === 'true');
+
   return (
     <div className="civic-page w-full min-h-screen bg-background pb-20 text-foreground pt-(--header-clearance)">
       <NewsMasthead />
 
       <div className="site-shell py-16 space-y-12">
         {/* News leads the page. Everything below is supporting chapter material. */}
-        <InteractivePostsList initialPosts={postsRows} />
+        <InteractivePostsList initialPosts={posts} />
 
         {/* The archive lives on its own page; the newest real issue is the route to it. */}
         <NewslettersCallout latest={selectLatestNewsletter(newsletters)} />

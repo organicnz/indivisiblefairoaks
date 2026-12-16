@@ -17,13 +17,16 @@ export function ContentPageHeader({
   showPublishedDate = false,
   actions,
 }: ContentPageHeaderProps) {
+  // Actions own the meta row even when a caller intentionally hides the date.
+  const showMetaRow = Boolean(actions || (showPublishedDate && createdAt));
+
   return (
     <div className="flex flex-col mb-12">
       <h1 className="mb-4 font-display text-4xl font-semibold leading-[1.02] tracking-[-0.04em] text-foreground md:text-5xl">
         {title}
       </h1>
       <div className="h-2 w-24 bg-primary dark:bg-primary-bright" />
-      {(actions || (showPublishedDate && createdAt)) && (
+      {showMetaRow && (
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           {showPublishedDate && createdAt ? (
             <time dateTime={createdAt} className="civic-meta">

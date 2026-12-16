@@ -1,5 +1,6 @@
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
+import { ArchiveCardShare } from '@/components/content/ArchiveCardShare';
 
 /**
  * The one blog/news story card footer.
@@ -32,7 +33,7 @@ const STORY_CARD_LINK =
 const STORY_CARD_STYLES = {
   card: {
     container:
-      'mt-5 flex items-center justify-between border-t border-border pt-4 dark:border-white/10',
+      'mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 dark:border-white/10',
     link: `${STORY_CARD_LINK} gap-1.5 group-hover:gap-2.5`,
     arrowSize: 14,
   },
@@ -46,10 +47,11 @@ const STORY_CARD_STYLES = {
 
 type StoryCardFooterProps = {
   href: string;
+  title: string;
   variant: 'card' | 'lead';
 };
 
-export function StoryCardFooter({ href, variant }: StoryCardFooterProps) {
+export function StoryCardFooter({ href, title, variant }: StoryCardFooterProps) {
   const copy = STORY_CARD_COPY[variant];
   const styles = STORY_CARD_STYLES[variant];
 
@@ -59,9 +61,12 @@ export function StoryCardFooter({ href, variant }: StoryCardFooterProps) {
         <span>{copy.label}</span>
         <ArrowRight size={styles.arrowSize} aria-hidden="true" />
       </Link>
-      <span className="text-[11px] font-mono uppercase text-muted-foreground dark:text-ink-muted-on-dark">
-        {copy.tag}
-      </span>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <span className="text-[11px] font-mono uppercase text-muted-foreground dark:text-ink-muted-on-dark">
+          {copy.tag}
+        </span>
+        <ArchiveCardShare href={href} title={title} />
+      </div>
     </div>
   );
 }
