@@ -1,9 +1,16 @@
-import { type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
+import {
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+  type TestInfo,
+  test,
+} from '@playwright/test';
 import {
   E2E_NEWS_FIXTURE_GRID_POST,
   E2E_NEWS_FIXTURE_LEAD_POST,
 } from '../src/lib/e2e-news-fixture';
-import { gotoRoute } from './helpers/navigation';
+import { gotoHydrated, gotoRoute } from './helpers/navigation';
 
 type FilterLayout = {
   searchWidth: number;
@@ -157,6 +164,59 @@ test.describe('/newsletters filter layout', () => {
     expect(layout.searchWidth).toBeGreaterThanOrEqual(280);
     expect(layout.searchToPanelRatio).toBeGreaterThanOrEqual(0.8);
     expect(layout.searchTop).toBeLessThan(layout.groupTop);
+  });
+});
+
+function actionAlertsRateLimitIp(testInfo: TestInfo): string {
+  const projects = ['chromium', 'webkit-mobile', 'chromium-android'];
+  const slot = Math.max(0, projects.indexOf(testInfo.project.name));
+  return `203.0.113.${10 + slot * 4 + testInfo.retry}`;
+}
+
+async function submitActionAlertsForm(
+  page: Page,
+  path: string,
+  email: string,
+  rateLimitIp: string
+): Promise<void> {
+  await page.setExtraHTTPHeaders({ 'x-forwarded-for': rateLimitIp });
+  await gotoHydrated(page, path);
+
+  const section = page.getByRole('region', { name: 'Subscribe to Action Alerts' });
+  await expect(section).toBeVisible();
+  await section.getByLabel('First Name (optional)').fill('E2E Subscriber');
+  await section.getByLabel('Email Address').fill(email);
+  await section.getByRole('button', { name: 'Subscribe', exact: true }).click();
+
+  const status = section.getByRole('status');
+  await expect(status).toContainText('Check your inbox to confirm');
+  await expect(status).toContainText(
+    'Check your inbox and click the confirmation link to finish subscribing.'
+  );
+  await expect(section).not.toContainText("You're subscribed to Action Alerts");
+}
+
+test.describe('Action Alerts server action wiring', () => {
+  test('submits the shared form on /news through the E2E short-circuit', async ({
+    page,
+  }, testInfo) => {
+    await submitActionAlertsForm(
+      page,
+      '/news',
+      'news-alerts-e2e@indivisiblefairoaks.org',
+      actionAlertsRateLimitIp(testInfo)
+    );
+  });
+
+  test('submits the shared form on /newsletters through the E2E short-circuit', async ({
+    page,
+  }, testInfo) => {
+    await submitActionAlertsForm(
+      page,
+      '/newsletters',
+      'newsletters-alerts-e2e@indivisiblefairoaks.org',
+      actionAlertsRateLimitIp(testInfo)
+    );
   });
 });
 

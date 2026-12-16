@@ -230,6 +230,24 @@ Only a POST to `/api/newsletter/confirm` with the form marker `confirm=1` sets
 removes any prior opt-out. GET renders the confirmation page and writes nothing,
 so mail scanners cannot subscribe or unsubscribe anyone.
 
+The public Action Alerts request workflow lives in
+`src/lib/action-alerts-subscription.ts`. It owns the post-lookup existing-vs-new
+branch, the already-confirmed guard, the pending update and new-contact insert
+payloads (including request tags from `withNewsletterRequestTags`), the
+write → confirmation-email → activity-note order, the CRM activity note payload
+and the typed `already-subscribed` / `pending` / `failed` outcome. It does not
+own request parsing, honeypot, validation, rate limiting, E2E short-circuiting,
+admin-client creation or authorization, action response copy or logging; those
+stay in `src/app/news/actions.ts`, which also holds the Supabase store adapter
+(table names, selected columns, row casts and service-role queries). Token
+minting/expiry and email content/transport stay with
+`createNewsletterConfirmation` and `sendNewsletterConfirmation` in
+`src/lib/newsletter-subscription.ts`; consent confirmation and unsubscribe
+writes stay in the public token routes. The shared `ActionAlertsSubscription`
+form renders the action on both `/news` and `/newsletters`; it owns its form
+labels, headings, fallback copy and feedback states, not the request workflow
+or the action's response copy.
+
 Tokens are UUIDs with a 48-hour expiry. Unsubscribing clears the token, the
 expiry, `newsletter_confirmed_at` and the `newsletter-confirmed` tag, so a later
 request starts a fresh double opt-in instead of reusing an old capability.

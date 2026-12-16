@@ -1,34 +1,19 @@
 'use server';
 
 import { headers } from 'next/headers';
+import {
+  type ActionAlertsContactStore,
+  type ActionAlertsExistingContact,
+  requestActionAlertsSubscription,
+} from '@/lib/action-alerts-subscription';
 import { isE2EMode } from '@/lib/e2e-mode';
 import {
   createNewsletterConfirmation,
   sendNewsletterConfirmation,
-  withNewsletterRequestTags,
 } from '@/lib/newsletter-subscription';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase-server';
-import type {
-  CRMContactInsert,
-  CRMContactUpdate,
-  NewsletterContact,
-  NewsletterContactInsert,
-  NewsletterContactUpdate,
-} from '@/types/crm';
-
-type ExistingContact = Pick<
-  NewsletterContact,
-  | 'id'
-  | 'email'
-  | 'first_name'
-  | 'tags'
-  | 'do_not_email'
-  | 'unsubscribed_at'
-  | 'newsletter_confirmed_at'
-  | 'newsletter_confirm_token'
-  | 'newsletter_confirm_expires_at'
->;
+import type { CRMContactInsert, CRMContactUpdate } from '@/types/crm';
 
 export type SubscribeResult =
   | { error: string }
@@ -44,19 +29,82 @@ const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 
 const PENDING_MESSAGE = 'Check your inbox and click the confirmation link to finish subscribing.';
 const ALREADY_MESSAGE = 'This address is already subscribed to Action Alerts.';
+const LOOKUP_FAILED_MESSAGE =
+  'Unable to process your subscription right now. Please try again or email us directly.';
+const SAVE_FAILED_MESSAGE = 'Failed to save the subscription request. Please email us directly.';
 const SEND_FAILED_MESSAGE =
   'We could not send the confirmation email right now. Please try again, or email contact@indivisiblefairoaks.org.';
+const UNEXPECTED_MESSAGE =
+  'An unexpected error occurred. Please try again later or use the email link.';
+
+function pendingResult(): SubscribeResult {
+  return {
+    success: true,
+    message: PENDING_MESSAGE,
+    pendingConfirmation: true,
+  };
+}
+
+/**
+ * Supabase adapter for the shared Action Alerts request workflow. The workflow
+ * owns the branch, payload and ordering rules; this adapter owns the table
+ * names, selected columns, row casts and service-role client calls.
+ */
+function createActionAlertsStore(
+  adminClient: Awaited<ReturnType<typeof createAdminClient>>
+): ActionAlertsContactStore {
+  return {
+    async findContactByEmail(email) {
+      const { data, error } = await adminClient
+        .from('crm_contacts')
+        .select(
+          'id, email, first_name, tags, do_not_email, unsubscribed_at, newsletter_confirmed_at, newsletter_confirm_token, newsletter_confirm_expires_at'
+        )
+        .eq('email', email)
+        .maybeSingle();
+
+      // The generated row type does not know the unapplied migration's columns;
+      // the selected subset is exactly `ActionAlertsExistingContact`.
+      return {
+        contact: data as unknown as ActionAlertsExistingContact | null,
+        error,
+      };
+    },
+
+    async updateContact(contactId, payload) {
+      const { error } = await adminClient
+        .from('crm_contacts')
+        // The generated write type rejects the migration-only columns; the
+        // payload is the same object at runtime.
+        .update(payload as unknown as CRMContactUpdate)
+        .eq('id', contactId);
+      return { error };
+    },
+
+    async insertContact(payload) {
+      const { data, error } = await adminClient
+        .from('crm_contacts')
+        .insert(payload as unknown as CRMContactInsert)
+        .select('id')
+        .single();
+      return {
+        inserted: data ? (data as unknown as { id: string }) : null,
+        error,
+      };
+    },
+
+    async recordConfirmationActivity(activity) {
+      await adminClient.from('crm_activities').insert(activity);
+    },
+  };
+}
 
 export async function subscribeActionAlerts(formData: FormData): Promise<SubscribeResult> {
   // 1. Anti-bot honeypot check
   const honeypot = formData.get('website');
   if (honeypot && String(honeypot).trim().length > 0) {
     console.warn('[subscribeActionAlerts] honeypot triggered by bot');
-    return {
-      success: true,
-      message: PENDING_MESSAGE,
-      pendingConfirmation: true,
-    };
+    return pendingResult();
   }
 
   // 2. Extract and sanitize inputs
@@ -87,182 +135,52 @@ export async function subscribeActionAlerts(formData: FormData): Promise<Subscri
 
   // 4. In E2E test mode, short-circuit gracefully
   if (isE2EMode()) {
-    return {
-      success: true,
-      message: PENDING_MESSAGE,
-      pendingConfirmation: true,
-    };
+    return pendingResult();
   }
 
   try {
     const adminClient = await createAdminClient();
-
-    // Check if contact already exists
-    const { data: existingRow, error: selectError } = await adminClient
-      .from('crm_contacts')
-      .select(
-        'id, email, first_name, tags, do_not_email, unsubscribed_at, newsletter_confirmed_at, newsletter_confirm_token, newsletter_confirm_expires_at'
-      )
-      .eq('email', rawEmail)
-      .maybeSingle();
-
-    if (selectError) {
-      console.error('[subscribeActionAlerts] lookup failed:', selectError);
-      return {
-        error:
-          'Unable to process your subscription right now. Please try again or email us directly.',
-      };
-    }
-
-    // The generated row type does not know the unapplied migration's columns;
-    // the selected subset is exactly `ExistingContact`.
-    const existing = existingRow as unknown as ExistingContact | null;
-
-    const now = new Date().toISOString();
-
-    if (existing) {
-      /*
-       * A public form submission is intent, not proof that the owner of the
-       * address typed it. The confirmation email is the proof. An existing
-       * opt-out is therefore left exactly as it is until that link is followed;
-       * this request can only create a pending token, never clear consent. A
-       * contact who has already completed the gate is already subscribed and
-       * does not need another message.
-       */
-      if (
-        existing.do_not_email === false &&
-        !existing.unsubscribed_at &&
-        existing.newsletter_confirmed_at
-      ) {
-        return {
-          success: true,
-          message: ALREADY_MESSAGE,
-          alreadySubscribed: true,
-        };
+    const outcome = await requestActionAlertsSubscription(
+      { email: rawEmail, name: rawName },
+      {
+        store: createActionAlertsStore(adminClient),
+        createConfirmation: createNewsletterConfirmation,
+        sendConfirmation: sendNewsletterConfirmation,
+        now: () => new Date().toISOString(),
       }
+    );
 
-      const confirmation = createNewsletterConfirmation();
-
-      const updatePayload: NewsletterContactUpdate = {
-        tags: withNewsletterRequestTags(Array.isArray(existing.tags) ? existing.tags : []),
-        newsletter_confirm_token: confirmation.token,
-        newsletter_confirm_expires_at: confirmation.expiresAt,
-        newsletter_confirmation_sent_at: confirmation.confirmationSentAt,
-        updated_at: now,
-      };
-
-      if (!existing.first_name && rawName) {
-        updatePayload.first_name = rawName;
-      }
-
-      const { error: updateError } = await adminClient
-        .from('crm_contacts')
-        // The generated write type rejects the migration-only columns; the
-        // payload is the same object at runtime.
-        .update(updatePayload as unknown as CRMContactUpdate)
-        .eq('id', existing.id);
-
-      if (updateError) {
-        console.error('[subscribeActionAlerts] update failed:', updateError);
-        return {
-          error: 'Failed to save the subscription request. Please email us directly.',
-        };
-      }
-
-      const sent = await sendNewsletterConfirmation({
-        email: rawEmail,
-        firstName: existing.first_name || rawName || null,
-        token: confirmation.token,
-      });
-      if (!sent.ok) {
-        console.error('[subscribeActionAlerts] confirmation email failed:', sent.error);
-        return { error: SEND_FAILED_MESSAGE };
-      }
-
-      await adminClient.from('crm_activities').insert({
-        contact_id: existing.id,
-        type: 'note',
-        title: 'Newsletter confirmation sent',
-        description: 'Action Alerts confirmation email sent from the website.',
-        metadata: {
-          channel: 'news_page_subscription',
-          source: 'action_alerts',
-          requested_at: now,
-          expires_at: confirmation.expiresAt,
-        },
-      });
-
+    if (outcome.kind === 'already-subscribed') {
       return {
         success: true,
-        message: PENDING_MESSAGE,
-        pendingConfirmation: true,
+        message: ALREADY_MESSAGE,
+        alreadySubscribed: true,
       };
     }
 
-    // New contact. `do_not_email: null` is "never asked": the row is not in any
-    // broadcast audience until the confirmation link is followed.
-    const confirmation = createNewsletterConfirmation();
-    const insertPayload: NewsletterContactInsert = {
-      email: rawEmail,
-      first_name: rawName || null,
-      status: 'supporter',
-      source: 'manual',
-      tags: withNewsletterRequestTags([]),
-      do_not_email: null,
-      newsletter_confirm_token: confirmation.token,
-      newsletter_confirm_expires_at: confirmation.expiresAt,
-      newsletter_confirmation_sent_at: confirmation.confirmationSentAt,
-      notes: 'Requested Action Alerts newsletter confirmation via website',
-      created_at: now,
-      updated_at: now,
-    };
-    const { data: inserted, error: insertError } = await adminClient
-      .from('crm_contacts')
-      .insert(insertPayload as unknown as CRMContactInsert)
-      .select('id')
-      .single();
-
-    if (insertError) {
-      console.error('[subscribeActionAlerts] insertion failed:', insertError);
-      return {
-        error: 'Failed to save the subscription request. Please email us directly.',
-      };
+    if (outcome.kind === 'pending') {
+      return pendingResult();
     }
 
-    const sent = await sendNewsletterConfirmation({
-      email: rawEmail,
-      firstName: rawName || null,
-      token: confirmation.token,
-    });
-    if (!sent.ok) {
-      console.error('[subscribeActionAlerts] confirmation email failed:', sent.error);
-      return { error: SEND_FAILED_MESSAGE };
+    if (outcome.step === 'lookup') {
+      console.error('[subscribeActionAlerts] lookup failed:', outcome.error);
+      return { error: LOOKUP_FAILED_MESSAGE };
     }
 
-    if (inserted) {
-      await adminClient.from('crm_activities').insert({
-        contact_id: inserted.id,
-        type: 'note',
-        title: 'Newsletter confirmation sent',
-        description: 'New contact requested Action Alerts from the website.',
-        metadata: {
-          channel: 'news_page_subscription',
-          source: 'action_alerts',
-          requested_at: now,
-          expires_at: confirmation.expiresAt,
-        },
-      });
+    if (outcome.step === 'update') {
+      console.error('[subscribeActionAlerts] update failed:', outcome.error);
+      return { error: SAVE_FAILED_MESSAGE };
     }
 
-    return {
-      success: true,
-      message: PENDING_MESSAGE,
-      pendingConfirmation: true,
-    };
+    if (outcome.step === 'insert') {
+      console.error('[subscribeActionAlerts] insertion failed:', outcome.error);
+      return { error: SAVE_FAILED_MESSAGE };
+    }
+
+    console.error('[subscribeActionAlerts] confirmation email failed:', outcome.error);
+    return { error: SEND_FAILED_MESSAGE };
   } catch (err) {
     console.error('[subscribeActionAlerts] unexpected error:', err);
-    return {
-      error: 'An unexpected error occurred. Please try again later or use the email link.',
-    };
+    return { error: UNEXPECTED_MESSAGE };
   }
 }
