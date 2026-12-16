@@ -8,8 +8,9 @@ import { ArchiveCardShare } from '@/components/content/ArchiveCardShare';
  * `PostCard` and `LeadStory` used to carry their own copy of this border-top
  * link and tag row. The two copies drifted on spacing, arrow size and hover
  * distance, which is how a refactor of one card could leave the other behind.
- * Both render this component now; `variant` keeps the original card and lead
- * dimensions, and the labels and tag live here with the markup.
+ * Both cards render this footer through `StoryCard` now; `variant` keeps the
+ * original card and lead dimensions, and the labels and tag live here with the
+ * markup.
  *
  * The bulletin footer is separate because it owns the full-issue/summary rule,
  * the editable `news.read_bulletin` data point and the PDF/archive links. No
