@@ -9,9 +9,7 @@ import { sendBlockedInE2E } from '@/lib/actions/crm/shared';
 import { requireAdmin } from '@/lib/admin-auth';
 import type { LinkOverrideOptions } from '@/lib/content-links';
 import { isWithinGraphemeLimit } from '@/lib/editor/graphemes';
-import { enforceContentLinks } from '@/lib/link-check';
-import { bulletinLinkCheckInput } from '@/lib/newsletter-links';
-import { buildBulletinBroadcast } from '@/lib/newsletter-subscription';
+import { prepareBulletinBroadcast } from '@/lib/newsletter-broadcast';
 import {
   NEWSLETTER_LIMITS,
   newsletterPublicationState,
@@ -79,31 +77,25 @@ export async function sendCivicNewsletterTest(
 
   const { adminClient } = await requireAdmin();
   const ownSlug = draft.slug?.trim() || slugifyNewsletter(draft.title) || 'bulletin';
-  // Empty own slug: the bulletin page is `/newsletters/<slug>`, not
-  // `/<slug>`, so its slug is not a known single-segment page.
-  const gate = await enforceContentLinks(
+  const prepared = await prepareBulletinBroadcast({
     adminClient,
-    bulletinLinkCheckInput({
+    source: {
+      title: draft.title,
+      dateLabel: draft.dateLabel,
+      description: draft.description,
       body: draft.body,
       pdfUrl: draft.pdfUrl,
       archiveUrl: draft.archiveUrl,
-      allowBrokenLinks: options?.allowBrokenLinks,
-      write: 'send',
-    })
-  );
-  if (!gate.ok) return { success: false, error: gate.error };
-
-  const { subject, body } = buildBulletinBroadcast({
-    title: draft.title,
-    dateLabel: draft.dateLabel,
-    description: draft.description,
-    body: draft.body,
-    pdfUrl: draft.pdfUrl,
-    archiveUrl: draft.archiveUrl,
-    slug: ownSlug,
+      slug: ownSlug,
+    },
+    allowBrokenLinks: options?.allowBrokenLinks,
   });
+  if (!prepared.ok) return { success: false, error: prepared.error };
 
-  const result = await sendCRMBroadcastSelfTest({ subject, body });
+  const result = await sendCRMBroadcastSelfTest({
+    subject: prepared.subject,
+    body: prepared.body,
+  });
   return {
     success: result.success,
     error: result.error,
@@ -181,34 +173,27 @@ export async function sendCivicNewsletterBroadcast(
      * The saved row is the copy that will leave, so the check runs on the row
      * the sender just read, not on the dialog's props. The PDF and archive URLs
      * are printed into the email and carry the same rule. The shared gate owns
-     * the override check; the dialog's Send anyway is the only caller that
-     * passes it.
+     * the override check; the dialog and the editor's test send pass the
+     * literal override for their respective entry points.
      */
-    const gate = await enforceContentLinks(
+    const prepared = await prepareBulletinBroadcast({
       adminClient,
-      bulletinLinkCheckInput({
+      source: {
+        title: newsletter.title,
+        dateLabel: newsletter.date_label,
+        description: newsletter.description,
         body: newsletter.body,
         pdfUrl: newsletter.pdf_url,
         archiveUrl: newsletter.archive_url,
-        allowBrokenLinks: options?.allowBrokenLinks,
-        write: 'send',
-      })
-    );
-    if (!gate.ok) return { success: false, error: gate.error };
-
-    const { subject, body } = buildBulletinBroadcast({
-      title: newsletter.title,
-      dateLabel: newsletter.date_label,
-      description: newsletter.description,
-      body: newsletter.body,
-      pdfUrl: newsletter.pdf_url,
-      archiveUrl: newsletter.archive_url,
-      slug: newsletter.slug,
+        slug: newsletter.slug,
+      },
+      allowBrokenLinks: options?.allowBrokenLinks,
     });
+    if (!prepared.ok) return { success: false, error: prepared.error };
 
     const result = await sendCRMBroadcast({
-      subject,
-      body,
+      subject: prepared.subject,
+      body: prepared.body,
       newsletterConfirmedOnly: true,
       sourceNewsletterSlug: newsletter.slug,
     });
