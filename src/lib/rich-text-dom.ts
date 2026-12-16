@@ -269,6 +269,18 @@ export function insertTextAtSelection(editor: HTMLElement, text: string): boolea
   return true;
 }
 
+/** Add a line break without letting the browser create a `<div>` wrapper. */
+export function insertLineBreakAtSelection(editor: HTMLElement): void {
+  const range = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);
+  const br = document.createElement('br');
+  range.deleteContents();
+  range.insertNode(br);
+  const after = document.createRange();
+  after.setStartAfter(br);
+  after.collapse(true);
+  focusRange(editor, after);
+}
+
 /** The two representations a clipboard event carries. */
 export interface ClipboardContent {
   html: string;

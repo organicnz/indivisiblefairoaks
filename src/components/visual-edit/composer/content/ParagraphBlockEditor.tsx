@@ -2,7 +2,7 @@
 
 import type { Block } from '@/lib/blocks';
 import type { SetComposerBlock } from './leaf-module-props';
-import { RichTextBlockEditor } from './RichTextEditor';
+import { RichTextBlockEditor } from './rich-text';
 
 export interface ParagraphBlockEditorProps {
   currentBlock: Extract<Block, { type: 'paragraph' }>;

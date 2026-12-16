@@ -3,7 +3,7 @@
 import { CalloutToneField } from '@/components/editor/blocks/fields';
 import type { Block } from '@/lib/blocks';
 import type { SetComposerBlock } from './leaf-module-props';
-import { RichTextBlockEditor } from './RichTextEditor';
+import { RichTextBlockEditor } from './rich-text';
 
 export interface CalloutBlockEditorProps {
   currentBlock: Extract<Block, { type: 'callout' }>;

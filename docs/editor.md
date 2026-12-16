@@ -19,6 +19,7 @@ the server schemas measure the same thing as the UI.
 | Document | `src/components/editor/EditorDocument.tsx` | Block-list ownership, order, parse/serialize and `replaceHtml` for external replacement |
 | Inline region | `src/components/editor/EditorInlineRegion.tsx` | Active contentEditable, remembered range, focus, inline command application and the shared selection `format` state from `useSelectionFormat`; no `value`/`onChange` |
 | Selection format | `src/components/editor/useSelectionFormat.ts` | The one hook that subscribes to document `selectionchange` and each surface's gesture signals, reads `readSelectionFormat` and returns the equality-guarded inline `format`; consumed by `useInlineRegion`, the composer's `RichTextToolbar` and `EditorTableCell` |
+| Inline format actions | `src/components/editor/useInlineFormatController.ts` | One controller for the composer toolbar and table cells: derives registry surface state, applies inline commands, routes link commands through the shared dialog with captured-range validation and cancel restore, inserts emoji at the captured editor, commits with the programmatic-edit intent and refreshes the surface format |
 | Link dialog | `src/components/editor/EditorLinkDialog.tsx` | The rich link controller and its inline/modal presentations; validates through `trusted-links.ts`, and takes quick routes from the caller rather than owning site navigation |
 | Root/context | `src/components/editor/EditorRoot.tsx` | Grapheme limit, refusal, caret/selection preservation, insertion, replacement |
 | Single line | `src/components/editor/EditorField.tsx` | The same contract for an `<input>` (email subjects) |
@@ -312,6 +313,17 @@ credential is involved.
   link does not nest a second anchor, an inline image becomes an image block,
   a paste ending in a divider focuses a new paragraph, and blank-line plain
   text splits.
+- `src/components/editor/__tests__/useInlineFormatController.test.tsx` — the
+  shared controller derives registry commands and pressed state for the
+  composer and table surfaces, applies inline commands with null intent,
+  validates/inserts/cancels links through the shared dialog, keeps the
+  composer refusal open and closes the table dialog when the editor
+  disconnects, and inserts emoji into the editor captured when the picker
+  opened.
+- `src/components/editor/__tests__/inline-format-controller-wiring.test.ts` —
+  guard that the composer rich-text toolbar and table cell consume the shared
+  controller without local link, emoji or command wiring, and that the
+  composer rich-text toolbar, editable, and list/block modules stay separated.
 - `src/components/visual-edit/__tests__/RichTextEditor.test.tsx` — the visual
   composer's paste path: formatting survives, an untrusted destination does
   not, and a paste inside an existing link does not nest a second anchor; the

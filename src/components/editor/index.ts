@@ -10,7 +10,6 @@ import { EditorCount } from './EditorStatus';
 import { EditorTableCell } from './EditorTableCell';
 import { EditorToolbar } from './EditorToolbar';
 import { RovingToolbar } from './RovingToolbar';
-import { useEditorHistoryShortcuts } from './useEditorHistoryShortcuts';
 
 export type {
   EditorDocumentApi,
@@ -43,6 +42,14 @@ export {
   formatShortcutSpec,
 } from './inline-shortcuts';
 export { useEditorHistoryShortcuts } from './useEditorHistoryShortcuts';
+export type {
+  InlineDialogSurface,
+  InlineFormatController,
+  InlineLinkTarget,
+  InlineUnavailablePolicy,
+  UseInlineFormatControllerOptions,
+} from './useInlineFormatController';
+export { useInlineFormatController } from './useInlineFormatController';
 export type {
   SelectionFormatController,
   SelectionFormatSignalMode,

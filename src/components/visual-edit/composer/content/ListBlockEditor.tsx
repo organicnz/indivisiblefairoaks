@@ -2,7 +2,7 @@
 
 import type { Block } from '@/lib/blocks';
 import type { SetComposerBlock } from './leaf-module-props';
-import { RichTextListEditor } from './RichTextEditor';
+import { RichTextListEditor } from './rich-text';
 
 export interface ListBlockEditorProps {
   currentBlock: Extract<Block, { type: 'bulletList' | 'orderedList' }>;

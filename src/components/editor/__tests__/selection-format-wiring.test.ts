@@ -7,7 +7,7 @@ const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
 
 const CONSUMERS = [
   'src/components/editor/EditorInlineRegion.tsx',
-  'src/components/visual-edit/composer/content/RichTextEditor.tsx',
+  'src/components/visual-edit/composer/content/rich-text/RichTextToolbar.tsx',
   'src/components/editor/EditorTableCell.tsx',
 ];
 

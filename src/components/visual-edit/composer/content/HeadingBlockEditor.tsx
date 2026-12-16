@@ -2,7 +2,7 @@
 
 import type { Block, HeadingLevel } from '@/lib/blocks';
 import type { SetComposerBlock } from './leaf-module-props';
-import { RichTextBlockEditor } from './RichTextEditor';
+import { RichTextBlockEditor } from './rich-text';
 
 export interface HeadingBlockEditorProps {
   currentBlock: Extract<Block, { type: 'heading' }>;

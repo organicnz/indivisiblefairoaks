@@ -4,27 +4,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useEscapeLayer } from '@/components/ui/useEscapeLayer';
 import { stripTags } from '@/lib/blocks';
 import { inlineHtmlFromElement, inlineHtmlFromStored } from '@/lib/blocks/paste';
-import {
-  currentLinkHref,
-  focusRange,
-  insertLinkAtSelection,
-  insertTextAtSelection,
-  linkInsertionRefusal,
-  pasteInlineAtSelection,
-  rangeAtEnd,
-  rememberSelection,
-  selectionRangeInEditor,
-} from '@/lib/rich-text-dom';
+import { pasteInlineAtSelection, rememberSelection } from '@/lib/rich-text-dom';
 import { isInsideEditorEmojiPicker } from './EditorEmojiPicker';
 import { EditorInlineToolbar } from './EditorInlineToolbar';
-import { LinkEntryDialog, useLinkEntryDialog } from './EditorLinkDialog';
-import {
-  applyInlineFormatCommand,
-  type InlineFormatCommand,
-  inlineLinkCommandOwner,
-  inlineSurfaceState,
-} from './inline-commands';
+import { LinkEntryDialog } from './EditorLinkDialog';
 import { formatShortcutCommand } from './inline-shortcuts';
+import { useInlineFormatController } from './useInlineFormatController';
 import { useSelectionFormat } from './useSelectionFormat';
 
 export interface EditorTableCellProps {
@@ -93,14 +78,21 @@ export function EditorTableCell({
     setFocused(false);
   });
 
-  const commit = useCallback(
+  const writeEditor = useCallback(
     (editor: HTMLElement, intent?: string | null) => {
       const html = inlineHtmlFromElement(editor);
       lastValue.current = html;
       onChange(html, intent);
+    },
+    [onChange]
+  );
+
+  const commit = useCallback(
+    (editor: HTMLElement, intent?: string | null) => {
+      writeEditor(editor, intent);
       syncFormat(editor);
     },
-    [onChange, syncFormat]
+    [syncFormat, writeEditor]
   );
 
   /*
@@ -138,58 +130,15 @@ export function EditorTableCell({
     return () => document.removeEventListener('focusin', hideWhenFocusLeaves);
   }, [focused]);
 
-  const linkEntry = useLinkEntryDialog<{ editor: HTMLElement; range: Range }>({
-    onConfirm: (target, context) => {
-      if (!context.editor.isConnected) {
-        return { ok: false, reason: 'The table cell is no longer on the page.', keepOpen: false };
-      }
-      const refusal = linkInsertionRefusal(context.editor, context.range);
-      if (refusal) return { ok: false, reason: refusal };
-      insertLinkAtSelection(context.editor, target.href, context.range);
-      commit(context.editor, null);
-      return { ok: true };
-    },
-    onCancel: (context) => {
-      if (!context.editor.isConnected) return;
-      focusRange(context.editor, context.range);
-      syncFormat(context.editor);
-    },
-  });
-  const openLinkEntry = linkEntry.open;
-
-  const openLink = useCallback(() => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    const range = (selectionRangeInEditor(editor) ?? rangeAtEnd(editor)).cloneRange();
-    openLinkEntry({ editor, range }, { href: currentLinkHref(editor, range) });
-  }, [openLinkEntry]);
-
-  const handleCommand = useCallback(
-    (command: InlineFormatCommand) => {
-      const editor = editorRef.current;
-      if (!editor) return;
-      if (inlineLinkCommandOwner('table', command) === 'dialog') {
-        openLink();
-        return;
-      }
-      if (!applyInlineFormatCommand(command, editor)) return;
-      commit(editor, null);
-    },
-    [commit, openLink]
-  );
-
-  const insertEmoji = useCallback(
-    (emoji: string): boolean => {
-      const editor = editorRef.current;
-      if (!editor) return false;
-      if (!insertTextAtSelection(editor, emoji)) return false;
-      commit(editor, null);
-      return true;
-    },
-    [commit]
-  );
-
-  const surfaceState = inlineSurfaceState('table', format);
+  const { surfaceState, applyCommand, insertEmoji, onEmojiOpenChange, linkEntry } =
+    useInlineFormatController({
+      surface: 'table',
+      format,
+      getEditor: () => editorRef.current,
+      onCommit: writeEditor,
+      refresh: syncFormat,
+      unavailable: { reason: 'The table cell is no longer on the page.', keepOpen: false },
+    });
   const showPlaceholder = Boolean(placeholder) && stripTags(value).trim().length === 0;
 
   return (
@@ -247,7 +196,7 @@ export function EditorTableCell({
             // Every shared chord routes through the same range engine and is
             // consumed, so the browser never inserts native markup.
             event.preventDefault();
-            handleCommand(shortcut);
+            applyCommand(shortcut);
             return;
           }
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
@@ -279,8 +228,9 @@ export function EditorTableCell({
             variant="pill"
             commands={surfaceState.commands}
             activeCommands={surfaceState.activeCommands}
-            onCommand={handleCommand}
+            onCommand={applyCommand}
             onInsertEmoji={insertEmoji}
+            onEmojiOpenChange={onEmojiOpenChange}
             label="Cell formatting"
           />
         </div>
