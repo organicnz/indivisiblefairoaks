@@ -24,6 +24,7 @@ import { useVisualEditMediaSelection } from './useVisualEditMediaSelection';
 import { useVisualEditPersistDocument } from './useVisualEditPersistDocument';
 import { useVisualEditPublication } from './useVisualEditPublication';
 import type { Shell7 } from './useVisualEditShellLoad';
+import { runVisualEditGatedWrite } from './visual-edit-gated-write';
 import { visualEditGateIntent } from './visual-edit-link-gate';
 import { VISUAL_COMPOSER_REFUSALS, visualEditSessionBlocker } from './visual-edit-session-guard';
 
@@ -221,22 +222,17 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
    * though there is no row yet; the policy returns `publish` for it.
    */
   const handleInitializeCMSPage = useCallback(() => {
-    if (linkGate.busy()) return;
-    const intent = visualEditGateIntent({
-      write: 'initialize',
-      rowStatus: contentRow?.status ?? null,
-      pageStatus,
+    runVisualEditGatedWrite({
+      linkGate,
+      resolveIntent: () =>
+        visualEditGateIntent({
+          write: 'initialize',
+          rowStatus: contentRow?.status ?? null,
+          pageStatus,
+        }),
+      write: () => void initializeCMSPage(),
+      writeWithOverride: () => void initializeCMSPage({ allowBrokenLinks: true }),
     });
-    if (intent === null) {
-      linkGate.clear();
-      void initializeCMSPage();
-      return;
-    }
-    void linkGate.request(
-      intent,
-      () => void initializeCMSPage(),
-      () => void initializeCMSPage({ allowBrokenLinks: true })
-    );
   }, [contentRow?.status, initializeCMSPage, linkGate, pageStatus]);
 
   /**
@@ -244,22 +240,17 @@ function useVisualEditShellAuthoringB(shell: Shell7a) {
    * the shared check first and holds the write while the banner is up.
    */
   const handleTogglePageStatus = useCallback(() => {
-    if (linkGate.busy()) return;
-    const intent = visualEditGateIntent({
-      write: 'publication',
-      rowStatus: contentRow?.status ?? null,
-      pageStatus,
+    runVisualEditGatedWrite({
+      linkGate,
+      resolveIntent: () =>
+        visualEditGateIntent({
+          write: 'publication',
+          rowStatus: contentRow?.status ?? null,
+          pageStatus,
+        }),
+      write: () => void publicationRef.current(),
+      writeWithOverride: () => void publicationRef.current({ allowBrokenLinks: true }),
     });
-    if (intent === null) {
-      linkGate.clear();
-      void publicationRef.current();
-      return;
-    }
-    void linkGate.request(
-      intent,
-      () => void publicationRef.current(),
-      () => void publicationRef.current({ allowBrokenLinks: true })
-    );
   }, [contentRow?.status, linkGate, pageStatus]);
 
   const {
@@ -354,22 +345,17 @@ function useVisualEditShellAuthoringC(shell: Shell8) {
    */
   const saveDocument = useCallback(
     (message: string) => {
-      if (linkGate.busy()) return;
-      const intent = visualEditGateIntent({
-        write: 'save',
-        rowStatus: contentRow?.status ?? null,
-        pageStatus,
+      runVisualEditGatedWrite({
+        linkGate,
+        resolveIntent: () =>
+          visualEditGateIntent({
+            write: 'save',
+            rowStatus: contentRow?.status ?? null,
+            pageStatus,
+          }),
+        write: () => void rawSaveDocument(message),
+        writeWithOverride: () => void rawSaveDocument(message, { allowBrokenLinks: true }),
       });
-      if (intent === null) {
-        linkGate.clear();
-        void rawSaveDocument(message);
-        return;
-      }
-      void linkGate.request(
-        intent,
-        () => void rawSaveDocument(message),
-        () => void rawSaveDocument(message, { allowBrokenLinks: true })
-      );
     },
     [contentRow?.status, linkGate, pageStatus, rawSaveDocument]
   );

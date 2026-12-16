@@ -155,6 +155,9 @@ const getCRMContactDetail = vi.hoisted(() =>
 );
 
 const setCRMEmailConsent = vi.hoisted(() => vi.fn().mockResolvedValue({ success: true }));
+const deleteCRMContact = vi.hoisted(() => vi.fn().mockResolvedValue({ success: true }));
+const addCRMNote = vi.hoisted(() => vi.fn().mockResolvedValue({ success: true }));
+const updateCRMNote = vi.hoisted(() => vi.fn().mockResolvedValue({ success: true }));
 
 vi.mock('@/lib/actions/crm', () => ({
   getCRMContacts,
@@ -193,8 +196,9 @@ vi.mock('@/lib/actions/crm', () => ({
     { id: 't2', title: 'Sent sticker', status: 'done', due_at: null },
   ]),
   setCRMEmailConsent,
-  addCRMNote: vi.fn().mockResolvedValue({ success: true }),
-  updateCRMNote: vi.fn().mockResolvedValue({ success: true }),
+  deleteCRMContact,
+  addCRMNote,
+  updateCRMNote,
   deleteCRMNote: vi.fn().mockResolvedValue({ success: true }),
   setCRMTaskStatus: vi.fn().mockResolvedValue({ success: true }),
   deleteCRMTask: vi.fn().mockResolvedValue({ success: true }),
@@ -299,6 +303,29 @@ describe('CRMPanel', () => {
       selectAllCheckbox?.click();
     });
     expect(document.body.textContent).toContain('Bulk Actions (1)');
+  };
+
+  const selectTestPerson = async () => {
+    const contactBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('Test Person') ?? false
+    );
+    expect(contactBtn).not.toBeUndefined();
+    await act(async () => {
+      contactBtn?.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+  };
+
+  const setFieldValue = async (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    await act(async () => {
+      const prototype =
+        field instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
+      setter?.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
   };
 
   const confirmBulkPreflight = async () => {
@@ -1511,5 +1538,218 @@ describe('CRMPanel', () => {
     });
     expect(document.body.textContent).toContain('New Coalition Link');
     expect(document.body.textContent).toContain('Indivisible National');
+  });
+
+  it('shows the server error when a status update fails', async () => {
+    saveCRMContact.mockResolvedValueOnce({ success: false, error: 'Status write failed' });
+    await selectTestPerson();
+    const statusDropdown = document.body.querySelector<HTMLSelectElement>(
+      'select[aria-label="Update constituent status"]'
+    );
+    expect(statusDropdown).not.toBeNull();
+    await act(async () => {
+      if (statusDropdown) {
+        statusDropdown.value = 'active_volunteer';
+        statusDropdown.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    });
+    expect(toast.error).toHaveBeenCalledWith('Status write failed');
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('shows the server error when adding a tag fails', async () => {
+    saveCRMContact.mockResolvedValueOnce({ success: false, error: 'Tag write failed' });
+    await selectTestPerson();
+    const addTagBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === 'Add Tag'
+    );
+    expect(addTagBtn).not.toBeUndefined();
+    await act(async () => {
+      addTagBtn?.click();
+    });
+    const tagInput = document.body.querySelector<HTMLInputElement>('input[placeholder^="New tag"]');
+    expect(tagInput).not.toBeNull();
+    if (tagInput) await setFieldValue(tagInput, 'newtag');
+    const submitBtn = document.body.querySelector<HTMLButtonElement>('button[title="Add tag"]');
+    expect(submitBtn).not.toBeNull();
+    await act(async () => {
+      submitBtn?.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(toast.error).toHaveBeenCalledWith('Tag write failed');
+  });
+
+  it('shows the server error when removing a tag fails', async () => {
+    saveCRMContact.mockResolvedValueOnce({ success: false, error: 'Tag remove failed' });
+    await selectTestPerson();
+    const removeBtn = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Remove tag test"]'
+    );
+    expect(removeBtn).not.toBeNull();
+    await act(async () => {
+      removeBtn?.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(toast.error).toHaveBeenCalledWith('Tag remove failed');
+  });
+
+  it('shows the server error when a consent update fails', async () => {
+    setCRMEmailConsent.mockResolvedValueOnce({ success: false, error: 'Consent write failed' });
+    await selectTestPerson();
+    const optOutBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === 'Opted out'
+    );
+    expect(optOutBtn).not.toBeUndefined();
+    await act(async () => {
+      optOutBtn?.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(toast.error).toHaveBeenCalledWith('Consent write failed');
+  });
+
+  it('shows the server error when a bulk status update fails', async () => {
+    bulkUpdateCRMContacts.mockResolvedValueOnce({ success: false, error: 'Bulk status failed' });
+    await selectAllConstituents();
+    const bulkStatusSelect = document.body.querySelector<HTMLSelectElement>(
+      'select[aria-label="Bulk update status"]'
+    );
+    expect(bulkStatusSelect).not.toBeNull();
+    await act(async () => {
+      if (bulkStatusSelect) {
+        bulkStatusSelect.value = 'organizer';
+        bulkStatusSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    await confirmBulkPreflight();
+    expect(toast.error).toHaveBeenCalledWith('Bulk status failed');
+  });
+
+  it('shows the server error when a bulk consent update fails', async () => {
+    bulkUpdateCRMContacts.mockResolvedValueOnce({ success: false, error: 'Bulk consent failed' });
+    await selectAllConstituents();
+    const bulkConsentSelect = document.body.querySelector<HTMLSelectElement>(
+      'select[aria-label="Bulk update consent"]'
+    );
+    expect(bulkConsentSelect).not.toBeNull();
+    await act(async () => {
+      if (bulkConsentSelect) {
+        bulkConsentSelect.value = 'opted_in';
+        bulkConsentSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    await confirmBulkPreflight();
+    expect(toast.error).toHaveBeenCalledWith('Bulk consent failed');
+  });
+
+  it('shows the server error when a bulk tag update fails', async () => {
+    bulkUpdateCRMContacts.mockResolvedValueOnce({ success: false, error: 'Bulk tag failed' });
+    await selectAllConstituents();
+    const tagInput = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Bulk tag name input"]'
+    );
+    expect(tagInput).not.toBeNull();
+    if (tagInput) await setFieldValue(tagInput, 'canvass2026');
+    const applyTagBtn = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Apply bulk tag"]'
+    );
+    expect(applyTagBtn).not.toBeNull();
+    await act(async () => {
+      applyTagBtn?.click();
+    });
+    await confirmBulkPreflight();
+    expect(toast.error).toHaveBeenCalledWith('Bulk tag failed');
+  });
+
+  it('shows the server error when a bulk district update fails', async () => {
+    bulkUpdateCRMContacts.mockResolvedValueOnce({ success: false, error: 'Bulk district failed' });
+    await selectAllConstituents();
+    const districtInput = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Bulk district input"]'
+    );
+    expect(districtInput).not.toBeNull();
+    if (districtInput) await setFieldValue(districtInput, 'CA-06');
+    const applyDistrictBtn = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Apply bulk district"]'
+    );
+    expect(applyDistrictBtn).not.toBeNull();
+    await act(async () => {
+      applyDistrictBtn?.click();
+    });
+    await confirmBulkPreflight();
+    expect(toast.error).toHaveBeenCalledWith('Bulk district failed');
+  });
+
+  it('shows the server error when a bulk delete fails', async () => {
+    bulkDeleteCRMContacts.mockResolvedValueOnce({ success: false, error: 'Bulk delete failed' });
+    await selectAllConstituents();
+    const bulkDeleteTrigger = document.body.querySelector<HTMLButtonElement>(
+      'button[data-label="Delete 1 constituents"]'
+    );
+    expect(bulkDeleteTrigger).not.toBeNull();
+    await act(async () => {
+      bulkDeleteTrigger?.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(toast.error).toHaveBeenCalledWith('Bulk delete failed');
+  });
+
+  it('shows the server error when adding a note fails', async () => {
+    addCRMNote.mockResolvedValueOnce({ success: false, error: 'Note add failed' });
+    await selectTestPerson();
+    const titleInput = document.body.querySelector<HTMLInputElement>(
+      'input[placeholder="Note title (e.g. Call summary)…"]'
+    );
+    expect(titleInput).not.toBeNull();
+    if (titleInput) await setFieldValue(titleInput, 'Call summary');
+    const addNoteBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === 'Add Note'
+    );
+    expect(addNoteBtn).not.toBeUndefined();
+    await act(async () => {
+      addNoteBtn?.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(toast.error).toHaveBeenCalledWith('Note add failed');
+  });
+
+  it('shows the server error when updating a note fails', async () => {
+    updateCRMNote.mockResolvedValueOnce({ success: false, error: 'Note update failed' });
+    await selectTestPerson();
+    const editNoteBtn = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Edit note"]'
+    );
+    expect(editNoteBtn).not.toBeNull();
+    await act(async () => {
+      editNoteBtn?.click();
+    });
+    const titleInput = document.body.querySelector<HTMLInputElement>(
+      'input[placeholder="Note title"]'
+    );
+    expect(titleInput).not.toBeNull();
+    if (titleInput) await setFieldValue(titleInput, 'Updated note');
+    const saveNoteBtn = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>('button')
+    ).find((b) => b.textContent?.trim() === 'Save Note');
+    expect(saveNoteBtn).not.toBeUndefined();
+    await act(async () => {
+      saveNoteBtn?.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(toast.error).toHaveBeenCalledWith('Note update failed');
+  });
+
+  it('shows the server error when deleting a contact fails', async () => {
+    deleteCRMContact.mockResolvedValueOnce({ success: false, error: 'Delete failed' });
+    await selectTestPerson();
+    const deleteTrigger = document.body.querySelector<HTMLButtonElement>(
+      'button[data-label="Delete constituent"]'
+    );
+    expect(deleteTrigger).not.toBeNull();
+    await act(async () => {
+      deleteTrigger?.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(toast.error).toHaveBeenCalledWith('Delete failed');
   });
 });

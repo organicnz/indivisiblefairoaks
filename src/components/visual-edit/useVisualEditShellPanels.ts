@@ -4,6 +4,7 @@ import { type FormEvent, useCallback } from 'react';
 import type { Shell13 } from './useVisualEditShellActions';
 import { BLOCK_TYPE_OPTIONS } from './visual-edit-block-types';
 import type { VisualEditComposerScope } from './visual-edit-composer-scope';
+import { runVisualEditGatedWrite } from './visual-edit-gated-write';
 import { visualEditGateIntent } from './visual-edit-link-gate';
 
 function useVisualEditShellPanelsA(shell: Shell13) {
@@ -74,22 +75,17 @@ function useVisualEditShellPanelsA(shell: Shell13) {
   const requestSettingsSave = useCallback(
     (event: FormEvent) => {
       event.preventDefault();
-      if (linkGate.busy()) return;
-      const intent = visualEditGateIntent({
-        write: 'settings',
-        rowStatus: contentRow?.status ?? null,
-        pageStatus,
+      runVisualEditGatedWrite({
+        linkGate,
+        resolveIntent: () =>
+          visualEditGateIntent({
+            write: 'settings',
+            rowStatus: contentRow?.status ?? null,
+            pageStatus,
+          }),
+        write: () => void handleSavePageSettings(event),
+        writeWithOverride: () => void handleSavePageSettings(event, { allowBrokenLinks: true }),
       });
-      if (intent === null) {
-        linkGate.clear();
-        void handleSavePageSettings(event);
-        return;
-      }
-      void linkGate.request(
-        intent,
-        () => void handleSavePageSettings(event),
-        () => void handleSavePageSettings(event, { allowBrokenLinks: true })
-      );
     },
     [contentRow?.status, handleSavePageSettings, linkGate, pageStatus]
   );

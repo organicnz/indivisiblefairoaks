@@ -1104,9 +1104,15 @@ that brings full CRM CRUD into the page author's workflow:
 - **Segments** — read-only chips + link to `/admin/crm/segments`
 
 All mutations go through the existing server actions (`src/lib/actions/crm.ts`);
-no new API surface is exposed. The panel is a `Dialog` that opens from the
-overlay sidebar (`Constituents` button, `UsersRound` icon). It is admin-gated
-through the existing `requireAdmin()` checks in the server actions.
+no new API surface is exposed. The panel's twelve mutation handlers share
+`runCrmMutation` (`src/components/visual-edit/crm-mutation.ts`) for the
+success/failure branch, success toast, optional audit warning, server-error
+fallback, thrown-error fallback and finally hook. The helper delegates toast
+presentation to `sonner` and the mutation to the caller's action; it does not
+own the CRM action, payload construction, state updates, reloads,
+authorization, persistence or rendering. The panel is a `Dialog` that opens
+from the overlay sidebar (`Constituents` button, `UsersRound` icon). It is
+admin-gated through the existing `requireAdmin()` checks in the server actions.
 
 No email sending from the overlay — the send paths (`sendCRMBroadcast`,
 `sendCRMDirectEmail`) are E2E-refused and dispatch a live Edge Function; the

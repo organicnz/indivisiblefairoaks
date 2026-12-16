@@ -25,6 +25,7 @@ import { CRMPanelContactOverview } from '@/components/visual-edit/CRMPanelContac
 import { CRMPanelContactTasks } from '@/components/visual-edit/CRMPanelContactTasks';
 import { CRMPanelContactTimeline } from '@/components/visual-edit/CRMPanelContactTimeline';
 import { CRMPanelHeader } from '@/components/visual-edit/CRMPanelHeader';
+import { runCrmMutation } from '@/components/visual-edit/crm-mutation';
 import { useBulkUpdatePreflight } from '@/hooks/useBulkUpdatePreflight';
 import { useClearSelectionOnKeyChange } from '@/hooks/useClearSelectionOnKeyChange';
 import {
@@ -358,60 +359,55 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
   };
 
   const handleDeleteContact = async (id: string) => {
-    try {
-      const res = await deleteCRMContact(id);
-      if (res.success) {
-        toast.success('Contact deleted');
-        if (res.warning) toast.warning(res.warning);
+    await runCrmMutation({
+      action: () => deleteCRMContact(id),
+      successMessage: 'Contact deleted',
+      fallbackError: 'Failed to delete contact',
+      onSuccessAfterToast: () => {
         loadContacts();
         if (selectedContact?.id === id) setSelectedContact(null);
-      } else {
-        toast.error(res.error ?? 'Failed to delete contact');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete contact');
-    }
+      },
+    });
   };
 
   const handleSetConsent = async (id: string, consent: ConsentDecision) => {
-    try {
-      const res = await setCRMEmailConsent({ contactId: id, doNotEmail: consent });
-      if (res.success) {
-        toast.success('Consent updated');
-        if (res.warning) toast.warning(res.warning);
+    await runCrmMutation({
+      action: () => setCRMEmailConsent({ contactId: id, doNotEmail: consent }),
+      successMessage: 'Consent updated',
+      fallbackError: 'Failed to update consent',
+      onSuccessAfterToast: () => {
         if (selectedContact && selectedContact.id === id) {
           const nextDoNotEmail = crmContactDoNotEmail(consent);
           setSelectedContact((prev) => (prev ? { ...prev, do_not_email: nextDoNotEmail } : null));
           loadActivities(id);
         }
         loadContacts();
-      } else {
-        toast.error(res.error ?? 'Failed to update consent');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update consent');
-    }
+      },
+    });
   };
 
   const handleSetStatus = async (status: CRMContactStatus) => {
     if (!selectedContact) return;
-    try {
-      const res = await saveCRMContact({
-        id: selectedContact.id,
-        email: selectedContact.email,
-        first_name: selectedContact.first_name,
-        last_name: selectedContact.last_name,
-        phone: selectedContact.phone,
-        address: selectedContact.address,
-        city: selectedContact.city,
-        zip_code: selectedContact.zip_code,
-        district: selectedContact.district ?? undefined,
-        notes: selectedContact.notes,
-        tags: selectedContact.tags,
-        status,
-        updated_at: selectedContact.updated_at,
-      });
-      if (res.success) {
+    await runCrmMutation({
+      action: () =>
+        saveCRMContact({
+          id: selectedContact.id,
+          email: selectedContact.email,
+          first_name: selectedContact.first_name,
+          last_name: selectedContact.last_name,
+          phone: selectedContact.phone,
+          address: selectedContact.address,
+          city: selectedContact.city,
+          zip_code: selectedContact.zip_code,
+          district: selectedContact.district ?? undefined,
+          notes: selectedContact.notes,
+          tags: selectedContact.tags,
+          status,
+          updated_at: selectedContact.updated_at,
+        }),
+      successMessage: `Status updated to ${status.replace('_', ' ')}`,
+      fallbackError: 'Failed to update status',
+      onSuccessBeforeToast: (res) => {
         setSelectedContact((prev) =>
           prev
             ? {
@@ -421,15 +417,11 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
               }
             : null
         );
-        toast.success(`Status updated to ${status.replace('_', ' ')}`);
-        if (res.warning) toast.warning(res.warning);
+      },
+      onSuccessAfterToast: () => {
         loadContacts();
-      } else {
-        toast.error(res.error ?? 'Failed to update status');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update status');
-    }
+      },
+    });
   };
 
   const handleAddTag = async (newTag: string) => {
@@ -443,23 +435,26 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
       return;
     }
     const updatedTags = [...selectedContact.tags, tag];
-    try {
-      const res = await saveCRMContact({
-        id: selectedContact.id,
-        email: selectedContact.email,
-        first_name: selectedContact.first_name,
-        last_name: selectedContact.last_name,
-        phone: selectedContact.phone,
-        address: selectedContact.address,
-        city: selectedContact.city,
-        zip_code: selectedContact.zip_code,
-        district: selectedContact.district ?? undefined,
-        notes: selectedContact.notes,
-        status: selectedContact.status as CRMContactStatus,
-        tags: updatedTags,
-        updated_at: selectedContact.updated_at,
-      });
-      if (res.success) {
+    await runCrmMutation({
+      action: () =>
+        saveCRMContact({
+          id: selectedContact.id,
+          email: selectedContact.email,
+          first_name: selectedContact.first_name,
+          last_name: selectedContact.last_name,
+          phone: selectedContact.phone,
+          address: selectedContact.address,
+          city: selectedContact.city,
+          zip_code: selectedContact.zip_code,
+          district: selectedContact.district ?? undefined,
+          notes: selectedContact.notes,
+          status: selectedContact.status as CRMContactStatus,
+          tags: updatedTags,
+          updated_at: selectedContact.updated_at,
+        }),
+      successMessage: `Tag "${tag}" added`,
+      fallbackError: 'Failed to add tag',
+      onSuccessBeforeToast: (res) => {
         setSelectedContact((prev) =>
           prev
             ? {
@@ -471,16 +466,12 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
         );
         setNewTagInput('');
         setIsAddingTag(false);
-        toast.success(`Tag "${tag}" added`);
-        if (res.warning) toast.warning(res.warning);
+      },
+      onSuccessAfterToast: () => {
         loadContacts();
         loadTags();
-      } else {
-        toast.error(res.error ?? 'Failed to add tag');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to add tag');
-    }
+      },
+    });
   };
 
   const handleRemoveTag = async (tagToRemove: string) => {
@@ -490,23 +481,26 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
     const updatedTags = selectedContact.tags.filter(
       (t) => t.toLowerCase() !== tagToRemove.toLowerCase()
     );
-    try {
-      const res = await saveCRMContact({
-        id: selectedContact.id,
-        email: selectedContact.email,
-        first_name: selectedContact.first_name,
-        last_name: selectedContact.last_name,
-        phone: selectedContact.phone,
-        address: selectedContact.address,
-        city: selectedContact.city,
-        zip_code: selectedContact.zip_code,
-        district: selectedContact.district ?? undefined,
-        notes: selectedContact.notes,
-        status: selectedContact.status as CRMContactStatus,
-        tags: updatedTags,
-        updated_at: selectedContact.updated_at,
-      });
-      if (res.success) {
+    await runCrmMutation({
+      action: () =>
+        saveCRMContact({
+          id: selectedContact.id,
+          email: selectedContact.email,
+          first_name: selectedContact.first_name,
+          last_name: selectedContact.last_name,
+          phone: selectedContact.phone,
+          address: selectedContact.address,
+          city: selectedContact.city,
+          zip_code: selectedContact.zip_code,
+          district: selectedContact.district ?? undefined,
+          notes: selectedContact.notes,
+          status: selectedContact.status as CRMContactStatus,
+          tags: updatedTags,
+          updated_at: selectedContact.updated_at,
+        }),
+      successMessage: `Tag "${tagToRemove}" removed`,
+      fallbackError: 'Failed to remove tag',
+      onSuccessBeforeToast: (res) => {
         setSelectedContact((prev) =>
           prev
             ? {
@@ -516,16 +510,12 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
               }
             : null
         );
-        toast.success(`Tag "${tagToRemove}" removed`);
-        if (res.warning) toast.warning(res.warning);
+      },
+      onSuccessAfterToast: () => {
         loadContacts();
         loadTags();
-      } else {
-        toast.error(res.error ?? 'Failed to remove tag');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to remove tag');
-    }
+      },
+    });
   };
 
   /*
@@ -572,28 +562,23 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
   ) => {
     if (contactIds.length === 0) return;
     setIsBulkUpdating(true);
-    try {
-      const res = await bulkUpdateCRMContacts({
-        contactIds,
-        status,
-      });
-      if (res.success) {
-        toast.success(
-          res.updatedCount === undefined
-            ? 'Updated the selected constituents'
-            : `Updated status for ${res.updatedCount} constituents`
-        );
-        if (res.warning) toast.warning(res.warning);
+    await runCrmMutation({
+      action: () =>
+        bulkUpdateCRMContacts({
+          contactIds,
+          status,
+        }),
+      successMessage: (res) =>
+        res.updatedCount === undefined
+          ? 'Updated the selected constituents'
+          : `Updated status for ${res.updatedCount} constituents`,
+      fallbackError: 'Failed to update status',
+      onSuccessAfterToast: () => {
         setSelectedContactIds(new Set());
         loadContacts();
-      } else {
-        toast.error(res.error ?? 'Failed to update status');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update status');
-    } finally {
-      setIsBulkUpdating(false);
-    }
+      },
+      onFinally: () => setIsBulkUpdating(false),
+    });
   };
 
   const handleBulkConsent = async (
@@ -602,28 +587,23 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
   ) => {
     if (contactIds.length === 0) return;
     setIsBulkUpdating(true);
-    try {
-      const res = await bulkUpdateCRMContacts({
-        contactIds,
-        consent,
-      });
-      if (res.success) {
-        toast.success(
-          res.updatedCount === undefined
-            ? 'Updated consent for the selected constituents'
-            : `Updated consent for ${res.updatedCount} constituents`
-        );
-        if (res.warning) toast.warning(res.warning);
+    await runCrmMutation({
+      action: () =>
+        bulkUpdateCRMContacts({
+          contactIds,
+          consent,
+        }),
+      successMessage: (res) =>
+        res.updatedCount === undefined
+          ? 'Updated consent for the selected constituents'
+          : `Updated consent for ${res.updatedCount} constituents`,
+      fallbackError: 'Failed to update consent',
+      onSuccessAfterToast: () => {
         setSelectedContactIds(new Set());
         loadContacts();
-      } else {
-        toast.error(res.error ?? 'Failed to update consent');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update consent');
-    } finally {
-      setIsBulkUpdating(false);
-    }
+      },
+      onFinally: () => setIsBulkUpdating(false),
+    });
   };
 
   const handleBulkAddTag = async (
@@ -633,30 +613,25 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
     const tag = tagInput.trim().toLowerCase();
     if (contactIds.length === 0 || !tag) return;
     setIsBulkUpdating(true);
-    try {
-      const res = await bulkUpdateCRMContacts({
-        contactIds,
-        addTags: [tag],
-      });
-      if (res.success) {
-        toast.success(
-          res.updatedCount === undefined
-            ? `Added tag #${tag} to the selected constituents`
-            : `Added tag #${tag} to ${res.updatedCount} constituents`
-        );
-        if (res.warning) toast.warning(res.warning);
+    await runCrmMutation({
+      action: () =>
+        bulkUpdateCRMContacts({
+          contactIds,
+          addTags: [tag],
+        }),
+      successMessage: (res) =>
+        res.updatedCount === undefined
+          ? `Added tag #${tag} to the selected constituents`
+          : `Added tag #${tag} to ${res.updatedCount} constituents`,
+      fallbackError: 'Failed to add tag',
+      onSuccessAfterToast: () => {
         setBulkTagInput('');
         setSelectedContactIds(new Set());
         loadContacts();
         loadTags();
-      } else {
-        toast.error(res.error ?? 'Failed to add tag');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to add tag');
-    } finally {
-      setIsBulkUpdating(false);
-    }
+      },
+      onFinally: () => setIsBulkUpdating(false),
+    });
   };
 
   const handleBulkDistrict = async (
@@ -666,29 +641,24 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
     const district = districtInput.trim().toUpperCase();
     if (contactIds.length === 0 || !district) return;
     setIsBulkUpdating(true);
-    try {
-      const res = await bulkUpdateCRMContacts({
-        contactIds,
-        district,
-      });
-      if (res.success) {
-        toast.success(
-          res.updatedCount === undefined
-            ? `Assigned district ${district} to the selected constituents`
-            : `Assigned district ${district} to ${res.updatedCount} constituents`
-        );
-        if (res.warning) toast.warning(res.warning);
+    await runCrmMutation({
+      action: () =>
+        bulkUpdateCRMContacts({
+          contactIds,
+          district,
+        }),
+      successMessage: (res) =>
+        res.updatedCount === undefined
+          ? `Assigned district ${district} to the selected constituents`
+          : `Assigned district ${district} to ${res.updatedCount} constituents`,
+      fallbackError: 'Failed to assign district',
+      onSuccessAfterToast: () => {
         setBulkDistrictInput('');
         setSelectedContactIds(new Set());
         loadContacts();
-      } else {
-        toast.error(res.error ?? 'Failed to assign district');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to assign district');
-    } finally {
-      setIsBulkUpdating(false);
-    }
+      },
+      onFinally: () => setIsBulkUpdating(false),
+    });
   };
 
   const beginBulkStatus = (status: CRMContactStatus) => {
@@ -745,79 +715,66 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
   const handleBulkDelete = async () => {
     if (selectedContactIds.size === 0) return;
     setIsBulkUpdating(true);
-    try {
-      const ids = Array.from(selectedContactIds);
-      const res = await bulkDeleteCRMContacts(ids);
-      if (res.success) {
-        toast.success(
-          res.deletedCount === undefined
-            ? 'Deleted the selected constituents'
-            : `Deleted ${res.deletedCount} constituents`
-        );
-        if (res.warning) toast.warning(res.warning);
+    const ids = Array.from(selectedContactIds);
+    await runCrmMutation({
+      action: () => bulkDeleteCRMContacts(ids),
+      successMessage: (res) =>
+        res.deletedCount === undefined
+          ? 'Deleted the selected constituents'
+          : `Deleted ${res.deletedCount} constituents`,
+      fallbackError: 'Failed to delete constituents',
+      onSuccessAfterToast: () => {
         if (selectedContact && ids.includes(selectedContact.id)) {
           setSelectedContact(null);
         }
         setSelectedContactIds(new Set());
         loadContacts();
         loadTags();
-      } else {
-        toast.error(res.error ?? 'Failed to delete constituents');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete constituents');
-    } finally {
-      setIsBulkUpdating(false);
-    }
+      },
+      onFinally: () => setIsBulkUpdating(false),
+    });
   };
 
   const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedContact || !newNoteTitle.trim()) return;
     setIsAddingNote(true);
-    try {
-      const res = await addCRMNote({
-        contactId: selectedContact.id,
-        title: newNoteTitle.trim(),
-        description: newNoteDesc.trim(),
-      });
-      if (res.success) {
+    await runCrmMutation({
+      action: () =>
+        addCRMNote({
+          contactId: selectedContact.id,
+          title: newNoteTitle.trim(),
+          description: newNoteDesc.trim(),
+        }),
+      successMessage: 'Note added',
+      fallbackError: 'Failed to add note',
+      onSuccessBeforeToast: () => {
         setNewNoteTitle('');
         setNewNoteDesc('');
         loadActivities(selectedContact.id);
-        toast.success('Note added');
-        if (res.warning) toast.warning(res.warning);
-      } else {
-        toast.error(res.error ?? 'Failed to add note');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to add note');
-    } finally {
-      setIsAddingNote(false);
-    }
+      },
+      onFinally: () => setIsAddingNote(false),
+    });
   };
 
   const handleUpdateNote = async (activityId: string) => {
     if (!selectedContact || !editingNoteTitle.trim()) return;
-    try {
-      const res = await updateCRMNote({
-        activityId,
-        title: editingNoteTitle.trim(),
-        description: editingNoteDesc.trim(),
-      });
-      if (res.success) {
+    await runCrmMutation({
+      action: () =>
+        updateCRMNote({
+          activityId,
+          title: editingNoteTitle.trim(),
+          description: editingNoteDesc.trim(),
+        }),
+      successMessage: 'Note updated',
+      fallbackError: 'Failed to update note',
+      onSuccessBeforeToast: () => {
         setEditingNoteId(null);
         setEditingNoteTitle('');
         setEditingNoteDesc('');
         loadActivities(selectedContact.id);
-        toast.success('Note updated');
-        if (res.warning) toast.warning(res.warning);
-      } else {
-        toast.error(res.error ?? 'Failed to update note');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update note');
-    }
+      },
+    });
   };
 
   const editorModal = isEditorOpen ? (
