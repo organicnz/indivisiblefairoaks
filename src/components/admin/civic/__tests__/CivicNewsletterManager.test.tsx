@@ -8,6 +8,7 @@ import { LONG_BULLETIN_SUMMARY } from '@/lib/__tests__/fixtures/newsletter-summa
 import {
   type CivicNewsletterRecord,
   deleteCivicNewsletter,
+  getCivicNewslettersAdmin,
   saveCivicNewsletter,
 } from '@/lib/actions/civic';
 import { buildNewsletterCardExcerpt, NEWSLETTER_CARD_EXCERPT_LENGTH } from '@/lib/news-text';
@@ -80,6 +81,7 @@ describe('CivicNewsletterManager', () => {
     document.body.appendChild(container);
     root = createRoot(container);
     vi.mocked(deleteCivicNewsletter).mockReset();
+    vi.mocked(getCivicNewslettersAdmin).mockReset();
     vi.mocked(saveCivicNewsletter).mockReset();
     vi.mocked(toast.success).mockReset();
     vi.mocked(toast.error).mockReset();
@@ -177,6 +179,43 @@ describe('CivicNewsletterManager', () => {
 
     expect(container.textContent).toContain('Fall Bulletin');
     expect(container.textContent).toContain('Choir Night');
+  });
+
+  it('shows the archive empty copy when the admin list is empty and unfiltered', async () => {
+    await act(async () => {
+      root.render(<CivicNewsletterManager initialNewsletters={[]} />);
+    });
+
+    expect(container.textContent).toContain('No newsletters found');
+    expect(container.textContent).toContain('Publish your chapter’s first action bulletin');
+    expect(container.textContent).not.toContain('Try a broader word');
+  });
+
+  it('shows the loading state while the admin list fetches', async () => {
+    vi.mocked(getCivicNewslettersAdmin).mockReturnValue(new Promise<never>(() => {}));
+    await act(async () => {
+      root.render(<CivicNewsletterManager />);
+    });
+
+    expect(container.textContent).toContain('Loading newsletters...');
+  });
+
+  it('shows the filtered empty copy when a search is active on an empty admin list', async () => {
+    await act(async () => {
+      root.render(<CivicNewsletterManager initialNewsletters={[]} />);
+    });
+
+    const search = container.querySelector<HTMLInputElement>(
+      '[data-testid="admin-newsletter-search"]'
+    );
+    if (!search) throw new Error('admin newsletter search did not render');
+    await act(async () => {
+      setInputValue(search, 'anything');
+    });
+
+    expect(container.textContent).toContain('No newsletters found');
+    expect(container.textContent).toContain('Try a broader word');
+    expect(container.textContent).not.toContain('Publish your chapter’s first action bulletin');
   });
 
   it('opens a row in the shared bulletin editor and returns focus to Edit after close', async () => {

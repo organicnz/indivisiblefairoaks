@@ -98,6 +98,59 @@ describe('InteractiveNewslettersList', () => {
     expect(container.textContent).not.toContain('No chapter bulletins match your criteria');
   });
 
+  it('keeps the archive-empty copy when a search is active on an empty archive', async () => {
+    await act(async () => {
+      root.render(<InteractiveNewslettersList initialNewsletters={[]} />);
+    });
+
+    const search = container.querySelector<HTMLInputElement>('[data-testid="newsletter-search"]');
+    if (!search) throw new Error('newsletter search did not render');
+    await act(async () => {
+      setInputValue(search, 'anything');
+    });
+
+    expect(container.textContent).toContain('No chapter bulletins have been published yet');
+    expect(container.textContent).not.toContain('No matching bulletins');
+  });
+
+  it('shows the filtered empty copy and clear action when a search has no matches', async () => {
+    await act(async () => {
+      root.render(
+        <InteractiveNewslettersList
+          initialNewsletters={[
+            {
+              slug: 'fall-bulletin',
+              title: 'Fall Bulletin',
+              date_label: 'October 2026',
+              description: 'Election defense across Sacramento County.',
+              topics: ['Elections'],
+              sort_order: 10,
+              published_at: null,
+            },
+          ]}
+        />
+      );
+    });
+
+    const search = container.querySelector<HTMLInputElement>('[data-testid="newsletter-search"]');
+    if (!search) throw new Error('newsletter search did not render');
+    await act(async () => {
+      setInputValue(search, 'not-a-real-bulletin');
+    });
+
+    expect(container.textContent).toContain('No matching bulletins');
+    expect(container.textContent).toContain('No chapter bulletins match your criteria');
+    const clear = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      /clear search and topics/i.test(button.textContent ?? '')
+    );
+    expect(clear).not.toBeUndefined();
+    await act(async () => {
+      clear?.click();
+    });
+
+    expect(container.textContent).toContain('Fall Bulletin');
+  });
+
   it('searches titles, summaries and topics with normalized tokens and clears cleanly', async () => {
     await act(async () => {
       root.render(

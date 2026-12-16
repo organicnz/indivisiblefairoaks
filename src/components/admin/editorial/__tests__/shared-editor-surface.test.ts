@@ -335,6 +335,8 @@ describe('admin shared editor surface', () => {
 
   it('shares one bulletin collection controller across the archive and admin manager', () => {
     const hook = 'src/components/newsletters/useNewsletterCollection.ts';
+    const policy = 'src/components/newsletters/newsletter-collection.ts';
+    const effects = 'src/components/newsletters/newsletter-collection-effects.ts';
     const publicList = 'src/components/ui/InteractiveNewslettersList.tsx';
     const adminManager = 'src/components/admin/civic/CivicNewsletterManager.tsx';
 
@@ -344,12 +346,30 @@ describe('admin shared editor surface', () => {
       expect(source).not.toContain('deleteCivicNewsletter');
       expect(source).not.toContain('mergeNewsletterRows');
       expect(source).not.toMatch(/\bsetNewsletters\b/);
+      expect(source).not.toContain('rowFromRecord');
+      expect(source).not.toContain('savedNewsletterRow');
+      expect(source).not.toContain('Failed to delete bulletin');
+      expect(source).not.toContain('Bulletin deleted');
     }
 
     const hookSource = stripComments(sources.get(hook) ?? '');
     expect(hookSource).toContain('export function useNewsletterCollection');
-    expect(hookSource).toContain('deleteCivicNewsletter');
     expect(hookSource).toContain('mergeNewsletterRows');
+    expect(hookSource).not.toContain('deleteCivicNewsletter');
+    expect(hookSource).not.toContain("from 'sonner'");
+    expect(hookSource).not.toContain('as unknown as');
+    expect(importsModule(hook, 'newsletter-collection-effects')).toBe(true);
+
+    const policySource = stripComments(sources.get(policy) ?? '');
+    expect(policySource).toContain('projectNewsletterCollectionRow');
+    expect(policySource).toContain('newsletterDeleteOutcome');
+    expect(policySource).toContain('newsletterDeleteRejectedOutcome');
+    expect(policySource).not.toContain("from 'sonner'");
+    expect(policySource).not.toContain('deleteCivicNewsletter');
+
+    const effectsSource = stripComments(sources.get(effects) ?? '');
+    expect(effectsSource).toContain('deleteCivicNewsletter');
+    expect(effectsSource).toContain('toast');
   });
 
   it('keeps the shared modules free of type branches and raw body editables', () => {

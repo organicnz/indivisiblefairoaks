@@ -7,10 +7,7 @@ import { NewsletterManagerResults } from '@/components/admin/news/NewsletterMana
 import { NewsletterManagerToolbar } from '@/components/admin/news/NewsletterManagerToolbar';
 import { NewsletterResultsSummary } from '@/components/newsletters/NewsletterResultsSummary';
 import { NewsletterTopicFilter } from '@/components/newsletters/NewsletterTopicFilter';
-import {
-  type NewsletterCollectionOptions,
-  useNewsletterCollection,
-} from '@/components/newsletters/useNewsletterCollection';
+import { useNewsletterCollection } from '@/components/newsletters/useNewsletterCollection';
 import { useNewsletterEditorDialog } from '@/components/newsletters/useNewsletterEditorDialog';
 import { useNewsletterArchive } from '@/hooks/useNewsletterArchive';
 import { type CivicNewsletterRecord, getCivicNewslettersAdmin } from '@/lib/actions/civic';
@@ -24,21 +21,6 @@ interface CivicNewsletterManagerProps {
   initialNewsletters?: CivicNewsletterRecord[];
 }
 
-const ADMIN_COLLECTION_COPY: Pick<
-  NewsletterCollectionOptions<CivicNewsletterRecord>,
-  'deletedMessage' | 'deleteFailedMessage' | 'deleteRejectedMessage'
-> = {
-  deletedMessage: () => 'Bulletin deleted',
-  deleteFailedMessage: 'Failed to delete bulletin',
-  deleteRejectedMessage: (error) =>
-    error instanceof Error ? error.message : 'Error deleting bulletin',
-};
-
-/** The admin manager already holds editor records, so its list keeps them as-is. */
-function savedNewsletterRow(record: CivicNewsletterRecord): CivicNewsletterRecord {
-  return record;
-}
-
 export function CivicNewsletterManager({
   onRefreshParent,
   newsLinkTarget = '_self',
@@ -47,8 +29,7 @@ export function CivicNewsletterManager({
   const { newsletters, replaceNewsletters, applySavedNewsletter, deleteNewsletter } =
     useNewsletterCollection({
       initialRows: initialNewsletters,
-      rowFromRecord: savedNewsletterRow,
-      ...ADMIN_COLLECTION_COPY,
+      surface: 'admin',
       onSaved: onRefreshParent,
       onDeleted: onRefreshParent,
     });

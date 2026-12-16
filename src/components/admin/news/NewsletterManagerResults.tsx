@@ -1,5 +1,6 @@
 import { NewsletterManagerRow } from '@/components/admin/news/NewsletterManagerRow';
 import { NewsletterEmptyState } from '@/components/newsletters/NewsletterEmptyState';
+import { newsletterCollectionViewState } from '@/components/newsletters/newsletter-collection';
 import type { CivicNewsletterRecord } from '@/lib/actions/civic';
 
 type NewsletterManagerResultsProps = {
@@ -26,16 +27,22 @@ export function NewsletterManagerResults({
   onDelete,
   onClearFilters,
 }: NewsletterManagerResultsProps) {
+  const viewState = newsletterCollectionViewState({
+    surface: 'admin',
+    loading,
+    visibleCount: newsletters.length,
+    filtering,
+  });
   return (
     <div
       id="admin-newsletter-results"
       className="min-h-[300px] flex-1 space-y-2.5 overflow-y-auto pr-1"
     >
-      {loading ? (
+      {viewState === 'loading' ? (
         <NewsletterEmptyState variant="loading" admin />
-      ) : newsletters.length === 0 ? (
+      ) : viewState === 'archive' || viewState === 'filtered' ? (
         <NewsletterEmptyState
-          variant={filtering ? 'filtered' : 'archive'}
+          variant={viewState}
           admin
           clearLabel={clearLabel}
           onClearFilters={onClearFilters}

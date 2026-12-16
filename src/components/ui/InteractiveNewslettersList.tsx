@@ -7,14 +7,9 @@ import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
 import { NewsletterEmptyState } from '@/components/newsletters/NewsletterEmptyState';
 import { NewsletterFilterBar } from '@/components/newsletters/NewsletterFilterBar';
 import { NewsletterResultsSummary } from '@/components/newsletters/NewsletterResultsSummary';
-import {
-  newsletterRecordFromRow,
-  newsletterRowFromRecord,
-} from '@/components/newsletters/newsletter-records';
-import {
-  type NewsletterCollectionOptions,
-  useNewsletterCollection,
-} from '@/components/newsletters/useNewsletterCollection';
+import { newsletterCollectionViewState } from '@/components/newsletters/newsletter-collection';
+import { newsletterRecordFromRow } from '@/components/newsletters/newsletter-records';
+import { useNewsletterCollection } from '@/components/newsletters/useNewsletterCollection';
 import { useNewsletterEditorDialog } from '@/components/newsletters/useNewsletterEditorDialog';
 import { useDataPoints } from '@/hooks/useDataPoints';
 import { useNewsletterArchive } from '@/hooks/useNewsletterArchive';
@@ -28,16 +23,6 @@ const CivicNewsletterEditorModal = dynamic(
     ),
   { ssr: false }
 );
-
-const PUBLIC_COLLECTION_COPY: Pick<
-  NewsletterCollectionOptions<NewsletterRow>,
-  'savedMessage' | 'deletedMessage' | 'deleteFailedMessage' | 'deleteRejectedMessage'
-> = {
-  savedMessage: (record) => `Bulletin "${record.title}" saved successfully`,
-  deletedMessage: (title) => `Bulletin "${title}" deleted`,
-  deleteFailedMessage: 'Failed to delete bulletin',
-  deleteRejectedMessage: () => 'Failed to delete bulletin',
-};
 
 export function InteractiveNewslettersList({
   initialNewsletters,
@@ -56,8 +41,7 @@ export function InteractiveNewslettersList({
     deleteNewsletter,
   } = useNewsletterCollection({
     initialRows: initialNewsletters,
-    rowFromRecord: newsletterRowFromRecord,
-    ...PUBLIC_COLLECTION_COPY,
+    surface: 'archive',
   });
   const editorDialog = useNewsletterEditorDialog();
   const allTopicsLabel = dataPoints['news.topic.all'] || ALL_NEWSLETTER_TOPICS;
@@ -72,6 +56,11 @@ export function InteractiveNewslettersList({
     results: filteredNewsletters,
     clearFilters,
   } = useNewsletterArchive(newslettersList, { allTopicsLabel, syncUrl: true });
+  const viewState = newsletterCollectionViewState({
+    surface: 'archive',
+    totalCount: newslettersList.length,
+    visibleCount: filteredNewsletters.length,
+  });
 
   useEffect(() => {
     // The page already renders the cached server list. Re-fetching it on every
@@ -130,9 +119,9 @@ export function InteractiveNewslettersList({
       </div>
 
       <div id="newsletter-results" className="grid grid-cols-1 gap-5 md:grid-cols-2">
-        {newslettersList.length === 0 ? (
+        {viewState === 'archive' ? (
           <NewsletterEmptyState variant="archive" dataPoints={dataPoints} />
-        ) : filteredNewsletters.length === 0 ? (
+        ) : viewState === 'filtered' ? (
           <NewsletterEmptyState
             variant="filtered"
             dataPoints={dataPoints}
