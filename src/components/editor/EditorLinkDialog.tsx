@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useId, useRef, useState } from 'react';
+import { ExternalLink, Link2, Unlink, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -8,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/Dialog';
+import { useEscapeLayer } from '@/components/ui/useEscapeLayer';
 import { useFocusTrap } from '@/components/ui/useFocusTrap';
 import { validateLinkTarget } from '@/lib/trusted-links';
 
@@ -107,10 +109,10 @@ export function useLinkEntryDialog<TContext>({
   };
 }
 
-interface LinkEntryDialogProps<TContext> {
+interface LinkEntryDialogBaseProps<TContext> {
   controller: LinkEntryController<TContext>;
-  /** Inline in the composer rail, or a modal over the page. */
-  presentation: 'inline' | 'modal';
+  /** Inline in the composer rail, a compact form in a block toolbar, or a modal over the page. */
+  presentation: 'inline' | 'modal' | 'block';
   title?: string;
   description?: string;
   /** Editing an anchor whose href is empty still reads as an update. */
@@ -119,6 +121,104 @@ interface LinkEntryDialogProps<TContext> {
   quickRoutes?: readonly string[];
   insertLabel?: string;
   updateLabel?: string;
+}
+
+/** Only the block presentation renders the compact Remove link action. */
+type LinkEntryDialogProps<TContext> = LinkEntryDialogBaseProps<TContext> &
+  (
+    | { presentation: 'block'; onRemove?: () => void }
+    | { presentation: 'inline' | 'modal'; onRemove?: never }
+  );
+
+/** The compact form rendered inside a block's inline toolbar. */
+function BlockLinkEntryForm<TContext>({
+  controller,
+  confirmLabel,
+  onRemove,
+}: {
+  controller: LinkEntryController<TContext>;
+  confirmLabel: string;
+  onRemove?: () => void;
+}) {
+  const formRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const errorId = `${useId()}-error`;
+  // The block field only offers removal when the selection started on an href;
+  // an empty anchor has nothing this compact control can unwrap.
+  const editing = controller.initialHref.trim().length > 0;
+  // Close the link editor without closing a bulletin dialog around it.
+  useEscapeLayer(true, formRef, controller.close);
+
+  useEffect(() => {
+    // Select the existing href so typing replaces it, the same gesture as
+    // editing any other field. Without the select, the caret lands at the end
+    // and a new URL is appended to the old one.
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, []);
+
+  return (
+    <div ref={formRef} className="mb-1 rounded-lg border border-border bg-surface-muted p-2">
+      <div className="flex items-center gap-2">
+        <Link2 size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+        <input
+          ref={inputRef}
+          type="text"
+          value={controller.href}
+          onChange={(event) => controller.setHref(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              controller.confirm();
+            }
+          }}
+          placeholder="/contact or https://…"
+          aria-label="Link URL"
+          aria-invalid={controller.error ? true : undefined}
+          aria-describedby={controller.error ? errorId : undefined}
+          className="w-full rounded border border-border bg-surface-card px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        />
+        <button
+          type="button"
+          onClick={controller.confirm}
+          className="shrink-0 rounded-md px-2 py-1.5 text-xs font-bold text-primary dark:text-primary-on-dark transition-colors hover:bg-surface-card focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          {confirmLabel}
+        </button>
+        <button
+          type="button"
+          onClick={controller.close}
+          aria-label="Close link editor"
+          className="shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:text-accent-red focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
+      {controller.error ? (
+        <p id={errorId} role="alert" className="mt-1.5 text-[11px] font-medium text-accent-red">
+          {controller.error}
+        </p>
+      ) : (
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+            <ExternalLink size={11} aria-hidden="true" />
+            Untrusted links are removed when the page is published.
+          </p>
+          {editing && onRemove ? (
+            <button
+              type="button"
+              onClick={onRemove}
+              aria-label="Remove link"
+              className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-accent-red transition-colors hover:bg-surface-card focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Unlink size={11} aria-hidden="true" />
+              Remove link
+            </button>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** The inline presentation; it owns the focus trap the composer needs. */
@@ -201,17 +301,28 @@ function InlineLinkEntryForm<TContext>({
  * the shared controller, so Enter, Cancel, Escape, validation and the refusal
  * message cannot drift between the surfaces.
  */
-export function LinkEntryDialog<TContext>({
-  controller,
-  presentation,
-  title = 'Insert link',
-  description,
-  editing = false,
-  quickRoutes = [],
-  insertLabel = 'Insert link',
-  updateLabel = 'Update link',
-}: LinkEntryDialogProps<TContext>) {
+export function LinkEntryDialog<TContext>(props: LinkEntryDialogProps<TContext>) {
+  const {
+    controller,
+    presentation,
+    title = 'Insert link',
+    description,
+    editing = false,
+    quickRoutes = [],
+    insertLabel = 'Insert link',
+    updateLabel = 'Update link',
+  } = props;
   const confirmLabel = controller.initialHref || editing ? updateLabel : insertLabel;
+
+  if (presentation === 'block') {
+    return (
+      <BlockLinkEntryForm
+        controller={controller}
+        confirmLabel={confirmLabel}
+        onRemove={props.onRemove}
+      />
+    );
+  }
 
   if (presentation === 'inline') {
     return (

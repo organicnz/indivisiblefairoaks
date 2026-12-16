@@ -229,11 +229,8 @@ describe('content block module wiring', () => {
           onUpdate={onUpdate}
           registerRegion={vi.fn()}
           onOpenLinkEditor={vi.fn()}
-          onCloseLinkEditor={vi.fn()}
-          onApplyLink={() => null}
           onRemoveLink={vi.fn()}
-          linkEditorOpen={false}
-          linkEditorHref=""
+          linkEntry={null}
           onPickBlock={vi.fn()}
         />
       );
@@ -278,11 +275,8 @@ describe('content block module wiring', () => {
           onUpdate={vi.fn()}
           registerRegion={vi.fn()}
           onOpenLinkEditor={vi.fn()}
-          onCloseLinkEditor={vi.fn()}
-          onApplyLink={() => null}
           onRemoveLink={vi.fn()}
-          linkEditorOpen={false}
-          linkEditorHref=""
+          linkEntry={null}
           onPickBlock={vi.fn()}
         />
       );

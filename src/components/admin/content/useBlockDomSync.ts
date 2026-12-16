@@ -16,7 +16,7 @@ export interface PendingListItem {
 export interface BlockDomSync {
   /** Each block's contenteditable root element. */
   blockRefs: React.RefObject<Map<string, HTMLElement>>;
-  /** The inline region mounted for each block, used by the link popover. */
+  /** The inline region mounted for each block, used by the link dialog. */
   regions: React.RefObject<Map<string, EditorInlineRegionHandle>>;
   /** Last HTML written into each block DOM, so a no-op input emits nothing. */
   domHtml: React.RefObject<Map<string, string>>;

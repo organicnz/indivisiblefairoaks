@@ -11,7 +11,7 @@ import type { InlineBlockEditorProps } from './editor-props';
  *
  * The shared `InlineBlockFrame` owns the block menu and the writing layout, the
  * shared `RichTextCanvas` owns the frame and toolbar strip, and this adapter
- * supplies the document region, the compact link popover and the list items.
+ * supplies the document region, the shared link dialog entry and the list items.
  * The toolbar applies to whichever item holds the selection.
  */
 export function ListBlockEditor({
@@ -23,11 +23,8 @@ export function ListBlockEditor({
   onPaste,
   registerRegion,
   onOpenLinkEditor,
-  onCloseLinkEditor,
-  onApplyLink,
   onRemoveLink,
-  linkEditorOpen,
-  linkEditorHref,
+  linkEntry,
   linkNotice,
   onDismissLinkNotice,
   onPickBlock,
@@ -46,11 +43,8 @@ export function ListBlockEditor({
             onApply={region.apply}
             onEmojiSelect={region.insertText}
             onOpenLinkEditor={onOpenLinkEditor}
-            onCloseLinkEditor={onCloseLinkEditor}
-            onApplyLink={onApplyLink}
             onRemoveLink={onRemoveLink}
-            linkEditorOpen={linkEditorOpen}
-            linkEditorHref={linkEditorHref}
+            linkEntry={linkEntry}
             linkNotice={linkNotice}
           />
         }

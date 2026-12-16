@@ -52,7 +52,7 @@ describe('editor command registry', () => {
       toggle: true,
       label: 'Insert link',
       linkOwner: {
-        block: 'popover',
+        block: 'block-dialog',
         overlay: 'dialog',
         composer: 'dialog',
         table: 'dialog',
@@ -67,7 +67,7 @@ describe('editor command registry', () => {
     expect(getInlineCommandCapability('unlink')).toMatchObject({
       toggle: false,
       linkOwner: {
-        block: 'popover',
+        block: 'block-dialog',
         overlay: 'range',
         composer: 'range',
         table: 'range',
@@ -93,13 +93,13 @@ describe('editor command registry', () => {
     expect(inlineCommandSurfacePlacement('block', 'link')).toBe('surface-control');
     expect(inlineCommandSurfacePlacement('overlay', 'h2')).toBe('toolbar');
     expect(inlineCommandSurfacePlacement('composer', 'editLink')).toBe('alias');
-    expect(inlineLinkCommandOwner('block', 'link')).toBe('popover');
+    expect(inlineLinkCommandOwner('block', 'link')).toBe('block-dialog');
     expect(inlineLinkCommandOwner('overlay', 'link')).toBe('dialog');
     expect(inlineLinkCommandOwner('composer', 'link')).toBe('dialog');
     expect(inlineLinkCommandOwner('table', 'link')).toBe('dialog');
-    expect(inlineLinkCommandOwner('block', 'editLink')).toBe('popover');
+    expect(inlineLinkCommandOwner('block', 'editLink')).toBe('block-dialog');
     expect(inlineLinkCommandOwner('overlay', 'editLink')).toBe('dialog');
-    expect(inlineLinkCommandOwner('block', 'unlink')).toBe('popover');
+    expect(inlineLinkCommandOwner('block', 'unlink')).toBe('block-dialog');
     expect(inlineLinkCommandOwner('overlay', 'unlink')).toBe('range');
     expect(inlineLinkCommandOwner('overlay', 'bold')).toBeNull();
     expect(getInlineCommandCapability('h2').surfaces).toEqual({

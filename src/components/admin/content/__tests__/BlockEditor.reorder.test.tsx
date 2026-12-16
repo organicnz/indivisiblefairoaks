@@ -363,7 +363,7 @@ describe('BlockEditor link insertion', () => {
 
 /**
  * The link button said "Add or edit link" for as long as it could only add:
- * it always opened blank, and its trash icon only closed the popover. These pin
+ * it always opened blank, and its trash icon only closed the dialog. These pin
  * the three behaviours that make "edit" true — prefill, in-place update and
  * removal — plus the collapsed-caret case Ctrl+K advertises.
  */

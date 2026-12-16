@@ -46,11 +46,8 @@ describe('inline table editor actions', () => {
           onUpdate={onUpdate}
           registerRegion={vi.fn()}
           onOpenLinkEditor={vi.fn()}
-          onCloseLinkEditor={vi.fn()}
-          onApplyLink={() => null}
           onRemoveLink={vi.fn()}
-          linkEditorOpen={false}
-          linkEditorHref=""
+          linkEntry={null}
           onPickBlock={vi.fn()}
         />
       );

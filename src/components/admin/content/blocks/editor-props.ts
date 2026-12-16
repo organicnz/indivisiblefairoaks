@@ -1,6 +1,7 @@
 import type { ClipboardEvent, FormEvent, KeyboardEvent } from 'react';
-import type { EditorInlineRegionHandle } from '@/components/editor';
+import type { EditorInlineRegionHandle, LinkEntryController } from '@/components/editor';
 import type { Block, CalloutTone, InsertableBlockType } from '@/lib/blocks';
+import type { BlockLinkContext } from '../useBlockLinkEditor';
 
 /**
  * The one prop bag every inline block module receives.
@@ -33,14 +34,12 @@ export interface InlineBlockEditorProps {
   ) => void;
   /** Third argument is the undo intent; see BlockEditor's `onChange` contract. */
   onUpdate: (id: string, patch: Partial<Block>, intent?: string | null) => void;
-  /** Expose this block's inline region to the block-level link popover. */
+  /** Expose this block's inline region to the block-level link dialog. */
   registerRegion: (region: EditorInlineRegionHandle | null) => void;
   onOpenLinkEditor: () => void;
-  onCloseLinkEditor: () => void;
-  onApplyLink: (href: string) => string | null;
   onRemoveLink: () => void;
-  linkEditorOpen: boolean;
-  linkEditorHref: string;
+  /** The shared link controller while this block's dialog is open. */
+  linkEntry?: LinkEntryController<BlockLinkContext> | null;
   linkNotice?: string | null;
   onDismissLinkNotice?: () => void;
   onPickBlock: (kind: InsertableBlockType, tone: CalloutTone) => void;

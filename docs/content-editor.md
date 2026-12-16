@@ -160,7 +160,7 @@ a private HTML shape or a special-case save path.
 | Block UI modules | `src/components/editor/blocks/block-modules.tsx` | One registry per leaf type. Each entry attaches the miniature preview, the inline editor used by pages, posts and bulletins, and the visual composer's inspector to that type's definition. |
 | Block field presets | `src/components/editor/blocks/fields/` | One label, input, notice, code, callout-tone and preserved-markup control used by both presentations. `inline` and `inspector` presets choose classes and copy, not field behaviour. Button, image, code, callout and unsupported modules compose these fields, so neither surface carries a second copy. |
 | Inline adapter frame | `src/components/admin/content/blocks/BlockFrame.tsx` | The one block-type menu and wrapper for the inline leaf adapters. `card` wraps image, button, code and table; `plain` wraps paragraph, heading, quote, callout and list, with optional controls beside the menu. An adapter supplies fields, a canvas and a model write only. |
-| Rich-text canvas | `src/components/editor/blocks/rich-text/RichTextCanvas.tsx` | One header, frame, toolbar strip, edit body and footer for paragraphs, headings, quotes, callouts and lists. `inline` and `inspector` presets select the chrome. The inline adapter passes the document region and compact link popover; the inspector passes its raw-HTML toggle and form toolbar as explicit slots. |
+| Rich-text canvas | `src/components/editor/blocks/rich-text/RichTextCanvas.tsx` | One header, frame, toolbar strip, edit body and footer for paragraphs, headings, quotes, callouts and lists. `inline` and `inspector` presets select the chrome. The inline adapter passes the document region and shared block link dialog; the inspector passes its raw-HTML toggle and form toolbar as explicit slots. |
 | Table canvas | `src/components/editor/blocks/table/TableEditorCanvas.tsx` | One owner for table read, normalization, add, delete, move and cell writes. `inline` renders the compact toolbar and grid; `inspector` adds the column and row studios, drag reorder and raw CSV mode. Both use `EditorTableCell`, the same `table-ops` calls and a shared `data-table-editor-scope` for adjacent-cell Tab/Shift+Tab navigation that leaves interleaved controls reachable. |
 | Row canvas | `src/components/visual-edit/composer/content/RowEditorCanvas.tsx` | One owner for the editable row: column cards, column add, remove, reorder and the merge rule, the nested block rows with drag and arrow-key reorder, delete confirmation and the add-block menu. The menu labels come from the shared block definitions. `RowBlockEditor` passes the row and the studio's model writes; the content editor's `RowBlockCard` is a summary whose Edit row button opens the same studio in a modal. |
 | Block icons | `src/components/editor/blocks/block-icons.ts` | One icon map shared by the slash menu and the visual navigator. |
@@ -195,11 +195,11 @@ a private HTML shape or a special-case save path.
 | Block operations | `.../useBlockMutations.ts` | Insert, move, duplicate, remove and convert, all built from the live document. |
 | Slash menu | `.../useBlockSlashMenu.ts` | Where `/` opens, what it lists, and convert-versus-insert when a row is picked. |
 | Block row controls | `.../BlockToolbar.tsx` | The insert, drag, move, duplicate and delete controls, with their touch and keyboard reveal rule. |
-| Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer, table cells and overlay, with the shared emoji picker when a surface passes `onInsertEmoji` and Undo/Redo controls inherited from `Editor.HistoryProvider`. All four surfaces consume `inlineSurfaceState(surface, selectionFormat)` from the registry's capability metadata for available commands, pressed state, `aria-pressed` and active labels; block/composer/table formatting routes through `applyInlineFormatCommand` and the overlay's block conversions share the same registry. The block wrapper keeps the Ctrl-key titles, compact link popover and pressed/active link state. |
+| Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | One formatting shell for the block editor, composer, table cells and overlay, with the shared emoji picker when a surface passes `onInsertEmoji` and Undo/Redo controls inherited from `Editor.HistoryProvider`. All four surfaces consume `inlineSurfaceState(surface, selectionFormat)` from the registry's capability metadata for available commands, pressed state, `aria-pressed` and active labels; block/composer/table formatting routes through `applyInlineFormatCommand` and the overlay's block conversions share the same registry. The block wrapper keeps the Ctrl-key titles, shared block link dialog control and pressed/active link state. |
 | Media | `.../ContentImageInput.tsx` | Picker, drop, paste, upload and library pick. The trigger markup and the library are `MediaSelectionControl`; the rule and the upload transaction are shared with the composer's inspector through `src/lib/content-image.ts` and `use-image-upload.ts`. |
 | Block inventory | `.../block-definitions.tsx` | The slash-menu view derived from the shared definitions: icons, labels, hints and search keywords. It does not keep a second block list. |
 | Block factory | `src/lib/blocks/create.ts` | Thin dispatch to each definition's `create`; `blank` seeds the inline caret, `sample` seeds the visual composer. |
-| Links — the UI | `src/components/admin/content/LinkPopover.tsx`, `src/components/admin/content/useBlockLinkEditor.ts`, `src/components/editor/EditorLinkDialog.tsx` | Toolbar link editor plus the shared rich link dialog and its open/confirm/cancel controller, used by the composer and the overlay. Both call `validateLinkTarget`; the block editor's link editor prefills, updates and removes the anchor under the selection. Its hook owns the popover state, while the block's `Editor.InlineRegion` owns the captured range and focus return. |
+| Links — the UI | `src/components/admin/content/useBlockLinkEditor.ts`, `src/components/editor/EditorLinkDialog.tsx` | One shared rich link dialog and its open/confirm/cancel controller, used by the block editor (block presentation), composer (inline presentation), table cells and overlay (modal presentation). All call `validateLinkTarget`; the block hook owns selection capture, commit and refusal, while the dialog prefills, updates, validates and removes the anchor under the selection and `Editor.InlineRegion` owns focus return. |
 | Links — **the rule** | `src/lib/trusted-links.ts` | `TRUSTED_DOMAINS`, `isTrustedHost`, `isTrustedLinkHref`, `untrustedLinkReason`. One source of truth. |
 | Media — **the rule** | `src/lib/own-media.ts` | `isOwnImageHost`, `isOwnImageUrl`, `ownImageRemotePatterns`. Which hosts may serve an authored image. |
 | Server actions | `src/lib/actions/content.ts` | CRUD, revisions, upload, delete. |
@@ -312,10 +312,10 @@ tracking, undo and the save baseline on one definition of document identity.
 attaches its `getRegionProps()` to the existing wrapper and
 `getEditableProps()` to the existing contentEditable, so the rendered markup
 and classes do not change. The region remembers the active editable and range,
-restores them when the toolbar or a block link popover takes focus, and applies
+restores them when the toolbar or the block link dialog takes focus, and applies
 the shared command vocabulary. The in-page visual overlay uses the same
 `useInlineRegion` controller over its existing page element; `Editor.LinkDialog`
-owns the link controller and both its inline and modal presentations. List
+owns the link controller and its block, inline and modal presentations. List
 items attach the same region contract and render the same inline toolbar as a
 paragraph; the toolbar applies to the selected `<li>`, and the link editor
 writes the changed item back through the list model. That toolbar and the
@@ -325,10 +325,10 @@ toolbar, overlay context zone, composer strip and table cell toolbar — derives
 its available commands and pressed state from the capability metadata in
 `inline-commands.ts` through `inlineSurfaceState` (`inlineCommandsForSurface`
 and `activeInlineCommandsForSurface`). The metadata owns which surface may
-render each command, that the block surface's dedicated link popover owns
-`link`/`unlink` there while the overlay, composer and table render `link` via
-the dialog, render `unlink` only when the selection is linked and let the
-Range engine own it, and that `editLink` is an alias of `link` on every
+render each command, that the block surface's dedicated link control opens the
+shared block dialog and owns `link`/`unlink` there while the overlay, composer
+and table render `link` via the shared dialog and `unlink` only when the
+selection is linked, let the Range engine own it, and that `editLink` is an alias of `link` on every
 surface rather than a separate button (its label supplies the active **Edit
 link** state and it inherits the link owner). The block toolbar and
 overlay read the selection through `Editor.InlineRegion`'s exposed `format`,
@@ -347,8 +347,8 @@ its own selection-format subscription. Pressed styling,
 `aria-pressed` and active labels therefore cannot differ between surfaces for
 the same selection, and a no-op caret command such as highlight is not
 reported active. The block
-surface adds its compact link popover, and the overlay adds its selection-aware
-link dialog. All three also mount the one shared emoji picker through
+surface opens the shared link dialog in its block presentation, and the overlay
+owns the same dialog in its modal presentation. All three also mount the one shared emoji picker through
 `Editor.InlineToolbar`: `Editor.InlineRegion.insertText` inserts at the
 remembered range and refuses a foreign selection, the composer captures its
 active editor when the picker opens so a list targets the right item, and the
@@ -469,7 +469,7 @@ presets, not as a second field set.
 The rich-text canvas and table studio are shared too.
 `RichTextCanvas` owns the header, frame, toolbar strip, edit body and footer;
 the preset selects the chrome. The inline adapter supplies the document region
-and compact link popover, while the inspector supplies its raw-HTML toggle and
+and shared block link dialog, while the inspector supplies its raw-HTML toggle and
 form toolbar. Those are explicit slots, not a second copy of the frame. Lists
 render through the same canvas.
 
@@ -518,7 +518,7 @@ each a fresh outer id and fresh column ids, the same path the element library
 uses. The admin row editor is a top-level Radix dialog, so it portals above the
 bulletin editor when the shared document is opened there instead of clipping
 inside that dialog's transformed panel. Escape belongs to the innermost layer:
-the row dialog, slash menu, link popover, table cell, confirmations and inline
+the row dialog, slash menu, block link dialog, table cell, confirmations and inline
 focus traps claim it before a surrounding dialog can close.
 
 Table rows and columns are edited through one module too.
@@ -1649,7 +1649,7 @@ editors both call `buttonHrefWarning` from `block-field-specs`. **Nothing else
 may hold its own list.**
 
 It was three lists, and they had already drifted. The sanitizer allowed twelve
-domains, `LinkPopover` allowed one, and `isSafeHref` carried a hardcoded second
+domains, the block link editor allowed one, and `isSafeHref` carried a hardcoded second
 copy of that one. So an author could not link to `indivisible.org`,
 `actblue.com` or `mobilize.us` — all of which the sanitizer would have kept — and
 the editor told them the link "is removed when the page is published", which was
@@ -1659,27 +1659,28 @@ than it is.
 
 Everything in that module is a pure function over a string, so the editor can
 import it without pulling `sanitize-html` into a client bundle, and
-`untrustedLinkReason` is what the popover shows, so the **wording** cannot drift
+`untrustedLinkReason` is what the link dialog shows, so the **wording** cannot drift
 from the rule either. `src/lib/__tests__/trusted-links-parity.test.ts` asserts
 the two agree for every domain on the list, which is what makes adding one safe.
 
-The rich composer and the visual overlay consume one shared
+The block editor, composer, table cells and visual overlay consume one shared
 `Editor.LinkDialog` and `useLinkEntryDialog` from
 `src/components/editor/EditorLinkDialog.tsx`. The controller owns the open,
-draft, refusal and confirm/cancel lifecycle; the component owns the inline and
-modal markup. The modal's quick-route list is passed by the caller, so the
-generic editor does not hardcode this site's navigation. Both surfaces previously used a host-unaware
-`normalizeLinkTarget`, which accepted any `http(s)` host, so an author could
-insert a link to an untrusted site, see it live in the editor, and have the
-publish sanitizer silently delete it. Now the shared dialog refuses that host
-at entry with the shared reason and stays open, and the textarea insertion
-helper returns that reason instead of a boolean. `RichTextEditor.test.tsx`,
-`VisualEditOverlay.inline-text.test.tsx` and `textareaFormat.test.ts` pin the
-refusal and the no-save rule.
+draft, refusal and confirm/cancel lifecycle; the component owns the block,
+inline and modal markup. The block presentation renders the compact toolbar
+field used by the block editor, including **Remove link** when an anchor
+exists; the modal's quick-route list is passed by the caller, so the generic
+editor does not hardcode this site's navigation. The rich composer and overlay
+previously used a host-unaware `normalizeLinkTarget`, which accepted any
+`http(s)` host, so an author could insert a link to an untrusted site, see it
+live in the editor, and have the publish sanitizer silently delete it. Now the
+shared dialog refuses that host at entry with the shared reason and stays open.
+`EditorLinkDialog.test.tsx`, `RichTextEditor.test.tsx` and
+`VisualEditOverlay.inline-text.test.tsx` pin the refusal and the no-save rule.
 
 The block editor's inline link editor is the third surface, and it had the
 least honest control: its link button always opened blank regardless of the
-selection and its trash icon only closed the popover, so an inserted link
+selection and its trash icon only closed the dialog, so an inserted link
 could never be changed or removed from this editor. It now reads the anchor under the
 selection with `currentLinkHref`, prefills its href, updates that anchor in
 place, offers **Remove link** only when there is one, and links the URL as its
@@ -1707,9 +1708,11 @@ end of this one, which used to append the link as text in the wrong block; the
 toolbar says where to put the cursor instead of doing nothing, and clears that
 notice once the author focuses the block again. Cancel restores focus and the
 original selection to the block through `Editor.InlineRegion`;
-`useBlockLinkEditor` owns only the popover state. The composer's shared dialog
-uses the same refusal and stays open when a selection crosses a named target
-with text.
+`useBlockLinkEditor` owns only selection capture, refusal and commit; its
+toolbar renders the shared dialog's block presentation, so the draft,
+validation and confirm/cancel lifecycle live in the same controller as the
+composer, table and overlay. All surfaces share the same refusal and stay open
+when a selection crosses a named target with text.
 
 The predicate rejects lookalike hosts
 (`evil-indivisiblefairoaks.org`), protocol-relative `//evil.com`, and

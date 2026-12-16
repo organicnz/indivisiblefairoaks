@@ -47,7 +47,7 @@ export type InlineSurface = (typeof INLINE_SURFACES)[number];
  * - `toolbar-when-linked`: the shared toolbar renders it only while the
  *   selection is inside an anchor (Remove link).
  * - `surface-control`: the surface renders its own dedicated control, such as
- *   the block editor's compact link popover.
+ *   the block editor's link button that opens the shared block link dialog.
  * - `alias`: the action is the active state/label of another command, so no
  *   second button is rendered (Edit link is the active Insert link button).
  * - `never`: the surface does not offer the command.
@@ -60,7 +60,7 @@ export type InlineSurfacePlacement =
   | 'never';
 
 /** Which control owns link-family behavior on a surface. */
-export type LinkControlOwner = 'popover' | 'dialog' | 'range';
+export type LinkControlOwner = 'block-dialog' | 'dialog' | 'range';
 
 export interface InlineCommandCapability {
   /** Whether selection format can mark this command pressed. */
@@ -70,7 +70,7 @@ export interface InlineCommandCapability {
   /**
    * The command whose active state and active label this command names. An
    * alias is never rendered as a second button; editing an existing link is
-   * the active label of the link toggle/popover control.
+   * the active label of the link toggle/dialog control.
    */
   aliasOf?: string;
   /** Which control owns link/unlink/editLink on each surface. */
@@ -101,14 +101,14 @@ const NEVER_ON_ANY_SURFACE = {
 } as const;
 
 const LINK_COMMAND_OWNERS = {
-  block: 'popover',
+  block: 'block-dialog',
   overlay: 'dialog',
   composer: 'dialog',
   table: 'dialog',
 } as const;
 
 const UNLINK_COMMAND_OWNERS = {
-  block: 'popover',
+  block: 'block-dialog',
   overlay: 'range',
   composer: 'range',
   table: 'range',
@@ -402,7 +402,7 @@ export function inlineCommandIsToggle(command: InlineFormatCommand): boolean {
  *
  * The command kind is registry metadata; `link` and its `editLink` alias share
  * the `link` kind, while `unlink` is an inline Range command owned by the
- * toolbar or the block popover.
+ * toolbar or the block dialog.
  */
 export function isInlineLinkDialogCommand(command: InlineFormatCommand): boolean {
   return COMMAND_KIND_BY_ID.get(command) === 'link';

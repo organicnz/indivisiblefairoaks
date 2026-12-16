@@ -48,6 +48,27 @@ describe('shared inline format controller wiring', () => {
     }
   });
 
+  it('routes the block editor link dialog through the shared controller', () => {
+    const hook = read('src/components/admin/content/useBlockLinkEditor.ts');
+    const toolbar = read('src/components/admin/content/InlineToolbar.tsx');
+    expect(hook).toContain('useLinkEntryDialog<');
+    expect(toolbar).toContain('<Editor.LinkDialog');
+    expect(toolbar).not.toContain('LinkPopover');
+    for (const file of [
+      'src/components/admin/content/BlockEditor.tsx',
+      'src/components/admin/content/InlineToolbar.tsx',
+      'src/components/admin/content/useBlockLinkEditor.ts',
+      'src/components/admin/content/blocks/editor-props.ts',
+      'src/components/admin/content/blocks/TextBlockEditor.tsx',
+      'src/components/admin/content/blocks/ListBlockEditor.tsx',
+    ]) {
+      const source = read(file);
+      expect(source, file).not.toContain('aria-label="Link URL"');
+      expect(source, file).not.toContain('validateLinkTarget');
+      expect(source, file).not.toContain('untrustedLinkReason');
+    }
+  });
+
   it('keeps the composer rich-text modules separated by concern', () => {
     expect(
       read('src/components/visual-edit/composer/content/rich-text/RichTextToolbar.tsx')

@@ -29,7 +29,7 @@ export interface RichTextCanvasProps {
  * Both surfaces use the same header, toolbar strip, edit frame and optional
  * footer. A preset selects the chrome. The toolbar and the contentEditable are
  * passed in because the inline surface must attach the block document's region
- * and compact link popover, while the inspector owns a raw-HTML escape hatch.
+ * and shared block link dialog, while the inspector owns a raw-HTML escape hatch.
  * Those are explicitly named slots, not two copies of the frame.
  */
 export function RichTextCanvas({

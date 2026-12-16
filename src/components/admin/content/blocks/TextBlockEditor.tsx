@@ -24,9 +24,9 @@ const INLINE_CLASS =
  * Paragraph, heading, quote and callout share one inline surface.
  *
  * They differ in root element and one control, not in editing: all four store
- * inline HTML and use the same toolbar, link popover, caret handling and undo
+ * inline HTML and use the same toolbar, link dialog, caret handling and undo
  * intent. The shared `RichTextCanvas` owns the frame and chrome; this adapter
- * supplies the block document's region and compact link popover.
+ * supplies the block document's region and shared link dialog entry.
  */
 export function TextBlockEditor({
   block,
@@ -38,11 +38,8 @@ export function TextBlockEditor({
   onUpdate,
   registerRegion,
   onOpenLinkEditor,
-  onCloseLinkEditor,
-  onApplyLink,
   onRemoveLink,
-  linkEditorOpen,
-  linkEditorHref,
+  linkEntry,
   linkNotice,
   onDismissLinkNotice,
   onPickBlock,
@@ -143,11 +140,8 @@ export function TextBlockEditor({
               onApply={region.apply}
               onEmojiSelect={region.insertText}
               onOpenLinkEditor={onOpenLinkEditor}
-              onCloseLinkEditor={onCloseLinkEditor}
-              onApplyLink={onApplyLink}
               onRemoveLink={onRemoveLink}
-              linkEditorOpen={linkEditorOpen}
-              linkEditorHref={linkEditorHref}
+              linkEntry={linkEntry}
               linkNotice={linkNotice}
             />
           }

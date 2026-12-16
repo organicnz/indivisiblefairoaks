@@ -39,11 +39,8 @@ describe('admin block InlineToolbar', () => {
           onApply={onApply}
           onEmojiSelect={onEmojiSelect}
           onOpenLinkEditor={onOpenLinkEditor}
-          onCloseLinkEditor={vi.fn()}
-          onApplyLink={() => null}
           onRemoveLink={vi.fn()}
-          linkEditorOpen={false}
-          linkEditorHref=""
+          linkEntry={null}
         />
       );
     });
@@ -96,7 +93,7 @@ describe('admin block InlineToolbar', () => {
     }
   });
 
-  it('keeps the block-specific link popover route', async () => {
+  it('keeps the block-specific link control route', async () => {
     const { onOpenLinkEditor } = await render();
     const link = button('Insert link');
     expect(link?.getAttribute('aria-pressed')).toBe('false');

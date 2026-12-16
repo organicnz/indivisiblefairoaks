@@ -9,8 +9,8 @@
  * ## Why this is a module and not three constants
  *
  * It was three, and they had already drifted. The sanitizer allowed twelve
- * domains. `LinkPopover` allowed one, and `isSafeHref` in `BlockEditor` allowed
- * one more copy of that one, hardcoded. So an author could not link to
+ * domains. The block link editor allowed one, and `isSafeHref` in `BlockEditor`
+ * allowed one more copy of that one, hardcoded. So an author could not link to
  * `indivisible.org` (the national organization), `actblue.com` or
  * `mobilize.us` — all of which the sanitizer would have kept — and the editor
  * told them "External links are removed when the page is published", which was

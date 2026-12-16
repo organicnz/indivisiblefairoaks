@@ -2,7 +2,7 @@
 
 import { Link2 } from 'lucide-react';
 import type { ComponentType } from 'react';
-import { Editor } from '@/components/editor';
+import { Editor, type LinkEntryController } from '@/components/editor';
 import {
   type InlineFormatCommand,
   inlineCommandLabel,
@@ -11,7 +11,7 @@ import {
   inlineSurfaceState,
 } from '@/components/editor/inline-commands';
 import { EMPTY_SELECTION_FORMAT, type SelectionFormat } from '@/lib/rich-text-format';
-import { LinkPopover } from './LinkPopover';
+import type { BlockLinkContext } from './useBlockLinkEditor';
 
 /* Small inline SVGs: these are typographic marks, not layout, and pulling three
    more lucide nodes in for them would bloat the editor bundle for no gain. */
@@ -81,24 +81,21 @@ function formatTitle(command: InlineFormatCommand, defaultTitle: string) {
 
 /**
  * The admin block toolbar: the shared formatting shell plus this surface's
- * compact link popover.
+ * link control.
  *
  * The formatting buttons, grouping, active state and link ownership come from
  * the registry's surface capabilities through `inlineSurfaceState('block',
  * selectionFormat)`; this wrapper keeps only what is specific to the block
- * editor — the Ctrl-key titles, the typographic SVGs and the inline link field
- * that writes through the block's captured range.
+ * editor — the Ctrl-key titles, the typographic SVGs and the shared link dialog
+ * mounted when the block's link controller is open.
  */
 export function InlineToolbar({
   selectionFormat = EMPTY_SELECTION_FORMAT,
   onApply,
   onEmojiSelect,
   onOpenLinkEditor,
-  onCloseLinkEditor,
-  onApplyLink,
   onRemoveLink,
-  linkEditorOpen,
-  linkEditorHref,
+  linkEntry = null,
   linkNotice,
 }: {
   /** Pressed state read through the shared `useSelectionFormat` hook. */
@@ -106,19 +103,19 @@ export function InlineToolbar({
   onApply: (command: InlineFormatCommand) => void;
   onEmojiSelect: (emoji: string) => boolean;
   onOpenLinkEditor: () => void;
-  onCloseLinkEditor: () => void;
-  onApplyLink: (href: string) => string | null;
   onRemoveLink: () => void;
-  linkEditorOpen: boolean;
-  linkEditorHref: string;
+  /** The shared link controller while this block's dialog is open. */
+  linkEntry?: LinkEntryController<BlockLinkContext> | null;
   linkNotice?: string | null;
 }) {
   const state = inlineSurfaceState('block', selectionFormat);
   const linkActive = state.activeCommands.includes('link');
   const linkLabel = inlineCommandLabel('link', linkActive);
   const linkOwner = inlineLinkCommandOwner('block', 'link');
+  const linkEditorOpen = Boolean(linkEntry?.isOpen);
   const rendersCustomLinkControl =
-    inlineCommandSurfacePlacement('block', 'link') === 'surface-control' && linkOwner === 'popover';
+    inlineCommandSurfacePlacement('block', 'link') === 'surface-control' &&
+    linkOwner === 'block-dialog';
 
   return (
     <Editor.InlineToolbar
@@ -127,7 +124,7 @@ export function InlineToolbar({
       activeCommands={state.activeCommands}
       icons={FORMAT_ICONS}
       onCommand={(command) => {
-        if (inlineLinkCommandOwner('block', command) === 'popover') {
+        if (inlineLinkCommandOwner('block', command) === 'block-dialog') {
           onOpenLinkEditor();
           return;
         }
@@ -142,7 +139,7 @@ export function InlineToolbar({
             <button
               type="button"
               // Keep the selection: a mousedown that moves focus first would
-              // collapse the Range before the popover captures it.
+              // collapse the Range before the dialog captures it.
               onMouseDown={(e) => {
                 e.preventDefault();
                 onOpenLinkEditor();
@@ -170,13 +167,14 @@ export function InlineToolbar({
             The editor is inline, so Ctrl/Cmd+K can reach it without a pointer;
             the button above opens it without moving the captured selection.
           */}
-          {linkEditorOpen && (
+          {linkEntry?.isOpen && (
             <div className="min-w-0 flex-1">
-              <LinkPopover
-                initialHref={linkEditorHref}
-                onApply={onApplyLink}
-                onRemoveLink={linkEditorHref ? onRemoveLink : undefined}
-                onCancel={onCloseLinkEditor}
+              <Editor.LinkDialog
+                controller={linkEntry}
+                presentation="block"
+                insertLabel="Apply"
+                updateLabel="Apply"
+                onRemove={onRemoveLink}
               />
             </div>
           )}

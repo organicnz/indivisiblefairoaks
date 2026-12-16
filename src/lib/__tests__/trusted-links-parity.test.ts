@@ -15,8 +15,8 @@ import {
  * sanitizer drops an untrusted `<a>` at render, and the editor refuses it at the
  * point of entry so the author hears about it.
  *
- * They had already drifted. The sanitizer allowed twelve domains; `LinkPopover`
- * and `isSafeHref` each carried their own one-entry list, so a volunteer was
+ * They had already drifted. The sanitizer allowed twelve domains; the block link
+ * editor and `isSafeHref` each carried their own one-entry list, so a volunteer was
  * told their link to `indivisible.org` or `actblue.com` "will be removed when the
  * page is published" — for a link the sanitizer would have kept. Nothing failed,
  * because each copy was internally consistent.

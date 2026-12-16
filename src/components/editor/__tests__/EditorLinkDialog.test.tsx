@@ -10,12 +10,18 @@ function Harness({
   presentation,
   onConfirm,
   onCancel,
+  onRemove,
 }: {
-  presentation: 'inline' | 'modal';
+  presentation: 'inline' | 'modal' | 'block';
   onConfirm: () => LinkEntryConfirmResult;
   onCancel: () => void;
+  onRemove?: () => void;
 }) {
   const controller = useLinkEntryDialog<Record<string, never>>({ onConfirm, onCancel });
+  const blockProps =
+    presentation === 'block'
+      ? { presentation: 'block' as const, insertLabel: 'Apply', updateLabel: 'Apply', onRemove }
+      : { presentation };
   return (
     <>
       <button type="button" onClick={() => controller.open({}, { href: '/guide' })}>
@@ -24,9 +30,9 @@ function Harness({
       {controller.isOpen ? (
         <Editor.LinkDialog
           controller={controller}
-          presentation={presentation}
           title="Insert link"
           quickRoutes={['/', '/events']}
+          {...blockProps}
         />
       ) : null}
     </>
@@ -152,5 +158,89 @@ describe('LinkEntryDialog', () => {
 
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('focuses and selects the existing href in the block presentation', async () => {
+    await act(async () => {
+      root.render(
+        <Harness presentation="block" onConfirm={() => ({ ok: true })} onCancel={() => {}} />
+      );
+    });
+    await open();
+
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Link URL"]');
+    if (!input) throw new Error('expected the block link URL field');
+    expect(document.activeElement).toBe(input);
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe('/guide'.length);
+  });
+
+  it('validates and submits in the block presentation, and offers Remove link', async () => {
+    const onConfirm = vi.fn(() => ({ ok: true }) as const);
+    const onRemove = vi.fn();
+    await act(async () => {
+      root.render(
+        <Harness
+          presentation="block"
+          onConfirm={onConfirm}
+          onCancel={() => {}}
+          onRemove={onRemove}
+        />
+      );
+    });
+    await open();
+
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Link URL"]');
+    if (!input) throw new Error('expected the block link URL field');
+    expect(input.value).toBe('/guide');
+    expect(container.querySelector('button[aria-label="Remove link"]')).not.toBeNull();
+
+    await typeValue(input, 'javascript:alert(1)');
+    const apply = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.trim() === 'Apply'
+    );
+    await act(async () => {
+      apply?.click();
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Only http and https links are allowed'
+    );
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    await typeValue(input, '  /events  ');
+    await act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
+    });
+    expect(onConfirm).toHaveBeenCalledWith({ href: '/events' }, {});
+    expect(container.querySelector('input[aria-label="Link URL"]')).toBeNull();
+
+    await open();
+    const remove = container.querySelector<HTMLButtonElement>('button[aria-label="Remove link"]');
+    await act(async () => {
+      remove?.click();
+    });
+    expect(onRemove).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels the block presentation on Escape through the shared controller', async () => {
+    const onCancel = vi.fn();
+    await act(async () => {
+      root.render(
+        <Harness presentation="block" onConfirm={() => ({ ok: true })} onCancel={onCancel} />
+      );
+    });
+    await open();
+
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Link URL"]');
+    await act(async () => {
+      input?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('input[aria-label="Link URL"]')).toBeNull();
   });
 });

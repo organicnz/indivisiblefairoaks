@@ -21,7 +21,7 @@ the server schemas measure the same thing as the UI.
 | Selection format | `src/components/editor/useSelectionFormat.ts` | The one hook that subscribes to document `selectionchange` and each surface's gesture signals, reads `readSelectionFormat` and returns the equality-guarded inline `format`; consumed by `useInlineRegion`, the composer's `RichTextToolbar` and `EditorTableCell` |
 | Inline format actions | `src/components/editor/useInlineFormatController.ts` | One controller for the composer toolbar and table cells: derives registry surface state, applies inline commands, routes link commands through the shared dialog with captured-range validation and cancel restore, inserts emoji at the captured editor, commits with the programmatic-edit intent and refreshes the surface format |
 | ContentEditable binding | `src/components/editor/useContentEditableBinding.ts` | One DOM binding for the composer rich-text editor and table cells: external value sync, selection memory on focus/gestures/blur, link-click and drop suppression, the shared paste pipeline, Cmd/Ctrl format shortcut dispatch and Enter/Backspace/Tab hooks. Table cells add Tab and Shift+Tab between adjacent cells without skipping interleaved table controls, and F10 to focus the active cell toolbar |
-| Link dialog | `src/components/editor/EditorLinkDialog.tsx` | The rich link controller and its inline/modal presentations; validates through `trusted-links.ts`, and takes quick routes from the caller rather than owning site navigation |
+| Link dialog | `src/components/editor/EditorLinkDialog.tsx` | The rich link controller and its block/inline/modal presentations; validates through `trusted-links.ts`, and takes quick routes from the caller rather than owning site navigation |
 | Root/context | `src/components/editor/EditorRoot.tsx` | Grapheme limit, refusal, caret/selection preservation, insertion, replacement |
 | Single line | `src/components/editor/EditorField.tsx` | The same contract for an `<input>` (email subjects) |
 | Status | `src/components/editor/EditorStatus.tsx` | The one count markup (Toolbar, Field, summary header) and limit notice (EditorContent, Field) |
@@ -75,7 +75,7 @@ root has committed the value, so it does not coalesce with preceding typing.
 `Editor.InlineToolbar` owns the rich formatting presentation in one place. The
 admin block toolbar, the composer's rich-text strip, table cells and the
 in-page overlay's formatting pill all render it; the block surface supplies its
-Ctrl-key titles, typographic marks and compact link popover. Command
+Ctrl-key titles, typographic marks and shared block link dialog. Command
 availability and pressed state come from the registry's per-command capability
 metadata in `inline-commands.ts`. Each entry declares its toggle behavior,
 inactive label, link ownership, alias and a placement for every inline surface
@@ -84,12 +84,13 @@ highlight and clear commands everywhere, only the overlay toolbar offers block
 conversions (`h2`, `h3`, `paragraph`, lists), the block surface exposes its
 dedicated link control, and the dialog surfaces show `link` always plus
 `unlink` only while the selection is linked. Link ownership is consumed at
-runtime: `link` is owned by the block `popover` and by the `dialog` on the
-overlay, composer and table; `unlink` is owned by the block `popover` and by
-the `range` engine on the other three surfaces. `editLink` is `aliasOf`
-`link` on every surface, so it has no second button: its label becomes
-**Edit link** and it inherits the link command's owner, giving the active link
-toggle/popover its label and routing. `inlineCommandsForSurface`,
+runtime: `link` is owned by the `block-dialog` control on the block surface
+(which opens the shared dialog's block presentation) and by the `dialog` on
+the overlay, composer and table; `unlink` is owned by the `block-dialog` on
+the block surface and by the `range` engine on the other three surfaces.
+`editLink` is `aliasOf` `link` on every surface, so it has no second button:
+its label becomes **Edit link** and it inherits the link command's owner,
+giving the active link toggle/dialog its label and routing. `inlineCommandsForSurface`,
 `activeInlineCommandsForSurface`, `inlineCommandSurfacePlacement` and
 `inlineLinkCommandOwner` are the single derivations the surfaces call; no
 surface keeps its own formatting, link or active-state filter.
@@ -268,22 +269,25 @@ constituent input from the editorial family.
 - **The rest of the block editor.** `Editor.Document` owns the live `Block[]`,
   its order and the sanitized-HTML boundary; `Editor.InlineRegion` owns the
   inline half: which contentEditable is active, the range a toolbar, link
-  popover or slash dialog must restore, focus return and command application.
+  dialog or slash dialog must restore, focus return and command application.
   It covers textual blocks and list items. `ContentEditor` composes
   both and keeps only the persisted `body` snapshot for autosave, undo and
   revisions. The in-page visual overlay uses the same `useInlineRegion`
   controller over its existing page element. `Editor.LinkDialog` owns the
-  shared rich link controller and both presentations, so the composer and the
-  overlay cannot validate or restore focus differently. The block link popover
-  remains its own compact field, backed by the same trusted-link rule and DOM
-  layer. List items now render the same inline toolbar as textual blocks; its
+  shared rich link controller and its block, inline and modal presentations, so
+  the block editor, composer, table and overlay cannot validate or restore
+  focus differently. The block link popover is gone: the block toolbar opens
+  the shared dialog's block presentation, and a wiring guard pins that route
+  while forbidding a second link URL field or validator in the block adapters.
+  List items now render the same inline toolbar
+  as textual blocks; its
   link action uses the block's region and writes back the changed item. The
   block toolbar and the overlay pill both render `Editor.InlineToolbar`, now
   including the shared emoji picker and pressed-state derivation from the
-  shared selection format; their remaining difference is the link control,
-  which is the compact block popover versus the overlay's shared link dialog.
-  Both consume the same link ownership and active-toggle metadata as the
-  composer and table cells.
+  shared selection format; their link controls both open the shared dialog,
+  in its block presentation on the block toolbar and its modal presentation on
+  the overlay pill. Both consume the same link ownership and active-toggle
+  metadata as the composer and table cells.
 - **Shortcodes, skin tones, custom emoji and uploads.** These need a product
   choice (Erin / #193), not another local table.
 - **Browser-level admin verification.** The seeded Playwright suites
@@ -380,7 +384,7 @@ credential is involved.
 - `src/components/admin/content/__tests__/InlineToolbar.test.tsx` — the admin
   block wrapper renders the shared shell, keeps its Ctrl-key titles, runs a
   format command by pointer and keyboard, exposes every registry-derived inline
-  mark and clear command, reaches its compact link popover, and forwards the
+  mark and clear command, reaches its shared block link dialog, and forwards the
   chosen emoji from the shared picker.
 - `src/components/editor/__tests__/EditorInlineRegion.test.tsx` — command
   application to the remembered range after the toolbar takes focus, refusal of
@@ -415,7 +419,8 @@ credential is involved.
   the shared inline editors and preview carry their mark context classes.
 - `src/components/editor/__tests__/EditorLinkDialog.test.tsx` — inline refusal
   stays open, modal trimming/confirm, caller-supplied quick routes, shared
-  cancel/Escape path.
+  cancel/Escape path, and the block presentation's validation, Apply/Enter,
+  Remove link and Escape cancel.
 - `src/components/admin/content/__tests__/BlockEditor.list.test.tsx` — stored
   list items render, the list toolbar targets the selected item, highlight,
   inline code and clear formatting target that item, link insert/update/remove

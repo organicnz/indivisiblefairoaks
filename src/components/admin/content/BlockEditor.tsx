@@ -239,15 +239,8 @@ export function BlockEditor({
     setEditingRowId(block.id);
   };
 
-  const {
-    linkEditor,
-    linkRefusal,
-    openLinkEditor,
-    closeLinkEditor,
-    applyLink,
-    removeLink,
-    clearLinkRefusal,
-  } = useBlockLinkEditor({ blockRefs, regions, commitDom: commitLinkDom });
+  const { linkEntry, linkRefusal, openLinkEditor, removeLink, clearLinkRefusal } =
+    useBlockLinkEditor({ blockRefs, regions, commitDom: commitLinkDom });
 
   const onEditableKeyDown = (
     event: KeyboardEvent<HTMLElement>,
@@ -465,11 +458,8 @@ export function BlockEditor({
                   onUpdate={update}
                   registerRegion={registerRegion(block.id)}
                   onOpenLinkEditor={() => openLinkEditor(block.id)}
-                  onCloseLinkEditor={closeLinkEditor}
-                  onApplyLink={(href) => applyLink(block.id, href)}
-                  onRemoveLink={() => removeLink(block.id)}
-                  linkEditorOpen={linkEditor?.blockId === block.id}
-                  linkEditorHref={linkEditor?.blockId === block.id ? linkEditor.href : ''}
+                  onRemoveLink={removeLink}
+                  linkEntry={linkEntry.context?.blockId === block.id ? linkEntry : null}
                   linkNotice={linkRefusal?.blockId === block.id ? linkRefusal.message : null}
                   onDismissLinkNotice={clearLinkRefusal}
                   onPickBlock={(kind: BlockKind, tone: CalloutTone) => convert(index, kind, tone)}
