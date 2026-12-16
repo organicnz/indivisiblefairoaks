@@ -1,6 +1,7 @@
 'use client';
 
 import { Columns, Layout, Maximize2, MoveHorizontal } from 'lucide-react';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerSectionLayoutPreset, VisualComposerStyles } from '@/types/unified';
 import { VC_COLUMN_PRESETS } from '../constants';
 import { StudioPresetPanel, StudioSection, StudioSelect, StudioToggle } from '../ui';
@@ -254,13 +255,7 @@ export function SectionLayoutStudio({
               presets={SECTION_LAYOUT_PRESETS}
               testIdPrefix="layout-preset-"
               onApply={(preset) =>
-                setStyles((prev) => ({
-                  ...prev,
-                  section: {
-                    ...prev.section,
-                    ...preset.apply(),
-                  },
-                }))
+                setStyles((prev) => patchComposerStyleGroup(prev, 'section', { ...preset.apply() }))
               }
             />
 
@@ -271,10 +266,7 @@ export function SectionLayoutStudio({
                 label="Row Canvas Mode"
                 value={styles.section.rowLayout || ''}
                 onChange={(val) =>
-                  setStyles({
-                    ...styles,
-                    section: { ...styles.section, rowLayout: val },
-                  })
+                  setStyles(patchComposerStyleGroup(styles, 'section', { rowLayout: val }))
                 }
                 options={[
                   { value: '', label: 'Boxed Container (Default)' },
@@ -288,10 +280,7 @@ export function SectionLayoutStudio({
                 label="Section Container Width"
                 value={styles.section.containerWidth}
                 onChange={(val) =>
-                  setStyles({
-                    ...styles,
-                    section: { ...styles.section, containerWidth: val },
-                  })
+                  setStyles(patchComposerStyleGroup(styles, 'section', { containerWidth: val }))
                 }
                 options={[
                   { value: 'max-w-4xl mx-auto px-4', label: 'Standard Editorial (4XL - 896px)' },
@@ -311,10 +300,7 @@ export function SectionLayoutStudio({
               label="Section Viewport & Min Height"
               value={styles.section.minHeight}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, minHeight: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { minHeight: val }))
               }
               options={[
                 { value: '', label: 'Auto (Content Derived)' },
@@ -357,10 +343,7 @@ export function SectionLayoutStudio({
               label="Vertical Section Padding"
               value={styles.section.paddingY}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, paddingY: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { paddingY: val }))
               }
               options={[
                 { value: 'py-8', label: 'Standard Breathing Room (py-8 / 32px)' },
@@ -375,10 +358,7 @@ export function SectionLayoutStudio({
               label="Horizontal Padding"
               value={styles.section.paddingX}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, paddingX: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { paddingX: val }))
               }
               options={[
                 { value: 'px-4', label: 'Standard (px-4 / 16px)' },
@@ -396,10 +376,7 @@ export function SectionLayoutStudio({
               label="Vertical Section Margin"
               value={styles.section.marginY || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, marginY: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { marginY: val }))
               }
               options={[
                 { value: '', label: 'Default (Flush / None)' },
@@ -415,10 +392,7 @@ export function SectionLayoutStudio({
               label="Horizontal Margin / Float"
               value={styles.section.marginX || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, marginX: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { marginX: val }))
               }
               options={[
                 { value: '', label: 'Default (None / Edge)' },
@@ -449,10 +423,7 @@ export function SectionLayoutStudio({
                   key={preset.id}
                   type="button"
                   onClick={() =>
-                    setStyles({
-                      ...styles,
-                      section: { ...styles.section, columns: preset.value },
-                    })
+                    setStyles(patchComposerStyleGroup(styles, 'section', { columns: preset.value }))
                   }
                   className={`flex flex-col items-center justify-between p-1.5 rounded-lg border text-[10px] font-bold transition-all cursor-pointer ${
                     isSelected
@@ -484,10 +455,7 @@ export function SectionLayoutStudio({
             label="Columns System"
             value={styles.section.columns}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: { ...styles.section, columns: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'section', { columns: val }))
             }
             options={[
               { value: '', label: 'Single Column (Standard Container)' },
@@ -516,10 +484,7 @@ export function SectionLayoutStudio({
                   label="Column Gap Spacing"
                   value={styles.section.columnGap}
                   onChange={(val) =>
-                    setStyles({
-                      ...styles,
-                      section: { ...styles.section, columnGap: val },
-                    })
+                    setStyles(patchComposerStyleGroup(styles, 'section', { columnGap: val }))
                   }
                   options={[
                     { value: 'gap-4', label: 'Compact Spacing (gap-4 / 16px)' },
@@ -534,10 +499,7 @@ export function SectionLayoutStudio({
                   label="Row Gap Spacing"
                   value={styles.section.rowGap || ''}
                   onChange={(val) =>
-                    setStyles({
-                      ...styles,
-                      section: { ...styles.section, rowGap: val },
-                    })
+                    setStyles(patchComposerStyleGroup(styles, 'section', { rowGap: val }))
                   }
                   options={[
                     { value: '', label: 'Inherit / Same as Column' },
@@ -556,10 +518,7 @@ export function SectionLayoutStudio({
                   label="Column Vertical Align"
                   value={styles.section.verticalAlign}
                   onChange={(val) =>
-                    setStyles({
-                      ...styles,
-                      section: { ...styles.section, verticalAlign: val },
-                    })
+                    setStyles(patchComposerStyleGroup(styles, 'section', { verticalAlign: val }))
                   }
                   options={[
                     { value: 'items-start', label: 'Top Aligned (items-start)' },
@@ -574,10 +533,7 @@ export function SectionLayoutStudio({
                   size="xs"
                   value={styles.section.justifyContent || ''}
                   onChange={(val) =>
-                    setStyles({
-                      ...styles,
-                      section: { ...styles.section, justifyContent: val },
-                    })
+                    setStyles(patchComposerStyleGroup(styles, 'section', { justifyContent: val }))
                   }
                   options={[
                     { value: '', label: 'Default (Start)' },
@@ -597,13 +553,11 @@ export function SectionLayoutStudio({
                   active={Boolean(styles.section.equalHeight)}
                   statusLabel={styles.section.equalHeight ? 'ON' : 'OFF'}
                   onToggle={() =>
-                    setStyles({
-                      ...styles,
-                      section: {
-                        ...styles.section,
+                    setStyles(
+                      patchComposerStyleGroup(styles, 'section', {
                         equalHeight: !styles.section.equalHeight,
-                      },
-                    })
+                      })
+                    )
                   }
                 />
                 <StudioToggle
@@ -613,13 +567,11 @@ export function SectionLayoutStudio({
                   activeTone="gold"
                   statusLabel={styles.section.reverseMobile ? 'ON' : 'OFF'}
                   onToggle={() =>
-                    setStyles({
-                      ...styles,
-                      section: {
-                        ...styles.section,
+                    setStyles(
+                      patchComposerStyleGroup(styles, 'section', {
                         reverseMobile: !styles.section.reverseMobile,
-                      },
-                    })
+                      })
+                    )
                   }
                 />
               </div>

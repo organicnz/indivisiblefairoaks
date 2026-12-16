@@ -2,6 +2,7 @@
 
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerStyles, VisualComposerTypographyPalettePreset } from '@/types/unified';
 import {
   ColorSwatchPicker,
@@ -126,13 +127,7 @@ export function TypographyPaletteStudio({ styles, setStyles }: TypographyPalette
                 preset={preset}
                 onApply={() => {
                   const applied = preset.apply();
-                  setStyles((prev) => ({
-                    ...prev,
-                    typography: {
-                      ...prev.typography,
-                      ...applied,
-                    },
-                  }));
+                  setStyles((prev) => patchComposerStyleGroup(prev, 'typography', { ...applied }));
                   toast.success(`Applied ${preset.name}`);
                 }}
               />
@@ -158,13 +153,11 @@ export function TypographyPaletteStudio({ styles, setStyles }: TypographyPalette
                 key={item.align}
                 type="button"
                 onClick={() =>
-                  setStyles({
-                    ...styles,
-                    typography: {
-                      ...styles.typography,
+                  setStyles(
+                    patchComposerStyleGroup(styles, 'typography', {
                       textAlign: item.align as typeof styles.typography.textAlign,
-                    },
-                  })
+                    })
+                  )
                 }
                 className={`flex-1 flex items-center justify-center p-2 rounded-lg border transition-colors cursor-pointer ${
                   isActive
@@ -186,10 +179,9 @@ export function TypographyPaletteStudio({ styles, setStyles }: TypographyPalette
           value={styles.typography.color}
           swatches={TYPOGRAPHY_COLOR_SWATCHES}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              typography: { ...styles.typography, color: val, textGradient: '' },
-            })
+            setStyles(
+              patchComposerStyleGroup(styles, 'typography', { color: val, textGradient: '' })
+            )
           }
         />
       </div>

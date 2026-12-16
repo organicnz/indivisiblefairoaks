@@ -1,6 +1,7 @@
 'use client';
 
 import { Eye, Layers, Palette, Sparkles } from 'lucide-react';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerAtmospherePreset, VisualComposerStyles } from '@/types/unified';
 import {
   ColorSwatchPicker,
@@ -202,13 +203,7 @@ export function SectionAtmosphereStudio({
           presets={ATMOSPHERE_PRESETS}
           testIdPrefix="atmosphere-preset-"
           onApply={(preset) =>
-            setStyles((prev) => ({
-              ...prev,
-              section: {
-                ...prev.section,
-                ...preset.apply(),
-              },
-            }))
+            setStyles((prev) => patchComposerStyleGroup(prev, 'section', { ...preset.apply() }))
           }
         />
 
@@ -219,15 +214,13 @@ export function SectionAtmosphereStudio({
             label="Section Background Theme"
             value={styles.section.background}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: {
-                  ...styles.section,
+              setStyles(
+                patchComposerStyleGroup(styles, 'section', {
                   background: val,
                   bgGradient: '',
                   pattern: '',
-                },
-              })
+                })
+              )
             }
             options={[
               { value: 'bg-transparent', label: 'Transparent (Default)' },
@@ -247,15 +240,13 @@ export function SectionAtmosphereStudio({
             label="Quick Canvas Tint"
             value={styles.section.background}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: {
-                  ...styles.section,
+              setStyles(
+                patchComposerStyleGroup(styles, 'section', {
                   background: val,
                   bgGradient: '',
                   pattern: '',
-                },
-              })
+                })
+              )
             }
           />
           <ThemeModeSelector
@@ -263,13 +254,7 @@ export function SectionAtmosphereStudio({
             label="Tone Mode Override"
             value={styles.section.themeMode || 'inherit'}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: {
-                  ...styles.section,
-                  themeMode: val,
-                },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'section', { themeMode: val }))
             }
             description="Locks section to light, dark, or system mode regardless of reader OS setting."
           />
@@ -280,10 +265,7 @@ export function SectionAtmosphereStudio({
           label="Civic Gradient Background (Optional)"
           value={styles.section.bgGradient}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              section: { ...styles.section, bgGradient: val, pattern: '' },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'section', { bgGradient: val, pattern: '' }))
           }
           options={[
             { value: '', label: 'None (Use Solid Theme Above)' },
@@ -317,10 +299,7 @@ export function SectionAtmosphereStudio({
           label="Civic Background Texture & Patterns"
           value={styles.section.pattern}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              section: { ...styles.section, pattern: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'section', { pattern: val }))
           }
           options={[
             { value: '', label: 'None (Solid / Plain)' },
@@ -352,10 +331,7 @@ export function SectionAtmosphereStudio({
           label="Section Atmosphere & Overlay Tint"
           value={styles.section.overlay || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              section: { ...styles.section, overlay: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'section', { overlay: val }))
           }
           options={[
             { value: '', label: 'None (Clear Atmosphere)' },
@@ -377,10 +353,7 @@ export function SectionAtmosphereStudio({
             size="xs"
             value={styles.section.bgBlendMode || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: { ...styles.section, bgBlendMode: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'section', { bgBlendMode: val }))
             }
             options={[
               { value: '', label: 'Normal (Default)' },
@@ -401,10 +374,7 @@ export function SectionAtmosphereStudio({
             size="xs"
             value={styles.section.innerShadow || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: { ...styles.section, innerShadow: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'section', { innerShadow: val }))
             }
             options={[
               { value: '', label: 'None (Flat Surface)' },
@@ -428,10 +398,7 @@ export function SectionAtmosphereStudio({
             label="Ambient Background Video (MP4 / WebM)"
             value={styles.section.videoUrl || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: { ...styles.section, videoUrl: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'section', { videoUrl: val }))
             }
             placeholder="https://.../ambient-bg.mp4"
             description="Plays muted, looping HTML5 background video behind content."
@@ -442,10 +409,7 @@ export function SectionAtmosphereStudio({
               <button
                 type="button"
                 onClick={() =>
-                  setStyles({
-                    ...styles,
-                    section: { ...styles.section, videoUrl: '' },
-                  })
+                  setStyles(patchComposerStyleGroup(styles, 'section', { videoUrl: '' }))
                 }
                 className="text-rose-400 hover:text-rose-300 font-bold ml-2 cursor-pointer"
               >
@@ -461,10 +425,7 @@ export function SectionAtmosphereStudio({
           label="Background Image URL (Pro)"
           value={styles.section.bgImage || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              section: { ...styles.section, bgImage: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'section', { bgImage: val }))
           }
           placeholder="https://.../civic-hero.webp or /images/..."
           description="Responsive background image rendered with CSS background-image."
@@ -477,10 +438,7 @@ export function SectionAtmosphereStudio({
             size="xs"
             value={styles.section.bgAttachment || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: { ...styles.section, bgAttachment: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'section', { bgAttachment: val }))
             }
             options={[
               { value: '', label: 'Normal Scroll' },
@@ -493,10 +451,7 @@ export function SectionAtmosphereStudio({
             size="xs"
             value={styles.section.bgPosition || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: { ...styles.section, bgPosition: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'section', { bgPosition: val }))
             }
             options={[
               { value: '', label: 'Default Fit' },
@@ -514,10 +469,7 @@ export function SectionAtmosphereStudio({
             size="xs"
             value={styles.section.bgSize || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: { ...styles.section, bgSize: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'section', { bgSize: val }))
             }
             options={[
               { value: '', label: 'Default Sizing' },
@@ -532,10 +484,7 @@ export function SectionAtmosphereStudio({
             size="xs"
             value={styles.section.bgRepeat || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: { ...styles.section, bgRepeat: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'section', { bgRepeat: val }))
             }
             options={[
               { value: '', label: 'Default (No Repeat)' },

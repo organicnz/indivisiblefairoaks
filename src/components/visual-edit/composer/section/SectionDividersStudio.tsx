@@ -2,6 +2,7 @@
 
 import { RotateCcw, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerStyles } from '@/types/unified';
 import { SHAPE_DIVIDER_PRESETS } from '../constants';
 import { StudioPresetTile, StudioSection, StudioSelect } from '../ui';
@@ -60,10 +61,8 @@ export function SectionDividersStudio({
             <button
               type="button"
               onClick={() => {
-                setStyles((prev) => ({
-                  ...prev,
-                  section: {
-                    ...prev.section,
+                setStyles((prev) =>
+                  patchComposerStyleGroup(prev, 'section', {
                     divider: '',
                     topDivider: '',
                     bottomDivider: '',
@@ -71,8 +70,8 @@ export function SectionDividersStudio({
                     radius: 'rounded-none',
                     border: '',
                     shadow: 'shadow-none',
-                  },
-                }));
+                  })
+                );
                 toast.success('Reset section boundaries to flush rectangular');
               }}
               className="text-[10px] text-slate-400 hover:text-white flex items-center gap-1 transition-colors px-1.5 py-0.5 rounded hover:bg-white/5 cursor-pointer"
@@ -167,13 +166,7 @@ export function SectionDividersStudio({
                   preset={preset}
                   onApply={() => {
                     const applied = preset.apply();
-                    setStyles((prev) => ({
-                      ...prev,
-                      section: {
-                        ...prev.section,
-                        ...applied,
-                      },
-                    }));
+                    setStyles((prev) => patchComposerStyleGroup(prev, 'section', { ...applied }));
                     toast.success(`Applied ${preset.name}`);
                   }}
                 />
@@ -197,10 +190,7 @@ export function SectionDividersStudio({
               size="xs"
               value={styles.section.radius}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, radius: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { radius: val }))
               }
               options={[
                 { value: 'rounded-none', label: 'Square (0)' },
@@ -216,10 +206,7 @@ export function SectionDividersStudio({
               size="xs"
               value={styles.section.shadow}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, shadow: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { shadow: val }))
               }
               options={[
                 { value: 'shadow-none', label: 'Flat (None)' },
@@ -238,10 +225,7 @@ export function SectionDividersStudio({
               size="xs"
               value={styles.section.border || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, border: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { border: val }))
               }
               options={[
                 { value: '', label: 'None (No Border)' },
@@ -259,10 +243,7 @@ export function SectionDividersStudio({
               size="xs"
               value={styles.section.borderColor || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, borderColor: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { borderColor: val }))
               }
               options={[
                 { value: 'border-border', label: 'Default Frame Color' },
@@ -280,10 +261,7 @@ export function SectionDividersStudio({
             label="Section Backdrop Glass Effect"
             value={styles.effects.backdropBlur}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                effects: { ...styles.effects, backdropBlur: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'effects', { backdropBlur: val }))
             }
             options={[
               { value: '', label: 'None (Standard Clear)' },
@@ -308,10 +286,7 @@ export function SectionDividersStudio({
             label="Section Separator Dividers & Cutouts"
             value={styles.section.divider}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: { ...styles.section, divider: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'section', { divider: val }))
             }
             options={[
               { value: '', label: 'No Divider (None)' },
@@ -364,10 +339,7 @@ export function SectionDividersStudio({
               size="xs"
               value={styles.section.topDivider || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, topDivider: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { topDivider: val }))
               }
               options={[
                 { value: '', label: 'None (Flush Top)' },
@@ -404,10 +376,7 @@ export function SectionDividersStudio({
               size="xs"
               value={styles.section.bottomDivider || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, bottomDivider: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { bottomDivider: val }))
               }
               options={[
                 { value: '', label: 'None (Flush Bottom)' },
@@ -446,10 +415,7 @@ export function SectionDividersStudio({
             size="xs"
             value={styles.section.dividerColor || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                section: { ...styles.section, dividerColor: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'section', { dividerColor: val }))
             }
             options={[
               { value: '', label: 'Default Border Frame' },
@@ -476,10 +442,7 @@ export function SectionDividersStudio({
               label="Section Overflow & Shape Boundary Clipping"
               value={styles.section.overflow || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, overflow: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { overflow: val }))
               }
               options={[
                 { value: '', label: 'Visible (Default)' },
@@ -494,10 +457,7 @@ export function SectionDividersStudio({
               label="Stacking Z-Index"
               value={styles.section.zIndex || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  section: { ...styles.section, zIndex: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'section', { zIndex: val }))
               }
               options={[
                 { value: '', label: 'Auto (Default 0)' },

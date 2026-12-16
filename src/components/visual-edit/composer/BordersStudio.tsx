@@ -1,6 +1,10 @@
 'use client';
 
 import { Link2, Unlink2 } from 'lucide-react';
+import {
+  patchComposerStyleGroup,
+  patchComposerStyles,
+} from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerBorderPreset, VisualComposerStyles } from '@/types/unified';
 import { type ColorSwatch, ColorSwatchPicker, StudioSection, StudioSelect } from './ui';
 
@@ -117,13 +121,11 @@ export function BordersStudio({
           type="button"
           data-testid="corner-radius-link-toggle"
           onClick={() =>
-            setStyles({
-              ...styles,
-              border: {
-                ...styles.border,
+            setStyles(
+              patchComposerStyleGroup(styles, 'border', {
                 radiusLinked: styles.border.radiusLinked === false,
-              },
-            })
+              })
+            )
           }
           title={
             styles.border.radiusLinked === false
@@ -152,21 +154,22 @@ export function BordersStudio({
           <button
             type="button"
             onClick={() =>
-              setStyles({
-                ...styles,
-                border: {
-                  radius: 'rounded-none',
-                  width: 'border-0',
-                  style: 'none',
-                  side: 'all',
-                  color: 'border-border',
-                  radiusLinked: true,
-                  radiusTopLeft: '',
-                  radiusTopRight: '',
-                  radiusBottomRight: '',
-                  radiusBottomLeft: '',
-                },
-              })
+              setStyles(
+                patchComposerStyles(styles, {
+                  border: {
+                    radius: 'rounded-none',
+                    width: 'border-0',
+                    style: 'none',
+                    side: 'all',
+                    color: 'border-border',
+                    radiusLinked: true,
+                    radiusTopLeft: '',
+                    radiusTopRight: '',
+                    radiusBottomRight: '',
+                    radiusBottomLeft: '',
+                  },
+                })
+              )
             }
             className="text-[10px] text-slate-400 hover:text-white transition-colors underline"
           >
@@ -179,13 +182,7 @@ export function BordersStudio({
               key={preset.id}
               type="button"
               onClick={() =>
-                setStyles({
-                  ...styles,
-                  border: {
-                    ...styles.border,
-                    ...preset.border,
-                  },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'border', { ...preset.border }))
               }
               title={preset.description}
               aria-label={`Apply ${preset.name} border preset`}
@@ -221,12 +218,7 @@ export function BordersStudio({
           id={radiusSelectId}
           label="Corner Radius"
           value={styles.border.radius}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              border: { ...styles.border, radius: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'border', { radius: val }))}
           options={[
             { value: 'rounded-none', label: 'Square (0)' },
             { value: 'rounded-md', label: 'Subtle (6px)' },
@@ -242,12 +234,7 @@ export function BordersStudio({
           id={borderWidthSelectId}
           label="Border Width"
           value={styles.border.width}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              border: { ...styles.border, width: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'border', { width: val }))}
           options={[
             { value: 'border-0', label: 'No Border' },
             { value: 'border', label: 'Thin (1px)' },
@@ -261,13 +248,11 @@ export function BordersStudio({
           label="Border Style"
           value={styles.border.style}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              border: {
-                ...styles.border,
+            setStyles(
+              patchComposerStyleGroup(styles, 'border', {
                 style: val as typeof styles.border.style,
-              },
-            })
+              })
+            )
           }
           options={[
             { value: 'solid', label: 'Solid Line' },
@@ -282,13 +267,9 @@ export function BordersStudio({
           label="Border Sides"
           value={styles.border.side}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              border: {
-                ...styles.border,
-                side: val as typeof styles.border.side,
-              },
-            })
+            setStyles(
+              patchComposerStyleGroup(styles, 'border', { side: val as typeof styles.border.side })
+            )
           }
           options={[
             { value: 'all', label: 'All 4 Sides' },
@@ -313,10 +294,7 @@ export function BordersStudio({
               label="Top-Left"
               value={styles.border.radiusTopLeft || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  border: { ...styles.border, radiusTopLeft: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'border', { radiusTopLeft: val }))
               }
               options={[
                 { value: '', label: 'Default (0)' },
@@ -334,10 +312,7 @@ export function BordersStudio({
               label="Top-Right"
               value={styles.border.radiusTopRight || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  border: { ...styles.border, radiusTopRight: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'border', { radiusTopRight: val }))
               }
               options={[
                 { value: '', label: 'Default (0)' },
@@ -355,10 +330,7 @@ export function BordersStudio({
               label="Bottom-Right"
               value={styles.border.radiusBottomRight || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  border: { ...styles.border, radiusBottomRight: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'border', { radiusBottomRight: val }))
               }
               options={[
                 { value: '', label: 'Default (0)' },
@@ -376,10 +348,7 @@ export function BordersStudio({
               label="Bottom-Left"
               value={styles.border.radiusBottomLeft || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  border: { ...styles.border, radiusBottomLeft: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'border', { radiusBottomLeft: val }))
               }
               options={[
                 { value: '', label: 'Default (0)' },
@@ -402,12 +371,7 @@ export function BordersStudio({
           label="Border Color Preset"
           value={styles.border.color}
           swatches={BORDER_COLOR_SWATCHES}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              border: { ...styles.border, color: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'border', { color: val }))}
         />
       </div>
     </StudioSection>

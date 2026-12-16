@@ -20,6 +20,7 @@ export * from './motion';
 export * from './PresetStudio';
 export * from './SectionStudio';
 export * from './section';
+export * from './style-updates';
 export * from './TransformsStudio';
 export * from './TypographyStudio';
 export * from './typography';

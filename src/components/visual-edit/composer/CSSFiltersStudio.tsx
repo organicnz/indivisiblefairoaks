@@ -1,5 +1,9 @@
 'use client';
 
+import {
+  patchComposerStyleGroup,
+  patchComposerStyles,
+} from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerFilterPreset, VisualComposerStyles } from '@/types/unified';
 import { StudioSection, StudioSelect } from './ui';
 
@@ -184,25 +188,26 @@ export function CSSFiltersStudio({
           <button
             type="button"
             onClick={() =>
-              setStyles({
-                ...styles,
-                effects: {
-                  backdropBlur: '',
-                  opacity: '',
-                  grayscale: '',
-                  brightness: '',
-                  contrast: '',
-                  saturate: '',
-                  hueRotate: '',
-                  sepia: '',
-                  blur: '',
-                  blendMode: '',
-                  hoverBrightness: '',
-                  hoverOpacity: '',
-                  invert: '',
-                  dropShadow: '',
-                },
-              })
+              setStyles(
+                patchComposerStyles(styles, {
+                  effects: {
+                    backdropBlur: '',
+                    opacity: '',
+                    grayscale: '',
+                    brightness: '',
+                    contrast: '',
+                    saturate: '',
+                    hueRotate: '',
+                    sepia: '',
+                    blur: '',
+                    blendMode: '',
+                    hoverBrightness: '',
+                    hoverOpacity: '',
+                    invert: '',
+                    dropShadow: '',
+                  },
+                })
+              )
             }
             className="text-[10px] text-slate-400 hover:text-white transition-colors underline"
           >
@@ -215,13 +220,7 @@ export function CSSFiltersStudio({
               key={preset.id}
               type="button"
               onClick={() =>
-                setStyles({
-                  ...styles,
-                  effects: {
-                    ...styles.effects,
-                    ...preset.effects,
-                  },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'effects', { ...preset.effects }))
               }
               title={preset.description}
               aria-label={`Apply ${preset.name} effects preset`}
@@ -262,10 +261,7 @@ export function CSSFiltersStudio({
           label="Backdrop Blur"
           value={styles.effects.backdropBlur}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, backdropBlur: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'effects', { backdropBlur: val }))
           }
           options={[
             { value: '', label: 'None' },
@@ -280,10 +276,7 @@ export function CSSFiltersStudio({
           label="Opacity"
           value={styles.effects.opacity}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, opacity: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'effects', { opacity: val }))
           }
           options={[
             { value: '', label: '100% Solid' },
@@ -298,10 +291,7 @@ export function CSSFiltersStudio({
           label="Grayscale Filter"
           value={styles.effects.grayscale}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, grayscale: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'effects', { grayscale: val }))
           }
           options={[
             { value: '', label: 'Full Color' },
@@ -321,10 +311,7 @@ export function CSSFiltersStudio({
           label="Brightness"
           value={styles.effects.brightness || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, brightness: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'effects', { brightness: val }))
           }
           options={[
             { value: '', label: 'Normal (100%)' },
@@ -341,10 +328,7 @@ export function CSSFiltersStudio({
           label="Contrast"
           value={styles.effects.contrast || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, contrast: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'effects', { contrast: val }))
           }
           options={[
             { value: '', label: 'Normal (100%)' },
@@ -363,10 +347,7 @@ export function CSSFiltersStudio({
           label="Saturation"
           value={styles.effects.saturate || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, saturate: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'effects', { saturate: val }))
           }
           options={[
             { value: '', label: '100% Normal' },
@@ -380,10 +361,7 @@ export function CSSFiltersStudio({
           label="Hue Shift (Color Shift)"
           value={styles.effects.hueRotate || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, hueRotate: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'effects', { hueRotate: val }))
           }
           options={[
             { value: '', label: '0° Normal' },
@@ -401,12 +379,7 @@ export function CSSFiltersStudio({
           id={effectSepiaSelectId}
           label="Sepia Vintage"
           value={styles.effects.sepia || ''}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, sepia: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'effects', { sepia: val }))}
           options={[
             { value: '', label: 'None (Modern Color)' },
             { value: 'sepia', label: 'Warm Sepia Tone' },
@@ -420,12 +393,7 @@ export function CSSFiltersStudio({
           id={effectBlurSelectId}
           label="Element Blur Filter"
           value={styles.effects.blur || ''}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, blur: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'effects', { blur: val }))}
           options={[
             { value: '', label: 'Sharp (No Blur)' },
             { value: 'blur-xs', label: 'Soft Focus (xs)' },
@@ -441,10 +409,7 @@ export function CSSFiltersStudio({
           label="Mix Blend Mode (Layer Blending)"
           value={styles.effects.blendMode || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, blendMode: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'effects', { blendMode: val }))
           }
           options={[
             { value: '', label: 'Normal (Default)' },
@@ -470,10 +435,7 @@ export function CSSFiltersStudio({
           label="Hover Brightness Shift"
           value={styles.effects.hoverBrightness || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, hoverBrightness: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'effects', { hoverBrightness: val }))
           }
           options={[
             { value: '', label: 'No Brightness Shift' },
@@ -489,10 +451,7 @@ export function CSSFiltersStudio({
           label="Hover Opacity Shift"
           value={styles.effects.hoverOpacity || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, hoverOpacity: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'effects', { hoverOpacity: val }))
           }
           options={[
             { value: '', label: 'No Opacity Shift' },
@@ -510,12 +469,7 @@ export function CSSFiltersStudio({
           id={effectInvertSelectId}
           label="CSS Invert Filter"
           value={styles.effects.invert || ''}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, invert: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'effects', { invert: val }))}
           options={[
             { value: '', label: 'Normal (0% Invert)' },
             { value: 'invert', label: 'Full Invert (100%)' },
@@ -526,10 +480,7 @@ export function CSSFiltersStudio({
           label="CSS Drop Shadow (Alpha)"
           value={styles.effects.dropShadow || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              effects: { ...styles.effects, dropShadow: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'effects', { dropShadow: val }))
           }
           options={[
             { value: '', label: 'None (No Drop Shadow)' },

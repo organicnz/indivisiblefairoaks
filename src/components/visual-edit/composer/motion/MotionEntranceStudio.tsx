@@ -3,6 +3,7 @@
 import { Play, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerMotionPreset, VisualComposerStyles } from '@/types/unified';
 import { StudioPresetTile, StudioSelect } from '../ui';
 
@@ -155,13 +156,7 @@ export function MotionEntranceStudio({
                 preset={preset}
                 onApply={() => {
                   const applied = preset.apply();
-                  setStyles((prev) => ({
-                    ...prev,
-                    motion: {
-                      ...prev.motion,
-                      ...applied,
-                    },
-                  }));
+                  setStyles((prev) => patchComposerStyleGroup(prev, 'motion', { ...applied }));
                   setReplayKey((k) => k + 1);
                   toast.success(`Applied ${preset.name}`);
                 }}
@@ -183,10 +178,7 @@ export function MotionEntranceStudio({
             label="Entrance Animation"
             value={styles.motion.entrance}
             onChange={(val) => {
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, entrance: val },
-              });
+              setStyles(patchComposerStyleGroup(styles, 'motion', { entrance: val }));
               setReplayKey((k) => k + 1);
             }}
             options={ENTRANCE_OPTIONS}
@@ -197,10 +189,7 @@ export function MotionEntranceStudio({
             label="Entrance Stagger Delay"
             value={styles.motion.delay || ''}
             onChange={(val) => {
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, delay: val },
-              });
+              setStyles(patchComposerStyleGroup(styles, 'motion', { delay: val }));
               setReplayKey((k) => k + 1);
             }}
             options={DELAY_OPTIONS}

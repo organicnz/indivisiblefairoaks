@@ -14,6 +14,7 @@ export const DURATION_OPTIONS = [
   { value: 'transition-all duration-700', label: 'Ambient (700ms)' },
 ] as const;
 
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import { DELAY_OPTIONS } from './MotionEntranceStudio';
 
 export const TIMING_OPTIONS = [
@@ -187,13 +188,7 @@ export function MotionTimingStudio({
         presets={TIMING_PRESETS}
         testIdPrefix="timing-preset-"
         onApply={(preset) =>
-          setStyles((prev) => ({
-            ...prev,
-            motion: {
-              ...prev.motion,
-              ...preset.apply(),
-            },
-          }))
+          setStyles((prev) => patchComposerStyleGroup(prev, 'motion', { ...preset.apply() }))
         }
       />
 
@@ -208,10 +203,7 @@ export function MotionTimingStudio({
             label="Transition Speed"
             value={styles.motion.duration || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, duration: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'motion', { duration: val }))
             }
             options={DURATION_OPTIONS}
             size="xs"
@@ -221,10 +213,7 @@ export function MotionTimingStudio({
             label="Animation Easing Curve"
             value={styles.motion.timing || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, timing: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'motion', { timing: val }))
             }
             options={TIMING_OPTIONS}
             size="xs"
@@ -234,12 +223,7 @@ export function MotionTimingStudio({
           id={motionDelaySelectId}
           label="Transition Delay"
           value={styles.motion.delay || ''}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              motion: { ...styles.motion, delay: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'motion', { delay: val }))}
           options={DELAY_OPTIONS}
           size="xs"
         />

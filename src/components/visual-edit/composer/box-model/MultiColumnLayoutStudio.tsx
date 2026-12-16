@@ -1,6 +1,7 @@
 'use client';
 
 import { Columns3 } from 'lucide-react';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerStyles } from '@/types/unified';
 import { StudioSection, StudioSelect } from '../ui';
 
@@ -77,10 +78,7 @@ export function MultiColumnLayoutStudio({
                 key={preset.id}
                 type="button"
                 onClick={() =>
-                  setStyles({
-                    ...styles,
-                    layout: { ...styles.layout, columns: preset.value },
-                  })
+                  setStyles(patchComposerStyleGroup(styles, 'layout', { columns: preset.value }))
                 }
                 className={`flex flex-col items-center justify-center p-2 rounded-xl border text-[11px] font-bold transition-[border-color,background-color,color] cursor-pointer focus-visible:ring-1 focus-visible:ring-accent-gold ${
                   isSelected
@@ -123,12 +121,7 @@ export function MultiColumnLayoutStudio({
           id={layoutColumnsSelectId}
           label="Columns Grid"
           value={styles.layout.columns}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, columns: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { columns: val }))}
           options={[
             { value: '', label: 'Full Width (1 Col)' },
             { value: 'grid grid-cols-1 md:grid-cols-2 gap-6', label: '2 Columns (50/50)' },
@@ -152,10 +145,7 @@ export function MultiColumnLayoutStudio({
           label="Container Width"
           value={styles.layout.maxWidth}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, maxWidth: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { maxWidth: val }))
           }
           options={[
             { value: '', label: 'Default (Inherit)' },
@@ -172,12 +162,7 @@ export function MultiColumnLayoutStudio({
           id={layoutGapSelectId}
           label="Column Gap"
           value={styles.layout.gap || ''}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, gap: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { gap: val }))}
           options={[
             { value: '', label: 'Default Gap' },
             { value: 'gap-0', label: 'None (0px)' },
@@ -193,10 +178,7 @@ export function MultiColumnLayoutStudio({
           label="Item Alignment"
           value={styles.layout.alignItems}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, alignItems: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { alignItems: val }))
           }
           options={[
             { value: '', label: 'Inherit' },
@@ -211,10 +193,7 @@ export function MultiColumnLayoutStudio({
           label="Distribution"
           value={styles.layout.justifyContent}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, justifyContent: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { justifyContent: val }))
           }
           options={[
             { value: '', label: 'Inherit' },

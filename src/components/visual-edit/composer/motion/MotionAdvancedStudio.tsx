@@ -1,6 +1,10 @@
 'use client';
 
 import { Eye, EyeOff, Monitor, Printer, Smartphone, Tablet } from 'lucide-react';
+import {
+  patchComposerStyleGroup,
+  patchComposerStyles,
+} from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerResponsivePreset, VisualComposerStyles } from '@/types/unified';
 import { StudioInput, StudioPresetPanel, StudioSection, StudioToggle } from '../ui';
 
@@ -115,10 +119,11 @@ export function MotionAdvancedStudio({
               label="HTML Anchor ID (Section Target)"
               value={styles.anchorId}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  anchorId: val.toLowerCase().replace(/[^a-z0-9-_]/g, ''),
-                })
+                setStyles(
+                  patchComposerStyles(styles, {
+                    anchorId: val.toLowerCase().replace(/[^a-z0-9-_]/g, ''),
+                  })
+                )
               }
               placeholder="e.g. rally-info, volunteer-form"
               description="Allows links like #rally-info to jump directly to this block."
@@ -131,10 +136,7 @@ export function MotionAdvancedStudio({
                   key={target}
                   type="button"
                   onClick={() =>
-                    setStyles((prev) => ({
-                      ...prev,
-                      anchorId: target,
-                    }))
+                    setStyles((prev) => patchComposerStyles(prev, { anchorId: target }))
                   }
                   className={`text-[9px] px-1.5 py-0.5 rounded border transition-colors ${
                     styles.anchorId === target
@@ -174,13 +176,11 @@ export function MotionAdvancedStudio({
                     type="button"
                     data-testid={`device-simulator-${device.key}`}
                     onClick={() =>
-                      setStyles((prev) => ({
-                        ...prev,
-                        responsive: {
-                          ...prev.responsive,
+                      setStyles((prev) =>
+                        patchComposerStyleGroup(prev, 'responsive', {
                           [device.key]: !prev.responsive[device.key],
-                        },
-                      }))
+                        })
+                      )
                     }
                     className={`p-2 rounded-md border text-center transition-all ${
                       device.hidden
@@ -218,13 +218,9 @@ export function MotionAdvancedStudio({
             presets={RESPONSIVE_PRESETS}
             testIdPrefix="responsive-preset-"
             onApply={(preset) =>
-              setStyles((prev) => ({
-                ...prev,
-                responsive: {
-                  ...prev.responsive,
-                  ...preset.apply(),
-                },
-              }))
+              setStyles((prev) =>
+                patchComposerStyleGroup(prev, 'responsive', { ...preset.apply() })
+              )
             }
           />
 
@@ -262,13 +258,11 @@ export function MotionAdvancedStudio({
                   active={item.active}
                   activeTone="rose"
                   onToggle={() =>
-                    setStyles({
-                      ...styles,
-                      responsive: {
-                        ...styles.responsive,
+                    setStyles(
+                      patchComposerStyleGroup(styles, 'responsive', {
                         [item.key]: !styles.responsive[item.key],
-                      },
-                    })
+                      })
+                    )
                   }
                   icon={
                     item.active ? (

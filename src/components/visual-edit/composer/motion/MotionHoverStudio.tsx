@@ -2,6 +2,7 @@
 
 import { RotateCcw, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerHoverPreset, VisualComposerStyles } from '@/types/unified';
 import { StudioPresetTile, StudioSelect } from '../ui';
 
@@ -193,10 +194,8 @@ export function MotionHoverStudio({
           <button
             type="button"
             onClick={() => {
-              setStyles((prev) => ({
-                ...prev,
-                motion: {
-                  ...prev.motion,
+              setStyles((prev) =>
+                patchComposerStyleGroup(prev, 'motion', {
                   hover: '',
                   hoverScale: '',
                   hoverLift: '',
@@ -206,8 +205,8 @@ export function MotionHoverStudio({
                   hoverShadow: '',
                   hoverBg: '',
                   hoverTextColor: '',
-                },
-              }));
+                })
+              );
               toast.success('Reset hover micro-interactions');
             }}
             className="text-[10px] text-slate-400 hover:text-white flex items-center gap-1 transition-colors px-1.5 py-0.5 rounded hover:bg-white/5 cursor-pointer"
@@ -282,13 +281,7 @@ export function MotionHoverStudio({
                 preset={preset}
                 onApply={() => {
                   const applied = preset.apply();
-                  setStyles((prev) => ({
-                    ...prev,
-                    motion: {
-                      ...prev.motion,
-                      ...applied,
-                    },
-                  }));
+                  setStyles((prev) => patchComposerStyleGroup(prev, 'motion', { ...applied }));
                   toast.success(`Applied ${preset.name}`);
                 }}
               />
@@ -302,12 +295,7 @@ export function MotionHoverStudio({
         id={motionHoverSelectId}
         label="Hover Interaction Preset"
         value={styles.motion.hover}
-        onChange={(val) =>
-          setStyles({
-            ...styles,
-            motion: { ...styles.motion, hover: val },
-          })
-        }
+        onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'motion', { hover: val }))}
         options={HOVER_OPTIONS}
         size="xs"
       />
@@ -323,10 +311,7 @@ export function MotionHoverStudio({
             label="Scale on Hover"
             value={styles.motion.hoverScale || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, hoverScale: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'motion', { hoverScale: val }))
             }
             options={HOVER_SCALE_OPTIONS}
             size="xs"
@@ -336,10 +321,7 @@ export function MotionHoverStudio({
             label="Vertical Lift"
             value={styles.motion.hoverLift || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, hoverLift: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'motion', { hoverLift: val }))
             }
             options={HOVER_LIFT_OPTIONS}
             size="xs"
@@ -352,10 +334,7 @@ export function MotionHoverStudio({
             label="Hover Rotation"
             value={styles.motion.hoverRotate || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, hoverRotate: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'motion', { hoverRotate: val }))
             }
             options={HOVER_ROTATE_OPTIONS}
             size="xs"
@@ -365,10 +344,7 @@ export function MotionHoverStudio({
             label="Hover Glow Ring"
             value={styles.motion.hoverGlow || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, hoverGlow: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'motion', { hoverGlow: val }))
             }
             options={HOVER_GLOW_OPTIONS}
             size="xs"
@@ -381,10 +357,7 @@ export function MotionHoverStudio({
             label="Hover Border Accent"
             value={styles.motion.hoverBorder || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, hoverBorder: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'motion', { hoverBorder: val }))
             }
             options={HOVER_BORDER_OPTIONS}
             size="xs"
@@ -394,10 +367,7 @@ export function MotionHoverStudio({
             label="Hover Elevation Shadow"
             value={styles.motion.hoverShadow || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, hoverShadow: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'motion', { hoverShadow: val }))
             }
             options={HOVER_SHADOW_OPTIONS}
             size="xs"
@@ -410,10 +380,7 @@ export function MotionHoverStudio({
             label="Hover Background Tint (Pro)"
             value={styles.motion.hoverBg || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, hoverBg: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'motion', { hoverBg: val }))
             }
             options={HOVER_BG_OPTIONS}
             size="xs"
@@ -423,10 +390,7 @@ export function MotionHoverStudio({
             label="Hover Text Accent (Pro)"
             value={styles.motion.hoverTextColor || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                motion: { ...styles.motion, hoverTextColor: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'motion', { hoverTextColor: val }))
             }
             options={HOVER_TEXT_COLOR_OPTIONS}
             size="xs"

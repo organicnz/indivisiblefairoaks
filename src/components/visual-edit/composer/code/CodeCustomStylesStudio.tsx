@@ -2,6 +2,7 @@
 
 import { Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import { patchComposerStyles } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerStyles } from '@/types/unified';
 import { CIVIC_CLASS_PRESETS } from '../constants';
 import { StudioInput } from '../ui';
@@ -40,10 +41,7 @@ export function CodeCustomStylesStudio({
         prefix="#"
         value={styles.anchorId}
         onChange={(val) =>
-          setStyles({
-            ...styles,
-            anchorId: val.replace(/[^a-zA-Z0-9_-]/g, ''),
-          })
+          setStyles(patchComposerStyles(styles, { anchorId: val.replace(/[^a-zA-Z0-9_-]/g, '') }))
         }
         placeholder="e.g. block-cta, hero-heading"
       />
@@ -54,7 +52,7 @@ export function CodeCustomStylesStudio({
           id={customClassesInputId}
           label="Custom CSS & Tailwind Utilities"
           value={styles.customClasses}
-          onChange={(val) => setStyles({ ...styles, customClasses: val })}
+          onChange={(val) => setStyles(patchComposerStyles(styles, { customClasses: val }))}
           placeholder="e.g. shadow-2xl backdrop-blur-lg hover:rotate-1"
         />
 
@@ -69,10 +67,11 @@ export function CodeCustomStylesStudio({
                 onClick={() => {
                   const existing = styles.customClasses.split(/\s+/).filter(Boolean);
                   if (!existing.includes(token.value)) {
-                    setStyles({
-                      ...styles,
-                      customClasses: [...existing, token.value].join(' '),
-                    });
+                    setStyles(
+                      patchComposerStyles(styles, {
+                        customClasses: [...existing, token.value].join(' '),
+                      })
+                    );
                     toast.success(`Appended ${token.label}`);
                   }
                 }}
@@ -96,7 +95,7 @@ export function CodeCustomStylesStudio({
           id={customStyleInputId}
           type="text"
           value={styles.customStyle || ''}
-          onChange={(e) => setStyles({ ...styles, customStyle: e.target.value })}
+          onChange={(e) => setStyles(patchComposerStyles(styles, { customStyle: e.target.value }))}
           placeholder="e.g. letter-spacing: 0.1em; outline: 1px dashed gold;"
           className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white placeholder:text-white/40 focus:border-accent-gold/50 focus:outline-none font-mono text-[11px]"
         />
@@ -117,10 +116,11 @@ export function CodeCustomStylesStudio({
               onClick={() => {
                 const current = (styles.customStyle || '').trim();
                 const separator = current && !current.endsWith(';') ? '; ' : current ? ' ' : '';
-                setStyles({
-                  ...styles,
-                  customStyle: `${current}${separator}${snippet.snippet}`,
-                });
+                setStyles(
+                  patchComposerStyles(styles, {
+                    customStyle: `${current}${separator}${snippet.snippet}`,
+                  })
+                );
                 toast.success(`Added ${snippet.label}`);
               }}
               className="px-2 py-0.5 rounded-md border border-white/10 bg-white/5 text-[10px] text-slate-300 hover:border-white/20 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"

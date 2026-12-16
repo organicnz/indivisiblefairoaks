@@ -1,6 +1,10 @@
 'use client';
 
 import { Sparkles } from 'lucide-react';
+import {
+  patchComposerStyleGroup,
+  patchComposerStyles,
+} from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerStyles } from '@/types/unified';
 import {
   ColorSwatchPicker,
@@ -125,10 +129,7 @@ export function BlockBackgroundStudio({
             label="Background Theme"
             value={styles.background.preset}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                background: { ...styles.background, preset: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'background', { preset: val }))
             }
             options={[
               { value: 'bg-transparent', label: 'Transparent' },
@@ -144,17 +145,16 @@ export function BlockBackgroundStudio({
             label="Quick Surface Tint"
             value={styles.background.preset}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                background: { ...styles.background, preset: val, gradient: '' },
-              })
+              setStyles(
+                patchComposerStyleGroup(styles, 'background', { preset: val, gradient: '' })
+              )
             }
           />
           <StudioSelect
             id={shadowSelectId}
             label="Elevation Shadow"
             value={styles.shadow}
-            onChange={(val) => setStyles({ ...styles, shadow: val })}
+            onChange={(val) => setStyles(patchComposerStyles(styles, { shadow: val }))}
             options={[
               { value: 'shadow-none', label: 'Flat (None)' },
               { value: 'shadow-sm', label: 'Subtle Soft' },
@@ -172,12 +172,7 @@ export function BlockBackgroundStudio({
             id={blockThemeModeSelectId}
             label="Element Theme Mode"
             value={styles.themeMode || 'inherit'}
-            onChange={(val) =>
-              setStyles({
-                ...styles,
-                themeMode: val,
-              })
-            }
+            onChange={(val) => setStyles(patchComposerStyles(styles, { themeMode: val }))}
             description="Forces block into dark, light, or system reactive palette."
           />
         </div>
@@ -188,10 +183,7 @@ export function BlockBackgroundStudio({
             label="Surface Gradient (Pro)"
             value={styles.background.gradient || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                background: { ...styles.background, gradient: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'background', { gradient: val }))
             }
             options={BLOCK_GRADIENT_OPTIONS}
           />
@@ -200,10 +192,7 @@ export function BlockBackgroundStudio({
             label="Shadow Aura Glow (Pro)"
             value={styles.effects.shadowColor || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                effects: { ...styles.effects, shadowColor: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'effects', { shadowColor: val }))
             }
             options={[
               { value: '', label: 'Default Shadow Tint' },
@@ -220,10 +209,7 @@ export function BlockBackgroundStudio({
             label="Shape Mask / Clip Path (Pro)"
             value={styles.effects.clipPath || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                effects: { ...styles.effects, clipPath: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'effects', { clipPath: val }))
             }
             options={[
               { value: '', label: 'None (Standard Box)' },
@@ -259,10 +245,7 @@ export function BlockBackgroundStudio({
               label="Background Image URL"
               value={styles.background.image || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  background: { ...styles.background, image: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'background', { image: val }))
               }
               placeholder="https://... or /images/..."
               description="Applies background image with auto-clipping."
@@ -272,10 +255,7 @@ export function BlockBackgroundStudio({
               label="Overlay Tint"
               value={styles.background.overlay || ''}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  background: { ...styles.background, overlay: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'background', { overlay: val }))
               }
               options={BLOCK_OVERLAY_OPTIONS}
               size="xs"
@@ -289,10 +269,7 @@ export function BlockBackgroundStudio({
                 label="Image Sizing"
                 value={styles.background.size || ''}
                 onChange={(val) =>
-                  setStyles({
-                    ...styles,
-                    background: { ...styles.background, size: val },
-                  })
+                  setStyles(patchComposerStyleGroup(styles, 'background', { size: val }))
                 }
                 options={BLOCK_BG_SIZE_OPTIONS}
                 size="xs"
@@ -302,10 +279,7 @@ export function BlockBackgroundStudio({
                 label="Image Position"
                 value={styles.background.position || ''}
                 onChange={(val) =>
-                  setStyles({
-                    ...styles,
-                    background: { ...styles.background, position: val },
-                  })
+                  setStyles(patchComposerStyleGroup(styles, 'background', { position: val }))
                 }
                 options={BLOCK_BG_POSITION_OPTIONS}
                 size="xs"
@@ -315,10 +289,7 @@ export function BlockBackgroundStudio({
                 label="Pattern Repeat"
                 value={styles.background.repeat || ''}
                 onChange={(val) =>
-                  setStyles({
-                    ...styles,
-                    background: { ...styles.background, repeat: val },
-                  })
+                  setStyles(patchComposerStyleGroup(styles, 'background', { repeat: val }))
                 }
                 options={BLOCK_BG_REPEAT_OPTIONS}
                 size="xs"
@@ -340,7 +311,7 @@ export function BlockBackgroundStudio({
               id="block-badge-text-input"
               label="Badge Label Text"
               value={styles.badgeText || ''}
-              onChange={(val) => setStyles({ ...styles, badgeText: val })}
+              onChange={(val) => setStyles(patchComposerStyles(styles, { badgeText: val }))}
               placeholder="e.g. NEW, FEATURED"
             />
             <StudioSelect
@@ -348,10 +319,11 @@ export function BlockBackgroundStudio({
               label="Badge Tone"
               value={styles.badgeTone || 'gold'}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  badgeTone: val as VisualComposerStyles['badgeTone'],
-                })
+                setStyles(
+                  patchComposerStyles(styles, {
+                    badgeTone: val as VisualComposerStyles['badgeTone'],
+                  })
+                )
               }
               options={[
                 { value: 'gold', label: 'Civic Gold (Default)' },
@@ -366,10 +338,11 @@ export function BlockBackgroundStudio({
               label="Badge Placement"
               value={styles.badgePosition || 'top-right'}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  badgePosition: val as VisualComposerStyles['badgePosition'],
-                })
+                setStyles(
+                  patchComposerStyles(styles, {
+                    badgePosition: val as VisualComposerStyles['badgePosition'],
+                  })
+                )
               }
               options={[
                 { value: 'top-right', label: 'Top-Right Corner' },

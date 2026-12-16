@@ -3,6 +3,7 @@
 import { BookmarkPlus, Layers, LayoutGrid, Search, Sparkles, Trash2, Wand2, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { mergeComposerStyleGroups } from '@/components/visual-edit/composer/style-updates';
 import type {
   StylePreset,
   VisualComposerPresetCategoryFilter,
@@ -201,11 +202,7 @@ export function PresetStudio({
     }
     if (setStyles) {
       const applied = preset.apply();
-      setStyles((prev) => ({
-        ...prev,
-        ...applied,
-        section: { ...prev.section, ...applied.section },
-      }));
+      setStyles((prev) => mergeComposerStyleGroups(prev, applied, ['section']));
       toast.success(`Applied ${preset.name} section template`);
     } else {
       toast.info(`Section template "${preset.name}" selected`);

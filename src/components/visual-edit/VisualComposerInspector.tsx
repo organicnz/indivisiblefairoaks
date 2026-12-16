@@ -32,6 +32,7 @@ import {
   type StylePreset,
   setStylesClipboard,
 } from './composer';
+import { mergeComposerStyleGroups, patchComposerStyles } from './composer/style-updates';
 import {
   cloneStyles,
   compileBatchClassNames,
@@ -560,10 +561,7 @@ export function VisualComposerInspector({
 
   const handleApplyPreset = (preset: StylePreset) => {
     const applied = preset.apply();
-    updateStyles((prev) => ({
-      ...prev,
-      ...applied,
-    }));
+    updateStyles((prev) => patchComposerStyles(prev, applied));
     toast.success(`Applied ${preset.name} preset`);
   };
 
@@ -625,19 +623,19 @@ export function VisualComposerInspector({
     try {
       const parsed = JSON.parse(toParse);
       if (typeof parsed === 'object' && parsed !== null) {
-        updateStyles((prev) => ({
-          ...prev,
-          ...parsed,
-          section: { ...prev.section, ...parsed.section },
-          typography: { ...prev.typography, ...parsed.typography },
-          border: { ...prev.border, ...parsed.border },
-          background: { ...prev.background, ...parsed.background },
-          layout: { ...prev.layout, ...parsed.layout },
-          effects: { ...prev.effects, ...parsed.effects },
-          motion: { ...prev.motion, ...parsed.motion },
-          transform: { ...prev.transform, ...parsed.transform },
-          responsive: { ...prev.responsive, ...parsed.responsive },
-        }));
+        updateStyles((prev) =>
+          mergeComposerStyleGroups(prev, parsed, [
+            'section',
+            'typography',
+            'border',
+            'background',
+            'layout',
+            'effects',
+            'motion',
+            'transform',
+            'responsive',
+          ])
+        );
         toast.success('Design configuration imported successfully');
       }
     } catch {

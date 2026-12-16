@@ -1,6 +1,7 @@
 'use client';
 
 import { Columns, FileText, Sparkles } from 'lucide-react';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type {
   VisualComposerStyles,
   VisualComposerTypographyEditorialPreset,
@@ -209,13 +210,7 @@ export function TypographyEditorialStudio({
           testIdPrefix="editorial-preset-"
           cardClassName="group p-2 rounded-md border border-border/40 bg-card/40 hover:bg-card hover:border-amber-500/40 text-left transition-[border-color,background-color] duration-150 focus-visible:ring-1 focus-visible:ring-accent-gold"
           onApply={(preset) =>
-            setStyles((prev) => ({
-              ...prev,
-              typography: {
-                ...prev.typography,
-                ...preset.apply(),
-              },
-            }))
+            setStyles((prev) => patchComposerStyleGroup(prev, 'typography', { ...preset.apply() }))
           }
         />
 
@@ -226,13 +221,11 @@ export function TypographyEditorialStudio({
             label="Font Posture / Style"
             value={styles.typography.fontStyle || 'normal'}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                typography: {
-                  ...styles.typography,
+              setStyles(
+                patchComposerStyleGroup(styles, 'typography', {
                   fontStyle: val as 'normal' | 'italic',
-                },
-              })
+                })
+              )
             }
             options={FONT_STYLE_OPTIONS}
             size="xs"
@@ -242,10 +235,7 @@ export function TypographyEditorialStudio({
             label="Text Wrapping & Overflow"
             value={styles.typography.textWrap || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                typography: { ...styles.typography, textWrap: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'typography', { textWrap: val }))
             }
             options={TEXT_WRAP_OPTIONS}
             size="xs"
@@ -255,10 +245,7 @@ export function TypographyEditorialStudio({
             label="Word Break Behavior"
             value={styles.typography.wordBreak || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                typography: { ...styles.typography, wordBreak: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'typography', { wordBreak: val }))
             }
             options={WORD_BREAK_OPTIONS}
             size="xs"
@@ -268,10 +255,7 @@ export function TypographyEditorialStudio({
             label="Editorial Multi-Columns"
             value={styles.typography.textColumns || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                typography: { ...styles.typography, textColumns: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'typography', { textColumns: val }))
             }
             options={TEXT_COLUMNS_OPTIONS}
             size="xs"
@@ -281,10 +265,7 @@ export function TypographyEditorialStudio({
             label="Font Smoothing (Rendering)"
             value={styles.typography.fontSmoothing || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                typography: { ...styles.typography, fontSmoothing: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'typography', { fontSmoothing: val }))
             }
             options={FONT_SMOOTHING_OPTIONS}
             size="xs"

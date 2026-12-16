@@ -3,6 +3,7 @@
 import { Search, Wand2, X } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { mergeComposerStyleGroups } from '@/components/visual-edit/composer/style-updates';
 import type {
   VisualComposerSectionPresetCategoryFilter,
   VisualComposerStyles,
@@ -107,11 +108,7 @@ export function SectionPresetsStudio({ setStyles }: SectionPresetsStudioProps) {
                 type="button"
                 onClick={() => {
                   const applied = preset.apply();
-                  setStyles((prev) => ({
-                    ...prev,
-                    ...applied,
-                    section: { ...prev.section, ...applied.section },
-                  }));
+                  setStyles((prev) => mergeComposerStyleGroups(prev, applied, ['section']));
                   toast.success(`Applied ${preset.name}`);
                 }}
                 className="flex flex-col text-left p-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 hover:border-accent-gold/40 transition-all cursor-pointer group"

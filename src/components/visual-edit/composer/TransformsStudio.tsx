@@ -1,5 +1,9 @@
 'use client';
 
+import {
+  patchComposerStyleGroup,
+  patchComposerStyles,
+} from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerStyles, VisualComposerTransformPreset } from '@/types/unified';
 import { StudioSection, StudioSelect } from './ui';
 
@@ -107,17 +111,18 @@ export function TransformsStudio({
           <button
             type="button"
             onClick={() =>
-              setStyles({
-                ...styles,
-                transform: {
-                  rotate: '',
-                  scale: '',
-                  skew: '',
-                  translateX: '',
-                  translateY: '',
-                  transformOrigin: '',
-                },
-              })
+              setStyles(
+                patchComposerStyles(styles, {
+                  transform: {
+                    rotate: '',
+                    scale: '',
+                    skew: '',
+                    translateX: '',
+                    translateY: '',
+                    transformOrigin: '',
+                  },
+                })
+              )
             }
             className="text-[10px] text-slate-400 hover:text-white transition-colors underline"
           >
@@ -130,13 +135,7 @@ export function TransformsStudio({
               key={preset.id}
               type="button"
               onClick={() =>
-                setStyles({
-                  ...styles,
-                  transform: {
-                    ...styles.transform,
-                    ...preset.transform,
-                  },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'transform', { ...preset.transform }))
               }
               title={preset.description}
               className="px-2 py-1 rounded-lg text-[10px] font-semibold border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition-[background-color,color,transform] active:scale-95 focus-visible:ring-1 focus-visible:ring-accent-gold"
@@ -174,10 +173,7 @@ export function TransformsStudio({
           label="Rotation Angle"
           value={styles.transform?.rotate || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              transform: { ...styles.transform, rotate: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'transform', { rotate: val }))
           }
           options={[
             { value: '', label: '0° (Flat)' },
@@ -196,10 +192,7 @@ export function TransformsStudio({
           label="Scale Size"
           value={styles.transform?.scale || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              transform: { ...styles.transform, scale: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'transform', { scale: val }))
           }
           options={[
             { value: '', label: '100% Normal' },
@@ -212,12 +205,7 @@ export function TransformsStudio({
           id={transformSkewSelectId}
           label="Skew Slant"
           value={styles.transform?.skew || ''}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              transform: { ...styles.transform, skew: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'transform', { skew: val }))}
           options={[
             { value: '', label: 'None (0°)' },
             { value: 'skew-x-1', label: '1° Civic Slant' },
@@ -234,10 +222,7 @@ export function TransformsStudio({
           label="Translate X"
           value={styles.transform?.translateX || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              transform: { ...styles.transform, translateX: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'transform', { translateX: val }))
           }
           options={[
             { value: '', label: '0 (None)' },
@@ -256,10 +241,7 @@ export function TransformsStudio({
           label="Translate Y"
           value={styles.transform?.translateY || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              transform: { ...styles.transform, translateY: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'transform', { translateY: val }))
           }
           options={[
             { value: '', label: '0 (None)' },
@@ -278,10 +260,7 @@ export function TransformsStudio({
           label="Transform Origin"
           value={styles.transform?.transformOrigin || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              transform: { ...styles.transform, transformOrigin: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'transform', { transformOrigin: val }))
           }
           options={[
             { value: '', label: 'Default (Center)' },

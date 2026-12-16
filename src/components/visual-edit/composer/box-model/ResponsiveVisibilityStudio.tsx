@@ -1,6 +1,7 @@
 'use client';
 
 import { Eye } from 'lucide-react';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerStyles } from '@/types/unified';
 import { StudioSection, StudioToggle } from '../ui';
 
@@ -21,13 +22,11 @@ export function ResponsiveVisibilityStudio({ styles, setStyles }: ResponsiveVisi
         <StudioToggle
           active={Boolean(styles.responsive.hideMobile)}
           onToggle={() =>
-            setStyles({
-              ...styles,
-              responsive: {
-                ...styles.responsive,
+            setStyles(
+              patchComposerStyleGroup(styles, 'responsive', {
                 hideMobile: !styles.responsive.hideMobile,
-              },
-            })
+              })
+            )
           }
           label="Hide Mobile"
           statusLabel={styles.responsive.hideMobile ? 'HIDDEN' : 'VISIBLE'}
@@ -36,13 +35,11 @@ export function ResponsiveVisibilityStudio({ styles, setStyles }: ResponsiveVisi
         <StudioToggle
           active={Boolean(styles.responsive.hideTablet)}
           onToggle={() =>
-            setStyles({
-              ...styles,
-              responsive: {
-                ...styles.responsive,
+            setStyles(
+              patchComposerStyleGroup(styles, 'responsive', {
                 hideTablet: !styles.responsive.hideTablet,
-              },
-            })
+              })
+            )
           }
           label="Hide Tablet"
           statusLabel={styles.responsive.hideTablet ? 'HIDDEN' : 'VISIBLE'}
@@ -51,13 +48,11 @@ export function ResponsiveVisibilityStudio({ styles, setStyles }: ResponsiveVisi
         <StudioToggle
           active={Boolean(styles.responsive.hideDesktop)}
           onToggle={() =>
-            setStyles({
-              ...styles,
-              responsive: {
-                ...styles.responsive,
+            setStyles(
+              patchComposerStyleGroup(styles, 'responsive', {
                 hideDesktop: !styles.responsive.hideDesktop,
-              },
-            })
+              })
+            )
           }
           label="Hide Desktop"
           statusLabel={styles.responsive.hideDesktop ? 'HIDDEN' : 'VISIBLE'}
@@ -66,13 +61,11 @@ export function ResponsiveVisibilityStudio({ styles, setStyles }: ResponsiveVisi
         <StudioToggle
           active={Boolean(styles.responsive.hidePrint)}
           onToggle={() =>
-            setStyles({
-              ...styles,
-              responsive: {
-                ...styles.responsive,
+            setStyles(
+              patchComposerStyleGroup(styles, 'responsive', {
                 hidePrint: !styles.responsive.hidePrint,
-              },
-            })
+              })
+            )
           }
           label="Hide on Print"
           statusLabel={styles.responsive.hidePrint ? 'HIDDEN' : 'VISIBLE'}

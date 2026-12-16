@@ -1,6 +1,7 @@
 'use client';
 
 import { Sparkles } from 'lucide-react';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerPositionPreset, VisualComposerStyles } from '@/types/unified';
 import { StudioSection, StudioSelect } from '../ui';
 
@@ -110,13 +111,7 @@ export function DimensionsPositioningStudio({
               key={preset.id}
               type="button"
               onClick={() => {
-                setStyles((prev) => ({
-                  ...prev,
-                  layout: {
-                    ...prev.layout,
-                    ...preset.apply(),
-                  },
-                }));
+                setStyles((prev) => patchComposerStyleGroup(prev, 'layout', { ...preset.apply() }));
               }}
               title={preset.description}
               className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-left text-[10px] font-medium text-slate-300 hover:border-accent-gold/40 hover:bg-white/10 hover:text-white transition-all cursor-pointer"
@@ -164,10 +159,7 @@ export function DimensionsPositioningStudio({
           label="Position"
           value={styles.layout.position}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, position: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { position: val }))
           }
           options={[
             { value: '', label: 'Static (Normal Flow)' },
@@ -182,12 +174,7 @@ export function DimensionsPositioningStudio({
           id={layoutZIndexSelectId}
           label="Z-Index Stacking"
           value={styles.layout.zIndex}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, zIndex: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { zIndex: val }))}
           options={[
             { value: '', label: 'Auto' },
             { value: 'z-0', label: 'z-0 (Base)' },
@@ -203,10 +190,7 @@ export function DimensionsPositioningStudio({
           label="Overflow Clipping"
           value={styles.layout.overflow}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, overflow: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { overflow: val }))
           }
           options={[
             { value: '', label: 'Visible' },
@@ -228,12 +212,7 @@ export function DimensionsPositioningStudio({
             id={layoutInsetSelectId || 'layout-inset'}
             label="Inset All"
             value={styles.layout.inset || ''}
-            onChange={(val) =>
-              setStyles({
-                ...styles,
-                layout: { ...styles.layout, inset: val },
-              })
-            }
+            onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { inset: val }))}
             options={[
               { value: '', label: 'Auto' },
               { value: 'inset-0', label: 'Cover (0)' },
@@ -248,12 +227,7 @@ export function DimensionsPositioningStudio({
             id={layoutTopSelectId || 'layout-top'}
             label="Top"
             value={styles.layout.top || ''}
-            onChange={(val) =>
-              setStyles({
-                ...styles,
-                layout: { ...styles.layout, top: val },
-              })
-            }
+            onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { top: val }))}
             options={[
               { value: '', label: 'Auto' },
               { value: 'top-0', label: 'Top 0' },
@@ -270,10 +244,7 @@ export function DimensionsPositioningStudio({
             label="Bottom"
             value={styles.layout.bottom || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                layout: { ...styles.layout, bottom: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'layout', { bottom: val }))
             }
             options={[
               { value: '', label: 'Auto' },
@@ -289,12 +260,7 @@ export function DimensionsPositioningStudio({
             id={layoutLeftSelectId || 'layout-left'}
             label="Left"
             value={styles.layout.left || ''}
-            onChange={(val) =>
-              setStyles({
-                ...styles,
-                layout: { ...styles.layout, left: val },
-              })
-            }
+            onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { left: val }))}
             options={[
               { value: '', label: 'Auto' },
               { value: 'left-0', label: 'Left 0' },
@@ -309,12 +275,7 @@ export function DimensionsPositioningStudio({
             id={layoutRightSelectId || 'layout-right'}
             label="Right"
             value={styles.layout.right || ''}
-            onChange={(val) =>
-              setStyles({
-                ...styles,
-                layout: { ...styles.layout, right: val },
-              })
-            }
+            onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { right: val }))}
             options={[
               { value: '', label: 'Auto' },
               { value: 'right-0', label: 'Right 0' },

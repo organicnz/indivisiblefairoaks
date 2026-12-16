@@ -1,6 +1,7 @@
 'use client';
 
 import { Sparkles } from 'lucide-react';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerFlexPreset, VisualComposerStyles } from '@/types/unified';
 import { StudioSection, StudioSelect } from '../ui';
 
@@ -119,13 +120,7 @@ export function DimensionsFlexStudio({
               key={preset.id}
               type="button"
               onClick={() => {
-                setStyles((prev) => ({
-                  ...prev,
-                  layout: {
-                    ...prev.layout,
-                    ...preset.apply(),
-                  },
-                }));
+                setStyles((prev) => patchComposerStyleGroup(prev, 'layout', { ...preset.apply() }));
               }}
               title={preset.description}
               className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-left text-[10px] font-medium text-slate-300 hover:border-accent-gold/40 hover:bg-white/10 hover:text-white transition-[border-color,background-color,color] cursor-pointer focus-visible:ring-1 focus-visible:ring-accent-gold"
@@ -180,10 +175,7 @@ export function DimensionsFlexStudio({
             label="Direction"
             value={styles.layout.flexDirection}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                layout: { ...styles.layout, flexDirection: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'layout', { flexDirection: val }))
             }
             options={[
               { value: 'flex-row', label: 'Row (Horizontal)' },
@@ -198,10 +190,7 @@ export function DimensionsFlexStudio({
             label="Justify Content"
             value={styles.layout.justifyContent}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                layout: { ...styles.layout, justifyContent: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'layout', { justifyContent: val }))
             }
             options={[
               { value: 'justify-start', label: 'Start' },
@@ -218,10 +207,7 @@ export function DimensionsFlexStudio({
             label="Align Items"
             value={styles.layout.alignItems}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                layout: { ...styles.layout, alignItems: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'layout', { alignItems: val }))
             }
             options={[
               { value: 'items-start', label: 'Start / Top' },
@@ -237,10 +223,7 @@ export function DimensionsFlexStudio({
             label="Flex Wrap"
             value={styles.layout.flexWrap || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                layout: { ...styles.layout, flexWrap: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'layout', { flexWrap: val }))
             }
             options={[
               { value: '', label: 'No Wrap' },
@@ -262,10 +245,7 @@ export function DimensionsFlexStudio({
             type="button"
             data-testid="enable-flex-container-button"
             onClick={() =>
-              setStyles((prev) => ({
-                ...prev,
-                layout: { ...prev.layout, display: 'flex' },
-              }))
+              setStyles((prev) => patchComposerStyleGroup(prev, 'layout', { display: 'flex' }))
             }
             className="inline-flex items-center gap-1.5 rounded-lg border border-accent-gold/40 bg-accent-gold/20 px-2.5 py-1 text-[11px] font-bold text-accent-gold hover:bg-accent-gold/30 hover:scale-105 active:scale-95 transition-[transform,background-color] cursor-pointer focus-visible:ring-1 focus-visible:ring-accent-gold"
           >
@@ -282,10 +262,7 @@ export function DimensionsFlexStudio({
           label="Self Alignment"
           value={styles.layout.alignSelf || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, alignSelf: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { alignSelf: val }))
           }
           options={[
             { value: '', label: 'Default (Auto)' },
@@ -301,12 +278,7 @@ export function DimensionsFlexStudio({
           id={layoutOrderSelectId}
           label="Display Order"
           value={styles.layout.order || ''}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, order: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { order: val }))}
           options={[
             { value: '', label: 'Natural Order' },
             { value: 'order-first', label: 'Order First' },
@@ -321,10 +293,7 @@ export function DimensionsFlexStudio({
           label="Flex Sizing (Grow)"
           value={styles.layout.flexGrow || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, flexGrow: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { flexGrow: val }))
           }
           options={[
             { value: '', label: 'Default Sizing' },
@@ -339,10 +308,7 @@ export function DimensionsFlexStudio({
           label="Flex Shrink"
           value={styles.layout.flexShrink || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, flexShrink: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { flexShrink: val }))
           }
           options={[
             { value: '', label: 'Default Shrink' },

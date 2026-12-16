@@ -1,6 +1,10 @@
 'use client';
 
 import { Link2, Unlink2 } from 'lucide-react';
+import {
+  patchComposerStyleGroup,
+  patchComposerStyles,
+} from '@/components/visual-edit/composer/style-updates';
 import type { Block } from '@/lib/blocks';
 import type { VisualComposerStyles } from '@/types/unified';
 
@@ -62,11 +66,12 @@ export function BoxModelDiagram({
             key={preset.label}
             type="button"
             onClick={() =>
-              setStyles({
-                ...styles,
-                margin: { top: preset.margin, bottom: '', left: '', right: '' },
-                padding: { top: preset.padding, bottom: '', left: '', right: '' },
-              })
+              setStyles(
+                patchComposerStyles(styles, {
+                  margin: { top: preset.margin, bottom: '', left: '', right: '' },
+                  padding: { top: preset.padding, bottom: '', left: '', right: '' },
+                })
+              )
             }
             className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[9px] font-bold text-slate-300 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
           >
@@ -87,14 +92,13 @@ export function BoxModelDiagram({
             type="button"
             onClick={() => {
               const next = cycleMarginValue(margin.top, 'vertical');
-              setStyles({
-                ...styles,
-                margin: {
+              setStyles(
+                patchComposerStyleGroup(styles, 'margin', {
                   ...margin,
                   top: next,
                   bottom: isSidesLinked ? next : margin.bottom,
-                },
-              });
+                })
+              );
             }}
             title="Click to cycle top margin"
             aria-label="Cycle top margin"
@@ -111,14 +115,13 @@ export function BoxModelDiagram({
             type="button"
             onClick={() => {
               const next = cycleMarginValue(margin.left, 'horizontal');
-              setStyles({
-                ...styles,
-                margin: {
+              setStyles(
+                patchComposerStyleGroup(styles, 'margin', {
                   ...margin,
                   left: next,
                   right: isSidesLinked ? next : margin.right,
-                },
-              });
+                })
+              );
             }}
             title="Click to cycle left margin"
             aria-label="Cycle left margin"
@@ -146,16 +149,15 @@ export function BoxModelDiagram({
                   type="button"
                   onClick={() => {
                     const next = cyclePaddingValue(padding.top, 'vertical');
-                    setStyles({
-                      ...styles,
-                      padding: {
+                    setStyles(
+                      patchComposerStyleGroup(styles, 'padding', {
                         ...padding,
                         top: next,
                         bottom: isSidesLinked ? next : padding.bottom,
                         left: isSidesLinked ? next : padding.left,
                         right: isSidesLinked ? next : padding.right,
-                      },
-                    });
+                      })
+                    );
                   }}
                   title="Click to cycle top padding"
                   aria-label="Cycle top padding"
@@ -172,16 +174,15 @@ export function BoxModelDiagram({
                   type="button"
                   onClick={() => {
                     const next = cyclePaddingValue(padding.left, 'horizontal');
-                    setStyles({
-                      ...styles,
-                      padding: {
+                    setStyles(
+                      patchComposerStyleGroup(styles, 'padding', {
                         ...padding,
                         left: next,
                         right: isSidesLinked ? next : padding.right,
                         top: isSidesLinked ? next : padding.top,
                         bottom: isSidesLinked ? next : padding.bottom,
-                      },
-                    });
+                      })
+                    );
                   }}
                   title="Click to cycle left padding"
                   aria-label="Cycle left padding"
@@ -205,16 +206,15 @@ export function BoxModelDiagram({
                   type="button"
                   onClick={() => {
                     const next = cyclePaddingValue(padding.right, 'horizontal');
-                    setStyles({
-                      ...styles,
-                      padding: {
+                    setStyles(
+                      patchComposerStyleGroup(styles, 'padding', {
                         ...padding,
                         right: next,
                         left: isSidesLinked ? next : padding.left,
                         top: isSidesLinked ? next : padding.top,
                         bottom: isSidesLinked ? next : padding.bottom,
-                      },
-                    });
+                      })
+                    );
                   }}
                   title="Click to cycle right padding"
                   aria-label="Cycle right padding"
@@ -230,16 +230,15 @@ export function BoxModelDiagram({
                   type="button"
                   onClick={() => {
                     const next = cyclePaddingValue(padding.bottom || padding.top, 'vertical');
-                    setStyles({
-                      ...styles,
-                      padding: {
+                    setStyles(
+                      patchComposerStyleGroup(styles, 'padding', {
                         ...padding,
                         bottom: next,
                         top: isSidesLinked ? next : padding.top,
                         left: isSidesLinked ? next : padding.left,
                         right: isSidesLinked ? next : padding.right,
-                      },
-                    });
+                      })
+                    );
                   }}
                   title="Click to cycle bottom padding"
                   aria-label="Cycle bottom padding"
@@ -256,14 +255,13 @@ export function BoxModelDiagram({
             type="button"
             onClick={() => {
               const next = cycleMarginValue(margin.right, 'horizontal');
-              setStyles({
-                ...styles,
-                margin: {
+              setStyles(
+                patchComposerStyleGroup(styles, 'margin', {
                   ...margin,
                   right: next,
                   left: isSidesLinked ? next : margin.left,
-                },
-              });
+                })
+              );
             }}
             title="Click to cycle right margin"
             aria-label="Cycle right margin"
@@ -279,14 +277,13 @@ export function BoxModelDiagram({
             type="button"
             onClick={() => {
               const next = cycleMarginValue(margin.bottom || margin.top, 'vertical');
-              setStyles({
-                ...styles,
-                margin: {
+              setStyles(
+                patchComposerStyleGroup(styles, 'margin', {
                   ...margin,
                   bottom: next,
                   top: isSidesLinked ? next : margin.top,
-                },
-              });
+                })
+              );
             }}
             title="Click to cycle bottom margin"
             aria-label="Cycle bottom margin"

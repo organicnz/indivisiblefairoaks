@@ -2,6 +2,7 @@
 
 import { MousePointerClick, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerBehaviorPreset, VisualComposerStyles } from '@/types/unified';
 import { StudioPresetTile, StudioSection, StudioSelect } from '../ui';
 
@@ -109,16 +110,14 @@ export function DimensionsBehaviorStudio({
           <button
             type="button"
             onClick={() => {
-              setStyles((prev) => ({
-                ...prev,
-                layout: {
-                  ...prev.layout,
+              setStyles((prev) =>
+                patchComposerStyleGroup(prev, 'layout', {
                   cursor: '',
                   visibility: '',
                   pointerEvents: '',
                   userSelect: '',
-                },
-              }));
+                })
+              );
               toast.success('Reset interaction behaviors to browser default');
             }}
             className="text-[10px] text-slate-400 hover:text-white flex items-center gap-1 transition-colors px-1.5 py-0.5 rounded hover:bg-white/5 cursor-pointer"
@@ -182,13 +181,7 @@ export function DimensionsBehaviorStudio({
                 preset={preset}
                 onApply={() => {
                   const applied = preset.apply();
-                  setStyles((prev) => ({
-                    ...prev,
-                    layout: {
-                      ...prev.layout,
-                      ...applied,
-                    },
-                  }));
+                  setStyles((prev) => patchComposerStyleGroup(prev, 'layout', { ...applied }));
                   toast.success(`Applied ${preset.name}`);
                 }}
               />
@@ -203,12 +196,7 @@ export function DimensionsBehaviorStudio({
           id={layoutCursorSelectId}
           label="Cursor Behavior"
           value={styles.layout.cursor || ''}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, cursor: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { cursor: val }))}
           options={[
             { value: '', label: 'Default (Browser)' },
             { value: 'cursor-pointer', label: 'Clickable Pointer (cursor-pointer)' },
@@ -223,10 +211,7 @@ export function DimensionsBehaviorStudio({
           label="CSS Visibility"
           value={styles.layout.visibility || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, visibility: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { visibility: val }))
           }
           options={[
             { value: '', label: 'Default (visible)' },
@@ -242,10 +227,7 @@ export function DimensionsBehaviorStudio({
           label="Pointer Events"
           value={styles.layout.pointerEvents || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, pointerEvents: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { pointerEvents: val }))
           }
           options={[
             { value: '', label: 'Default (Auto)' },
@@ -258,10 +240,7 @@ export function DimensionsBehaviorStudio({
           label="User Selection"
           value={styles.layout.userSelect || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, userSelect: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { userSelect: val }))
           }
           options={[
             { value: '', label: 'Default (Selectable)' },

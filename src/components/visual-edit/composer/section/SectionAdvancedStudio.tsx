@@ -1,6 +1,11 @@
 'use client';
 
 import { Anchor, Eye, EyeOff, Monitor, Pin, Printer, Smartphone, Tablet } from 'lucide-react';
+import {
+  mergeComposerStyleGroups,
+  patchComposerStyleGroup,
+  patchComposerStyles,
+} from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerSectionVisibilityPreset, VisualComposerStyles } from '@/types/unified';
 import { StudioInput, StudioPresetPanel, StudioSection, StudioToggle } from '../ui';
 
@@ -150,13 +155,11 @@ export function SectionAdvancedStudio({
                   type="button"
                   data-testid={`section-device-sim-${device.key}`}
                   onClick={() =>
-                    setStyles((prev) => ({
-                      ...prev,
-                      responsive: {
-                        ...prev.responsive,
+                    setStyles((prev) =>
+                      patchComposerStyleGroup(prev, 'responsive', {
                         [device.key]: !prev.responsive[device.key],
-                      },
-                    }))
+                      })
+                    )
                   }
                   className={`p-2 rounded-md border text-center transition-all ${
                     device.hidden
@@ -210,17 +213,16 @@ export function SectionAdvancedStudio({
           testIdPrefix="section-vis-preset-"
           onApply={(preset) => {
             const updates = preset.apply();
-            setStyles((prev) => ({
-              ...prev,
-              responsive: {
-                ...prev.responsive,
-                ...updates.responsive,
-              },
-              section: {
-                ...prev.section,
-                ...(updates.sticky !== undefined ? { sticky: updates.sticky } : {}),
-              },
-            }));
+            setStyles((prev) =>
+              mergeComposerStyleGroups(
+                prev,
+                {
+                  responsive: updates.responsive,
+                  section: updates.sticky !== undefined ? { sticky: updates.sticky } : {},
+                },
+                ['responsive', 'section']
+              )
+            );
           }}
         />
 
@@ -233,10 +235,9 @@ export function SectionAdvancedStudio({
               prefix="#"
               value={styles.anchorId}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  anchorId: val.replace(/[^a-zA-Z0-9_-]/g, ''),
-                })
+                setStyles(
+                  patchComposerStyles(styles, { anchorId: val.replace(/[^a-zA-Z0-9_-]/g, '') })
+                )
               }
               placeholder="speakers, rsvp"
             />
@@ -247,10 +248,7 @@ export function SectionAdvancedStudio({
                   key={target}
                   type="button"
                   onClick={() =>
-                    setStyles((prev) => ({
-                      ...prev,
-                      anchorId: target,
-                    }))
+                    setStyles((prev) => patchComposerStyles(prev, { anchorId: target }))
                   }
                   className={`text-[9px] px-1.5 py-0.2 rounded border transition-colors ${
                     styles.anchorId === target
@@ -267,7 +265,7 @@ export function SectionAdvancedStudio({
             id={sectionCustomClassesInputId}
             label="Section Custom Classes"
             value={styles.customClasses}
-            onChange={(val) => setStyles({ ...styles, customClasses: val })}
+            onChange={(val) => setStyles(patchComposerStyles(styles, { customClasses: val }))}
             placeholder="border-t border-white/10"
           />
         </div>
@@ -283,7 +281,9 @@ export function SectionAdvancedStudio({
             id={sectionCustomStyleInputId}
             type="text"
             value={styles.customStyle || ''}
-            onChange={(e) => setStyles({ ...styles, customStyle: e.target.value })}
+            onChange={(e) =>
+              setStyles(patchComposerStyles(styles, { customStyle: e.target.value }))
+            }
             placeholder="e.g. min-height: 480px; background-attachment: fixed;"
             className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-white placeholder:text-white/40 focus:border-accent-gold/50 focus:outline-none font-mono text-[11px]"
           />
@@ -300,10 +300,9 @@ export function SectionAdvancedStudio({
             active={Boolean(styles.section.sticky)}
             statusLabel={styles.section.sticky ? 'ON' : 'OFF'}
             onToggle={() =>
-              setStyles({
-                ...styles,
-                section: { ...styles.section, sticky: !styles.section.sticky },
-              })
+              setStyles(
+                patchComposerStyleGroup(styles, 'section', { sticky: !styles.section.sticky })
+              )
             }
           />
           <StudioToggle
@@ -313,13 +312,11 @@ export function SectionAdvancedStudio({
             activeTone="rose"
             statusLabel={styles.responsive.hidePrint ? 'HIDDEN' : 'VISIBLE'}
             onToggle={() =>
-              setStyles({
-                ...styles,
-                responsive: {
-                  ...styles.responsive,
+              setStyles(
+                patchComposerStyleGroup(styles, 'responsive', {
                   hidePrint: !styles.responsive.hidePrint,
-                },
-              })
+                })
+              )
             }
           />
         </div>
@@ -360,13 +357,11 @@ export function SectionAdvancedStudio({
                   )
                 }
                 onToggle={() =>
-                  setStyles({
-                    ...styles,
-                    responsive: {
-                      ...styles.responsive,
+                  setStyles(
+                    patchComposerStyleGroup(styles, 'responsive', {
                       [item.key]: !styles.responsive[item.key],
-                    },
-                  })
+                    })
+                  )
                 }
               />
             ))}

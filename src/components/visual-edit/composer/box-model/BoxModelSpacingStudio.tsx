@@ -1,6 +1,7 @@
 'use client';
 
 import { Move } from 'lucide-react';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { Block } from '@/lib/blocks';
 import type { VisualComposerStyles } from '@/types/unified';
 import { BoxModelDiagram, StudioSection, StudioSelect } from '../ui';
@@ -41,16 +42,14 @@ export function BoxModelSpacingStudio({
           label="Quick Margin"
           value={styles.margin.top}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              margin: {
-                ...styles.margin,
+            setStyles(
+              patchComposerStyleGroup(styles, 'margin', {
                 top: val,
                 bottom: isSidesLinked ? val : styles.margin.bottom,
                 left: isSidesLinked ? val : styles.margin.left,
                 right: isSidesLinked ? val : styles.margin.right,
-              },
-            })
+              })
+            )
           }
           options={[
             { value: '', label: 'None' },
@@ -66,16 +65,14 @@ export function BoxModelSpacingStudio({
           label="Quick Padding"
           value={styles.padding.top}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              padding: {
-                ...styles.padding,
+            setStyles(
+              patchComposerStyleGroup(styles, 'padding', {
                 top: val,
                 bottom: isSidesLinked ? val : styles.padding.bottom,
                 left: isSidesLinked ? val : styles.padding.left,
                 right: isSidesLinked ? val : styles.padding.right,
-              },
-            })
+              })
+            )
           }
           options={[
             { value: '', label: 'None' },

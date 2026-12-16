@@ -1,6 +1,7 @@
 'use client';
 
 import { Sparkles } from 'lucide-react';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerSizingPreset, VisualComposerStyles } from '@/types/unified';
 import { StudioSection, StudioSelect } from '../ui';
 
@@ -105,13 +106,7 @@ export function DimensionsSizingStudio({
               key={preset.id}
               type="button"
               onClick={() => {
-                setStyles((prev) => ({
-                  ...prev,
-                  layout: {
-                    ...prev.layout,
-                    ...preset.apply(),
-                  },
-                }));
+                setStyles((prev) => patchComposerStyleGroup(prev, 'layout', { ...preset.apply() }));
               }}
               title={preset.description}
               className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-left text-[10px] font-medium text-slate-300 hover:border-accent-gold/40 hover:bg-white/10 hover:text-white transition-all cursor-pointer"
@@ -157,12 +152,7 @@ export function DimensionsSizingStudio({
           id={layoutDisplaySelectId}
           label="Display Mode"
           value={styles.layout.display}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, display: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { display: val }))}
           options={[
             { value: '', label: 'Default (Normal Flow)' },
             { value: 'block', label: 'Block' },
@@ -177,10 +167,7 @@ export function DimensionsSizingStudio({
           label="Max Width Container"
           value={styles.layout.maxWidth}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, maxWidth: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { maxWidth: val }))
           }
           options={[
             { value: '', label: 'Full Width (Auto)' },
@@ -201,12 +188,7 @@ export function DimensionsSizingStudio({
           id={layoutWidthSelectId}
           label="Element Width"
           value={styles.layout.width || ''}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, width: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { width: val }))}
           options={[
             { value: '', label: 'Auto (Default)' },
             { value: 'w-full', label: 'Full Width (100%)' },
@@ -224,10 +206,7 @@ export function DimensionsSizingStudio({
           label="Min Width"
           value={styles.layout.minWidth || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, minWidth: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { minWidth: val }))
           }
           options={[
             { value: '', label: 'None (0)' },
@@ -247,12 +226,7 @@ export function DimensionsSizingStudio({
           id={layoutHeightSelectId}
           label="Height"
           value={styles.layout.height || ''}
-          onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, height: val },
-            })
-          }
+          onChange={(val) => setStyles(patchComposerStyleGroup(styles, 'layout', { height: val }))}
           options={[
             { value: '', label: 'Auto (Content)' },
             { value: 'h-full', label: 'Full Height (100%)' },
@@ -269,10 +243,7 @@ export function DimensionsSizingStudio({
           label="Min Height"
           value={styles.layout.minHeight || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, minHeight: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { minHeight: val }))
           }
           options={[
             { value: '', label: 'None (0)' },
@@ -288,10 +259,7 @@ export function DimensionsSizingStudio({
           label="Max Height"
           value={styles.layout.maxHeight || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, maxHeight: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { maxHeight: val }))
           }
           options={[
             { value: '', label: 'None (Unlimited)' },
@@ -310,10 +278,7 @@ export function DimensionsSizingStudio({
           label="Aspect Ratio"
           value={styles.layout.aspectRatio || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, aspectRatio: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { aspectRatio: val }))
           }
           options={[
             { value: '', label: 'Natural Ratio (Auto)' },
@@ -329,10 +294,7 @@ export function DimensionsSizingStudio({
           label="Media Object Fit"
           value={styles.layout.objectFit || ''}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              layout: { ...styles.layout, objectFit: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'layout', { objectFit: val }))
           }
           options={[
             { value: '', label: 'Default Fit' },

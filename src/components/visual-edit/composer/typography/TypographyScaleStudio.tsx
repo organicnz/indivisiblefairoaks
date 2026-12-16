@@ -1,5 +1,6 @@
 'use client';
 
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerStyles } from '@/types/unified';
 import { StudioSection, StudioSelect } from '../ui';
 
@@ -143,10 +144,7 @@ export function TypographyScaleStudio({
           label="Font Family"
           value={styles.typography.fontFamily}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              typography: { ...styles.typography, fontFamily: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'typography', { fontFamily: val }))
           }
           options={FONT_FAMILY_OPTIONS}
         />
@@ -155,10 +153,7 @@ export function TypographyScaleStudio({
           label="Font Size"
           value={styles.typography.fontSize}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              typography: { ...styles.typography, fontSize: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'typography', { fontSize: val }))
           }
           options={FONT_SIZE_OPTIONS}
         />
@@ -175,10 +170,7 @@ export function TypographyScaleStudio({
                 key={sz.value}
                 type="button"
                 onClick={() =>
-                  setStyles({
-                    ...styles,
-                    typography: { ...styles.typography, fontSize: sz.value },
-                  })
+                  setStyles(patchComposerStyleGroup(styles, 'typography', { fontSize: sz.value }))
                 }
                 className={`py-1 text-center rounded text-[9px] font-bold transition-all cursor-pointer ${
                   isActive
@@ -199,10 +191,7 @@ export function TypographyScaleStudio({
           label="Weight"
           value={styles.typography.fontWeight}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              typography: { ...styles.typography, fontWeight: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'typography', { fontWeight: val }))
           }
           options={FONT_WEIGHT_OPTIONS}
         />
@@ -211,10 +200,7 @@ export function TypographyScaleStudio({
           label="Text Gradient"
           value={styles.typography.textGradient}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              typography: { ...styles.typography, textGradient: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'typography', { textGradient: val }))
           }
           options={TEXT_GRADIENT_OPTIONS}
         />
@@ -226,10 +212,7 @@ export function TypographyScaleStudio({
           label="Line Height"
           value={styles.typography.lineHeight}
           onChange={(val) =>
-            setStyles({
-              ...styles,
-              typography: { ...styles.typography, lineHeight: val },
-            })
+            setStyles(patchComposerStyleGroup(styles, 'typography', { lineHeight: val }))
           }
           options={LINE_HEIGHT_OPTIONS}
         />

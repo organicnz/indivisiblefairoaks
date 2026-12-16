@@ -1,6 +1,7 @@
 'use client';
 
 import { Sparkles, Type } from 'lucide-react';
+import { patchComposerStyleGroup } from '@/components/visual-edit/composer/style-updates';
 import type { VisualComposerStyles, VisualComposerTypographyEffectsPreset } from '@/types/unified';
 import { StudioPresetPanel, StudioSection, StudioSelect } from '../ui';
 
@@ -191,13 +192,7 @@ export function TypographyEffectsStudio({
           presets={TYPOGRAPHY_EFFECTS_PRESETS}
           testIdPrefix="effects-preset-"
           onApply={(preset) =>
-            setStyles((prev) => ({
-              ...prev,
-              typography: {
-                ...prev.typography,
-                ...preset.apply(),
-              },
-            }))
+            setStyles((prev) => patchComposerStyleGroup(prev, 'typography', { ...preset.apply() }))
           }
         />
 
@@ -209,10 +204,7 @@ export function TypographyEffectsStudio({
               id={letterSpacingSelectId}
               value={styles.typography.letterSpacing}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  typography: { ...styles.typography, letterSpacing: val },
-                })
+                setStyles(patchComposerStyleGroup(styles, 'typography', { letterSpacing: val }))
               }
               options={LETTER_SPACING_OPTIONS}
             />
@@ -220,13 +212,11 @@ export function TypographyEffectsStudio({
               id={textTransformSelectId}
               value={styles.typography.textTransform}
               onChange={(val) =>
-                setStyles({
-                  ...styles,
-                  typography: {
-                    ...styles.typography,
+                setStyles(
+                  patchComposerStyleGroup(styles, 'typography', {
                     textTransform: val as typeof styles.typography.textTransform,
-                  },
-                })
+                  })
+                )
               }
               options={TEXT_TRANSFORM_OPTIONS}
             />
@@ -239,10 +229,7 @@ export function TypographyEffectsStudio({
             label="Text Decoration & Accents"
             value={styles.typography.textDecoration || ''}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                typography: { ...styles.typography, textDecoration: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'typography', { textDecoration: val }))
             }
             options={TEXT_DECORATION_OPTIONS}
           />
@@ -254,10 +241,7 @@ export function TypographyEffectsStudio({
             label="Text Drop Shadow"
             value={styles.typography.textShadow}
             onChange={(val) =>
-              setStyles({
-                ...styles,
-                typography: { ...styles.typography, textShadow: val },
-              })
+              setStyles(patchComposerStyleGroup(styles, 'typography', { textShadow: val }))
             }
             options={TEXT_SHADOW_OPTIONS}
           />
