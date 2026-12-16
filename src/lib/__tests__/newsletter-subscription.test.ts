@@ -233,6 +233,88 @@ describe('buildBulletinBroadcast', () => {
     expect(body).toContain('https://example.org/newsletters/a%2Fb');
   });
 
+  it('trims padded PDF and archive URLs in the broadcast body', () => {
+    const { body } = buildBulletinBroadcast({
+      title: 'Padded links',
+      dateLabel: 'November 2026',
+      description: 'One update.',
+      pdfUrl: '  https://example.org/issue.pdf  ',
+      archiveUrl: '  https://example.org/archive/issue  ',
+      slug: 'padded-links',
+      siteUrl: 'https://example.org',
+    });
+
+    const lines = body.split('\n');
+    expect(lines).toContain('PDF: https://example.org/issue.pdf');
+    expect(lines).toContain('Archive: https://example.org/archive/issue');
+    expect(body).not.toContain('PDF:   https://example.org/issue.pdf');
+    expect(body).not.toContain('Archive:   https://example.org/archive/issue');
+  });
+
+  it('omits blank and whitespace-only destinations independently', () => {
+    const cases = [
+      {
+        pdfUrl: '   ',
+        archiveUrl: '  https://example.org/archive  ',
+        expectPdf: false,
+        expectArchive: true,
+      },
+      {
+        pdfUrl: '  https://example.org/issue.pdf  ',
+        archiveUrl: '\n\t',
+        expectPdf: true,
+        expectArchive: false,
+      },
+      {
+        pdfUrl: null,
+        archiveUrl: '  https://example.org/archive  ',
+        expectPdf: false,
+        expectArchive: true,
+      },
+      {
+        pdfUrl: '  https://example.org/issue.pdf  ',
+        archiveUrl: null,
+        expectPdf: true,
+        expectArchive: false,
+      },
+      {
+        pdfUrl: '  https://example.org/issue.pdf  ',
+        archiveUrl: undefined,
+        expectPdf: true,
+        expectArchive: false,
+      },
+      {
+        pdfUrl: '   ',
+        archiveUrl: '',
+        expectPdf: false,
+        expectArchive: false,
+      },
+      {
+        pdfUrl: undefined,
+        archiveUrl: undefined,
+        expectPdf: false,
+        expectArchive: false,
+      },
+    ] as const;
+
+    for (const entry of cases) {
+      const { body } = buildBulletinBroadcast({
+        title: 'Destination branches',
+        dateLabel: 'November 2026',
+        description: 'One update.',
+        pdfUrl: entry.pdfUrl,
+        archiveUrl: entry.archiveUrl,
+        slug: 'destination-branches',
+        siteUrl: 'https://example.org',
+      });
+
+      expect(body.includes('PDF:')).toBe(entry.expectPdf);
+      expect(body.includes('Archive:')).toBe(entry.expectArchive);
+      if (entry.expectPdf) expect(body).toContain('PDF: https://example.org/issue.pdf');
+      if (entry.expectArchive) expect(body).toContain('Archive: https://example.org/archive');
+    }
+  });
+
   it('collapses header-breaking whitespace in the subject', () => {
     const { subject } = buildBulletinBroadcast({
       title: 'November\r\nBcc: victim@example.com',

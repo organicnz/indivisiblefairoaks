@@ -5,19 +5,21 @@ import Link from 'next/link';
 import { ArchiveCardShare } from '@/components/content/ArchiveCardShare';
 import { DataPoint } from '@/components/ui/DataPoint';
 import type { NewsletterIssuePresentation } from '@/lib/newsletter-presentation';
+import {
+  type NewsletterFileDestinationInput,
+  newsletterFileDestinations,
+} from '@/lib/newsletter-reader-files';
 import { NEWSLETTER_CARD_COPY } from './newsletter-card-copy';
 
-type NewsletterCardFooterProps = {
+interface NewsletterCardFooterProps extends NewsletterFileDestinationInput {
   /** The shared issue presentation; its full-issue state chooses the CTA branch. */
   issue: NewsletterIssuePresentation;
-  pdfUrl?: string | null;
-  archiveUrl?: string | null;
   /** The public card links to the issue; the editor preview renders the same markup without a destination. */
   href?: string;
   /** Required with `href` on the public card; omitted in the draft preview so drafts cannot be shared. */
   title?: string;
   dataPoints?: Record<string, string>;
-};
+}
 
 /**
  * The one bulletin card footer.
@@ -27,7 +29,10 @@ type NewsletterCardFooterProps = {
  * ended up saying "Read summary" and "PDF / archive link" while readers saw
  * "Read Summary" and separate PDF / Archive links. The state comes from
  * `newsletterIssuePresentation`; `href` decides whether the call to action is a
- * link or a non-interactive preview span.
+ * link or a non-interactive preview span. Reader-facing PDF/archive trimming
+ * and presence come from `newsletterFileDestinations()` in
+ * `src/lib/newsletter-reader-files.ts`; this component owns the link markup,
+ * labels and onsite fallback.
  */
 export function NewsletterCardFooter({
   issue,
@@ -37,8 +42,10 @@ export function NewsletterCardFooter({
   title,
   dataPoints,
 }: NewsletterCardFooterProps) {
-  const pdf = pdfUrl?.trim() || null;
-  const archive = archiveUrl?.trim() || null;
+  const { pdfUrl: pdf, archiveUrl: archive } = newsletterFileDestinations({
+    pdfUrl,
+    archiveUrl,
+  });
   const share = href && title ? <ArchiveCardShare href={href} title={title} /> : null;
 
   const cta = (

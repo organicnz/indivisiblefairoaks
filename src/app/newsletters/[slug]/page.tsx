@@ -9,6 +9,7 @@ import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-c
 import { ROBOTS, siteUrl } from '@/config/site';
 import { metaDescription, pageMetadata } from '@/lib/metadata';
 import { newsletterIssuePresentation } from '@/lib/newsletter-presentation';
+import { newsletterFileDestinations } from '@/lib/newsletter-reader-files';
 import { getDataPointsForKeys, getNewsletterBySlug } from '@/lib/queries/civic';
 
 type NewsletterDetailPageProps = {
@@ -48,10 +49,14 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
   if (!newsletter) notFound();
 
   const body = newsletter.body?.trim() || '';
-  const pdfUrl = newsletter.pdf_url?.trim() || null;
-  const archiveUrl = newsletter.archive_url?.trim() || null;
+  const { pdfUrl, archiveUrl } = newsletterFileDestinations({
+    pdfUrl: newsletter.pdf_url,
+    archiveUrl: newsletter.archive_url,
+  });
   // One presentation drives the shared header status, the body label and the
-  // file panel. No child recomputes the full-issue rule.
+  // file panel. No child recomputes the full-issue rule. Reader-facing file
+  // destinations come from the shared helper; this page owns the file panel
+  // markup and its fallback copy.
   const issue = newsletterIssuePresentation({ body, pdfUrl, archiveUrl });
   // Read the same tag as the cards; the shared copy is the fallback. Use the
   // card's emptiness rule so a whitespace-only value cannot blank the eyebrow.

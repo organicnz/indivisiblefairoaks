@@ -1,4 +1,8 @@
 import { editorialBodyPlainText } from '@/lib/editorial-body';
+import {
+  type NewsletterFileDestinationInput,
+  newsletterFileDestinations,
+} from '@/lib/newsletter-reader-files';
 
 /**
  * The one bulletin issue presentation.
@@ -9,9 +13,16 @@ import { editorialBodyPlainText } from '@/lib/editorial-body';
  * callout all ask the same questions: does this record carry a readable body,
  * does it carry a file, and does that add up to a full issue? They used to
  * answer separately, which is how the page's status and the preview's body
- * label could disagree. This derivation is the single owner of that rule and of
- * the labels that follow from it. Components receive the result; they never
- * call a full-issue predicate themselves.
+ * label could disagree. This derivation owns the readable-body rule, the
+ * full-issue rule and the labels that follow from them. File presence is
+ * delegated to `newsletterFileDestinations()` in
+ * `src/lib/newsletter-reader-files.ts`, which owns reader-facing PDF/archive
+ * trimming and blank-to-absent normalization. Components receive the result;
+ * they never call a full-issue predicate themselves.
+ *
+ * This module does not own URL validation or scheme rules, link-gate inputs,
+ * row defaults, persistence, authorization, rendering, email copy, routing or
+ * fallback copy.
  *
  * A body of only whitespace or `<p></p>` is not a full issue. A PDF or archive
  * link is, even when the body is empty. The panel label still follows readable
@@ -30,15 +41,20 @@ export interface NewsletterIssuePresentation {
   calloutCta: 'Read the latest bulletin' | 'Read the latest summary';
 }
 
-export function newsletterIssuePresentation(input: {
+export type NewsletterIssuePresentationInput = NewsletterFileDestinationInput & {
   body?: string | null;
-  pdfUrl?: string | null;
-  archiveUrl?: string | null;
-}): NewsletterIssuePresentation {
+};
+
+export function newsletterIssuePresentation(
+  input: NewsletterIssuePresentationInput
+): NewsletterIssuePresentation {
   const body = input.body?.trim() ?? '';
   const hasReadableBody =
     Boolean(body) && (Boolean(editorialBodyPlainText(body)) || MEDIA_BODY.test(body));
-  const hasFile = Boolean(input.pdfUrl?.trim() || input.archiveUrl?.trim());
+  const { hasFile } = newsletterFileDestinations({
+    pdfUrl: input.pdfUrl,
+    archiveUrl: input.archiveUrl,
+  });
   const hasFullIssue = hasReadableBody || hasFile;
 
   return {

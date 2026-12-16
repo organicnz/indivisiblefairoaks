@@ -285,7 +285,10 @@ email, or a real send: links in the issue plus the internal PDF and archive URLs
 printed into the email. The editor/dialog gates and all three server gates build
 those PDF and archive destinations through `src/lib/newsletter-links.ts`; the
 link rule, lookup, override decision and refusal copy stay with the shared
-gates. A missing page or deleted internal upload stops the write
+gates. Reader-facing display and email copy trim padded PDF/archive URLs and omit
+blank ones through `newsletterFileDestinations()` in
+`src/lib/newsletter-reader-files.ts`; that helper neither validates URLs nor
+replaces the gate's raw pass-through. A missing page or deleted internal upload stops the write
 and names it; the author can fix it or
 use the one override, **Save anyway** / **Send anyway**. The server accepts the
 override only as a literal `allowBrokenLinks: true` on the action or

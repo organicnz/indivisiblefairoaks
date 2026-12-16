@@ -44,4 +44,39 @@ describe('newsletter issue presentation', () => {
     ).toBe(true);
     expect(newsletterIssuePresentation({}).hasFullIssue).toBe(false);
   });
+
+  it('delegates file presence to the shared reader destination rule', () => {
+    expect(newsletterIssuePresentation({ pdfUrl: '   ', archiveUrl: '\n\t' })).toMatchObject({
+      hasFile: false,
+      hasFullIssue: false,
+      statusLabel: 'Issue summary',
+      calloutCta: 'Read the latest summary',
+    });
+
+    expect(
+      newsletterIssuePresentation({ pdfUrl: '  https://example.org/issue.pdf  ' })
+    ).toMatchObject({
+      hasFile: true,
+      hasFullIssue: true,
+      statusLabel: 'Full issue',
+      calloutCta: 'Read the latest bulletin',
+    });
+
+    expect(
+      newsletterIssuePresentation({ archiveUrl: '  https://example.org/archive  ' })
+    ).toMatchObject({ hasFile: true, hasFullIssue: true });
+
+    expect(
+      newsletterIssuePresentation({
+        body: '   ',
+        pdfUrl: '  https://example.org/issue.pdf  ',
+        archiveUrl: '  https://example.org/archive  ',
+      })
+    ).toMatchObject({
+      hasReadableBody: false,
+      hasFile: true,
+      hasFullIssue: true,
+      bodyLabel: 'Issue summary',
+    });
+  });
 });

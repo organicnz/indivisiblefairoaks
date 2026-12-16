@@ -12,6 +12,10 @@ import {
   stripControls,
 } from '@/lib/email';
 import { env } from '@/lib/env';
+import {
+  type NewsletterFileDestinationInput,
+  newsletterFileDestinations,
+} from '@/lib/newsletter-reader-files';
 
 /**
  * Newsletter consent lives on the CRM contact, next to the chapter-wide
@@ -155,13 +159,11 @@ export async function sendNewsletterConfirmation(
   return sendEmail(buildNewsletterConfirmationEmail(input));
 }
 
-export interface BulletinBroadcastInput {
+export interface BulletinBroadcastInput extends NewsletterFileDestinationInput {
   title: string;
   dateLabel: string;
   description: string;
   body?: string | null;
-  pdfUrl?: string | null;
-  archiveUrl?: string | null;
   slug: string;
   siteUrl?: string;
 }
@@ -170,8 +172,10 @@ export interface BulletinBroadcastInput {
  * The broadcast path adds the brand shell, greeting and unsubscribe footer.
  * Block HTML is rendered through the shared block renderer's email target, so
  * every block type reaches the email copy from its one definition; legacy
- * plain-text rows pass through unchanged. This function still owns the
- * admin-approved body and the public reader link.
+ * plain-text rows pass through unchanged. Reader-facing PDF/archive trimming
+ * and blank-to-absent normalization come from `newsletterFileDestinations()`
+ * in `src/lib/newsletter-reader-files.ts`; this function owns the email line
+ * copy, ordering, admin-approved body and public reader link.
  */
 export function buildBulletinBroadcast({
   title,
@@ -187,8 +191,9 @@ export function buildBulletinBroadcast({
   const lines = [dateLabel.trim(), '', description.trim()];
   const fullBody = renderBlockDocument(body ?? '', 'email').text;
   if (fullBody) lines.push('', fullBody);
-  if (pdfUrl?.trim()) lines.push('', `PDF: ${pdfUrl.trim()}`);
-  if (archiveUrl?.trim()) lines.push('', `Archive: ${archiveUrl.trim()}`);
+  const files = newsletterFileDestinations({ pdfUrl, archiveUrl });
+  if (files.pdfUrl) lines.push('', `PDF: ${files.pdfUrl}`);
+  if (files.archiveUrl) lines.push('', `Archive: ${files.archiveUrl}`);
   lines.push('', `Read this issue online: ${origin}/newsletters/${encodeURIComponent(slug)}`);
 
   return {

@@ -108,6 +108,37 @@ describe('shared editor preview', () => {
     expect(card?.textContent).toContain('Publishes now');
   });
 
+  it('trims padded bulletin file destinations in the preview card', () => {
+    render({
+      ...newsletterInput,
+      pdfUrl: '  https://example.org/preview.pdf  ',
+      archiveUrl: '  https://example.org/preview-archive  ',
+    });
+
+    const card = document.querySelector('[aria-label="Public archive preview"]');
+    expect(
+      card?.querySelector<HTMLAnchorElement>('a[href="https://example.org/preview.pdf"]')
+    ).not.toBeNull();
+    expect(
+      card?.querySelector<HTMLAnchorElement>('a[href="https://example.org/preview-archive"]')
+    ).not.toBeNull();
+    expect(card?.textContent).not.toContain('On-site issue');
+  });
+
+  it('omits whitespace-only file destinations in the preview card', () => {
+    render({
+      ...newsletterInput,
+      body: '<p></p>',
+      pdfUrl: '   ',
+      archiveUrl: '\n\t',
+    });
+
+    const card = document.querySelector('[aria-label="Public archive preview"]');
+    expect(card?.textContent).toContain('Read Summary');
+    expect(card?.textContent).toContain('On-site issue');
+    expect(card?.querySelector('a[target="_blank"]')).toBeNull();
+  });
+
   it('switches from the archive card to the full issue body in the bulletin preview', () => {
     render({
       ...newsletterInput,

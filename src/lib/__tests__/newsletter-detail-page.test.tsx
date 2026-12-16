@@ -122,6 +122,135 @@ describe('NewsletterDetailPage', () => {
     expect(archiveLinks.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('trims padded PDF and archive URLs and renders both file links', async () => {
+    getBulletin.mockResolvedValue({
+      ...bulletin,
+      pdf_url: '  https://example.org/padded.pdf  ',
+      archive_url: '  https://example.org/padded-archive  ',
+    });
+
+    await renderPage();
+
+    expect(
+      container.querySelector<HTMLAnchorElement>('a[href="https://example.org/padded.pdf"]')
+    ).not.toBeNull();
+    expect(
+      container.querySelector<HTMLAnchorElement>('a[href="https://example.org/padded-archive"]')
+    ).not.toBeNull();
+    expect(container.textContent).toContain('Download PDF');
+    expect(container.textContent).toContain('Open archive');
+    expect(container.textContent).not.toContain(
+      'No separate PDF or external archive is attached to this bulletin.'
+    );
+  });
+
+  it('renders each file destination independently and falls back when both are blank', async () => {
+    const cases = [
+      {
+        pdf_url: '  https://example.org/only.pdf  ',
+        archive_url: '   ',
+        expectedPdf: 'https://example.org/only.pdf',
+        expectedArchive: null,
+      },
+      {
+        pdf_url: '',
+        archive_url: '  https://example.org/only-archive  ',
+        expectedPdf: null,
+        expectedArchive: 'https://example.org/only-archive',
+      },
+      {
+        pdf_url: null,
+        archive_url: '  https://example.org/null-pdf-archive  ',
+        expectedPdf: null,
+        expectedArchive: 'https://example.org/null-pdf-archive',
+      },
+      {
+        pdf_url: '  https://example.org/null-archive.pdf  ',
+        archive_url: null,
+        expectedPdf: 'https://example.org/null-archive.pdf',
+        expectedArchive: null,
+      },
+      {
+        pdf_url: undefined,
+        archive_url: '  https://example.org/undefined-pdf-archive  ',
+        expectedPdf: null,
+        expectedArchive: 'https://example.org/undefined-pdf-archive',
+      },
+      {
+        pdf_url: '  https://example.org/undefined-archive.pdf  ',
+        archive_url: undefined,
+        expectedPdf: 'https://example.org/undefined-archive.pdf',
+        expectedArchive: null,
+      },
+      {
+        pdf_url: '   ',
+        archive_url: '',
+        expectedPdf: null,
+        expectedArchive: null,
+      },
+      {
+        pdf_url: undefined,
+        archive_url: undefined,
+        expectedPdf: null,
+        expectedArchive: null,
+      },
+    ] as const;
+
+    for (const entry of cases) {
+      getBulletin.mockResolvedValue({
+        ...bulletin,
+        body: '<p></p>',
+        pdf_url: entry.pdf_url,
+        archive_url: entry.archive_url,
+      });
+
+      await renderPage();
+
+      expect(
+        [...container.querySelectorAll<HTMLAnchorElement>('a[target="_blank"]')].map((link) =>
+          link.getAttribute('href')
+        )
+      ).toEqual([entry.expectedPdf, entry.expectedArchive].filter(Boolean));
+      expect(container.textContent?.includes('Download PDF')).toBe(Boolean(entry.expectedPdf));
+      expect(container.textContent?.includes('Open archive')).toBe(Boolean(entry.expectedArchive));
+
+      if (!entry.expectedPdf && !entry.expectedArchive) {
+        expect(container.textContent).toContain(
+          'No separate PDF or external archive is attached to this bulletin.'
+        );
+        expect(container.textContent).toContain('Issue summary');
+      } else {
+        expect(container.textContent).not.toContain(
+          'No separate PDF or external archive is attached to this bulletin.'
+        );
+        expect(
+          container.querySelector('[data-testid="newsletter-issue-status"]')?.textContent
+        ).toBe('Full issue');
+      }
+    }
+  });
+
+  it('keeps Full issue status while showing the file fallback for a readable body with no file', async () => {
+    getBulletin.mockResolvedValue({
+      ...bulletin,
+      body: '<p>Readable full issue.</p>',
+      pdf_url: null,
+      archive_url: '   ',
+    });
+
+    await renderPage();
+
+    expect(container.querySelector('[data-testid="newsletter-issue-status"]')?.textContent).toBe(
+      'Full issue'
+    );
+    expect(container.textContent).toContain(
+      'No separate PDF or external archive is attached to this bulletin.'
+    );
+    expect(container.querySelector('a[target="_blank"]')).toBeNull();
+    expect(container.textContent).not.toContain('Download PDF');
+    expect(container.textContent).not.toContain('Open archive');
+  });
+
   it('uses the shared card crop and the bulletin tag on the masthead', async () => {
     const longDescription = LONG_BULLETIN_SUMMARY;
     expect(longDescription.length).toBeGreaterThan(NEWSLETTER_CARD_EXCERPT_LENGTH);

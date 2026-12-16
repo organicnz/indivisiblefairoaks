@@ -191,7 +191,9 @@ The civic newsletter issue body is different: it is authored in the shared block
 document editor and rendered by `src/lib/blocks/renderer.ts` for public web and
 plain-text email. `buildBulletinBroadcast` uses that renderer's email text projection,
 so every block type reaches the delivered bulletin copy from its one definition;
-the CRM broadcast sender still wraps that plain text in the brand shell.
+its PDF and archive lines use the reader-facing destinations from
+`src/lib/newsletter-reader-files.ts`, and the CRM broadcast sender still wraps
+that plain text in the brand shell.
 
 ### Emoji is local, small and honest
 

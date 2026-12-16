@@ -79,6 +79,35 @@ describe('NewslettersCallout', () => {
     expect(container.textContent).toContain('Read the latest summary');
   });
 
+  it('uses the shared reader file rule for the callout status and CTA', () => {
+    render({ ...bulletin, body: '<p></p>', pdf_url: '   ', archive_url: '\n\t' });
+    expect(container.querySelector('[data-testid="newsletter-issue-status"]')?.textContent).toBe(
+      'Issue summary'
+    );
+    expect(container.textContent).toContain('Read the latest summary');
+
+    render({
+      ...bulletin,
+      body: '<p></p>',
+      pdf_url: '  https://example.org/issue.pdf  ',
+      archive_url: null,
+    });
+    expect(container.querySelector('[data-testid="newsletter-issue-status"]')?.textContent).toBe(
+      'Full issue'
+    );
+    expect(container.textContent).toContain('Read the latest bulletin');
+
+    render({
+      ...bulletin,
+      body: '<p></p>',
+      pdf_url: null,
+      archive_url: '  https://example.org/archive  ',
+    });
+    expect(container.querySelector('[data-testid="newsletter-issue-status"]')?.textContent).toBe(
+      'Full issue'
+    );
+  });
+
   it('keeps the archive description before any bulletin exists', () => {
     render(null);
 
