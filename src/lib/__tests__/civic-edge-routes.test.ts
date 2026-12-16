@@ -637,4 +637,450 @@ describe('Civic Newsletters Edge API Route (/api/civic/newsletters)', () => {
     expect(revalidateTag).toHaveBeenCalledWith('newsletters', { expire: 0 });
     expect(revalidatePath).toHaveBeenCalledWith('/newsletters');
   });
+
+  it('POST answers the admin auth gate before reading the request body', async () => {
+    for (const auth of [
+      {
+        ok: false as const,
+        status: 403,
+        error: 'MFA verification required. Please complete 2FA.',
+        mfaRequired: true,
+      },
+      {
+        ok: false as const,
+        status: 403,
+        error: 'MFA enrollment required. Set up an authenticator app to continue.',
+        mfaEnrollmentRequired: true,
+      },
+    ]) {
+      requireAdminApi.mockResolvedValue(auth);
+      const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+        method: 'POST',
+      }) as unknown as NextRequest;
+
+      const res = await postNewsletter(req);
+      expect(res.status).toBe(auth.status);
+      expect(await res.json()).toMatchObject({
+        error: auth.error,
+        ...(auth.mfaRequired ? { mfaRequired: true } : {}),
+        ...(auth.mfaEnrollmentRequired ? { mfaEnrollmentRequired: true } : {}),
+      });
+    }
+  });
+
+  it('POST returns 400 with the schema message for invalid input', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({ newsletters: { rows }, admin_audit_log: { rows: audits } })
+      )
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({ title: '   ', date_label: '', description: '' }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'Title is required' });
+    expect(rows).toHaveLength(0);
+    expect(audits).toHaveLength(0);
+  });
+
+  it('POST returns 400 for an invalid edit identifier without writing', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({ newsletters: { rows }, admin_audit_log: { rows: audits } })
+      )
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+        original_slug: '!!!',
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: 'The bulletin being edited has an invalid identifier. Refresh and try again.',
+    });
+    expect(rows).toHaveLength(0);
+    expect(audits).toHaveLength(0);
+  });
+
+  it('POST returns 404 when the edit target no longer exists', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({ newsletters: { rows }, admin_audit_log: { rows: audits } })
+      )
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+        original_slug: 'gone-bulletin',
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({
+      error: 'This bulletin no longer exists. Refresh and try again.',
+    });
+    expect(rows).toHaveLength(0);
+    expect(audits).toHaveLength(0);
+  });
+
+  it('POST returns 500 when the existing-row lookup fails', async () => {
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({
+          newsletters: { rows: [], error: { message: 'lookup down' } },
+          admin_audit_log: { rows: audits },
+        })
+      )
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: 'lookup down' });
+    expect(audits).toHaveLength(0);
+  });
+
+  it('POST maps an insert unique violation to 409 and audits the failure', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({
+          newsletters: { rows, insertError: { message: 'duplicate key', code: '23505' } },
+          admin_audit_log: { rows: audits },
+        })
+      )
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      error: '"winter-bulletin" is already used by another bulletin. Pick another slug.',
+    });
+    expect(rows).toHaveLength(0);
+    expect(audits[0]).toMatchObject({
+      action: 'newsletter.create',
+      target_id: 'winter-bulletin',
+      outcome: 'failure',
+    });
+  });
+
+  it('POST maps a vanished update row to 404 and audits the failure', async () => {
+    const rows = [
+      {
+        slug: 'summer-bulletin',
+        title: 'Summer Bulletin',
+        date_label: 'July 2026',
+        description: 'Summer organizing',
+        topics: [],
+        sort_order: 1,
+        published_at: '2026-07-01T00:00:00Z',
+      },
+    ];
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({
+          newsletters: { rows, updateError: { message: 'no rows updated', code: 'PGRST116' } },
+          admin_audit_log: { rows: audits },
+        })
+      )
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        slug: 'autumn-bulletin',
+        original_slug: 'summer-bulletin',
+        title: 'Autumn Bulletin',
+        date_label: 'September 2026',
+        description: 'Autumn organizing',
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({
+      error: 'This bulletin no longer exists. Refresh and try again.',
+    });
+    expect(audits[0]).toMatchObject({
+      action: 'newsletter.update',
+      target_id: 'autumn-bulletin',
+      outcome: 'failure',
+    });
+  });
+
+  it('POST returns 500 for a generic write error and audits the failure', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({
+          newsletters: { rows, insertError: { message: 'write failed' } },
+          admin_audit_log: { rows: audits },
+        })
+      )
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+      }),
+    }) as unknown as NextRequest;
+
+    const res = await postNewsletter(req);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: 'write failed' });
+    expect(rows).toHaveLength(0);
+    expect(audits[0]).toMatchObject({
+      action: 'newsletter.create',
+      outcome: 'failure',
+      error: 'write failed',
+    });
+  });
+
+  it('routes newsletter row writes through the session client and audits through the admin client', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const audits: Record<string, unknown>[] = [];
+    const writeClient = createMockAdminClient({ newsletters: { rows } });
+    const adminClient = createMockAdminClient({ admin_audit_log: { rows: audits } });
+    requireAdminApi.mockResolvedValue({
+      ok: true as const,
+      session: {
+        supabase: writeClient,
+        adminClient,
+        adminUserId: 'admin-123',
+        adminEmail: 'admin@example.com',
+        mfaLevel: 'aal2',
+      },
+    });
+
+    const createReq = new Request('https://indivisiblefairoaks.org/api/civic/newsletters', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+      }),
+    }) as unknown as NextRequest;
+    const createRes = await postNewsletter(createReq);
+    expect(createRes.status).toBe(200);
+    expect(rows).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ action: 'newsletter.create', outcome: 'success' });
+
+    const deleteReq = new Request(
+      'https://indivisiblefairoaks.org/api/civic/newsletters?slug=winter-bulletin',
+      { method: 'DELETE' }
+    ) as unknown as NextRequest;
+    const deleteRes = await deleteNewsletter(deleteReq);
+    expect(deleteRes.status).toBe(200);
+    expect(rows).toHaveLength(0);
+    expect(audits[1]).toMatchObject({ action: 'newsletter.delete', outcome: 'success' });
+  });
+
+  it('DELETE answers the admin auth gate before parsing the query', async () => {
+    for (const auth of [
+      {
+        ok: false as const,
+        status: 403,
+        error: 'MFA verification required. Please complete 2FA.',
+        mfaRequired: true,
+      },
+      {
+        ok: false as const,
+        status: 403,
+        error: 'MFA enrollment required. Set up an authenticator app to continue.',
+        mfaEnrollmentRequired: true,
+      },
+    ]) {
+      requireAdminApi.mockResolvedValue(auth);
+      const req = new Request(
+        'https://indivisiblefairoaks.org/api/civic/newsletters?slug=winter-bulletin',
+        { method: 'DELETE' }
+      ) as unknown as NextRequest;
+
+      const res = await deleteNewsletter(req);
+      expect(res.status).toBe(auth.status);
+      expect(await res.json()).toMatchObject({
+        error: auth.error,
+        ...(auth.mfaRequired ? { mfaRequired: true } : {}),
+        ...(auth.mfaEnrollmentRequired ? { mfaEnrollmentRequired: true } : {}),
+      });
+    }
+  });
+
+  it('DELETE applies the route 120-character raw-slug limit before slugifying', async () => {
+    const rows = [
+      {
+        slug: 'winter-bulletin',
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+        topics: [],
+        sort_order: 1,
+        published_at: '2026-12-01T00:00:00Z',
+      },
+    ];
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({ newsletters: { rows }, admin_audit_log: { rows: audits } })
+      )
+    );
+    const rawSlug = `${'-'.repeat(120)}winter-bulletin`;
+
+    const req = new Request(
+      `https://indivisiblefairoaks.org/api/civic/newsletters?slug=${rawSlug}`,
+      { method: 'DELETE' }
+    ) as unknown as NextRequest;
+
+    const res = await deleteNewsletter(req);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'Newsletter slug is required' });
+    expect(rows).toHaveLength(1);
+    expect(audits).toHaveLength(0);
+  });
+
+  it('DELETE returns 400 for an empty delete slug', async () => {
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({ newsletters: { rows: [] }, admin_audit_log: { rows: audits } })
+      )
+    );
+
+    const req = new Request('https://indivisiblefairoaks.org/api/civic/newsletters?slug=!!!', {
+      method: 'DELETE',
+    }) as unknown as NextRequest;
+
+    const res = await deleteNewsletter(req);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'Newsletter slug is required' });
+    expect(audits).toHaveLength(0);
+  });
+
+  it('DELETE returns 500 when the lookup fails', async () => {
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({
+          newsletters: { rows: [], error: { message: 'lookup down' } },
+          admin_audit_log: { rows: audits },
+        })
+      )
+    );
+
+    const req = new Request(
+      'https://indivisiblefairoaks.org/api/civic/newsletters?slug=winter-bulletin',
+      { method: 'DELETE' }
+    ) as unknown as NextRequest;
+
+    const res = await deleteNewsletter(req);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: 'lookup down' });
+    expect(audits).toHaveLength(0);
+  });
+
+  it('DELETE returns 404 and records no audit when the bulletin does not exist', async () => {
+    const rows: Record<string, unknown>[] = [];
+    const audits: Record<string, unknown>[] = [];
+    const client = createMockAdminClient({
+      newsletters: { rows },
+      admin_audit_log: { rows: audits },
+    });
+    requireAdminApi.mockResolvedValue(adminSession(client));
+
+    const req = new Request(
+      'https://indivisiblefairoaks.org/api/civic/newsletters?slug=missing-bulletin',
+      { method: 'DELETE' }
+    ) as unknown as NextRequest;
+
+    const res = await deleteNewsletter(req);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ error: 'Newsletter not found' });
+    expect(client.from).toHaveBeenCalledTimes(1);
+    expect(audits).toHaveLength(0);
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it('DELETE maps a delete error to 500 and audits the failure', async () => {
+    const rows = [
+      {
+        slug: 'winter-bulletin',
+        title: 'Winter Bulletin',
+        date_label: 'December 2026',
+        description: 'End of year review',
+        topics: [],
+        sort_order: 1,
+        published_at: '2026-12-01T00:00:00Z',
+      },
+    ];
+    const audits: Record<string, unknown>[] = [];
+    requireAdminApi.mockResolvedValue(
+      adminSession(
+        createMockAdminClient({
+          newsletters: { rows, deleteError: { message: 'delete failed' } },
+          admin_audit_log: { rows: audits },
+        })
+      )
+    );
+
+    const req = new Request(
+      'https://indivisiblefairoaks.org/api/civic/newsletters?slug=winter-bulletin',
+      { method: 'DELETE' }
+    ) as unknown as NextRequest;
+
+    const res = await deleteNewsletter(req);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: 'delete failed' });
+    expect(audits[0]).toMatchObject({
+      action: 'newsletter.delete',
+      target_id: 'winter-bulletin',
+      outcome: 'failure',
+      error: 'delete failed',
+    });
+  });
 });

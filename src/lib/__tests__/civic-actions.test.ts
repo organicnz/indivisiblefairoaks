@@ -611,9 +611,13 @@ describe('Civic Server Actions', () => {
       expect(rows).toHaveLength(0);
     });
 
-    it('reports a newsletter that no longer exists', async () => {
+    it('reports a newsletter that no longer exists and audits the failed delete', async () => {
+      const audits: Record<string, unknown>[] = [];
       requireAdmin.mockResolvedValue({
-        adminClient: createMockAdminClient({ newsletters: { rows: [] } }),
+        adminClient: createMockAdminClient({
+          newsletters: { rows: [] },
+          admin_audit_log: { rows: audits },
+        }),
         adminUserId: 'admin-123',
         adminEmail: 'admin@example.com',
         mfaLevel: 'aal2',
@@ -622,6 +626,196 @@ describe('Civic Server Actions', () => {
       const res = await deleteCivicNewsletter('bulletin-summer');
 
       expect(res).toEqual({ success: false, error: 'Newsletter not found' });
+      expect(audits[0]).toMatchObject({
+        action: 'newsletter.delete',
+        target_id: 'bulletin-summer',
+        outcome: 'failure',
+        error: 'Newsletter not found',
+      });
+    });
+
+    it('returns the schema error for invalid bulletin input without writing or auditing', async () => {
+      const rows: Record<string, unknown>[] = [];
+      const audits: Record<string, unknown>[] = [];
+      requireAdmin.mockResolvedValue({
+        adminClient: createMockAdminClient({
+          newsletters: { rows },
+          admin_audit_log: { rows: audits },
+        }),
+        adminUserId: 'admin-123',
+        adminEmail: 'admin@example.com',
+        mfaLevel: 'aal2',
+      });
+
+      const res = await saveCivicNewsletter({
+        title: '   ',
+        date_label: 'July 2026',
+        description: 'Summer organizing',
+      });
+
+      expect(res).toEqual({ success: false, error: 'Title is required' });
+      expect(rows).toHaveLength(0);
+      expect(audits).toHaveLength(0);
+    });
+
+    it('refuses an invalid edit identifier without writing or auditing', async () => {
+      const rows: Record<string, unknown>[] = [];
+      const audits: Record<string, unknown>[] = [];
+      requireAdmin.mockResolvedValue({
+        adminClient: createMockAdminClient({
+          newsletters: { rows },
+          admin_audit_log: { rows: audits },
+        }),
+        adminUserId: 'admin-123',
+        adminEmail: 'admin@example.com',
+        mfaLevel: 'aal2',
+      });
+
+      const res = await saveCivicNewsletter({
+        title: 'Summer Bulletin',
+        date_label: 'July 2026',
+        description: 'Summer organizing',
+        original_slug: '!!!',
+      });
+
+      expect(res).toEqual({
+        success: false,
+        error: 'The bulletin being edited has an invalid identifier. Refresh and try again.',
+      });
+      expect(rows).toHaveLength(0);
+      expect(audits).toHaveLength(0);
+    });
+
+    it('reports a bulletin that disappeared before the edit save', async () => {
+      const rows: Record<string, unknown>[] = [];
+      const audits: Record<string, unknown>[] = [];
+      requireAdmin.mockResolvedValue({
+        adminClient: createMockAdminClient({
+          newsletters: { rows },
+          admin_audit_log: { rows: audits },
+        }),
+        adminUserId: 'admin-123',
+        adminEmail: 'admin@example.com',
+        mfaLevel: 'aal2',
+      });
+
+      const res = await saveCivicNewsletter({
+        title: 'Summer Bulletin',
+        date_label: 'July 2026',
+        description: 'Summer organizing',
+        original_slug: 'gone-bulletin',
+      });
+
+      expect(res).toEqual({
+        success: false,
+        error: 'This bulletin no longer exists. Refresh and try again.',
+      });
+      expect(rows).toHaveLength(0);
+      expect(audits).toHaveLength(0);
+    });
+
+    it('refuses a save when the link check cannot run', async () => {
+      const rows: Record<string, unknown>[] = [];
+      const audits: Record<string, unknown>[] = [];
+      requireAdmin.mockResolvedValue({
+        adminClient: createMockAdminClient({
+          newsletters: { rows },
+          admin_audit_log: { rows: audits },
+          content_redirects: { rows: [], error: { message: 'redirects down' } },
+        }),
+        adminUserId: 'admin-123',
+        adminEmail: 'admin@example.com',
+        mfaLevel: 'aal2',
+      });
+
+      const res = await saveCivicNewsletter({
+        title: 'Summer Bulletin',
+        date_label: 'July 2026',
+        description: 'Summer organizing',
+      });
+
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error).toContain('Could not check links');
+        expect(res.error).toContain('redirects down');
+      }
+      expect(rows).toHaveLength(0);
+      expect(audits).toHaveLength(0);
+    });
+
+    it('returns a write failure and records the failed audit', async () => {
+      const rows: Record<string, unknown>[] = [];
+      const audits: Record<string, unknown>[] = [];
+      requireAdmin.mockResolvedValue({
+        adminClient: createMockAdminClient({
+          newsletters: { rows, insertError: { message: 'database unavailable' } },
+          admin_audit_log: { rows: audits },
+        }),
+        adminUserId: 'admin-123',
+        adminEmail: 'admin@example.com',
+        mfaLevel: 'aal2',
+      });
+
+      const res = await saveCivicNewsletter({
+        title: 'Summer Bulletin',
+        date_label: 'July 2026',
+        description: 'Summer organizing',
+      });
+
+      expect(res).toEqual({ success: false, error: 'database unavailable' });
+      expect(rows).toHaveLength(0);
+      expect(audits[0]).toMatchObject({
+        action: 'newsletter.create',
+        target_id: 'summer-bulletin',
+        outcome: 'failure',
+        error: 'database unavailable',
+      });
+    });
+
+    it('refuses an empty delete slug before touching the table', async () => {
+      const rows: Record<string, unknown>[] = [];
+      const audits: Record<string, unknown>[] = [];
+      requireAdmin.mockResolvedValue({
+        adminClient: createMockAdminClient({
+          newsletters: { rows },
+          admin_audit_log: { rows: audits },
+        }),
+        adminUserId: 'admin-123',
+        adminEmail: 'admin@example.com',
+        mfaLevel: 'aal2',
+      });
+
+      const res = await deleteCivicNewsletter('   ');
+
+      expect(res).toEqual({ success: false, error: 'Newsletter slug is required' });
+      expect(rows).toHaveLength(0);
+      expect(audits).toHaveLength(0);
+    });
+
+    it('returns a delete failure and audits it', async () => {
+      const rows = [{ slug: 'bulletin-summer', title: 'Summer Bulletin' }];
+      const audits: Record<string, unknown>[] = [];
+      requireAdmin.mockResolvedValue({
+        adminClient: createMockAdminClient({
+          newsletters: { rows, deleteError: { message: 'delete unavailable' } },
+          admin_audit_log: { rows: audits },
+        }),
+        adminUserId: 'admin-123',
+        adminEmail: 'admin@example.com',
+        mfaLevel: 'aal2',
+      });
+
+      const res = await deleteCivicNewsletter('bulletin-summer');
+
+      expect(res).toEqual({ success: false, error: 'delete unavailable' });
+      expect(rows).toHaveLength(1);
+      expect(audits[0]).toMatchObject({
+        action: 'newsletter.delete',
+        target_id: 'bulletin-summer',
+        target_label: 'Summer Bulletin',
+        outcome: 'failure',
+        error: 'delete unavailable',
+      });
     });
   });
 

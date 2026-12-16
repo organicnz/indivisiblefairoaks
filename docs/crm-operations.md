@@ -246,10 +246,12 @@ with the campaign even if a caller supplies different `target_tags`. Test sends
 do not set a source slug; they use the existing self-test path and never touch the
 list.
 
-The bulletin editor, the server actions and the API route check every internal
-destination before a save, a test email, or a real send: links in the issue plus
-the internal PDF and archive URLs printed into the email. A missing page or
-deleted internal upload stops the write and names it; the author can fix it or
+The bulletin editor, the shared bulletin write core (`src/lib/newsletter-write.ts`,
+used by both the server action and `POST /api/civic/newsletters`) and the
+broadcast send actions check every internal destination before a save, a test
+email, or a real send: links in the issue plus the internal PDF and archive URLs
+printed into the email. A missing page or deleted internal upload stops the write
+and names it; the author can fix it or
 use the one override, **Save anyway** / **Send anyway**. The server accepts the
 override only as a literal `allowBrokenLinks: true` on the action or
 `allow_broken_links: true` in the API body; an omitted value does not bypass.

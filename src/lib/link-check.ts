@@ -73,8 +73,9 @@ export interface LinkGateInput {
  * The one publish gate.
  *
  * Every write that can put a body on the site calls this and nothing else:
- * `saveContent` and `setContentStatus` for pages and posts, the bulletin save,
- * the two broadcast sends and the bulletins API route. It owns the four
+ * `saveContent` and `setContentStatus` for pages and posts, `saveNewsletter` in
+ * `src/lib/newsletter-write.ts` for both the bulletin action and API route, and
+ * the two broadcast sends. It owns the four
  * decisions in one place so a caller cannot keep three of them and forget the
  * fourth:
  *

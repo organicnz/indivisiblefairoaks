@@ -6,13 +6,14 @@ import { z } from 'zod';
 import { recordAdminAudit } from '@/lib/admin-audit';
 import { requireAdmin } from '@/lib/admin-auth';
 import type { LinkOverrideOptions } from '@/lib/content-links';
-import { enforceContentLinks } from '@/lib/link-check';
 import {
-  type NewsletterInput,
-  newsletterInputSchema,
-  normalizeNewsletterTopics,
-  slugifyNewsletter,
-} from '@/lib/newsletters';
+  type CivicNewsletterRecord,
+  deleteNewsletter,
+  saveNewsletter,
+} from '@/lib/newsletter-write';
+import type { NewsletterInput } from '@/lib/newsletters';
+
+export type { CivicNewsletterRecord };
 
 export interface CivicEventRecord {
   slug: string;
@@ -42,20 +43,6 @@ export interface CivicEventRecord {
   is_hidden?: boolean;
   sync_locked?: boolean;
   last_synced_at?: string | null;
-}
-
-export interface CivicNewsletterRecord {
-  slug: string;
-  title: string;
-  date_label: string;
-  description: string;
-  body?: string;
-  pdf_url?: string | null;
-  archive_url?: string | null;
-  topics: string[];
-  sort_order: number;
-  published_at: string | null;
-  created_at?: string;
 }
 
 export type CivicActionResult<T = undefined> =
@@ -349,11 +336,9 @@ export async function getCivicNewslettersAdmin(): Promise<
 /**
  * Create or update a newsletter / bulletin post.
  *
- * A create is an INSERT, never an upsert. The old upsert made "New Bulletin"
- * with a slug that already existed overwrite that bulletin — including its
- * title, summary and publication date — while the UI said "created". An edit
- * updates only the row named by `original_slug`, so a stale form reports that
- * the bulletin no longer exists instead of resurrecting or replacing a row.
+ * Authorization stays in this action's `requireAdmin()` gate. Validation,
+ * slug/rename policy, the link gate, persistence, audit and cache invalidation
+ * all live in the shared newsletter write core.
  */
 export async function saveCivicNewsletter(
   rawInput: NewsletterInput,
@@ -361,124 +346,21 @@ export async function saveCivicNewsletter(
 ): Promise<CivicActionResult<CivicNewsletterRecord>> {
   try {
     const { adminClient, adminUserId, adminEmail, mfaLevel } = await requireAdmin();
-    const parsed = newsletterInputSchema.safeParse(rawInput);
-    if (!parsed.success) {
-      return fail(parsed.error.issues[0]?.message || 'Invalid newsletter data');
-    }
+    const result = await saveNewsletter(
+      {
+        writeClient: adminClient,
+        adminClient,
+        actor: { userId: adminUserId, email: adminEmail, mfaLevel },
+      },
+      rawInput,
+      {
+        allowBrokenLinks: options?.allowBrokenLinks,
+        invalidFallbackMessage: 'Invalid newsletter data',
+      }
+    );
+    if (!result.ok) return fail(result.error);
 
-    const payload = parsed.data;
-    const finalSlug =
-      (payload.slug ? slugifyNewsletter(payload.slug) : '') ||
-      slugifyNewsletter(payload.title) ||
-      `newsletter-${Date.now()}`;
-    const originalSlug =
-      payload.original_slug !== undefined ? slugifyNewsletter(payload.original_slug) : null;
-    if (payload.original_slug !== undefined && !originalSlug) {
-      return fail('The bulletin being edited has an invalid identifier. Refresh and try again.');
-    }
-
-    // Read the row being edited (or prove the slug is free) before choosing the
-    // write. The result is also the audit record's "before" value.
-    const existingResult = originalSlug
-      ? await adminClient.from('newsletters').select('*').eq('slug', originalSlug).maybeSingle()
-      : await adminClient.from('newsletters').select('slug').eq('slug', finalSlug).maybeSingle();
-    if (existingResult.error) return fail(existingResult.error.message);
-
-    const existing = (existingResult.data as CivicNewsletterRecord | null) ?? null;
-    if (originalSlug && !existing) {
-      return fail('This bulletin no longer exists. Refresh and try again.');
-    }
-    if (!originalSlug && existing) {
-      return fail(`"${finalSlug}" is already used by another bulletin. Pick another slug.`);
-    }
-
-    /*
-     * The shared gate, before any write. A direct action caller never sees the
-     * banner, so a broken internal destination is refused here with the same
-     * named link and copy. An empty own slug: a bulletin is not a `content`
-     * row — its page is `/newsletters/<slug>`, which the rule treats as a
-     * deeper route. Its slug would make `/<slug>` look like a known page.
-     */
-    const gate = await enforceContentLinks(adminClient, {
-      body: payload.body,
-      status: 'publish',
-      allowBrokenLinks: options?.allowBrokenLinks,
-      attachments: [
-        { url: payload.pdf_url, label: 'PDF' },
-        { url: payload.archive_url, label: 'Archive' },
-      ],
-    });
-    if (!gate.ok) return fail(gate.error);
-
-    const publishedAt = payload.published_at ?? new Date().toISOString();
-    const row = {
-      slug: finalSlug,
-      title: payload.title,
-      date_label: payload.date_label,
-      description: payload.description,
-      body: payload.body,
-      pdf_url: payload.pdf_url,
-      archive_url: payload.archive_url,
-      topics: payload.topics,
-      sort_order: payload.sort_order,
-      published_at: publishedAt,
-    };
-
-    const auditAction = originalSlug ? 'newsletter.update' : 'newsletter.create';
-    const audit = (
-      outcome: 'success' | 'failure',
-      after: Record<string, unknown> | null,
-      error?: string
-    ) =>
-      recordAdminAudit(adminClient, {
-        actorUserId: adminUserId,
-        actorEmail: adminEmail,
-        action: auditAction,
-        targetType: 'newsletter',
-        targetId: finalSlug,
-        targetLabel: row.title,
-        before: existing,
-        after,
-        mfaLevel,
-        outcome,
-        error: error ?? null,
-      });
-
-    const write = originalSlug
-      ? adminClient.from('newsletters').update(row).eq('slug', originalSlug)
-      : adminClient.from('newsletters').insert(row);
-    const { data, error } = await write.select('*').single();
-
-    if (error) {
-      const message =
-        error.code === '23505'
-          ? `"${finalSlug}" is already used by another bulletin. Pick another slug.`
-          : error.code === 'PGRST116'
-            ? 'This bulletin no longer exists. Refresh and try again.'
-            : error.message;
-      await audit('failure', null, message);
-      return fail(message);
-    }
-
-    const saved = {
-      ...(data as Record<string, unknown>),
-      topics: normalizeNewsletterTopics(
-        Array.isArray((data as Record<string, unknown>).topics)
-          ? ((data as Record<string, unknown>).topics as string[])
-          : []
-      ),
-    } as CivicNewsletterRecord;
-
-    await audit('success', saved as unknown as Record<string, unknown>);
-    revalidateTag('newsletters', { expire: 0 });
-    revalidatePath('/newsletters');
-    // A renamed or newly published bulletin must not leave a stale cached
-    // detail page behind at the old or new slug.
-    revalidatePath('/newsletters/[slug]', 'page');
-    revalidatePath('/news');
-    revalidatePath('/api/civic/newsletters');
-
-    return { success: true, data: saved };
+    return { success: true, data: result.newsletter };
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'Failed to save newsletter');
   }
@@ -490,52 +372,16 @@ export async function saveCivicNewsletter(
 export async function deleteCivicNewsletter(slug: string): Promise<CivicActionResult> {
   try {
     const { adminClient, adminUserId, adminEmail, mfaLevel } = await requireAdmin();
-    const cleanSlug = slugifyNewsletter(slug);
-    if (!cleanSlug) return fail('Newsletter slug is required');
-
-    const { data: existing, error: lookupError } = await adminClient
-      .from('newsletters')
-      .select('*')
-      .eq('slug', cleanSlug)
-      .maybeSingle();
-    if (lookupError) return fail(lookupError.message);
-
-    const audit = (outcome: 'success' | 'failure', error?: string) =>
-      recordAdminAudit(adminClient, {
-        actorUserId: adminUserId,
-        actorEmail: adminEmail,
-        action: 'newsletter.delete',
-        targetType: 'newsletter',
-        targetId: cleanSlug,
-        targetLabel: (existing as CivicNewsletterRecord | null)?.title ?? cleanSlug,
-        before: existing,
-        after: null,
-        mfaLevel,
-        outcome,
-        error: error ?? null,
-      });
-
-    const { data: deleted, error } = await adminClient
-      .from('newsletters')
-      .delete()
-      .eq('slug', cleanSlug)
-      .select('slug')
-      .maybeSingle();
-    if (error) {
-      await audit('failure', error.message);
-      return fail(error.message);
-    }
-    if (!deleted) {
-      await audit('failure', 'Newsletter not found');
-      return fail('Newsletter not found');
-    }
-
-    await audit('success');
-    revalidateTag('newsletters', { expire: 0 });
-    revalidatePath('/newsletters');
-    revalidatePath('/newsletters/[slug]', 'page');
-    revalidatePath('/news');
-    revalidatePath('/api/civic/newsletters');
+    const result = await deleteNewsletter(
+      {
+        writeClient: adminClient,
+        adminClient,
+        actor: { userId: adminUserId, email: adminEmail, mfaLevel },
+      },
+      slug,
+      { skipDeleteWhenLookupMissing: false }
+    );
+    if (!result.ok) return fail(result.error);
 
     return { success: true };
   } catch (err) {

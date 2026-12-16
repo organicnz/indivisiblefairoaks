@@ -1,13 +1,6 @@
-import { revalidatePath, revalidateTag } from 'next/cache';
 import { type NextRequest, NextResponse } from 'next/server';
 import { requireAdminApi } from '@/lib/admin-api-auth';
-import { recordAdminAudit } from '@/lib/admin-audit';
-import { enforceContentLinks } from '@/lib/link-check';
-import {
-  newsletterInputSchema,
-  normalizeNewsletterTopics,
-  slugifyNewsletter,
-} from '@/lib/newsletters';
+import { deleteNewsletter, saveNewsletter } from '@/lib/newsletter-write';
 import { buildNewsletterVisibilityFilter } from '@/lib/queries/civic';
 import { readJsonBodyWithLimit } from '@/lib/request-body';
 import { sanitizeWPContent } from '@/lib/sanitize';
@@ -20,15 +13,6 @@ import { createPublicClient } from '@/lib/supabase-server';
 const MAX_JSON_BODY_BYTES = 512_000;
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
-
-function revalidateNewsletters(): void {
-  // Immediate expiry: a cacheLife profile would serve one stale bulletin first.
-  revalidateTag('newsletters', { expire: 0 });
-  revalidatePath('/newsletters');
-  revalidatePath('/newsletters/[slug]', 'page');
-  revalidatePath('/news');
-  revalidatePath('/api/civic/newsletters');
-}
 
 /**
  * GET /api/civic/newsletters
@@ -124,147 +108,38 @@ export async function POST(req: NextRequest) {
       json !== null &&
       (json as { allow_broken_links?: unknown }).allow_broken_links === true;
 
-    const parsed = newsletterInputSchema.safeParse(json);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || 'Invalid newsletter payload' },
-        { status: 400 }
-      );
+    const result = await saveNewsletter(
+      {
+        writeClient: auth.session.supabase,
+        adminClient: auth.session.adminClient,
+        actor: {
+          userId: auth.session.adminUserId,
+          email: auth.session.adminEmail,
+          mfaLevel: auth.session.mfaLevel,
+        },
+      },
+      json,
+      {
+        allowBrokenLinks,
+        invalidFallbackMessage: 'Invalid newsletter payload',
+      }
+    );
+    if (!result.ok) {
+      const status =
+        result.kind === 'invalid' || result.kind === 'invalid_original_slug'
+          ? 400
+          : result.kind === 'missing'
+            ? 404
+            : result.kind === 'conflict'
+              ? 409
+              : result.kind === 'link_refused'
+                ? 422
+                : 500;
+      return NextResponse.json({ error: result.error }, { status });
     }
-
-    const payload = parsed.data;
-    const finalSlug =
-      (payload.slug ? slugifyNewsletter(payload.slug) : '') ||
-      slugifyNewsletter(payload.title) ||
-      `newsletter-${Date.now()}`;
-    const originalSlug =
-      payload.original_slug !== undefined ? slugifyNewsletter(payload.original_slug) : null;
-    if (payload.original_slug !== undefined && !originalSlug) {
-      return NextResponse.json(
-        { error: 'The bulletin being edited has an invalid identifier. Refresh and try again.' },
-        { status: 400 }
-      );
-    }
-
-    const existingResult = originalSlug
-      ? await auth.session.supabase
-          .from('newsletters')
-          .select('*')
-          .eq('slug', originalSlug)
-          .maybeSingle()
-      : await auth.session.supabase
-          .from('newsletters')
-          .select('slug')
-          .eq('slug', finalSlug)
-          .maybeSingle();
-    if (existingResult.error) {
-      return NextResponse.json({ error: existingResult.error.message }, { status: 500 });
-    }
-
-    const existing = existingResult.data;
-    if (originalSlug && !existing) {
-      return NextResponse.json(
-        { error: 'This bulletin no longer exists. Refresh and try again.' },
-        { status: 404 }
-      );
-    }
-    if (!originalSlug && existing) {
-      return NextResponse.json(
-        { error: `"${finalSlug}" is already used by another bulletin. Pick another slug.` },
-        { status: 409 }
-      );
-    }
-
-    /*
-     * A direct API call is a write path, so it runs the same server gate the
-     * editor's Save action runs. The error names every missing destination; 422
-     * means the payload is well formed but the link rule refused it, and 500
-     * means the check itself could not run. No row, no audit entry and no cache
-     * invalidation happens before this point.
-     *
-     * Empty own slug: the bulletin page is `/newsletters/<slug>`, not `/<slug>`,
-     * so the generated slug must not make a `/<slug>` link look known.
-     */
-    const gate = await enforceContentLinks(auth.session.adminClient, {
-      body: payload.body,
-      status: 'publish',
-      allowBrokenLinks,
-      attachments: [
-        { url: payload.pdf_url, label: 'PDF' },
-        { url: payload.archive_url, label: 'Archive' },
-      ],
-    });
-    if (!gate.ok) {
-      return NextResponse.json(
-        { error: gate.error },
-        { status: gate.kind === 'refused' ? 422 : 500 }
-      );
-    }
-
-    const row = {
-      slug: finalSlug,
-      title: payload.title,
-      date_label: payload.date_label,
-      description: payload.description,
-      body: payload.body,
-      pdf_url: payload.pdf_url,
-      archive_url: payload.archive_url,
-      topics: payload.topics,
-      sort_order: payload.sort_order,
-      published_at: payload.published_at ?? new Date().toISOString(),
-    };
-
-    const auditAction = originalSlug ? 'newsletter.update' : 'newsletter.create';
-    const audit = (
-      outcome: 'success' | 'failure',
-      after: Record<string, unknown> | null,
-      error?: string
-    ) =>
-      recordAdminAudit(auth.session.adminClient, {
-        actorUserId: auth.session.adminUserId,
-        actorEmail: auth.session.adminEmail,
-        action: auditAction,
-        targetType: 'newsletter',
-        targetId: finalSlug,
-        targetLabel: row.title,
-        before: existing,
-        after,
-        mfaLevel: auth.session.mfaLevel,
-        outcome,
-        error: error ?? null,
-      });
-
-    const write = originalSlug
-      ? auth.session.supabase.from('newsletters').update(row).eq('slug', originalSlug)
-      : auth.session.supabase.from('newsletters').insert(row);
-    const { data, error } = await write.select('*').single();
-
-    if (error) {
-      const status = error.code === '23505' ? 409 : error.code === 'PGRST116' ? 404 : 500;
-      const message =
-        error.code === '23505'
-          ? `"${finalSlug}" is already used by another bulletin. Pick another slug.`
-          : error.code === 'PGRST116'
-            ? 'This bulletin no longer exists. Refresh and try again.'
-            : error.message;
-      await audit('failure', null, message);
-      return NextResponse.json({ error: message }, { status });
-    }
-
-    const saved = {
-      ...(data as Record<string, unknown>),
-      topics: normalizeNewsletterTopics(
-        Array.isArray((data as Record<string, unknown>).topics)
-          ? ((data as Record<string, unknown>).topics as string[])
-          : []
-      ),
-    };
-
-    await audit('success', saved);
-    revalidateNewsletters();
 
     return NextResponse.json(
-      { success: true, newsletter: saved },
+      { success: true, newsletter: result.newsletter },
       { status: 200, headers: NO_STORE }
     );
   } catch (err) {
@@ -294,59 +169,29 @@ export async function DELETE(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const rawSlug = searchParams.get('slug')?.slice(0, 120);
-    const slug = rawSlug ? slugifyNewsletter(rawSlug) : '';
-    if (!slug) {
-      return NextResponse.json({ error: 'Newsletter slug is required' }, { status: 400 });
+    // The HTTP route keeps its own 120-character query limit; slugification and
+    // the rest of the delete policy live in the shared write core.
+    const rawSlug = searchParams.get('slug')?.slice(0, 120) ?? '';
+    const result = await deleteNewsletter(
+      {
+        writeClient: auth.session.supabase,
+        adminClient: auth.session.adminClient,
+        actor: {
+          userId: auth.session.adminUserId,
+          email: auth.session.adminEmail,
+          mfaLevel: auth.session.mfaLevel,
+        },
+      },
+      rawSlug,
+      { skipDeleteWhenLookupMissing: true }
+    );
+    if (!result.ok) {
+      const status = result.kind === 'invalid_slug' ? 400 : result.kind === 'not_found' ? 404 : 500;
+      return NextResponse.json({ error: result.error }, { status });
     }
-
-    const { data: existing, error: lookupError } = await auth.session.supabase
-      .from('newsletters')
-      .select('*')
-      .eq('slug', slug)
-      .maybeSingle();
-    if (lookupError) {
-      return NextResponse.json({ error: lookupError.message }, { status: 500 });
-    }
-    if (!existing) {
-      return NextResponse.json({ error: 'Newsletter not found' }, { status: 404 });
-    }
-
-    const audit = (outcome: 'success' | 'failure', error?: string) =>
-      recordAdminAudit(auth.session.adminClient, {
-        actorUserId: auth.session.adminUserId,
-        actorEmail: auth.session.adminEmail,
-        action: 'newsletter.delete',
-        targetType: 'newsletter',
-        targetId: slug,
-        targetLabel: existing.title ?? slug,
-        before: existing,
-        after: null,
-        mfaLevel: auth.session.mfaLevel,
-        outcome,
-        error: error ?? null,
-      });
-
-    const { data: deleted, error } = await auth.session.supabase
-      .from('newsletters')
-      .delete()
-      .eq('slug', slug)
-      .select('slug')
-      .maybeSingle();
-    if (error) {
-      await audit('failure', error.message);
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-    if (!deleted) {
-      await audit('failure', 'Newsletter not found');
-      return NextResponse.json({ error: 'Newsletter not found' }, { status: 404 });
-    }
-
-    await audit('success');
-    revalidateNewsletters();
 
     return NextResponse.json(
-      { success: true, deletedSlug: slug },
+      { success: true, deletedSlug: result.deletedSlug },
       { status: 200, headers: NO_STORE }
     );
   } catch (err) {
