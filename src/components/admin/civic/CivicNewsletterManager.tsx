@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { NewsletterBroadcastDialog } from '@/components/admin/news/NewsletterBroadcastDialog';
 import { NewsletterManagerResults } from '@/components/admin/news/NewsletterManagerResults';
 import { NewsletterManagerToolbar } from '@/components/admin/news/NewsletterManagerToolbar';
 import { NewsletterResultsSummary } from '@/components/newsletters/NewsletterResultsSummary';
 import { NewsletterTopicFilter } from '@/components/newsletters/NewsletterTopicFilter';
+import { useNewsletterEditorDialog } from '@/components/newsletters/useNewsletterEditorDialog';
 import { useNewsletterArchive } from '@/hooks/useNewsletterArchive';
 import {
   type CivicNewsletterRecord,
@@ -33,10 +34,8 @@ export function CivicNewsletterManager({
     initialNewsletters ? sortNewsletters(initialNewsletters) : []
   );
   const [loading, setLoading] = useState(initialNewsletters === undefined);
-  const [isEditorOpen, setIsEditorOpen] = useState(false);
-  const [editingNewsletter, setEditingNewsletter] = useState<CivicNewsletterRecord | null>(null);
+  const editorDialog = useNewsletterEditorDialog();
   const [emailingNewsletter, setEmailingNewsletter] = useState<CivicNewsletterRecord | null>(null);
-  const openerRef = useRef<HTMLElement | null>(null);
   const {
     searchQuery,
     setSearchQuery,
@@ -89,24 +88,6 @@ export function CivicNewsletterManager({
     }
   };
 
-  const openCreate = () => {
-    openerRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setEditingNewsletter(null);
-    setIsEditorOpen(true);
-  };
-
-  const closeEditor = useCallback(() => {
-    setIsEditorOpen(false);
-    // The editor is controlled from a button outside Radix's trigger tree, so
-    // the dialog cannot restore focus itself. Return it to the control that
-    // opened the editor after the dialog has unmounted.
-    requestAnimationFrame(() => {
-      const opener = openerRef.current;
-      if (opener?.isConnected) opener.focus();
-    });
-  }, []);
-
   return (
     <div className="flex h-full flex-col space-y-4">
       <NewsletterManagerToolbar
@@ -114,7 +95,7 @@ export function CivicNewsletterManager({
         onSearchChange={setSearchQuery}
         loading={loading}
         onRefresh={() => void fetchNewsletters()}
-        onAddNewsletter={openCreate}
+        onAddNewsletter={editorDialog.openCreate}
         newsLinkTarget={newsLinkTarget}
         resultsId="admin-newsletter-results"
       />
@@ -146,12 +127,7 @@ export function CivicNewsletterManager({
         filtering={filtering}
         clearLabel={effectiveQuery && !topicFiltered ? 'Clear search' : 'Clear filters'}
         onClearFilters={clearFilters}
-        onEdit={(item) => {
-          openerRef.current =
-            document.activeElement instanceof HTMLElement ? document.activeElement : null;
-          setEditingNewsletter(item);
-          setIsEditorOpen(true);
-        }}
+        onEdit={editorDialog.openEdit}
         onEmail={setEmailingNewsletter}
         onDelete={(slug) => void handleDelete(slug)}
       />
@@ -165,9 +141,9 @@ export function CivicNewsletterManager({
       />
 
       <CivicNewsletterEditorModal
-        isOpen={isEditorOpen}
-        onClose={closeEditor}
-        newsletter={editingNewsletter}
+        isOpen={editorDialog.isOpen}
+        onClose={editorDialog.close}
+        newsletter={editorDialog.editingNewsletter}
         previewQuery={effectiveQuery || undefined}
         onSaved={(saved, previousSlug) => {
           setNewsletters((previous) => mergeNewsletterRows(previous, saved, previousSlug));

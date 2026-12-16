@@ -1,13 +1,18 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useEditContext } from '@/components/layout/useEditContext';
 import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
 import { NewsletterEmptyState } from '@/components/newsletters/NewsletterEmptyState';
 import { NewsletterFilterBar } from '@/components/newsletters/NewsletterFilterBar';
 import { NewsletterResultsSummary } from '@/components/newsletters/NewsletterResultsSummary';
+import {
+  newsletterRecordFromRow,
+  newsletterRowFromRecord,
+} from '@/components/newsletters/newsletter-records';
+import { useNewsletterEditorDialog } from '@/components/newsletters/useNewsletterEditorDialog';
 import { useDataPoints } from '@/hooks/useDataPoints';
 import { useNewsletterArchive } from '@/hooks/useNewsletterArchive';
 import { type CivicNewsletterRecord, deleteCivicNewsletter } from '@/lib/actions/civic';
@@ -35,10 +40,7 @@ export function InteractiveNewslettersList({
   const [newslettersList, setNewslettersList] = useState<NewsletterRow[]>(() =>
     sortNewsletters(initialNewsletters ?? [])
   );
-  const [selectedNewsletterForEdit, setSelectedNewsletterForEdit] =
-    useState<CivicNewsletterRecord | null>(null);
-  const [isEditorModalOpen, setIsEditorModalOpen] = useState(false);
-  const openerRef = useRef<HTMLElement | null>(null);
+  const editorDialog = useNewsletterEditorDialog();
   const allTopicsLabel = dataPoints['news.topic.all'] || ALL_NEWSLETTER_TOPICS;
   const {
     searchQuery,
@@ -78,41 +80,10 @@ export function InteractiveNewslettersList({
     };
   }, [initialNewsletters]);
 
-  const handleOpenCreateModal = () => {
-    openerRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setSelectedNewsletterForEdit(null);
-    setIsEditorModalOpen(true);
-  };
-
   const handleOpenEditModal = (item: NewsletterRow) => {
-    openerRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setSelectedNewsletterForEdit({
-      slug: item.slug,
-      title: item.title,
-      date_label: item.date_label,
-      description: item.description,
-      body: item.body ?? '',
-      pdf_url: item.pdf_url ?? null,
-      archive_url: item.archive_url ?? null,
-      topics: item.topics,
-      sort_order: item.sort_order ?? 10,
-      // Preserve the real timestamp: this record feeds the edit form, and a
-      // null here used to reset the bulletin to "now" whenever it was edited.
-      published_at: item.published_at ?? null,
-    });
-    setIsEditorModalOpen(true);
-  };
-
-  const closeEditor = () => {
-    setIsEditorModalOpen(false);
-    // The edit button lives outside Radix's trigger tree. Without this, closing
-    // the controlled dialog leaves focus on the document body.
-    requestAnimationFrame(() => {
-      const opener = openerRef.current;
-      if (opener?.isConnected) opener.focus();
-    });
+    // Preserve the real timestamp: this record feeds the edit form, and a
+    // missing value used to reset the bulletin to "now" whenever it was edited.
+    editorDialog.openEdit(newsletterRecordFromRow(item));
   };
 
   const handleDeleteNewsletter = async (slug: string, title: string) => {
@@ -136,20 +107,9 @@ export function InteractiveNewslettersList({
     savedRecord: CivicNewsletterRecord,
     previousSlug: string | null
   ) => {
-    setIsEditorModalOpen(false);
-    const updated: NewsletterRow = {
-      slug: savedRecord.slug,
-      title: savedRecord.title,
-      date_label: savedRecord.date_label,
-      description: savedRecord.description,
-      body: savedRecord.body ?? '',
-      pdf_url: savedRecord.pdf_url ?? null,
-      archive_url: savedRecord.archive_url ?? null,
-      topics: savedRecord.topics,
-      sort_order: savedRecord.sort_order,
-      published_at: savedRecord.published_at ?? null,
-    };
-
+    // `useNewsletterSave` calls `onClose` immediately after this callback, so
+    // the shared dialog closes and restores focus once.
+    const updated = newsletterRowFromRecord(savedRecord);
     setNewslettersList((prev) => mergeNewsletterRows(prev, updated, previousSlug));
     toast.success(`Bulletin "${savedRecord.title}" saved successfully`);
   };
@@ -165,7 +125,7 @@ export function InteractiveNewslettersList({
           topicCounts={topicCounts}
           activeTopic={activeTopic}
           onTopicChange={setActiveTopic}
-          onAdd={isAdmin ? handleOpenCreateModal : undefined}
+          onAdd={isAdmin ? editorDialog.openCreate : undefined}
           resultsId="newsletter-results"
         />
         <NewsletterResultsSummary
@@ -202,11 +162,11 @@ export function InteractiveNewslettersList({
         )}
       </div>
 
-      {isEditorModalOpen ? (
+      {editorDialog.isOpen ? (
         <CivicNewsletterEditorModal
-          isOpen={isEditorModalOpen}
-          onClose={closeEditor}
-          newsletter={selectedNewsletterForEdit}
+          isOpen={editorDialog.isOpen}
+          onClose={editorDialog.close}
+          newsletter={editorDialog.editingNewsletter}
           previewQuery={effectiveQuery || undefined}
           onSaved={handleNewsletterSaved}
         />

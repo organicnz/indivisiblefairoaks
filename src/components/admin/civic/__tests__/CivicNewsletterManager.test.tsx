@@ -77,6 +77,7 @@ describe('CivicNewsletterManager', () => {
       root.unmount();
     });
     container.remove();
+    vi.unstubAllGlobals();
   });
 
   it('filters the admin list with the same query contract and reports the result count', async () => {
@@ -163,6 +164,47 @@ describe('CivicNewsletterManager', () => {
 
     expect(container.textContent).toContain('Fall Bulletin');
     expect(container.textContent).toContain('Choir Night');
+  });
+
+  it('opens a row in the shared bulletin editor and returns focus to Edit after close', async () => {
+    await act(async () => {
+      root.render(<CivicNewsletterManager initialNewsletters={newsletters} />);
+    });
+
+    const edit = container.querySelector<HTMLButtonElement>('button[title="Edit newsletter"]');
+    if (!edit) throw new Error('admin newsletter edit button did not render');
+    edit.focus();
+
+    await act(async () => {
+      edit.click();
+    });
+
+    expect(document.body.textContent).toContain('Edit bulletin');
+    const title = document.querySelector<HTMLInputElement>('#civic-news-title');
+    expect(title?.value).toBe('Fall Bulletin');
+    expect(document.querySelector<HTMLInputElement>('#civic-news-date-label')?.value).toBe(
+      'October 2026'
+    );
+
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+
+    const cancel = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.trim() === 'Cancel'
+    );
+    if (!cancel) throw new Error('bulletin editor cancel button did not render');
+    await act(async () => {
+      cancel.click();
+    });
+
+    expect(document.querySelector('#civic-news-title')).toBeNull();
+    act(() => {
+      for (const frame of frames) frame(0);
+    });
+    expect(document.activeElement).toBe(edit);
   });
 
   it('filters the admin list by topic and returns to the complete archive', async () => {

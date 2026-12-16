@@ -307,6 +307,32 @@ describe('admin shared editor surface', () => {
     );
   });
 
+  it('shares one bulletin editor dialog controller across the archive and admin manager', () => {
+    const hook = 'src/components/newsletters/useNewsletterEditorDialog.ts';
+    const publicList = 'src/components/ui/InteractiveNewslettersList.tsx';
+    const adminManager = 'src/components/admin/civic/CivicNewsletterManager.tsx';
+
+    expect(importsFrom(publicList, '@/components/newsletters/useNewsletterEditorDialog')).toBe(
+      true
+    );
+    expect(importsFrom(adminManager, '@/components/newsletters/useNewsletterEditorDialog')).toBe(
+      true
+    );
+    expect(importsFrom(publicList, '@/components/newsletters/newsletter-records')).toBe(true);
+
+    for (const file of [publicList, adminManager]) {
+      const source = stripComments(sources.get(file) ?? '');
+      expect(source).not.toMatch(/\bopenerRef\b/);
+      expect(source).not.toContain('requestAnimationFrame');
+      expect(source).toContain('<CivicNewsletterEditorModal');
+    }
+
+    const hookSource = stripComments(sources.get(hook) ?? '');
+    expect(hookSource).toContain('export function useNewsletterEditorDialog');
+    expect(hookSource).toContain('requestAnimationFrame');
+    expect(sources.get(publicList) ?? '').not.toContain('pdf_url: item.pdf_url');
+  });
+
   it('keeps the shared modules free of type branches and raw body editables', () => {
     const shared = stripComments(sources.get(SHARED) ?? '');
     expect(shared).not.toMatch(/contentType\s*[=!]==/);
