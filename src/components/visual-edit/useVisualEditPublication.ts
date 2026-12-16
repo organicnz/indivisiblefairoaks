@@ -6,6 +6,7 @@ import { setContentStatus } from '@/lib/actions/content';
 import type { Block } from '@/lib/blocks';
 import type { LinkOverrideOptions } from '@/lib/content-links';
 import type { VisualContentRow } from '@/types/unified';
+import { visualEditSessionBlocker } from './visual-edit-session-guard';
 import type { ImageEditSession, InlineEditSession } from './visual-edit-types';
 
 export interface VisualEditPublicationOptions {
@@ -56,16 +57,16 @@ export function useVisualEditPublication({
   return async (options?: LinkOverrideOptions) => {
     if (!contentRow) return;
     if (refuseDocumentMutation()) return;
-    if (inlineSessionRef.current) {
-      toast.info('Save or cancel the inline text edit before changing publication status.');
-      return;
-    }
-    if (imageSessionRef.current) {
-      toast.info('Save or cancel the image edit before changing publication status.');
-      return;
-    }
-    if (isComposerOpen()) {
-      toast.info('Close the composer before changing publication status.');
+    const blocked = visualEditSessionBlocker(
+      {
+        inlineEditOpen: Boolean(inlineSessionRef.current),
+        imageEditOpen: Boolean(imageSessionRef.current),
+        composerOpen: isComposerOpen(),
+      },
+      'changing publication status'
+    );
+    if (blocked) {
+      toast.info(blocked);
       return;
     }
     const nextStatus = contentRow.status === 'publish' ? 'draft' : 'publish';

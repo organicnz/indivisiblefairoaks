@@ -8,6 +8,7 @@ import {
   redo as redoHistory,
   undo as undoHistory,
 } from '@/lib/editor-history';
+import { visualEditSessionBlocker } from './visual-edit-session-guard';
 
 export interface VisualEditHistoryScope {
   blocksRef: { current: Block[] };
@@ -50,12 +51,12 @@ export function useVisualEditHistory(scope: VisualEditHistoryScope) {
       toast.error(refusal);
       return;
     }
-    if (scope.inlineEditOpen()) {
-      toast.info('Save or cancel the inline text edit before undoing a page change.');
-      return;
-    }
-    if (scope.imageEditOpen()) {
-      toast.info('Save or cancel the image edit before undoing a page change.');
+    const blocked = visualEditSessionBlocker(
+      { inlineEditOpen: scope.inlineEditOpen(), imageEditOpen: scope.imageEditOpen() },
+      'undoing a page change'
+    );
+    if (blocked) {
+      toast.info(blocked);
       return;
     }
     const step = undoHistory(scope.history, scope.body);
@@ -68,12 +69,12 @@ export function useVisualEditHistory(scope: VisualEditHistoryScope) {
       toast.error(refusal);
       return;
     }
-    if (scope.inlineEditOpen()) {
-      toast.info('Save or cancel the inline text edit before redoing a page change.');
-      return;
-    }
-    if (scope.imageEditOpen()) {
-      toast.info('Save or cancel the image edit before redoing a page change.');
+    const blocked = visualEditSessionBlocker(
+      { inlineEditOpen: scope.inlineEditOpen(), imageEditOpen: scope.imageEditOpen() },
+      'redoing a page change'
+    );
+    if (blocked) {
+      toast.info(blocked);
       return;
     }
     const step = redoHistory(scope.history, scope.body);

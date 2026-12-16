@@ -4,6 +4,7 @@ import { Loader2, Redo2, Sparkles, Undo2 } from 'lucide-react';
 import { contentStatusLabel } from '@/lib/content-status';
 import { canRedo, canUndo } from '@/lib/editor-history';
 import type { VisualEditorSidebarProps } from './VisualEditorSidebar';
+import { visualEditSessionBlocker } from './visual-edit-session-guard';
 
 export function EditorDocumentPanel({ props }: { props: VisualEditorSidebarProps }) {
   const {
@@ -26,6 +27,15 @@ export function EditorDocumentPanel({ props }: { props: VisualEditorSidebarProps
     : documentLoadState === 'degraded'
       ? 'Reload the saved document before switching regions'
       : null;
+  const connectSessionBlocker = visualEditSessionBlocker(
+    {
+      inlineEditOpen: Boolean(props.inlineSession),
+      imageEditOpen: Boolean(props.imageSession),
+      composerOpen: props.isVisualComposerOpen,
+    },
+    'connecting this page',
+    { trailingPeriod: false }
+  );
 
   return (
     <>
@@ -59,9 +69,7 @@ export function EditorDocumentPanel({ props }: { props: VisualEditorSidebarProps
               savingBackend ||
               !documentReady ||
               Boolean(unsaveableReason) ||
-              props.isVisualComposerOpen ||
-              Boolean(props.inlineSession) ||
-              Boolean(props.imageSession)
+              Boolean(connectSessionBlocker)
             }
             className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider bg-accent/20 text-accent-gold hover:bg-accent/30 disabled:cursor-not-allowed disabled:opacity-40"
             title={
@@ -69,16 +77,11 @@ export function EditorDocumentPanel({ props }: { props: VisualEditorSidebarProps
                 ? documentLoadState === 'degraded'
                   ? 'Reload the saved document before connecting this page'
                   : 'Wait for the saved document to open before connecting this page'
-                : props.inlineSession
-                  ? 'Save or cancel the inline text edit before connecting this page'
-                  : props.imageSession
-                    ? 'Save or cancel the image edit before connecting this page'
-                    : props.isVisualComposerOpen
-                      ? 'Close the composer before connecting this page'
-                      : (unsaveableReason ??
-                        (activeRegionId
-                          ? `Create the CMS row for the ${activeRegionLabel} region`
-                          : 'Click to sync page into Supabase content table'))
+                : (connectSessionBlocker ??
+                  unsaveableReason ??
+                  (activeRegionId
+                    ? `Create the CMS row for the ${activeRegionLabel} region`
+                    : 'Click to sync page into Supabase content table'))
             }
           >
             Connect to Supabase

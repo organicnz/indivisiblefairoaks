@@ -8,6 +8,7 @@ import {
   materializeTemplate,
   rowStarterTemplate,
 } from './block-library-templates';
+import { visualEditSessionBlocker } from './visual-edit-session-guard';
 import type { InlineEditSession } from './visual-edit-types';
 
 export interface VisualEditBlockAuthoringScope {
@@ -95,8 +96,12 @@ export function useVisualEditDocumentSave(scope: VisualEditDocumentSaveScope) {
       toast.error(refusal);
       return;
     }
-    if (scope.imageEditOpen()) {
-      toast.info('Save or cancel the image edit before saving the page.');
+    const blocked = visualEditSessionBlocker(
+      { imageEditOpen: scope.imageEditOpen() },
+      'saving the page'
+    );
+    if (blocked) {
+      toast.info(blocked);
       return;
     }
     await scope.persistBlocks(

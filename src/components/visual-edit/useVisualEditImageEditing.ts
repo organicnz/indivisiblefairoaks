@@ -8,6 +8,7 @@ import type { History as EditorHistory } from '@/lib/editor-history';
 import { repairImageHistory, resolveImageBlockIndex } from '@/lib/visual-edit/image-history';
 import type { WriteToBlockArgs, WriteToCopyRegionArgs } from './useBlockWriter';
 import { resolveBlockContentRoot } from './visual-edit-overlay-helpers';
+import { visualEditSessionBlocker } from './visual-edit-session-guard';
 import type { ImageEditSession, ImageWriteOutcome } from './visual-edit-types';
 
 type ImageBlock = Extract<Block, { type: 'image' }>;
@@ -109,8 +110,12 @@ export function useVisualEditImageEditing(
        * replace the page around it. The click layer normally closes the inline
        * session first, so this is the guard for the gap while it saves.
        */
-      if (inlineEditOpen()) {
-        toast.info('Save or cancel the inline text edit before changing this image.');
+      const blocked = visualEditSessionBlocker(
+        { inlineEditOpen: inlineEditOpen() },
+        'changing this image'
+      );
+      if (blocked) {
+        toast.info(blocked);
         return 'failed';
       }
       const { element, copyRegionId } = session;

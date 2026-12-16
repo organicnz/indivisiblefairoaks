@@ -10,6 +10,9 @@ import {
 import type { Block } from '@/lib/blocks';
 import { EMPTY_HISTORY } from '@/lib/editor-history';
 
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
+vi.mock('sonner', () => ({ toast }));
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('useVisualEditImageEditing', () => {
@@ -21,6 +24,9 @@ describe('useVisualEditImageEditing', () => {
   let imageBlock: Extract<Block, { type: 'image' }>;
 
   beforeEach(() => {
+    toast.success.mockReset();
+    toast.error.mockReset();
+    toast.info.mockReset();
     container = document.createElement('div');
     container.innerHTML =
       '<div id="block-root"><img src="https://old.example/a.png" alt="Old" /></div>';
@@ -153,6 +159,24 @@ describe('useVisualEditImageEditing', () => {
     expect(scope.write.writeToBlock).toHaveBeenCalledWith(
       expect.objectContaining({ blockIndex: 0, coalesceKey: 'image-1:2' })
     );
+  });
+
+  it('refuses an image write while an inline text edit is open', async () => {
+    scope.write.inlineEditOpen = () => true;
+    render();
+    const outcome = await act(async () =>
+      api.persistImageEdit(session(), (block) => block, {
+        successMessage: 'Saved',
+        errorMessage: 'Failed',
+      })
+    );
+
+    expect(outcome).toBe('failed');
+    expect(toast.info).toHaveBeenCalledWith(
+      'Save or cancel the inline text edit before changing this image.'
+    );
+    expect(scope.write.writeToBlock).not.toHaveBeenCalled();
+    expect(scope.write.writeToCopyRegion).not.toHaveBeenCalled();
   });
 
   it('returns unsupported without writing when the image has no block target', async () => {

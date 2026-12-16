@@ -9,6 +9,7 @@ import type { LinkOverrideOptions } from '@/lib/content-links';
 import { contentTypeModule } from '@/lib/content-types';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
 import type { VisualContentRow } from '@/types/unified';
+import { visualEditSessionBlocker } from './visual-edit-session-guard';
 
 /** The document fields a page save reads. Never the editor's live blocks. */
 export interface VisualEditPersistDocument {
@@ -134,10 +135,13 @@ export function useVisualEditPersist(
        * behind the text on screen; the inline commit clears its ref before it
        * calls through here, so this only catches the other callers.
        */
-      if (inlineEditOpen()) {
-        const message = 'Save or cancel the inline text edit before saving the page.';
-        toast.info(message);
-        return { success: false, error: message };
+      const blocked = visualEditSessionBlocker(
+        { inlineEditOpen: inlineEditOpen() },
+        'saving the page'
+      );
+      if (blocked) {
+        toast.info(blocked);
+        return { success: false, error: blocked };
       }
       // An image session must be allowed through: its own save reaches here.
       setSavingBackend(true);

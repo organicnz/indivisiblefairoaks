@@ -12,6 +12,7 @@ import {
   closeInlineEditElement,
   INLINE_EDITABLE_BLOCK_TYPES,
 } from './visual-edit-overlay-helpers';
+import { VISUAL_COMPOSER_REFUSALS, visualEditSessionBlocker } from './visual-edit-session-guard';
 import type { ImageEditSession, InlineEditSession } from './visual-edit-types';
 
 let imageEditSequence = 0;
@@ -108,11 +109,23 @@ function blocksUncommittedNavigation(
   ) {
     return false;
   }
-  toast.info(
-    inlineSession
-      ? 'Save or cancel the inline text edit before leaving this page.'
-      : 'Save or cancel the image edit before leaving this page.'
+  const blocked = visualEditSessionBlocker(
+    { inlineEditOpen: Boolean(inlineSession), imageEditOpen: Boolean(imageSession) },
+    'leaving this page'
   );
+  if (!blocked) return false;
+  toast.info(blocked);
+  return true;
+}
+
+function refuseComposerBlockSelection(scope: CanvasInteractionScope): boolean {
+  const blocked = visualEditSessionBlocker(
+    { composerOpen: scope.composerOpen() },
+    'selecting a different block',
+    { composerMessage: VISUAL_COMPOSER_REFUSALS.selectBlock }
+  );
+  if (!blocked) return false;
+  toast.info(blocked);
   return true;
 }
 
@@ -224,10 +237,7 @@ function handleCanvasClick(scope: CanvasInteractionScope, event: MouseEvent): vo
   if (rowIndex !== null && scope.blocksRef.current[rowIndex]?.type === 'row') {
     event.preventDefault();
     event.stopPropagation();
-    if (scope.composerOpen()) {
-      toast.info('Close the composer to select a different block — it owns the open draft.');
-      return;
-    }
+    if (refuseComposerBlockSelection(scope)) return;
     scope.setActiveBlockIndex(rowIndex);
     scope.openVisualComposer('block', rowIndex);
     scope.closeContextMenu();
@@ -239,10 +249,7 @@ function handleCanvasClick(scope: CanvasInteractionScope, event: MouseEvent): vo
     if (blockIndex === null) return;
     event.preventDefault();
     event.stopPropagation();
-    if (scope.composerOpen()) {
-      toast.info('Close the composer to select a different block — it owns the open draft.');
-      return;
-    }
+    if (refuseComposerBlockSelection(scope)) return;
     scope.openVisualComposer('block', blockIndex);
     scope.closeContextMenu();
     return;

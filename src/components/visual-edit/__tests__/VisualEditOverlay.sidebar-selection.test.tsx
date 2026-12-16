@@ -276,6 +276,30 @@ describe('VisualEditOverlay — sidebar and batch selection', () => {
     expect(new URLSearchParams(window.location.search).get('region')).toBe('about-mission');
   });
 
+  it('refuses structural edits while an inline text edit is open', async () => {
+    await withPage();
+    const heading = document.querySelector<HTMLElement>('h2');
+    expect(heading).not.toBeNull();
+    await act(async () => {
+      heading?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[data-inline-toolbar="true"]')).not.toBeNull();
+
+    toast.info.mockClear();
+    const before = pageChildren().children.length;
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(VISUAL_EDIT_EVENTS.deleteSection, { detail: { blockIndex: 0 } })
+      );
+    });
+
+    expect(toast.info).toHaveBeenCalledWith(
+      'Save or cancel the inline text edit before changing the page.'
+    );
+    expect(pageChildren().children.length).toBe(before);
+    expect(saveContent).not.toHaveBeenCalled();
+  });
+
   it('selects two section chips and opens the composer in batch mode', async () => {
     await withPage();
 

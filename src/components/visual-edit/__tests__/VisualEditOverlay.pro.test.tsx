@@ -426,10 +426,13 @@ describe('VisualEditOverlay 10x Pro Features', () => {
 
     // A second click must not swap the block behind an open draft: switching is
     // the panel's job, because only the panel can ask before discarding.
+    toast.info.mockClear();
     await act(async () => {
       p.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     });
-    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('Close the composer'));
+    expect(toast.info).toHaveBeenCalledWith(
+      'Close the composer to select a different block — it owns the open draft.'
+    );
   });
 
   it('renders direct Composer and Section buttons in floating inline toolbar and opens inspector', async () => {

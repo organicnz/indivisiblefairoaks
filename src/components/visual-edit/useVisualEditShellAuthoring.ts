@@ -25,6 +25,7 @@ import { useVisualEditPersistDocument } from './useVisualEditPersistDocument';
 import { useVisualEditPublication } from './useVisualEditPublication';
 import type { Shell7 } from './useVisualEditShellLoad';
 import { visualEditGateIntent } from './visual-edit-link-gate';
+import { VISUAL_COMPOSER_REFUSALS, visualEditSessionBlocker } from './visual-edit-session-guard';
 
 function useVisualEditShellAuthoringA(shell: Shell7) {
   const {
@@ -375,21 +376,20 @@ function useVisualEditShellAuthoringC(shell: Shell8) {
 
   const openMediaLibrary = useCallback(
     (nextTarget: MediaTarget) => {
-      if (inlineSessionRef.current) {
-        toast.info('Save or cancel the inline text edit before changing media.');
-        return;
-      }
-      if (imageSessionRef.current && nextTarget !== 'image-replace') {
-        toast.info('Save or cancel the image edit before changing media.');
-        return;
-      }
-      if (composer.isOpen()) {
-        // The composer's image inspector now owns both an upload and a library
-        // pick, scoped to its own block. This path stays refused because it
-        // would write the page image behind the open draft.
-        toast.info(
-          "Close the composer to change the page image. Use the image inspector's Library button for a block."
-        );
+      // The composer's image inspector owns both an upload and a library pick,
+      // scoped to its own block. This path stays refused because it would write
+      // the page image behind the open draft.
+      const blocked = visualEditSessionBlocker(
+        {
+          inlineEditOpen: Boolean(inlineSessionRef.current),
+          imageEditOpen: Boolean(imageSessionRef.current) && nextTarget !== 'image-replace',
+          composerOpen: composer.isOpen(),
+        },
+        'changing media',
+        { composerMessage: VISUAL_COMPOSER_REFUSALS.changePageImage }
+      );
+      if (blocked) {
+        toast.info(blocked);
         return;
       }
       setMediaTarget(nextTarget);

@@ -6,6 +6,7 @@ import {
   useVisualEditPublication,
   type VisualEditPublicationOptions,
 } from '@/components/visual-edit/useVisualEditPublication';
+import type { ImageEditSession } from '@/components/visual-edit/visual-edit-types';
 import type { Block } from '@/lib/blocks';
 import type { VisualContentRow } from '@/types/unified';
 
@@ -166,6 +167,34 @@ describe('useVisualEditPublication', () => {
     expect(handlePersistBlocks).not.toHaveBeenCalled();
     expect(toast.info).toHaveBeenCalledWith(
       'Save or cancel the inline text edit before changing publication status.'
+    );
+  });
+
+  it('refuses while an image edit is uncommitted', async () => {
+    options.imageSessionRef = { current: {} as ImageEditSession };
+    render();
+    await act(async () => {
+      await toggle();
+    });
+
+    expect(setContentStatus).not.toHaveBeenCalled();
+    expect(handlePersistBlocks).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith(
+      'Save or cancel the image edit before changing publication status.'
+    );
+  });
+
+  it('refuses while the composer owns an open draft', async () => {
+    options.isComposerOpen = () => true;
+    render();
+    await act(async () => {
+      await toggle();
+    });
+
+    expect(setContentStatus).not.toHaveBeenCalled();
+    expect(handlePersistBlocks).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith(
+      'Close the composer before changing publication status.'
     );
   });
 });

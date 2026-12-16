@@ -6,6 +6,7 @@ import { buildVisualComposerProps } from './buildVisualComposerProps';
 import { useVisualEditEditorEvents } from './useVisualEditEditorEvents';
 import type { Shell10 } from './useVisualEditShellSections';
 import type { VisualEditComposerScope } from './visual-edit-composer-scope';
+import { visualEditSessionBlocker } from './visual-edit-session-guard';
 
 function buildComposerPropsForShell(shell: Shell10) {
   const {
@@ -131,35 +132,20 @@ function useVisualEditShellActionsA(shell: Shell10) {
     ? (documentReadRefusal() ?? undefined)
     : (unsaveableReason ?? undefined);
   const paletteCanSave = (Boolean(inlineSession) || dirty) && !paletteSaveBlockedReason;
-  const recoveredDraftBlockedReason =
-    unsaveableReason ??
-    (inlineSession
-      ? 'Save or cancel the inline text edit before restoring the unsaved copy.'
-      : imageSession
-        ? 'Save or cancel the image edit before restoring the unsaved copy.'
-        : isVisualComposerOpen
-          ? 'Close the composer before restoring the unsaved copy.'
-          : null);
-
-  const importDisabled =
-    Boolean(unsaveableReason) ||
-    isVisualComposerOpen ||
-    Boolean(inlineSession) ||
-    Boolean(imageSession);
-  const importTitle = inlineSession
-    ? 'Save or cancel the inline text edit before importing a page snapshot'
-    : imageSession
-      ? 'Save or cancel the image edit before importing a page snapshot'
-      : isVisualComposerOpen
-        ? 'Close the composer before importing a page snapshot'
-        : (unsaveableReason ?? 'Import page snapshot JSON file');
+  const openSession = {
+    inlineEditOpen: Boolean(inlineSession),
+    imageEditOpen: Boolean(imageSession),
+    composerOpen: isVisualComposerOpen,
+  };
+  const restoreSessionBlocker = visualEditSessionBlocker(openSession, 'restoring the unsaved copy');
+  const recoveredDraftBlockedReason = unsaveableReason ?? restoreSessionBlocker;
+  const importSessionBlocker = visualEditSessionBlocker(openSession, 'importing a page snapshot', {
+    trailingPeriod: false,
+  });
+  const importDisabled = Boolean(unsaveableReason) || Boolean(importSessionBlocker);
+  const importTitle = importSessionBlocker ?? unsaveableReason ?? 'Import page snapshot JSON file';
   const restoreDisabled =
-    savingBackend ||
-    dirty ||
-    Boolean(unsaveableReason) ||
-    isVisualComposerOpen ||
-    Boolean(inlineSession) ||
-    Boolean(imageSession);
+    savingBackend || dirty || Boolean(unsaveableReason) || Boolean(restoreSessionBlocker);
 
   return {
     ...shell,

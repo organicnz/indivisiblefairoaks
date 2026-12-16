@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EditorDocumentPanel } from '@/components/visual-edit/EditorDocumentPanel';
 import type {
   ImageEditSession,
   InlineEditSession,
@@ -308,6 +309,47 @@ describe('VisualEditorSidebar', () => {
       connect?.click();
     });
     expect(onInitializeCMSPage).not.toHaveBeenCalled();
+  });
+
+  it('names the open session in the disabled Connect title', async () => {
+    const unsaveableReason = 'This page has no CMS row.';
+    const cases: Array<{ overrides: Partial<VisualEditorSidebarProps>; title: string }> = [
+      {
+        overrides: {
+          documentLoadState: 'ready',
+          isVisualComposerOpen: true,
+          unsaveableReason,
+        },
+        title: 'Close the composer before connecting this page',
+      },
+      {
+        overrides: {
+          documentLoadState: 'ready',
+          inlineSession: createInlineSession(),
+          unsaveableReason,
+        },
+        title: 'Save or cancel the inline text edit before connecting this page',
+      },
+      {
+        overrides: {
+          documentLoadState: 'ready',
+          imageSession: createImageSession(),
+          unsaveableReason,
+        },
+        title: 'Save or cancel the image edit before connecting this page',
+      },
+    ];
+
+    for (const { overrides, title } of cases) {
+      await act(async () => {
+        root.render(<EditorDocumentPanel props={createProps(overrides)} />);
+      });
+      const connect = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (button) => button.textContent?.trim() === 'Connect to Supabase'
+      );
+      expect(connect?.disabled, title).toBe(true);
+      expect(connect?.title, title).toBe(title);
+    }
   });
 
   it('opens Visual Composer directly when Full Editor is clicked in inline edit mode', async () => {

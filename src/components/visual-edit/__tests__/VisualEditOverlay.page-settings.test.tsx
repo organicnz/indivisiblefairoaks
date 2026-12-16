@@ -22,6 +22,7 @@ import {
   restoreContentRevision,
   saveContent,
   setContentStatus,
+  toast,
   withPage,
 } from './VisualEditOverlay.harness';
 import { type OverlayMediaSelection, overlayMocks } from './VisualEditOverlay.mocks';
@@ -75,6 +76,101 @@ describe('VisualEditOverlay — page settings and publication', () => {
   beforeEach(() => {
     checkContentLinks.mockReset();
     checkContentLinks.mockResolvedValue({ success: true, data: { broken: [], checked: 0 } });
+  });
+
+  it('refuses page settings and revisions while an inline text edit is open', async () => {
+    await withPage();
+    const paragraph = document.querySelector<HTMLElement>('[data-visual-edit-root] p');
+    expect(paragraph).not.toBeNull();
+    await act(async () => {
+      paragraph?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[data-inline-toolbar="true"]')).not.toBeNull();
+
+    await act(async () => {
+      openSettingsVisual();
+    });
+    expect(toast.info).toHaveBeenCalledWith(
+      'Save or cancel the inline text edit before opening page settings.'
+    );
+    expect(document.body.textContent).not.toContain('Page Settings & Metadata');
+
+    await act(async () => {
+      openRevisionsVisual();
+      await Promise.resolve();
+    });
+    expect(toast.info).toHaveBeenCalledWith(
+      'Save or cancel the inline text edit before viewing revisions.'
+    );
+    expect(getContentRevisions).not.toHaveBeenCalled();
+  });
+
+  it('refuses page settings and revisions while the composer owns an open draft', async () => {
+    await withPage();
+    await openComposerOnFirstBlock();
+
+    await act(async () => {
+      openSettingsVisual();
+    });
+    expect(toast.info).toHaveBeenCalledWith('Close the composer before opening page settings.');
+    expect(document.body.textContent).not.toContain('Page Settings & Metadata');
+
+    // Section overlay controls name and disable the composer-owned session
+    // through the same shared refusal copy.
+    const moveHandle = container.querySelector<HTMLButtonElement>(
+      'button[title="Close the composer to move blocks"]'
+    );
+    expect(moveHandle).not.toBeNull();
+    expect(moveHandle?.disabled).toBe(true);
+    const selectChip = container.querySelector<HTMLButtonElement>(
+      'button[title="Close the composer to change the block selection"]'
+    );
+    expect(selectChip).not.toBeNull();
+    expect(selectChip?.disabled).toBe(true);
+
+    await act(async () => {
+      openRevisionsVisual();
+      await Promise.resolve();
+    });
+    expect(toast.info).toHaveBeenCalledWith('Close the composer before viewing revisions.');
+    expect(getContentRevisions).not.toHaveBeenCalled();
+  });
+
+  it('disables page snapshot import with the session blocker title while inline editing', async () => {
+    await withPage();
+    await act(async () => {
+      openSettingsVisual();
+    });
+    const importButton = () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((button) =>
+        button.textContent?.includes('Import JSON')
+      );
+    expect(importButton()?.disabled).toBe(false);
+
+    const paragraph = document.querySelector<HTMLElement>('[data-visual-edit-root] p');
+    expect(paragraph).not.toBeNull();
+    await act(async () => {
+      paragraph?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+
+    expect(importButton()?.disabled).toBe(true);
+    expect(importButton()?.title).toBe(
+      'Save or cancel the inline text edit before importing a page snapshot'
+    );
+  });
+
+  it('disables page snapshot import with the composer blocker title while the composer owns the draft', async () => {
+    await withPage();
+    await act(async () => {
+      openSettingsVisual();
+    });
+    await openComposerOnFirstBlock();
+
+    const importButton = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.includes('Import JSON')
+    );
+    expect(importButton?.disabled).toBe(true);
+    expect(importButton?.title).toBe('Close the composer before importing a page snapshot');
   });
 
   it('saves the current block document through Page Settings, not the stale row body', async () => {

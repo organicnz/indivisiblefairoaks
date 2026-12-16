@@ -160,4 +160,20 @@ describe('useVisualEditPersist', () => {
     expect(scope.lifecycle.save).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith('This page has no CMS row.');
   });
+
+  it('refuses an inline edit before serializing or calling the server', async () => {
+    scope.guards.inlineEditOpen = () => true;
+    render();
+    const result = await act(async () => persist([block]));
+
+    expect(result).toEqual({
+      success: false,
+      error: 'Save or cancel the inline text edit before saving the page.',
+    });
+    expect(scope.lifecycle.save).not.toHaveBeenCalled();
+    expect(scope.lifecycle.setSaving).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith(
+      'Save or cancel the inline text edit before saving the page.'
+    );
+  });
 });

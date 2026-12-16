@@ -246,13 +246,14 @@ large concerns live beside it and keep the overlay as composition:
 | Shell context | `useVisualEditShellContext.ts` | Route, admin/edit mode, theme and the shell's initial identity. |
 | Shell document | `useVisualEditShellDocument.ts` | Loaded row, blocks, page fields, selection and section state. |
 | Shell dialogs | `useVisualEditShellDialogs.ts` | Settings, media, revisions, CRM, shortcuts, diagnostics, palette, drawer and diff-dialog state. |
-| Shell composer | `useVisualEditShellComposer.ts` | Composer lifecycle, batch targets, preview and the document-mutation guard. |
+| Shell composer | `useVisualEditShellComposer.ts` | Composer lifecycle, batch targets, preview, document-mutation/replacement refusal flow and its session refs; open-session precedence and refusal copy come from the shared session guard. |
 | Shell load | `useVisualEditShellLoad.ts` | Document load lifecycle, section pairing/overlays, navigation and history/data-point wiring. |
 | Shell authoring | `useVisualEditShellAuthoring.ts` | Page persist, image editing, copy-region and block writes, inline commit and autosave. |
 | Shell sections | `useVisualEditShellSections.ts` | Section transforms, move/delete/reorder, page settings and save actions. |
 | Shell actions | `useVisualEditShellActions.ts` | Action availability, command palette inputs and the core/workspace composer scope builders. |
 | Shell panels | `useVisualEditShellPanels.ts` | Sidebar, inspector, chrome, dialog and composer panel props. |
 | Session types | `src/components/visual-edit/visual-edit-types.ts` | `InlineEditSession`, `ImageEditSession`, `LinkModalRequest`; re-exported from the overlay so existing imports do not move. |
+| Session guard | `src/components/visual-edit/visual-edit-session-guard.ts` | Pure open-session blocker rule and every refusal sentence: inline text edit, then image edit, then composer draft, default copy with a trailing-period option for disabled titles, and named `VISUAL_COMPOSER_REFUSALS` compatibility copy. It owns no document-read, unsaveable-document, dirty-state or action effects; callers present the message and keep their own flows. |
 | Document state | `src/components/visual-edit/useVisualEditDocumentState.ts` | Owns the loaded row, blocks, page fields, saved baseline, load state, history and recovered draft. |
 | Document load | `src/components/visual-edit/useVisualEditDocumentLoad.ts` | Guard order, row/slug reads, DOM fallback, generation/epoch stamps and the load timeout. |
 | Block persistence | `src/components/visual-edit/useVisualEditPersist.ts` | Write gates, oversize pre-check and the acknowledged write payload; the overlay adopts it. |
@@ -260,8 +261,8 @@ large concerns live beside it and keep the overlay as composition:
 | Composer surface | `src/components/visual-edit/VisualEditComposerSurface.tsx` | Sidebar, inspector, media, revisions, CRM, palette, drawer and diff-modal composition. It takes eleven explicit slice props, and each child builder receives only the slices it uses. |
 | Composer inspector | `src/components/visual-edit/VisualComposerInspector.tsx` | The inspector shell: header, live-preview and batch banners, tab strip, mini preview, footer, and the apply path. The draft and history live in `useComposerDraftSession`, the page report in `useComposerDraftPreview`, the tab panels in `ComposerInspectorPanels`, and leaving and the keyboard contract in `useComposerInspectorGuards` and `useComposerInspectorShortcuts`. The panels take `tabs`, `content`, `design` and `code` slices instead of one flat list. The four design tabs share the design slice on purpose — they edit one style object — so a new design control widens one contract rather than being copied into four. |
 | Inline/link sessions | `src/components/visual-edit/useVisualEditLinkController.ts` | Link dialog range capture, confirm/cancel, slash selection and link writes. |
-| Page dialogs | `src/components/visual-edit/useVisualEditPageDialogs.ts` | Revisions list/restore and page-settings open/save guards. |
-| Navigation | `src/components/visual-edit/useVisualEditNavigationActions.ts` | Region switch, route leave and the visual-edit exit guard. |
+| Page dialogs | `src/components/visual-edit/useVisualEditPageDialogs.ts` | Revisions list/restore and page-settings open/save flows; document-read refusal stays local while open-session refusal checks delegate to the shared session guard. |
+| Navigation | `src/components/visual-edit/useVisualEditNavigationActions.ts` | Region switch, route leave and the visual-edit exit guard; open-session refusals come from the shared session guard while composer close requests and dirty-state confirmation stay local. |
 | Writer | `src/components/visual-edit/useVisualEditPersistDocument.ts` | The acknowledged page write and baseline adoption. |
 | Image editing | `src/components/visual-edit/useVisualEditImageEditing.ts` | Optimistic image write, rollback, failed-image history repair, alt text and direct upload. |
 | Composer contract | `src/components/visual-edit/buildVisualComposerProps.ts` | Maps the active block or batch selection to the inspector's controlled contract. |
@@ -274,7 +275,19 @@ large concerns live beside it and keep the overlay as composition:
 | Media selection | `src/components/visual-edit/useVisualEditMediaSelection.ts` | Featured image, image-block replace, new image block and open image session. |
 | Keyboard | `src/components/visual-edit/useVisualEditKeyboardShortcuts.ts` | Save, undo/redo, section shortcuts, navigation and panel toggles. |
 | Context menu | `src/components/visual-edit/useVisualEditContextMenu.ts` | Position, focus, keyboard navigation and every dismissal route. |
+| Section overlay | `src/components/visual-edit/SectionOverlayLayer.tsx` | Section action pills and their disabled titles; composer-owned titles read the shared `VISUAL_COMPOSER_REFUSALS` copy. |
 | Recovered draft | `src/components/visual-edit/RecoveredDraftBanner.tsx` | The offer to restore or discard a local copy. |
+
+`visual-edit-session-guard.ts` owns only the rule that an open inline text
+edit, image edit or composer draft blocks a shell action, and every refusal
+sentence for that rule (including the no-period title form and the named
+`VISUAL_COMPOSER_REFUSALS` compatibility copy for replacing an open draft,
+changing the page image from a block inspector, selecting a block while the
+composer owns the draft, and the section-overlay disabled titles). It is pure:
+it has no React or toast dependency, and callers keep document-read or
+unsaveable-document refusals, dirty-state confirmations, composer close
+requests and every action effect. Region switching while the composer owns
+the draft still uses the composer close-request flow rather than a refusal.
 
 The image session object stays in the fixed-order shell wiring because panel
 rendering reads it directly. The write, rollback and history repair that mutate
@@ -1841,6 +1854,9 @@ handle used to be a decorative `<span>`.
 - `src/components/editor/__tests__/content-editable-binding-wiring.test.ts` — source guard that the composer rich-text editor and table cell consume `useContentEditableBinding` and keep no local paste, selection-memory, shortcut or link-click/drop copy; both table surfaces carry the navigation scope
 - `src/components/editor/__tests__/table-cell-navigation.test.ts` — Tab and Shift+Tab move between adjacent table cells in DOM reading order, ignore the current cell toolbar, refuse to jump across another keyboard control, place the caret at the end and return false at the first/last cell or outside a table scope
 - `src/components/editor/__tests__/inline-commands.test.ts` — the one registry exposes per-command surface placement, link ownership, alias, toggle and label metadata, resolves link ownership through the alias, derives each surface's command list and identical pressed state for the same selection across all four surfaces, keeps slash block menu order, routes every slash block id (including `codeBlock`) only to conversion, and never treats inline `code` as a block command
+- `src/components/visual-edit/__tests__/visual-edit-session-guard.test.ts` — the shared open-session guard: inline, image and composer precedence, exact toast/title wording with optional trailing period, and no blocker when no session is open
+- `src/components/visual-edit/__tests__/visual-edit-session-guard-wiring.test.ts` — source guard that every visual-editor blocker consumer calls the shared guard, the section overlay reads its disabled titles from the shared copy, and no consumer keeps its own inline/image/composer refusal copy
+- `src/components/visual-edit/__tests__/useVisualEditHistory.test.tsx` — undo and redo refuse inline/image sessions with the shared copy while a document-read refusal still runs first
 - `src/components/visual-edit/__tests__/VisualEditOverlay.helpers.test.tsx` — the one live-block reader reads clean paragraph/quote/list/code/button DOM, preserves marks, strips editor attributes and refuses layout wrappers
 - `src/components/visual-edit/__tests__/VisualEditOverlay.inline-text.test.tsx` — highlight persistence end to end: a toolbar highlight saves a clean body, reopens the overlay from the saved row, reloads through the block parser/serializer and renders a `<mark>` on the public reader's `.site-copy`; removing highlight from a partial selection inside an existing mark keeps the surrounding marks through save and reload
 - `src/components/editor/__tests__/highlight-surfaces.test.ts` — guard for stored `<mark>` styling on the public reader, CRM canvas, admin/inline editors, composer preview and live overlay surfaces

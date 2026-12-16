@@ -31,6 +31,7 @@ import {
 } from '@/lib/blocks';
 import { canMoveSection, type VisualSection } from '@/lib/visual-sections';
 import type { VisualSectionOverlayItem } from '@/types/unified';
+import { VISUAL_COMPOSER_REFUSALS } from './visual-edit-session-guard';
 
 const CONVERT_BLOCK_OPTIONS = blockConversionOptions();
 const HEADING_LEVELS = blockDefinitionView('heading').headingLevels ?? [];
@@ -167,7 +168,7 @@ export function SectionOverlayLayer({
               aria-label={`Reorder ${item.label}. Drag, or press Arrow Up or Arrow Down.`}
               title={
                 isVisualComposerOpen
-                  ? 'Close the composer to move blocks'
+                  ? VISUAL_COMPOSER_REFUSALS.moveBlocksTitle
                   : 'Drag to reorder — or focus and press ↑ / ↓'
               }
               className="cursor-grab touch-manipulation rounded p-1 text-slate-300 transition-colors hover:bg-white/15 hover:text-accent-gold active:cursor-grabbing focus-visible:ring-1 focus-visible:ring-accent-gold disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
@@ -193,7 +194,7 @@ export function SectionOverlayLayer({
               disabled={isVisualComposerOpen}
               title={
                 isVisualComposerOpen
-                  ? 'Close the composer to change the block selection'
+                  ? VISUAL_COMPOSER_REFUSALS.changeSelectionTitle
                   : 'Select this block — ⌘/Ctrl-click to add more for batch styling'
               }
               className="flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-white/10"

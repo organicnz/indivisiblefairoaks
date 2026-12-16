@@ -3,6 +3,7 @@ import { type Block, serializeBlocks } from '@/lib/blocks';
 import type { LinkOverrideOptions } from '@/lib/content-links';
 import { copyRegionSlug } from '@/lib/copy-regions';
 import type { VisualEditPageDialogsScope } from './useVisualEditPageDialogs';
+import { visualEditSessionBlocker } from './visual-edit-session-guard';
 
 export async function saveVisualEditPageSettings(
   scope: VisualEditPageDialogsScope,
@@ -16,16 +17,16 @@ export async function saveVisualEditPageSettings(
     toast.error(refusal);
     return;
   }
-  if (sessions.inlineSessionRef.current) {
-    toast.info('Save or cancel the inline text edit before saving page settings.');
-    return;
-  }
-  if (sessions.imageSessionRef.current) {
-    toast.info('Save or cancel the image edit before saving page settings.');
-    return;
-  }
-  if (sessions.composerOpen()) {
-    toast.info('Close the composer before saving page settings.');
+  const blocked = visualEditSessionBlocker(
+    {
+      inlineEditOpen: Boolean(sessions.inlineSessionRef.current),
+      imageEditOpen: Boolean(sessions.imageSessionRef.current),
+      composerOpen: sessions.composerOpen(),
+    },
+    'saving page settings'
+  );
+  if (blocked) {
+    toast.info(blocked);
     return;
   }
   persist.setSavingBackend(true);

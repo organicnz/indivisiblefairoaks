@@ -7,6 +7,7 @@ import type { Block } from '@/lib/blocks';
 import { clearDraft } from '@/lib/draft-recovery';
 import { highlightPageSection } from '@/lib/visual-edit-mode';
 import type { VisualEditDocumentLoadApi } from './useVisualEditDocumentLoad';
+import { visualEditSessionBlocker } from './visual-edit-session-guard';
 
 export interface VisualEditNavigationActionsScope {
   route: {
@@ -50,16 +51,16 @@ export function useVisualEditNavigationActions(scope: VisualEditNavigationAction
   const { route, document: doc, composer, sessions, pending, load } = scope;
 
   const canExitVisualEditing = useCallback((): boolean => {
-    if (sessions.inlineOpen()) {
-      toast.info('Save or cancel the inline text edit before turning off visual editing.');
-      return false;
-    }
-    if (sessions.imageOpen()) {
-      toast.info('Save or cancel the image edit before turning off visual editing.');
-      return false;
-    }
-    if (composer.isOpen()) {
-      toast.info('Close the composer before turning off visual editing.');
+    const blocked = visualEditSessionBlocker(
+      {
+        inlineEditOpen: sessions.inlineOpen(),
+        imageEditOpen: sessions.imageOpen(),
+        composerOpen: composer.isOpen(),
+      },
+      'turning off visual editing'
+    );
+    if (blocked) {
+      toast.info(blocked);
       return false;
     }
     if (sessions.dirtyRef.current) {
@@ -134,12 +135,15 @@ export function useVisualEditNavigationActions(scope: VisualEditNavigationAction
         pending.activate(regionId);
         return;
       }
-      if (sessions.inlineOpen()) {
-        toast.info('Save or cancel the inline text edit before switching regions.');
-        return;
-      }
-      if (sessions.imageOpen()) {
-        toast.info('Save or cancel the image edit before switching regions.');
+      const blocked = visualEditSessionBlocker(
+        {
+          inlineEditOpen: sessions.inlineOpen(),
+          imageEditOpen: sessions.imageOpen(),
+        },
+        'switching regions'
+      );
+      if (blocked) {
+        toast.info(blocked);
         return;
       }
       if (composer.isOpen()) {

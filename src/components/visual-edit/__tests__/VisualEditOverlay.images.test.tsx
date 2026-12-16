@@ -1,12 +1,17 @@
 // @vitest-environment jsdom-same-realm
 import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { VISUAL_EDIT_EVENTS } from '@/lib/visual-edit-events';
+import {
+  openMediaLibraryVisual,
+  openSettingsVisual,
+  VISUAL_EDIT_EVENTS,
+} from '@/lib/visual-edit-events';
 import {
   byText,
   container,
   getContentBySlugForEdit,
   mediaLibrary,
+  openComposerOnFirstBlock,
   openImageMediaLibrary,
   saveContent,
   toast,
@@ -85,6 +90,109 @@ describe('VisualEditOverlay — image editing', () => {
     expect(dialog?.textContent).toContain('Edit alt text');
     expect(dialog?.querySelector('input[type="text"]')).not.toBeNull();
     expect(dialog?.querySelector('button[data-confirm]')).not.toBeNull();
+  });
+
+  it('refuses page settings while an image edit is open', async () => {
+    await withPage();
+
+    const img = document.createElement('img');
+    img.src = 'https://example.com/photo.jpg';
+    img.alt = 'Protest photo';
+    document.querySelector('main')?.appendChild(img);
+
+    await act(async () => {
+      img.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[aria-label="Image asset controls"]')).not.toBeNull();
+
+    await act(async () => {
+      openSettingsVisual();
+    });
+
+    expect(toast.info).toHaveBeenCalledWith(
+      'Save or cancel the image edit before opening page settings.'
+    );
+    expect(document.body.textContent).not.toContain('Page Settings & Metadata');
+  });
+
+  it('refuses media changes while an inline text edit is open', async () => {
+    await withPage();
+    const paragraph = document.querySelector<HTMLElement>('[data-visual-edit-root] p');
+    expect(paragraph).not.toBeNull();
+    await act(async () => {
+      paragraph?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[data-inline-toolbar="true"]')).not.toBeNull();
+
+    await act(async () => {
+      openMediaLibraryVisual();
+    });
+
+    expect(toast.info).toHaveBeenCalledWith(
+      'Save or cancel the inline text edit before changing media.'
+    );
+    expect(mediaLibrary.onSelectMedia).toBeNull();
+  });
+
+  it('refuses media changes while an image edit is open', async () => {
+    await withPage();
+    const img = document.createElement('img');
+    img.src = 'https://example.com/photo.jpg';
+    img.alt = 'Protest photo';
+    document.querySelector('main')?.appendChild(img);
+
+    await act(async () => {
+      img.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[aria-label="Image asset controls"]')).not.toBeNull();
+
+    await act(async () => {
+      openMediaLibraryVisual();
+    });
+
+    expect(toast.info).toHaveBeenCalledWith('Save or cancel the image edit before changing media.');
+    expect(mediaLibrary.onSelectMedia).toBeNull();
+  });
+
+  it('refuses page image media while the composer owns the draft', async () => {
+    await withPage();
+    await openComposerOnFirstBlock();
+
+    await act(async () => {
+      openMediaLibraryVisual();
+    });
+
+    expect(toast.info).toHaveBeenCalledWith(
+      "Close the composer to change the page image. Use the image inspector's Library button for a block."
+    );
+    expect(mediaLibrary.onSelectMedia).toBeNull();
+  });
+
+  it('refuses link navigation while an image edit is open', async () => {
+    await withPage();
+    const img = document.createElement('img');
+    img.src = 'https://example.com/photo.jpg';
+    img.alt = 'Protest photo';
+    document.querySelector('main')?.appendChild(img);
+
+    await act(async () => {
+      img.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[aria-label="Image asset controls"]')).not.toBeNull();
+
+    const link = document.createElement('a');
+    link.href = '/elsewhere';
+    link.textContent = 'Elsewhere';
+    document.querySelector('main')?.appendChild(link);
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    await act(async () => {
+      link.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(toast.info).toHaveBeenCalledWith(
+      'Save or cancel the image edit before leaving this page.'
+    );
   });
 
   it('returns focus to the editor fallback when the image disappears under the alt dialog', async () => {

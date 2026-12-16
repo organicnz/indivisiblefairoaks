@@ -13,6 +13,7 @@ import { copyRegionSlug } from '@/lib/copy-regions';
 import type { VisualContentRow } from '@/types/unified';
 import { saveVisualEditPageSettings } from './saveVisualEditPageSettings';
 import { useVisualEditRevisionRestore } from './useVisualEditRevisionRestore';
+import { visualEditSessionBlocker } from './visual-edit-session-guard';
 
 type SaveContent = (
   payload: ContentInput,
@@ -74,16 +75,16 @@ export function useVisualEditPageDialogs(scope: VisualEditPageDialogsScope) {
       toast.error(refusal);
       return;
     }
-    if (sessions.inlineSessionRef.current) {
-      toast.info('Save or cancel the inline text edit before viewing revisions.');
-      return;
-    }
-    if (sessions.imageSessionRef.current) {
-      toast.info('Save or cancel the image edit before viewing revisions.');
-      return;
-    }
-    if (sessions.composerOpen()) {
-      toast.info('Close the composer before viewing revisions.');
+    const blocked = visualEditSessionBlocker(
+      {
+        inlineEditOpen: Boolean(sessions.inlineSessionRef.current),
+        imageEditOpen: Boolean(sessions.imageSessionRef.current),
+        composerOpen: sessions.composerOpen(),
+      },
+      'viewing revisions'
+    );
+    if (blocked) {
+      toast.info(blocked);
       return;
     }
     if (!doc.contentRow) {
@@ -110,16 +111,16 @@ export function useVisualEditPageDialogs(scope: VisualEditPageDialogsScope) {
       toast.error(refusal);
       return;
     }
-    if (sessions.inlineSessionRef.current) {
-      toast.info('Save or cancel the inline text edit before opening page settings.');
-      return;
-    }
-    if (sessions.imageSessionRef.current) {
-      toast.info('Save or cancel the image edit before opening page settings.');
-      return;
-    }
-    if (sessions.composerOpen()) {
-      toast.info('Close the composer before opening page settings.');
+    const blocked = visualEditSessionBlocker(
+      {
+        inlineEditOpen: Boolean(sessions.inlineSessionRef.current),
+        imageEditOpen: Boolean(sessions.imageSessionRef.current),
+        composerOpen: sessions.composerOpen(),
+      },
+      'opening page settings'
+    );
+    if (blocked) {
+      toast.info(blocked);
       return;
     }
     scope.setSettingsOpen(true);

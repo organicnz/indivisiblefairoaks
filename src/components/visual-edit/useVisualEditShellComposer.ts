@@ -8,6 +8,7 @@ import { useVisualEditContextMenu } from './useVisualEditContextMenu';
 import type { Shell3 } from './useVisualEditShellDialogs';
 import { useVisualEditViewport } from './useVisualEditViewport';
 import { getStylesClipboard } from './VisualComposerInspector';
+import { VISUAL_COMPOSER_REFUSALS, visualEditSessionBlocker } from './visual-edit-session-guard';
 import type { ImageEditSession, InlineEditSession } from './visual-edit-types';
 
 function useVisualEditShellComposerA(shell: Shell3) {
@@ -85,12 +86,15 @@ function useVisualEditShellComposerA(shell: Shell3) {
       toast.error(refusal);
       return true;
     }
-    if (inlineSessionRef.current) {
-      toast.info('Save or cancel the inline text edit before changing the page.');
-      return true;
-    }
-    if (imageSessionRef.current) {
-      toast.info('Save or cancel the image edit before changing the page.');
+    const blocked = visualEditSessionBlocker(
+      {
+        inlineEditOpen: Boolean(inlineSessionRef.current),
+        imageEditOpen: Boolean(imageSessionRef.current),
+      },
+      'changing the page'
+    );
+    if (blocked) {
+      toast.info(blocked);
       return true;
     }
     return false;
@@ -170,16 +174,17 @@ function useVisualEditShellComposerB(shell: Shell3a) {
     Boolean(getStylesClipboard())
   );
   const refuseOpenDraftReplacement = useCallback((): boolean => {
-    if (inlineSessionRef.current) {
-      toast.info('Save or cancel the inline text edit before reloading the document.');
-      return true;
-    }
-    if (imageSessionRef.current) {
-      toast.info('Save or cancel the image edit before reloading the document.');
-      return true;
-    }
-    if (composer.isOpen()) {
-      toast.info('Close the composer before reloading or replacing the document.');
+    const blocked = visualEditSessionBlocker(
+      {
+        inlineEditOpen: Boolean(inlineSessionRef.current),
+        imageEditOpen: Boolean(imageSessionRef.current),
+        composerOpen: composer.isOpen(),
+      },
+      'reloading the document',
+      { composerMessage: VISUAL_COMPOSER_REFUSALS.replaceDraft }
+    );
+    if (blocked) {
+      toast.info(blocked);
       return true;
     }
     return false;
