@@ -8,11 +8,9 @@ import {
   type ReactNode,
   type Ref,
   useCallback,
-  useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
-  useState,
 } from 'react';
 import {
   editableForNode,
@@ -22,12 +20,7 @@ import {
   rememberSelection,
   selectionRangeInEditor,
 } from '@/lib/rich-text-dom';
-import {
-  EMPTY_SELECTION_FORMAT,
-  readSelectionFormat,
-  type SelectionFormat,
-  selectionFormatEquals,
-} from '@/lib/rich-text-format';
+import type { SelectionFormat } from '@/lib/rich-text-format';
 import { announceEditorProgrammaticEdit } from './editor-events';
 import {
   applyInlineFormatCommand,
@@ -35,6 +28,7 @@ import {
   isBlockCommand,
   isInlineLinkDialogCommand,
 } from './inline-commands';
+import { useSelectionFormat } from './useSelectionFormat';
 
 type InlineRegionRootProps = {
   ref: (element: HTMLDivElement | null) => void;
@@ -84,7 +78,7 @@ export type EditorInlineRegionApi = {
   focusEnd: () => boolean;
   /**
    * The formatting the active editable's selection carries, read through the
-   * shared `readSelectionFormat` path and kept in sync with selection and
+   * shared `useSelectionFormat` hook and kept in sync with selection and
    * command changes. Toolbars render pressed state from this, never from a
    * private DOM read.
    */
@@ -126,7 +120,6 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
   const activeRef = useRef<HTMLElement | null>(null);
   const externalRef = useRef<HTMLElement | null>(null);
   externalRef.current = element ?? null;
-  const [selectionFormat, setSelectionFormat] = useState<SelectionFormat>(EMPTY_SELECTION_FORMAT);
 
   const setContainer = useCallback((next: HTMLDivElement | null) => {
     containerRef.current = next;
@@ -161,83 +154,19 @@ export function useInlineRegion({ element }: UseInlineRegionOptions = {}): Edito
     return focused instanceof HTMLElement ? editableWithin(root, focused) : null;
   }, []);
 
-  const syncSelectionFormat = useCallback(
-    (explicitEditable?: HTMLElement | null) => {
-      const editable = explicitEditable ?? getEditable();
-      if (!editable) {
-        setSelectionFormat((previous) =>
-          selectionFormatEquals(previous, EMPTY_SELECTION_FORMAT)
-            ? previous
-            : EMPTY_SELECTION_FORMAT
-        );
-        return;
-      }
-
-      /*
-       * A live selection in another editable belongs to that editor and must
-       * clear this region's pressed state. An absent or collapsed selection
-       * outside an editable (focus on a toolbar or dialog) still falls back to
-       * the remembered range through `readSelectionFormat`.
-       */
-      const live = window.getSelection();
-      if (live && live.rangeCount > 0) {
-        const range = live.getRangeAt(0);
-        const startEditable = editableForNode(range.startContainer);
-        const endEditable = editableForNode(range.endContainer);
-        if (
-          (startEditable && startEditable !== editable) ||
-          (endEditable && endEditable !== editable) ||
-          (!range.collapsed && !editable.contains(range.commonAncestorContainer))
-        ) {
-          setSelectionFormat((previous) =>
-            selectionFormatEquals(previous, EMPTY_SELECTION_FORMAT)
-              ? previous
-              : EMPTY_SELECTION_FORMAT
-          );
-          return;
-        }
-      }
-
-      const next = readSelectionFormat(editable);
-      setSelectionFormat((previous) => (selectionFormatEquals(previous, next) ? previous : next));
-    },
-    [getEditable]
-  );
-
   /*
-   * An in-page editable lives outside React, so no region prop records its
-   * gestures. Listening here keeps the last caret in the same map the block
-   * surfaces use, which is what lets a toolbar picker insert at the place the
-   * author selected instead of appending at the end, and keeps the overlay
-   * toolbar's pressed state on the same `readSelectionFormat` read.
+   * The shared selection hook owns selectionchange, the external element's
+   * focus/keyup/mouseup/input signals and the format state. Structural
+   * equality keeps unchanged reads from re-rendering this region; a live
+   * selection in another editable clears this region's pressed state.
    */
-  useEffect(() => {
-    if (!element) {
-      syncSelectionFormat();
-      return;
-    }
-    const remember = () => {
-      rememberSelection(element);
-      syncSelectionFormat();
-    };
-    element.addEventListener('focus', remember);
-    element.addEventListener('keyup', remember);
-    element.addEventListener('mouseup', remember);
-    element.addEventListener('input', remember);
-    syncSelectionFormat();
-    return () => {
-      element.removeEventListener('focus', remember);
-      element.removeEventListener('keyup', remember);
-      element.removeEventListener('mouseup', remember);
-      element.removeEventListener('input', remember);
-    };
-  }, [element, syncSelectionFormat]);
-
-  useEffect(() => {
-    const sync = () => syncSelectionFormat();
-    document.addEventListener('selectionchange', sync);
-    return () => document.removeEventListener('selectionchange', sync);
-  }, [syncSelectionFormat]);
+  const { format: selectionFormat, refresh: syncSelectionFormat } = useSelectionFormat({
+    getEditor: getEditable,
+    element: element ?? null,
+    signals: element ? 'element' : 'selection',
+    onGesture: rememberSelection,
+    clearOnForeignEditable: true,
+  });
 
   const rememberFrom = useCallback(
     (target: EventTarget | null) => {

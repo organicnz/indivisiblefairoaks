@@ -15,11 +15,6 @@ import {
   rememberSelection,
   selectionRangeInEditor,
 } from '@/lib/rich-text-dom';
-import {
-  EMPTY_SELECTION_FORMAT,
-  readSelectionFormat,
-  type SelectionFormat,
-} from '@/lib/rich-text-format';
 import { isInsideEditorEmojiPicker } from './EditorEmojiPicker';
 import { EditorInlineToolbar } from './EditorInlineToolbar';
 import { LinkEntryDialog, useLinkEntryDialog } from './EditorLinkDialog';
@@ -30,6 +25,7 @@ import {
   inlineSurfaceState,
 } from './inline-commands';
 import { formatShortcutCommand } from './inline-shortcuts';
+import { useSelectionFormat } from './useSelectionFormat';
 
 export interface EditorTableCellProps {
   /** The cell's stored inline HTML. */
@@ -81,7 +77,13 @@ export function EditorTableCell({
   const editorRef = useRef<HTMLDivElement | null>(null);
   const lastValue = useRef<string | null>(null);
   const [focused, setFocused] = useState(false);
-  const [format, setFormat] = useState<SelectionFormat>(EMPTY_SELECTION_FORMAT);
+  const { format, refresh: syncFormat } = useSelectionFormat({
+    getEditor: () => editorRef.current,
+    enabled: focused,
+    signals: 'element',
+    onGesture: rememberSelection,
+    shouldSync: (editor) => editor !== null,
+  });
   // Escape leaves the cell and its formatting toolbar, not the bulletin dialog
   // around the table. Radix claims the key at document capture, so the cell
   // claims it at window capture while any part of the cell holds focus.
@@ -96,9 +98,9 @@ export function EditorTableCell({
       const html = inlineHtmlFromElement(editor);
       lastValue.current = html;
       onChange(html, intent);
-      setFormat(readSelectionFormat(editor));
+      syncFormat(editor);
     },
-    [onChange]
+    [onChange, syncFormat]
   );
 
   /*
@@ -117,14 +119,11 @@ export function EditorTableCell({
 
   useEffect(() => {
     if (!focused) return;
-    const sync = () => {
-      const editor = editorRef.current;
-      if (editor) setFormat(readSelectionFormat(editor));
-    };
     /*
      * Focus can leave from a toolbar button, where the editable has already
      * blurred, so the editable's own blur cannot see the departure. A focus
-     * outside the cell hides the toolbar wherever the writer went next.
+     * outside the cell hides the toolbar wherever the writer went next. The
+     * selection-format subscription is owned by `useSelectionFormat`.
      */
     const hideWhenFocusLeaves = (event: FocusEvent) => {
       const wrapper = wrapperRef.current;
@@ -135,12 +134,8 @@ export function EditorTableCell({
       if (isInsideEditorEmojiPicker(target)) return;
       if (!wrapper.contains(target as Node)) setFocused(false);
     };
-    document.addEventListener('selectionchange', sync);
     document.addEventListener('focusin', hideWhenFocusLeaves);
-    return () => {
-      document.removeEventListener('selectionchange', sync);
-      document.removeEventListener('focusin', hideWhenFocusLeaves);
-    };
+    return () => document.removeEventListener('focusin', hideWhenFocusLeaves);
   }, [focused]);
 
   const linkEntry = useLinkEntryDialog<{ editor: HTMLElement; range: Range }>({
@@ -157,7 +152,7 @@ export function EditorTableCell({
     onCancel: (context) => {
       if (!context.editor.isConnected) return;
       focusRange(context.editor, context.range);
-      setFormat(readSelectionFormat(context.editor));
+      syncFormat(context.editor);
     },
   });
   const openLinkEntry = linkEntry.open;
@@ -221,7 +216,7 @@ export function EditorTableCell({
         onFocus={(event) => {
           setFocused(true);
           rememberSelection(event.currentTarget);
-          setFormat(readSelectionFormat(event.currentTarget));
+          syncFormat(event.currentTarget);
         }}
         onBlur={(event) => {
           rememberSelection(event.currentTarget);
@@ -242,14 +237,6 @@ export function EditorTableCell({
           });
         }}
         onInput={(event) => commit(event.currentTarget)}
-        onKeyUp={(event) => {
-          rememberSelection(event.currentTarget);
-          setFormat(readSelectionFormat(event.currentTarget));
-        }}
-        onMouseUp={(event) => {
-          rememberSelection(event.currentTarget);
-          setFormat(readSelectionFormat(event.currentTarget));
-        }}
         onClick={(event) => {
           // A link is copy being edited, not a destination to follow.
           if ((event.target as HTMLElement).closest('a')) event.preventDefault();

@@ -113,7 +113,7 @@ export interface VisualEditorSidebarProps {
 
   // ── Inline edit session ─────────────────────────────────────────────────
   inlineSession: InlineEditSession | null;
-  /** Live selection format read by the inline region through `readSelectionFormat`. */
+  /** Live selection format read by the inline region through `useSelectionFormat`. */
   inlineFormat: SelectionFormat;
   inlineCounts: { chars: number; words: number };
   onApplyInlineCommand: (command: InlineFormatCommand) => void;

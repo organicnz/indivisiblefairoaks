@@ -15,12 +15,6 @@ export {
   unlinkSelection,
 } from '@/lib/rich-text-dom';
 
-export {
-  EMPTY_SELECTION_FORMAT,
-  readSelectionFormat,
-  type SelectionFormat,
-} from '@/lib/rich-text-format';
-
 /** Add a line break without letting the browser create a `<div>` wrapper. */
 export function insertLineBreakAtSelection(editor: HTMLElement): void {
   const range = selectionRangeInEditor(editor) ?? rangeAtEnd(editor);

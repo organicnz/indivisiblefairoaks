@@ -17,7 +17,8 @@ the server schemas measure the same thing as the UI.
 |---|---|---|
 | Compound API | `src/components/editor/index.ts` | `Editor.Root`, `Document`, `InlineRegion`, `InlineToolbar`, `LinkDialog`, `Content`, `Toolbar`, `Field`, `Consumer`, `EmojiPicker` |
 | Document | `src/components/editor/EditorDocument.tsx` | Block-list ownership, order, parse/serialize and `replaceHtml` for external replacement |
-| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Active contentEditable, remembered range, focus, inline command application and the shared selection `format` state read through `readSelectionFormat`; no `value`/`onChange` |
+| Inline region | `src/components/editor/EditorInlineRegion.tsx` | Active contentEditable, remembered range, focus, inline command application and the shared selection `format` state from `useSelectionFormat`; no `value`/`onChange` |
+| Selection format | `src/components/editor/useSelectionFormat.ts` | The one hook that subscribes to document `selectionchange` and each surface's gesture signals, reads `readSelectionFormat` and returns the equality-guarded inline `format`; consumed by `useInlineRegion`, the composer's `RichTextToolbar` and `EditorTableCell` |
 | Link dialog | `src/components/editor/EditorLinkDialog.tsx` | The rich link controller and its inline/modal presentations; validates through `trusted-links.ts`, and takes quick routes from the caller rather than owning site navigation |
 | Root/context | `src/components/editor/EditorRoot.tsx` | Grapheme limit, refusal, caret/selection preservation, insertion, replacement |
 | Single line | `src/components/editor/EditorField.tsx` | The same contract for an `<input>` (email subjects) |
@@ -91,15 +92,20 @@ toggle/popover its label and routing. `inlineCommandsForSurface`,
 `inlineLinkCommandOwner` are the single derivations the surfaces call; no
 surface keeps its own formatting, link or active-state filter.
 
-The same `SelectionFormat` drives every toolbar: `readSelectionFormat` in
-`src/lib/rich-text-format.ts` answers from the live selection or remembered
-range, and `useInlineRegion` keeps the block toolbar and overlay toolbar in
-sync through its exposed `format` state, while the composer and table cells
-read the same function on selection, focus, input and command changes. A
-toggleable command renders pressed styling, `aria-pressed` and its active
-accessible label from `activeInlineCommandsForSurface`, so the same selection
-cannot show different pressed state on different surfaces; a command that is a
-no-op at a collapsed caret, such as highlight, is not reported active there.
+The same `SelectionFormat` drives every toolbar: `useSelectionFormat` in
+`src/components/editor/useSelectionFormat.ts` is the one owner of reading it.
+It subscribes to document `selectionchange` and the gesture signals each
+surface needs (element focus/keyup/mouseup/input for the overlay and table
+cells, capture-phase document mouseup/keyup/input for the composer, and root
+handlers calling `refresh` for the block region), calls `readSelectionFormat`
+in `src/lib/rich-text-format.ts`, and returns the equality-guarded format.
+`useInlineRegion` exposes that state as `format` for the block toolbar and
+overlay; the composer toolbar and table cells consume the same hook, so no
+surface keeps its own event subscription or format state. A toggleable command
+renders pressed styling, `aria-pressed` and its active accessible label from
+`activeInlineCommandsForSurface`, so the same selection cannot show different
+pressed state on different surfaces; a command that is a no-op at a collapsed
+caret, such as highlight, is not reported active there.
 
 The same toolbar mounts the shared emoji picker when a surface passes
 `onInsertEmoji`: the block editor (paragraphs, headings, quotes, callouts,
@@ -356,7 +362,18 @@ credential is involved.
   capture/restore, active-editable targeting, the external in-page adapter with
   its remembered range and link-command boundary, selection-scoped partial
   clear/bold/highlight inside formatting runs, partial clear inside nested marks
-  and emphasis without empty wrappers, and the shared contentEditable contract.
+  and emphasis without empty wrappers, the shared selection format and its
+  caret/command updates, and the shared contentEditable contract.
+- `src/components/editor/__tests__/useSelectionFormat.test.tsx` — the shared
+  hook reads the format on mount, follows document `selectionchange` with
+  structural equality, observes document and element gestures, honors the
+  `shouldSync` gate while explicit `refresh` bypasses it, clears foreign
+  editables when configured, keeps caret highlight inactive, and removes every
+  listener on disable and unmount.
+- `src/components/editor/__tests__/selection-format-wiring.test.ts` — source
+  guard that the hook owns `selectionchange`/`readSelectionFormat` and the block
+  region, composer toolbar and table cell all consume it without their own
+  format state or `selectionchange` listener.
 - `src/components/editor/__tests__/inline-commands.test.ts` — the one typed
   registry exposes per-command surface placement, link ownership, alias, toggle
   and label metadata, resolves link ownership through the alias, derives each

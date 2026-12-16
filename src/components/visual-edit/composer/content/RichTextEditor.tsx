@@ -22,11 +22,11 @@ import {
   inlineSurfaceState,
 } from '@/components/editor/inline-commands';
 import { formatShortcutCommand } from '@/components/editor/inline-shortcuts';
+import { useSelectionFormat } from '@/components/editor/useSelectionFormat';
 import { stripTags } from '@/lib/blocks';
 import { countEditorialWords } from '@/lib/editorial-metrics';
 import {
   currentLinkHref,
-  EMPTY_SELECTION_FORMAT,
   focusRange,
   insertLineBreakAtSelection,
   insertLinkAtSelection,
@@ -35,9 +35,7 @@ import {
   pasteInlineAtSelection,
   placeCaretAtEnd,
   rangeAtEnd,
-  readSelectionFormat,
   rememberSelection,
-  type SelectionFormat,
   selectionRangeInEditor,
 } from './composerInlineDom';
 
@@ -69,64 +67,48 @@ interface RichTextToolbarProps {
 }
 
 /**
+ * Only the editor owns the composer toolbar's selection state. While the link
+ * dialog (or the raw-HTML field) has focus, re-reading the editor's last range
+ * would re-render the controlled link input and erase the URL the writer is
+ * typing. The dialog's own commit and cancel paths refresh explicitly, so
+ * skipping signal-driven reads there loses nothing.
+ *
+ * `body` is not a field: jsdom keeps focus there after a programmatic range,
+ * so the selection itself decides in that case.
+ */
+function composerSelectionIsCurrent(editor: HTMLElement | null): boolean {
+  if (!editor) return false;
+  const active = document.activeElement;
+  const fieldFocus =
+    active instanceof HTMLElement &&
+    active !== editor &&
+    !editor.contains(active) &&
+    active !== document.body &&
+    active !== document.documentElement;
+  const selection = window.getSelection();
+  const selectionInEditor = Boolean(
+    selection &&
+      (selection.anchorNode === editor ||
+        editor.contains(selection.anchorNode) ||
+        selection.focusNode === editor ||
+        editor.contains(selection.focusNode))
+  );
+  return !fieldFocus && selectionInEditor;
+}
+
+/**
  * The format strip and its link dialog, shared by the single-block editor and
  * the list editor. `getEditor` is the one difference: a block has one editor,
  * a list has one per item and the focused item is the target.
  */
 function RichTextToolbar({ getEditor, onCommit, actionsRef, className }: RichTextToolbarProps) {
-  const [selectionFormat, setSelectionFormat] = useState<SelectionFormat>(EMPTY_SELECTION_FORMAT);
   const getEditorRef = useRef(getEditor);
   getEditorRef.current = getEditor;
-
-  const syncSelectionFormat = useCallback(() => {
-    const editor = getEditorRef.current();
-    setSelectionFormat(editor ? readSelectionFormat(editor) : EMPTY_SELECTION_FORMAT);
-  }, []);
-
-  useEffect(() => {
-    const update = () => {
-      const editor = getEditorRef.current();
-      if (!editor) return;
-      /*
-       * Only the editor owns this toolbar's selection state. While the link
-       * dialog (or the raw-HTML field) has focus, re-reading the editor's last
-       * range re-renders the controlled link input and erases the URL the
-       * writer is typing. The dialog's own commit and cancel paths call
-       * `syncSelectionFormat` directly, so skipping here loses nothing.
-       *
-       * `body` is not a field: jsdom keeps focus there after a programmatic
-       * range, so the selection itself decides in that case.
-       */
-      const active = document.activeElement;
-      const fieldFocus =
-        active instanceof HTMLElement &&
-        active !== editor &&
-        !editor.contains(active) &&
-        active !== document.body &&
-        active !== document.documentElement;
-      const selection = window.getSelection();
-      const selectionInEditor = Boolean(
-        selection &&
-          (selection.anchorNode === editor ||
-            editor.contains(selection.anchorNode) ||
-            selection.focusNode === editor ||
-            editor.contains(selection.focusNode))
-      );
-      if (fieldFocus || !selectionInEditor) return;
-      syncSelectionFormat();
-    };
-    document.addEventListener('selectionchange', update);
-    document.addEventListener('mouseup', update, true);
-    document.addEventListener('keyup', update, true);
-    document.addEventListener('input', update, true);
-    update();
-    return () => {
-      document.removeEventListener('selectionchange', update);
-      document.removeEventListener('mouseup', update, true);
-      document.removeEventListener('keyup', update, true);
-      document.removeEventListener('input', update, true);
-    };
-  }, [syncSelectionFormat]);
+  const { format: selectionFormat, refresh: syncSelectionFormat } = useSelectionFormat({
+    getEditor: () => getEditorRef.current(),
+    signals: 'document',
+    shouldSync: composerSelectionIsCurrent,
+  });
 
   /*
    * The picker's search field takes focus after it opens. Capture the target

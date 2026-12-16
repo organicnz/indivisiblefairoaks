@@ -101,7 +101,7 @@ export function InlineToolbar({
   linkEditorHref,
   linkNotice,
 }: {
-  /** Pressed state read through the shared region/readSelectionFormat path. */
+  /** Pressed state read through the shared `useSelectionFormat` hook. */
   selectionFormat?: SelectionFormat;
   onApply: (command: InlineFormatCommand) => void;
   onEmojiSelect: (emoji: string) => boolean;

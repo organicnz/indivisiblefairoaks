@@ -43,6 +43,12 @@ export {
   formatShortcutSpec,
 } from './inline-shortcuts';
 export { useEditorHistoryShortcuts } from './useEditorHistoryShortcuts';
+export type {
+  SelectionFormatController,
+  SelectionFormatSignalMode,
+  UseSelectionFormatOptions,
+} from './useSelectionFormat';
+export { useSelectionFormat } from './useSelectionFormat';
 export {
   EditorConsumer,
   EditorContent,
