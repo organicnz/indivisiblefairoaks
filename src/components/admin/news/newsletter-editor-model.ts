@@ -1,5 +1,6 @@
 import type { CivicNewsletterRecord } from '@/lib/actions/civic';
-import { instantToPacificInput } from '@/lib/calendar-time';
+import { instantToPacificInput, PACIFIC_TZ } from '@/lib/calendar-time';
+import { formatNewsDate } from '@/lib/news-date';
 import { parseNewsletterTopicInput } from '@/lib/news-text';
 import {
   type NewsletterInput,
@@ -30,11 +31,7 @@ export interface NewsletterDraft {
 
 /** The current issue label shown on a new bulletin. */
 function currentIssueLabel(now: Date): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'America/Los_Angeles',
-  }).format(now);
+  return formatNewsDate(now, 'month-year', { timeZone: PACIFIC_TZ }) ?? '';
 }
 
 function blankDraft(): NewsletterDraft {

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { DataPoint } from '@/components/ui/DataPoint';
+import { formatNewsDate } from '@/lib/news-date';
 
 type ContentPageHeaderProps = {
   title: string;
@@ -19,6 +20,10 @@ export function ContentPageHeader({
 }: ContentPageHeaderProps) {
   // Actions own the meta row even when a caller intentionally hides the date.
   const showMetaRow = Boolean(actions || (showPublishedDate && createdAt));
+  // Invalid dates keep the browser's historical "Invalid Date" label; the
+  // shared formatter returns null so each surface owns its fallback copy.
+  const publishedDate =
+    showPublishedDate && createdAt ? (formatNewsDate(createdAt, 'long') ?? 'Invalid Date') : null;
 
   return (
     <div className="flex flex-col mb-12">
@@ -28,16 +33,12 @@ export function ContentPageHeader({
       <div className="h-2 w-24 bg-primary dark:bg-primary-bright" />
       {showMetaRow && (
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-          {showPublishedDate && createdAt ? (
-            <time dateTime={createdAt} className="civic-meta">
+          {publishedDate ? (
+            <time dateTime={createdAt ?? undefined} className="civic-meta">
               <DataPoint as="span" name="content.published_prefix" initialData={dataPoints}>
                 Published
               </DataPoint>{' '}
-              {new Date(createdAt).toLocaleDateString('en-US', {
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric',
-              })}
+              {publishedDate}
             </time>
           ) : null}
           {actions}

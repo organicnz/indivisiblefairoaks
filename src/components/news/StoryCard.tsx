@@ -66,8 +66,9 @@ const STORY_CARD_LINK_CLASS =
  * (`/${post.slug}`): the optional featured-image frame, byline row, lead-story
  * badge, linked title, excerpt paragraph and footer placement. `variant`
  * selects the existing card/lead sizing and spacing. It delegates image
- * loading/fallback to `GalleryImage`, date formatting and the admin edit link
- * to `NewsPostMeta`, query parsing/matching/snippet cropping to `lib/news-text`
+ * loading/fallback to `GalleryImage`, post date display and the admin edit link
+ * to `NewsPostMeta` (which delegates date validation and formatting to
+ * `src/lib/news-date.ts`), query parsing/matching/snippet cropping to `lib/news-text`
  * and the `HighlightedText`/`NewsSearchExcerpt` renderers, footer labels and
  * share behavior to `StoryCardFooter`/`ArchiveCardShare`, and link navigation
  * to `next/link`.
@@ -77,9 +78,10 @@ const STORY_CARD_LINK_CLASS =
  *   empty states (`InteractivePostsList`, `NewsArchiveResults`);
  * - query parsing, match highlighting or snippet cropping (`lib/news-text`,
  *   `HighlightedText`, `NewsSearchExcerpt`);
- * - date formatting or admin edit destination details (`NewsPostMeta`), footer
- *   copy/share behavior (`StoryCardFooter`, `ArchiveCardShare`) or image
- *   loading/fallback (`GalleryImage`);
+ * - date validation/formatting (`src/lib/news-date.ts`), post date display or
+ *   admin edit destination details (`NewsPostMeta`), footer copy/share behavior
+ *   (`StoryCardFooter`, `ArchiveCardShare`) or image loading/fallback
+ *   (`GalleryImage`);
  * - authorization (the caller passes `isAdmin`), data fetching, persistence,
  *   route resolution or navigation policy (callers frame routes; `next/link`
  *   navigates).

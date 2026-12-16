@@ -1,3 +1,5 @@
+import { formatNewsDate } from '@/lib/news-date';
+
 export function formatBytes(value: number | null): string {
   if (!value) return '—';
   if (value < 1024) return `${value} B`;
@@ -6,10 +8,7 @@ export function formatBytes(value: number | null): string {
 }
 
 export function dateLabel(value: string | null): string {
-  if (!value) return 'Date not recorded';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Date not recorded';
-  return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  return formatNewsDate(value, 'long') ?? 'Date not recorded';
 }
 
 export function pageAnchor(sourcePath: string): string {

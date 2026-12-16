@@ -1,25 +1,17 @@
 import type { ContentListRow } from '@/lib/actions/content';
+import { PACIFIC_TZ } from '@/lib/calendar-time';
 import { contentPublicHref } from '@/lib/content';
-
-const ADMIN_DATE = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-  timeZone: 'America/Los_Angeles',
-});
+import { formatNewsDate } from '@/lib/news-date';
 
 function adminDate(value: string | null | undefined): string {
-  if (!value) return 'No date';
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? 'No date' : ADMIN_DATE.format(new Date(parsed));
+  return formatNewsDate(value, 'short', { timeZone: PACIFIC_TZ }) ?? 'No date';
 }
 
 export function newsPresentation(row: ContentListRow, now: number) {
   if (row.status !== 'publish') {
     return {
       label: 'Draft',
-      badge:
-        'border-border bg-surface-muted text-foreground',
+      badge: 'border-border bg-surface-muted text-foreground',
       publicHref: null,
       dateText: `Updated ${adminDate(row.updated_at)}`,
       dateTime: row.updated_at,

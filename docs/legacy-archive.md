@@ -139,7 +139,7 @@ assets, 20 documents, 27 links, 49 public assets, and 17 public documents.
 
 ## Current integration points
 
-- `/archive` is the public index.
+- `/archive` is the public index. Archive capture dates and the news/article/search date labels share `src/lib/news-date.ts`; `src/components/archive/archive-format.ts` owns the archive's `Date not recorded` fallback and keeps its local-zone display policy.
 - `/archive#voter-guides-2026` is the home for the 2026 voter guides and
   recommendations. Its four document links resolve through
   `legacy_public_documents` when a row exists, otherwise they fall back to the

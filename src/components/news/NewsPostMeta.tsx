@@ -1,21 +1,16 @@
 import { Calendar, PenLine } from 'lucide-react';
 import Link from 'next/link';
+import { PACIFIC_TZ } from '@/lib/calendar-time';
+import { formatNewsDate } from '@/lib/news-date';
 import type { PublishedPostSummary } from '@/lib/queries/content';
-
-const PACIFIC_TIME_ZONE = 'America/Los_Angeles';
 
 function postDate(post: PublishedPostSummary): { label: string; dateTime: string } | null {
   const value = post.published_at ?? post.created_at;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
+  const label = formatNewsDate(value, 'short', { timeZone: PACIFIC_TZ });
+  if (!label) return null;
   return {
-    label: date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      timeZone: PACIFIC_TIME_ZONE,
-    }),
-    dateTime: date.toISOString(),
+    label,
+    dateTime: new Date(value).toISOString(),
   };
 }
 

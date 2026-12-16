@@ -54,6 +54,12 @@ describe('newsletter editor model', () => {
     expect(fresh.sortOrder).toBe(10);
   });
 
+  it('keeps the issue label in the previous Pacific month across a UTC month boundary', () => {
+    const fresh = newNewsletterDraft(new Date('2026-08-01T06:00:00.000Z'));
+    expect(fresh.dateLabel).toBe('July 2026');
+    expect(fresh.publishedAt).toBe('2026-07-31T23:00');
+  });
+
   it('uses the server newsletter contract for the write rules', () => {
     expect(validateNewsletterDraft(draft(), ['Election Defense'], publishedAt)).toBeNull();
 

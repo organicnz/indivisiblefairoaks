@@ -379,4 +379,27 @@ describe('ContentList publish-state actions', () => {
     });
     expect(container.textContent).toContain('14 unreachable rows hidden');
   });
+
+  it('formats the updated date through the shared formatter with the host locale', () => {
+    const updatedAt = '2026-09-20T18:00:00.000Z';
+    const expected = new Intl.DateTimeFormat(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(updatedAt));
+    render([row({ updated_at: updatedAt })]);
+
+    expect(container.querySelectorAll('tbody td')[3]?.textContent).toBe(expected);
+  });
+
+  it('renders a dash for a missing or empty updated date and preserves Invalid Date text', () => {
+    render([row({ updated_at: null })]);
+    expect(container.querySelectorAll('tbody td')[3]?.textContent).toBe('—');
+
+    render([row({ updated_at: '' })]);
+    expect(container.querySelectorAll('tbody td')[3]?.textContent).toBe('—');
+
+    render([row({ updated_at: 'not-a-date' })]);
+    expect(container.querySelectorAll('tbody td')[3]?.textContent).toBe('Invalid Date');
+  });
 });

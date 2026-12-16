@@ -2,7 +2,13 @@ import { ArrowRight, FileText } from 'lucide-react';
 import Link from 'next/link';
 import { ContentStatusBadge } from '@/components/ui/ContentStatusBadge';
 import { DataPoint } from '@/components/ui/DataPoint';
+import { formatNewsDate } from '@/lib/news-date';
 import type { ContentRow } from './dashboard-types';
+
+function updatedDate(value: string | null): string {
+  if (!value) return 'N/A';
+  return formatNewsDate(value, 'short') ?? 'Invalid Date';
+}
 
 type RecentContentProps = {
   dataPoints: Record<string, string>;
@@ -45,14 +51,7 @@ export function RecentContent({ dataPoints, recentContent }: RecentContentProps)
                     {c.title || c.slug}
                   </span>
                   <span className="block text-[10px] text-muted-foreground font-bold uppercase tracking-tight">
-                    {c.type || 'page'} ·{' '}
-                    {c.updated_at
-                      ? new Date(c.updated_at).toLocaleDateString('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                        })
-                      : 'N/A'}
+                    {c.type || 'page'} · {updatedDate(c.updated_at)}
                   </span>
                 </span>
                 <ContentStatusBadge status={c.status} variant="dashboard" />

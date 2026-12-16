@@ -16,6 +16,7 @@ import {
   describeSlugConflict,
 } from '@/lib/content';
 import { contentTypeModule } from '@/lib/content-types';
+import { formatNewsDate } from '@/lib/news-date';
 import {
   type ContentListStatus,
   type ContentListType,
@@ -369,11 +370,8 @@ export function ContentList({
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground">
                         {row.updated_at
-                          ? new Date(row.updated_at).toLocaleDateString(undefined, {
-                              year: 'numeric',
-                              month: 'short',
-                              day: 'numeric',
-                            })
+                          ? (formatNewsDate(row.updated_at, 'short', { locale: null }) ??
+                            'Invalid Date')
                           : '—'}
                       </td>
                       <td className="px-4 py-3">
