@@ -116,7 +116,7 @@
   "overrides": {
     "cross-spawn": "7.1.1",
     "nanoid": "3.3.18",
-    "postcss": "8.5.31",
+    "postcss": "8.5.35",
     "ws": "8.23.1",
     "sharp": "0.35.6",
     "tar": "8.1.2",
@@ -124,7 +124,7 @@
     "ajv": "8.20.0",
     "js-yaml": "4.3.2",
     "smol-toml": "1.9.1",
-    "vite": "8.3.4",
+    "vite": "8.4.4",
     "@tootallnate/once": "2.0.1",
     "vgpu": {
       "@modelcontextprotocol/server": "2.3.1"
