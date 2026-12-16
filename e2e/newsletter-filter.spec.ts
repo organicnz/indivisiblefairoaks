@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { gotoRoute } from './helpers/navigation';
 
 type FilterLayout = {
   searchWidth: number;
@@ -89,5 +90,43 @@ test.describe('/newsletters filter layout', () => {
     expect(layout.searchWidth).toBeGreaterThanOrEqual(280);
     expect(layout.searchToPanelRatio).toBeGreaterThanOrEqual(0.8);
     expect(layout.searchTop).toBeLessThan(layout.groupTop);
+  });
+});
+
+test.describe('/newsletters issue share action', () => {
+  test('copies and announces the canonical issue URL when native sharing is unavailable', async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: undefined,
+      });
+    });
+    if (browserName === 'chromium') {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    }
+
+    await gotoRoute(page, '/newsletters/summer-action-bulletin-2026');
+    const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
+    expect(canonical).toBeTruthy();
+    expect(canonical).toContain('/newsletters/summer-action-bulletin-2026');
+
+    const share = page.getByTestId('share-link-button');
+    await expect(share).toBeVisible();
+    await expect(share).toHaveAccessibleName(/Share .*Summer Action Bulletin/i);
+    await share.focus();
+    await share.click();
+
+    await expect(share).toContainText('Link copied');
+    await expect(share).toHaveAccessibleName(/Link copied .*Summer Action Bulletin/i);
+    await expect(share).toBeFocused();
+    await expect(page.getByTestId('share-link-status')).toHaveText('Link copied to clipboard');
+
+    if (browserName === 'chromium') {
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(canonical);
+    }
   });
 });

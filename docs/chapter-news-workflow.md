@@ -47,6 +47,8 @@ Only contacts with explicit chapter email consent **and** a completed newsletter
 
 Bulletins are chapter-owned issues. The summary is the archive-card excerpt; the full issue is the block content or durable PDF/archive link on the bulletin page, and the email copy is reduced to plain text automatically. They are not the same as an external chapter's newsletter.
 
+Public post and bulletin readers share one **Share** action. It opens the device share sheet when available, otherwise copies the canonical page URL, and announces the result to screen readers. Draft previews do not show it.
+
 ## Feed readers
 
 `/news` publishes one combined feed of published posts and bulletins:

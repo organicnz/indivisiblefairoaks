@@ -84,6 +84,7 @@ describe('shared editor preview', () => {
         'mb-12 aspect-[16/9] w-full overflow-hidden rounded-3xl bg-surface-muted shadow-lg'
       );
       expect(el?.querySelector('.site-shell')?.className).toContain('site-shell--prose');
+      expect(el?.querySelector('[data-testid="share-link-button"]')).toBeNull();
     }
   });
 
@@ -150,6 +151,7 @@ describe('shared editor preview', () => {
     expect(issue?.textContent).toContain('This month');
     expect(issue?.textContent).toContain('Join an event.');
     expect(issue?.querySelector('script')).toBeNull();
+    expect(issue?.querySelector('[data-testid="share-link-button"]')).toBeNull();
     expect(issue?.textContent).not.toContain('Read Full Issue');
 
     act(() => cardButton?.click());

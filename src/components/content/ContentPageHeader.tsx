@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { DataPoint } from '@/components/ui/DataPoint';
 
 type ContentPageHeaderProps = {
@@ -5,6 +6,8 @@ type ContentPageHeaderProps = {
   createdAt: string | null;
   dataPoints: Record<string, string>;
   showPublishedDate?: boolean;
+  /** Reader actions such as sharing the canonical article URL. */
+  actions?: ReactNode;
 };
 
 export function ContentPageHeader({
@@ -12,6 +15,7 @@ export function ContentPageHeader({
   createdAt,
   dataPoints,
   showPublishedDate = false,
+  actions,
 }: ContentPageHeaderProps) {
   return (
     <div className="flex flex-col mb-12">
@@ -19,17 +23,22 @@ export function ContentPageHeader({
         {title}
       </h1>
       <div className="h-2 w-24 bg-primary dark:bg-primary-bright" />
-      {showPublishedDate && createdAt && (
-        <time dateTime={createdAt} className="civic-meta mt-6">
-          <DataPoint as="span" name="content.published_prefix" initialData={dataPoints}>
-            Published
-          </DataPoint>{' '}
-          {new Date(createdAt).toLocaleDateString('en-US', {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-          })}
-        </time>
+      {(actions || (showPublishedDate && createdAt)) && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          {showPublishedDate && createdAt ? (
+            <time dateTime={createdAt} className="civic-meta">
+              <DataPoint as="span" name="content.published_prefix" initialData={dataPoints}>
+                Published
+              </DataPoint>{' '}
+              {new Date(createdAt).toLocaleDateString('en-US', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric',
+              })}
+            </time>
+          ) : null}
+          {actions}
+        </div>
       )}
     </div>
   );

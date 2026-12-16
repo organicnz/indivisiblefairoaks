@@ -6,6 +6,8 @@ import NewsletterDetailPage, { generateMetadata } from '@/app/newsletters/[slug]
 import { EditorPreview } from '@/components/admin/editorial/EditorPreview';
 import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
 import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
+import { siteUrl } from '@/config/site';
+import { restoreNavigatorStub, stubNavigator } from '@/lib/__tests__/fixtures/navigator-stub';
 import { LONG_BULLETIN_SUMMARY } from '@/lib/__tests__/fixtures/newsletter-summary';
 import { buildNewsletterCardExcerpt, NEWSLETTER_CARD_EXCERPT_LENGTH } from '@/lib/news-text';
 import { getDataPointsForKeys, getNewsletterBySlug } from '@/lib/queries/civic';
@@ -51,6 +53,7 @@ describe('NewsletterDetailPage', () => {
     container.remove();
     getBulletin.mockReset();
     getNewsCopy.mockReset();
+    restoreNavigatorStub();
   });
 
   const renderPage = async (tag?: string) => {
@@ -253,6 +256,27 @@ describe('NewsletterDetailPage', () => {
     expect(status(preview)).toBe(status(masthead));
     expect(topics(masthead)).toEqual(['Election Defense', 'Choir Actions']);
     expect(topics(preview)).toEqual(topics(masthead));
+  });
+
+  it('shares the canonical public issue URL from the issue panel', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    stubNavigator({ share: undefined, clipboard: { writeText } });
+
+    await renderPage();
+    const share = container.querySelector<HTMLButtonElement>('[data-testid="share-link-button"]');
+    expect(share?.getAttribute('aria-label')).toBe('Share Summer Action Bulletin');
+
+    await act(async () => {
+      share?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(writeText).toHaveBeenCalledWith(siteUrl(`/newsletters/${bulletin.slug}`));
+    expect(document.querySelector('[data-testid="share-link-status"]')?.textContent).toBe(
+      'Link copied to clipboard'
+    );
   });
 
   it('publishes canonical article metadata for the detail route', async () => {

@@ -2,10 +2,11 @@ import { Archive, ArrowLeft, FileText } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { ShareLinkButton } from '@/components/content/ShareLinkButton';
 import { NewsletterIssueBody } from '@/components/newsletters/NewsletterIssueBody';
 import { NewsletterIssueHeader } from '@/components/newsletters/NewsletterIssueHeader';
 import { NEWSLETTER_CARD_COPY } from '@/components/newsletters/newsletter-card-copy';
-import { ROBOTS } from '@/config/site';
+import { ROBOTS, siteUrl } from '@/config/site';
 import { metaDescription, pageMetadata } from '@/lib/metadata';
 import { newsletterIssuePresentation } from '@/lib/newsletter-presentation';
 import { getDataPointsForKeys, getNewsletterBySlug } from '@/lib/queries/civic';
@@ -56,6 +57,7 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
   // card's emptiness rule so a whitespace-only value cannot blank the eyebrow.
   const tag = newsCopy['news.bulletin_tag'];
   const eyebrow = tag && tag.trim() !== '' ? tag : NEWSLETTER_CARD_COPY.tag;
+  const shareUrl = siteUrl(`/newsletters/${newsletter.slug}`);
 
   return (
     <div className="civic-page w-full min-h-screen bg-background pb-20 text-foreground pt-(--header-clearance)">
@@ -137,10 +139,13 @@ export default async function NewsletterDetailPage({ params }: NewsletterDetailP
                 </p>
               )}
 
-              <p className="mt-5 border-t border-border pt-4 text-[11px] leading-relaxed text-muted-foreground">
-                Published by Indivisible Fair Oaks-Carmichael. This page is the durable reader
-                destination for the issue.
-              </p>
+              <div className="mt-5 space-y-3 border-t border-border pt-4">
+                <ShareLinkButton url={shareUrl} title={newsletter.title} />
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  Published by Indivisible Fair Oaks-Carmichael. This page is the durable reader
+                  destination for the issue.
+                </p>
+              </div>
             </div>
           </aside>
         </div>
