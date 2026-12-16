@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import type { VisualComposerSectionTab, VisualComposerStyles } from '@/types/unified';
 import {
   SectionAdvancedStudio,
@@ -9,6 +8,7 @@ import {
   SectionLayoutStudio,
   SectionPresetsStudio,
 } from './section';
+import { StudioSubTabs, useStudioSubTabs } from './ui';
 
 export type SectionStudioTab = VisualComposerSectionTab;
 
@@ -115,32 +115,21 @@ export function SectionStudio({
   sectionVideoUrlInputId = 'section-video-url-input',
   compiledClassNames,
 }: SectionStudioProps) {
-  const [internalTab, setInternalTab] = useState<VisualComposerSectionTab>('all');
-  const activeTab = activeSectionTab ?? internalTab;
-  const handleTabChange = onSectionTabChange ?? setInternalTab;
+  const { currentTab: activeTab, selectTab: handleTabChange } = useStudioSubTabs({
+    initialTab: 'all',
+    activeTab: activeSectionTab,
+    onTabChange: onSectionTabChange,
+  });
 
   return (
     <div className="space-y-5">
       {/* ── Sub-Tab Filter Bar ── */}
-      <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none border-b border-white/10">
-        {SECTION_STUDIO_TABS.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleTabChange(tab.id)}
-              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer ${
-                isActive
-                  ? 'bg-accent-gold/20 text-accent-gold border border-accent-gold/40'
-                  : 'bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 border border-transparent'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <StudioSubTabs
+        tabs={SECTION_STUDIO_TABS}
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        variant="filter"
+      />
 
       {/* ── 0. 1-Click Section Design Presets ── */}
       {(activeTab === 'all' || activeTab === 'presets') && (

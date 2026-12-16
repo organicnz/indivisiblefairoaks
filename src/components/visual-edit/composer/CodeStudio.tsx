@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
 import type { Block } from '@/lib/blocks';
 import type { VisualComposerCodeTab, VisualComposerStyles } from '@/types/unified';
 import { CodeCustomStylesStudio, CodeHtmlStudio, CodeJsonExchangeStudio } from './code';
+import { StudioSubTabs, useStudioSubTabs } from './ui';
 
 export { CodeCustomStylesStudio, CodeHtmlStudio, CodeJsonExchangeStudio };
 
@@ -54,39 +54,16 @@ export function CodeStudio({
   onExportJson,
   onImportJson,
 }: CodeStudioProps) {
-  const [internalTab, setInternalTab] = useState<VisualComposerCodeTab>('all');
-  const currentTab = activeCodeTab ?? internalTab;
-
-  const handleTabClick = (tab: VisualComposerCodeTab) => {
-    if (onCodeTabChange) {
-      onCodeTabChange(tab);
-    } else {
-      setInternalTab(tab);
-    }
-  };
+  const { currentTab, selectTab } = useStudioSubTabs({
+    initialTab: 'all',
+    activeTab: activeCodeTab,
+    onTabChange: onCodeTabChange,
+  });
 
   return (
     <div className="space-y-4">
       {/* Sub-tab Navigation Bar for Code Studio */}
-      <div className="sticky top-0 z-10 -mx-5 -mt-5 mb-4 flex border-b border-white/10 bg-slate-950/90 px-3 py-1.5 backdrop-blur-md overflow-x-auto gap-1 text-[11px] no-scrollbar">
-        {CODE_STUDIO_TABS.map((tab) => {
-          const isActive = currentTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleTabClick(tab.id)}
-              className={`shrink-0 px-2.5 py-1 rounded-lg font-medium transition-colors focus-visible:ring-1 focus-visible:ring-accent-gold ${
-                isActive
-                  ? 'bg-accent-gold text-ink-strong font-bold shadow-xs'
-                  : 'text-slate-400 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <StudioSubTabs tabs={CODE_STUDIO_TABS} activeTab={currentTab} onTabChange={selectTab} />
 
       {/* ── 1. Raw Block HTML Markup ── */}
       {(currentTab === 'all' || currentTab === 'html') && (

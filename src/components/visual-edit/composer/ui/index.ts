@@ -4,6 +4,7 @@ export * from './StudioInput';
 export * from './StudioPresets';
 export * from './StudioSection';
 export * from './StudioSelect';
+export * from './StudioSubTabs';
 export * from './StudioToggle';
 export * from './ThemeModeSelector';
 export * from './ThemePreviewToggle';

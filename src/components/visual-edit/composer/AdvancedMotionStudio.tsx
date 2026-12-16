@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import type { VisualComposerMotionTab, VisualComposerStyles } from '@/types/unified';
 import {
   MotionAdvancedStudio,
@@ -8,7 +7,7 @@ import {
   MotionHoverStudio,
   MotionTimingStudio,
 } from './motion';
-import { StudioSection } from './ui';
+import { StudioSection, StudioSubTabs, useStudioSubTabs } from './ui';
 
 export { MotionAdvancedStudio, MotionEntranceStudio, MotionHoverStudio, MotionTimingStudio };
 
@@ -68,39 +67,16 @@ export function AdvancedMotionStudio({
   anchorIdInputId,
   compiledClassNames,
 }: AdvancedMotionStudioProps) {
-  const [internalTab, setInternalTab] = useState<VisualComposerMotionTab>('all');
-  const currentTab = activeMotionTab ?? internalTab;
-
-  const handleTabClick = (tab: VisualComposerMotionTab) => {
-    if (onMotionTabChange) {
-      onMotionTabChange(tab);
-    } else {
-      setInternalTab(tab);
-    }
-  };
+  const { currentTab, selectTab } = useStudioSubTabs({
+    initialTab: 'all',
+    activeTab: activeMotionTab,
+    onTabChange: onMotionTabChange,
+  });
 
   return (
     <div className="space-y-4">
       {/* Sub-tab Navigation Bar for Motion Studio */}
-      <div className="sticky top-0 z-10 -mx-5 -mt-5 mb-4 flex border-b border-white/10 bg-slate-950/90 px-3 py-1.5 backdrop-blur-md overflow-x-auto gap-1 text-[11px] no-scrollbar">
-        {MOTION_STUDIO_TABS.map((tab) => {
-          const isActive = currentTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleTabClick(tab.id)}
-              className={`shrink-0 px-2.5 py-1 rounded-lg font-medium transition-colors focus-visible:ring-1 focus-visible:ring-accent-gold ${
-                isActive
-                  ? 'bg-accent-gold text-ink-strong font-bold shadow-xs'
-                  : 'text-slate-400 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <StudioSubTabs tabs={MOTION_STUDIO_TABS} activeTab={currentTab} onTabChange={selectTab} />
 
       {/* 1. Motion & Animation Transitions */}
       {(currentTab === 'all' ||
