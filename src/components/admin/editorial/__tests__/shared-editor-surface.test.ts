@@ -333,6 +333,25 @@ describe('admin shared editor surface', () => {
     expect(sources.get(publicList) ?? '').not.toContain('pdf_url: item.pdf_url');
   });
 
+  it('shares one bulletin collection controller across the archive and admin manager', () => {
+    const hook = 'src/components/newsletters/useNewsletterCollection.ts';
+    const publicList = 'src/components/ui/InteractiveNewslettersList.tsx';
+    const adminManager = 'src/components/admin/civic/CivicNewsletterManager.tsx';
+
+    for (const file of [publicList, adminManager]) {
+      expect(importsFrom(file, '@/components/newsletters/useNewsletterCollection')).toBe(true);
+      const source = stripComments(sources.get(file) ?? '');
+      expect(source).not.toContain('deleteCivicNewsletter');
+      expect(source).not.toContain('mergeNewsletterRows');
+      expect(source).not.toMatch(/\bsetNewsletters\b/);
+    }
+
+    const hookSource = stripComments(sources.get(hook) ?? '');
+    expect(hookSource).toContain('export function useNewsletterCollection');
+    expect(hookSource).toContain('deleteCivicNewsletter');
+    expect(hookSource).toContain('mergeNewsletterRows');
+  });
+
   it('keeps the shared modules free of type branches and raw body editables', () => {
     const shared = stripComments(sources.get(SHARED) ?? '');
     expect(shared).not.toMatch(/contentType\s*[=!]==/);

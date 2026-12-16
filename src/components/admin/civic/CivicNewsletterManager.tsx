@@ -7,14 +7,13 @@ import { NewsletterManagerResults } from '@/components/admin/news/NewsletterMana
 import { NewsletterManagerToolbar } from '@/components/admin/news/NewsletterManagerToolbar';
 import { NewsletterResultsSummary } from '@/components/newsletters/NewsletterResultsSummary';
 import { NewsletterTopicFilter } from '@/components/newsletters/NewsletterTopicFilter';
+import {
+  type NewsletterCollectionOptions,
+  useNewsletterCollection,
+} from '@/components/newsletters/useNewsletterCollection';
 import { useNewsletterEditorDialog } from '@/components/newsletters/useNewsletterEditorDialog';
 import { useNewsletterArchive } from '@/hooks/useNewsletterArchive';
-import {
-  type CivicNewsletterRecord,
-  deleteCivicNewsletter,
-  getCivicNewslettersAdmin,
-} from '@/lib/actions/civic';
-import { mergeNewsletterRows, sortNewsletters } from '@/lib/news-text';
+import { type CivicNewsletterRecord, getCivicNewslettersAdmin } from '@/lib/actions/civic';
 import { CivicNewsletterEditorModal } from './CivicNewsletterEditorModal';
 
 interface CivicNewsletterManagerProps {
@@ -25,14 +24,34 @@ interface CivicNewsletterManagerProps {
   initialNewsletters?: CivicNewsletterRecord[];
 }
 
+const ADMIN_COLLECTION_COPY: Pick<
+  NewsletterCollectionOptions<CivicNewsletterRecord>,
+  'deletedMessage' | 'deleteFailedMessage' | 'deleteRejectedMessage'
+> = {
+  deletedMessage: () => 'Bulletin deleted',
+  deleteFailedMessage: 'Failed to delete bulletin',
+  deleteRejectedMessage: (error) =>
+    error instanceof Error ? error.message : 'Error deleting bulletin',
+};
+
+/** The admin manager already holds editor records, so its list keeps them as-is. */
+function savedNewsletterRow(record: CivicNewsletterRecord): CivicNewsletterRecord {
+  return record;
+}
+
 export function CivicNewsletterManager({
   onRefreshParent,
   newsLinkTarget = '_self',
   initialNewsletters,
 }: CivicNewsletterManagerProps) {
-  const [newsletters, setNewsletters] = useState<CivicNewsletterRecord[]>(
-    initialNewsletters ? sortNewsletters(initialNewsletters) : []
-  );
+  const { newsletters, replaceNewsletters, applySavedNewsletter, deleteNewsletter } =
+    useNewsletterCollection({
+      initialRows: initialNewsletters,
+      rowFromRecord: savedNewsletterRow,
+      ...ADMIN_COLLECTION_COPY,
+      onSaved: onRefreshParent,
+      onDeleted: onRefreshParent,
+    });
   const [loading, setLoading] = useState(initialNewsletters === undefined);
   const editorDialog = useNewsletterEditorDialog();
   const [emailingNewsletter, setEmailingNewsletter] = useState<CivicNewsletterRecord | null>(null);
@@ -56,7 +75,7 @@ export function CivicNewsletterManager({
     try {
       const res = await getCivicNewslettersAdmin();
       if (res.success && res.data) {
-        setNewsletters(sortNewsletters(res.data));
+        replaceNewsletters(res.data);
       } else if (!res.success) {
         toast.error(res.error || 'Failed to load newsletters');
       }
@@ -65,28 +84,13 @@ export function CivicNewsletterManager({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [replaceNewsletters]);
 
   useEffect(() => {
     // A server-rendered list is already the freshest answer this page has. The
     // old unconditional fetch replaced it with a second request on every mount.
     if (initialNewsletters === undefined) fetchNewsletters();
   }, [fetchNewsletters, initialNewsletters]);
-
-  const handleDelete = async (slug: string) => {
-    try {
-      const res = await deleteCivicNewsletter(slug);
-      if (res.success) {
-        toast.success('Bulletin deleted');
-        setNewsletters((prev) => prev.filter((newsletter) => newsletter.slug !== slug));
-        onRefreshParent?.();
-      } else {
-        toast.error(res.error || 'Failed to delete bulletin');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Error deleting bulletin');
-    }
-  };
 
   return (
     <div className="flex h-full flex-col space-y-4">
@@ -129,7 +133,7 @@ export function CivicNewsletterManager({
         onClearFilters={clearFilters}
         onEdit={editorDialog.openEdit}
         onEmail={setEmailingNewsletter}
-        onDelete={(slug) => void handleDelete(slug)}
+        onDelete={(slug, title) => void deleteNewsletter(slug, title)}
       />
 
       <NewsletterBroadcastDialog
@@ -145,10 +149,7 @@ export function CivicNewsletterManager({
         onClose={editorDialog.close}
         newsletter={editorDialog.editingNewsletter}
         previewQuery={effectiveQuery || undefined}
-        onSaved={(saved, previousSlug) => {
-          setNewsletters((previous) => mergeNewsletterRows(previous, saved, previousSlug));
-          onRefreshParent?.();
-        }}
+        onSaved={applySavedNewsletter}
       />
     </div>
   );

@@ -13,7 +13,7 @@ type NewsletterManagerRowProps = {
   searchQuery?: string;
   onEdit: (newsletter: CivicNewsletterRecord) => void;
   onEmail: (newsletter: CivicNewsletterRecord) => void;
-  onDelete: (slug: string) => void;
+  onDelete: (slug: string, title: string) => void;
 };
 
 function NewsletterStatusBadge({ publishedAt }: { publishedAt: string | null }) {
@@ -87,7 +87,7 @@ export function NewsletterManagerRow({
           message={`Delete newsletter "${newsletter.title}"? This cannot be undone.`}
           danger
           confirmLabel="Delete"
-          onConfirm={() => onDelete(newsletter.slug)}
+          onConfirm={() => onDelete(newsletter.slug, newsletter.title)}
           idleClassName="p-1.5 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
         >
           <Trash2 size={14} aria-hidden="true" />

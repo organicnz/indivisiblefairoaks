@@ -10,7 +10,7 @@ type NewsletterManagerResultsProps = {
   clearLabel: string;
   onEdit: (newsletter: CivicNewsletterRecord) => void;
   onEmail: (newsletter: CivicNewsletterRecord) => void;
-  onDelete: (slug: string) => void;
+  onDelete: (slug: string, title: string) => void;
   onClearFilters: () => void;
 };
 

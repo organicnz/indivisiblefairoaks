@@ -1,8 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { useEffect } from 'react';
 import { useEditContext } from '@/components/layout/useEditContext';
 import { NewsletterCard } from '@/components/newsletters/NewsletterCard';
 import { NewsletterEmptyState } from '@/components/newsletters/NewsletterEmptyState';
@@ -12,11 +11,14 @@ import {
   newsletterRecordFromRow,
   newsletterRowFromRecord,
 } from '@/components/newsletters/newsletter-records';
+import {
+  type NewsletterCollectionOptions,
+  useNewsletterCollection,
+} from '@/components/newsletters/useNewsletterCollection';
 import { useNewsletterEditorDialog } from '@/components/newsletters/useNewsletterEditorDialog';
 import { useDataPoints } from '@/hooks/useDataPoints';
 import { useNewsletterArchive } from '@/hooks/useNewsletterArchive';
-import { type CivicNewsletterRecord, deleteCivicNewsletter } from '@/lib/actions/civic';
-import { ALL_NEWSLETTER_TOPICS, mergeNewsletterRows, sortNewsletters } from '@/lib/news-text';
+import { ALL_NEWSLETTER_TOPICS } from '@/lib/news-text';
 import type { NewsletterRow } from '@/lib/queries/civic';
 
 const CivicNewsletterEditorModal = dynamic(
@@ -26,6 +28,16 @@ const CivicNewsletterEditorModal = dynamic(
     ),
   { ssr: false }
 );
+
+const PUBLIC_COLLECTION_COPY: Pick<
+  NewsletterCollectionOptions<NewsletterRow>,
+  'savedMessage' | 'deletedMessage' | 'deleteFailedMessage' | 'deleteRejectedMessage'
+> = {
+  savedMessage: (record) => `Bulletin "${record.title}" saved successfully`,
+  deletedMessage: (title) => `Bulletin "${title}" deleted`,
+  deleteFailedMessage: 'Failed to delete bulletin',
+  deleteRejectedMessage: () => 'Failed to delete bulletin',
+};
 
 export function InteractiveNewslettersList({
   initialNewsletters,
@@ -37,9 +49,16 @@ export function InteractiveNewslettersList({
   const { dataPoints } = useDataPoints('news', initialData);
   const { isAdmin } = useEditContext('/news');
 
-  const [newslettersList, setNewslettersList] = useState<NewsletterRow[]>(() =>
-    sortNewsletters(initialNewsletters ?? [])
-  );
+  const {
+    newsletters: newslettersList,
+    replaceNewsletters,
+    applySavedNewsletter,
+    deleteNewsletter,
+  } = useNewsletterCollection({
+    initialRows: initialNewsletters,
+    rowFromRecord: newsletterRowFromRecord,
+    ...PUBLIC_COLLECTION_COPY,
+  });
   const editorDialog = useNewsletterEditorDialog();
   const allTopicsLabel = dataPoints['news.topic.all'] || ALL_NEWSLETTER_TOPICS;
   const {
@@ -67,7 +86,7 @@ export function InteractiveNewslettersList({
         if (res.ok) {
           const data = await res.json();
           if (!cancelled && Array.isArray(data.newsletters)) {
-            setNewslettersList(sortNewsletters(data.newsletters));
+            replaceNewsletters(data.newsletters as NewsletterRow[]);
           }
         }
       } catch {
@@ -78,40 +97,12 @@ export function InteractiveNewslettersList({
     return () => {
       cancelled = true;
     };
-  }, [initialNewsletters]);
+  }, [initialNewsletters, replaceNewsletters]);
 
   const handleOpenEditModal = (item: NewsletterRow) => {
     // Preserve the real timestamp: this record feeds the edit form, and a
     // missing value used to reset the bulletin to "now" whenever it was edited.
     editorDialog.openEdit(newsletterRecordFromRow(item));
-  };
-
-  const handleDeleteNewsletter = async (slug: string, title: string) => {
-    try {
-      // One authenticated path for both admin surfaces. The old API-first flow
-      // could report a 200 from a delete that matched no row, and its fallback
-      // made the same click write through two different clients.
-      const result = await deleteCivicNewsletter(slug);
-      if (result.success) {
-        setNewslettersList((prev) => prev.filter((item) => item.slug !== slug));
-        toast.success(`Bulletin "${title}" deleted`);
-        return;
-      }
-      toast.error(result.error || 'Failed to delete bulletin');
-    } catch {
-      toast.error('Failed to delete bulletin');
-    }
-  };
-
-  const handleNewsletterSaved = (
-    savedRecord: CivicNewsletterRecord,
-    previousSlug: string | null
-  ) => {
-    // `useNewsletterSave` calls `onClose` immediately after this callback, so
-    // the shared dialog closes and restores focus once.
-    const updated = newsletterRowFromRecord(savedRecord);
-    setNewslettersList((prev) => mergeNewsletterRows(prev, updated, previousSlug));
-    toast.success(`Bulletin "${savedRecord.title}" saved successfully`);
   };
 
   return (
@@ -155,7 +146,7 @@ export function InteractiveNewslettersList({
               dataPoints={dataPoints}
               isAdmin={isAdmin}
               onEdit={handleOpenEditModal}
-              onDelete={(slug, title) => void handleDeleteNewsletter(slug, title)}
+              onDelete={(slug, title) => void deleteNewsletter(slug, title)}
               searchQuery={effectiveQuery || undefined}
             />
           ))
@@ -168,7 +159,7 @@ export function InteractiveNewslettersList({
           onClose={editorDialog.close}
           newsletter={editorDialog.editingNewsletter}
           previewQuery={effectiveQuery || undefined}
-          onSaved={handleNewsletterSaved}
+          onSaved={applySavedNewsletter}
         />
       ) : null}
     </div>

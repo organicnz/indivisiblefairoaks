@@ -1,9 +1,10 @@
 // @vitest-environment jsdom-same-realm
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InteractiveNewslettersList } from '@/components/ui/InteractiveNewslettersList';
-import { saveCivicNewsletter } from '@/lib/actions/civic';
+import { deleteCivicNewsletter, saveCivicNewsletter } from '@/lib/actions/civic';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -37,7 +38,18 @@ vi.mock('@/lib/actions/civic', () => ({
   getCivicNewslettersAdmin: vi.fn(),
 }));
 
-function setInputValue(input: HTMLInputElement, value: string) {
+vi.mock('@/lib/actions/content-links', () => ({
+  checkContentLinks: vi.fn().mockResolvedValue({ success: true, data: { broken: [], checked: 0 } }),
+}));
+
+vi.mock('sonner', () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+
+function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const propsKey = Object.keys(input).find((key) => key.startsWith('__reactProps$'));
   if (!propsKey) throw new Error('React props were not attached to the input');
   const props = (
@@ -57,6 +69,10 @@ describe('InteractiveNewslettersList', () => {
   beforeEach(() => {
     mockEditContext.isAdmin = false;
     window.history.replaceState({}, '', '/newsletters');
+    vi.mocked(deleteCivicNewsletter).mockReset();
+    vi.mocked(saveCivicNewsletter).mockReset();
+    vi.mocked(toast.success).mockReset();
+    vi.mocked(toast.error).mockReset();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -449,7 +465,13 @@ describe('InteractiveNewslettersList', () => {
     vi.mocked(saveCivicNewsletter).mockReset();
     vi.mocked(saveCivicNewsletter).mockResolvedValue({
       success: true,
-      data: { ...row, body: '', pdf_url: null, archive_url: null },
+      data: {
+        ...row,
+        title: 'Fall Bulletin Updated',
+        body: '',
+        pdf_url: null,
+        archive_url: null,
+      },
     });
 
     await act(async () => {
@@ -490,9 +512,174 @@ describe('InteractiveNewslettersList', () => {
     });
 
     expect(saveCivicNewsletter).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('Fall Bulletin Updated');
+    expect(toast.success).toHaveBeenCalledWith(
+      'Bulletin "Fall Bulletin Updated" saved successfully'
+    );
     act(() => {
       for (const frame of frames) frame(0);
     });
     expect(document.activeElement).toBe(edit);
+  });
+
+  it('deletes a bulletin through the shared collection and removes its card', async () => {
+    mockEditContext.isAdmin = true;
+    vi.mocked(deleteCivicNewsletter).mockResolvedValue({ success: true });
+    const row = {
+      slug: 'fall-bulletin',
+      title: 'Fall Bulletin',
+      date_label: 'October 2026',
+      description: 'Fall organizing',
+      topics: ['Elections'],
+      sort_order: 10,
+      published_at: '2026-10-01T00:00:00Z',
+    };
+
+    await act(async () => {
+      root.render(<InteractiveNewslettersList initialNewsletters={[row]} />);
+    });
+
+    const remove = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Delete bulletin Fall Bulletin"]'
+    );
+    expect(remove).not.toBeNull();
+    await act(async () => {
+      remove?.click();
+    });
+
+    const confirm = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.trim() === 'Confirm'
+    );
+    if (!confirm) throw new Error('bulletin delete confirm button did not render');
+    await act(async () => {
+      confirm.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(container.textContent).not.toContain('Fall Bulletin');
+      });
+    });
+
+    expect(deleteCivicNewsletter).toHaveBeenCalledWith('fall-bulletin');
+    expect(container.textContent).toContain('No chapter bulletins have been published yet');
+    expect(toast.success).toHaveBeenCalledWith('Bulletin "Fall Bulletin" deleted');
+  });
+
+  it('adds a new bulletin through the shared collection and returns focus to Add Bulletin', async () => {
+    mockEditContext.isAdmin = true;
+    const created = {
+      slug: 'new-bulletin',
+      title: 'New Bulletin',
+      date_label: 'December 2026',
+      description: 'A fresh bulletin.',
+      body: '',
+      pdf_url: null,
+      archive_url: null,
+      topics: [],
+      sort_order: 10,
+      published_at: '2026-12-16T00:00:00.000Z',
+    };
+    vi.mocked(saveCivicNewsletter).mockResolvedValue({ success: true, data: created });
+
+    await act(async () => {
+      root.render(<InteractiveNewslettersList initialNewsletters={[]} />);
+    });
+
+    const add = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.trim().startsWith('Add Bulletin')
+    );
+    if (!add) throw new Error('bulletin add button did not render');
+    add.focus();
+    await act(async () => {
+      add.click();
+    });
+    await act(async () => {
+      await vi.waitFor(
+        () => {
+          expect(document.querySelector<HTMLInputElement>('#civic-news-title')).not.toBeNull();
+        },
+        { timeout: 15_000 }
+      );
+    });
+
+    const title = document.querySelector<HTMLInputElement>('#civic-news-title');
+    const description = document.querySelector<HTMLTextAreaElement>('#civic-news-description');
+    if (!title || !description) throw new Error('bulletin create fields did not render');
+    await act(async () => {
+      setInputValue(title, 'New Bulletin');
+      setInputValue(description, 'A fresh bulletin.');
+    });
+
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+
+    await act(async () => {
+      document.querySelector('form')?.requestSubmit();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(document.querySelector('#civic-news-title')).toBeNull();
+      });
+    });
+
+    expect(saveCivicNewsletter).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(saveCivicNewsletter).mock.calls[0]?.[0]).toMatchObject({
+      title: 'New Bulletin',
+      description: 'A fresh bulletin.',
+    });
+    expect(vi.mocked(saveCivicNewsletter).mock.calls[0]?.[0]?.original_slug).toBeUndefined();
+    expect(container.textContent).toContain('New Bulletin');
+    expect(toast.success).toHaveBeenCalledWith('Bulletin "New Bulletin" saved successfully');
+    act(() => {
+      for (const frame of frames) frame(0);
+    });
+    expect(document.activeElement).toBe(add);
+  });
+
+  it('keeps a card when the shared delete rejects and uses the archive failure copy', async () => {
+    mockEditContext.isAdmin = true;
+    vi.mocked(deleteCivicNewsletter).mockRejectedValue(new Error('network down'));
+    const row = {
+      slug: 'fall-bulletin',
+      title: 'Fall Bulletin',
+      date_label: 'October 2026',
+      description: 'Fall organizing',
+      topics: ['Elections'],
+      sort_order: 10,
+      published_at: '2026-10-01T00:00:00Z',
+    };
+
+    await act(async () => {
+      root.render(<InteractiveNewslettersList initialNewsletters={[row]} />);
+    });
+
+    const remove = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Delete bulletin Fall Bulletin"]'
+    );
+    expect(remove).not.toBeNull();
+    await act(async () => {
+      remove?.click();
+    });
+    const confirm = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.trim() === 'Confirm'
+    );
+    if (!confirm) throw new Error('bulletin delete confirm button did not render');
+    await act(async () => {
+      confirm.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith('Failed to delete bulletin');
+      });
+    });
+
+    expect(container.textContent).toContain('Fall Bulletin');
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });
