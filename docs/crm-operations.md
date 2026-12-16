@@ -234,6 +234,20 @@ Tokens are UUIDs with a 48-hour expiry. Unsubscribing clears the token, the
 expiry, `newsletter_confirmed_at` and the `newsletter-confirmed` tag, so a later
 request starts a fresh double opt-in instead of reusing an old capability.
 
+`/api/newsletter/confirm` and `/api/crm/unsubscribe` share the public token-page
+transport layer in `src/lib/public-token-page.ts`. It owns the branded
+no-index/no-store HTML shell and headers (`tokenPageResponse`, plus the shared
+no-index header object for the unsubscribe route's 204 response), the UUID token
+shape check and 20-per-10-minute per-IP rate-limit gate
+(`publicTokenRequestGate`), and bounded URL-encoded form parsing with
+`token`/`confirm=1` extraction (`readPublicTokenForm`). It delegates key
+derivation and bucket storage to `clientKey`/`rateLimit` in
+`src/lib/rate-limit.ts` and size-limited body reading to `readFormDataWithLimit`
+in `src/lib/request-body.ts`. It does not own either route's contact lookup,
+token expiry check, consent writes, activity rows, route-specific copy,
+route-specific 404/410/500 handling or the unsubscribe route's RFC 8058
+auto-confirm/204 policy; those stay in the route handlers.
+
 A real bulletin send writes `crm_broadcasts.source_newsletter_slug`. The partial
 unique index on that column is the idempotency guard: a concurrent or repeat send
 of a queued, sending or sent bulletin fails before the provider is called. A

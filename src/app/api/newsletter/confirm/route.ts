@@ -4,14 +4,13 @@ import {
   isNewsletterConfirmationLive,
   withNewsletterConfirmationTags,
 } from '@/lib/newsletter-subscription';
-import { clientKey, rateLimit } from '@/lib/rate-limit';
-import { readFormDataWithLimit } from '@/lib/request-body';
+import {
+  publicTokenRequestGate,
+  readPublicTokenForm,
+  tokenPageResponse,
+} from '@/lib/public-token-page';
 import { createAdminClient } from '@/lib/supabase-server';
 import type { CRMContactUpdate, NewsletterContactUpdate } from '@/types/crm';
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_FORM_BODY_BYTES = 8_192;
-const NO_INDEX = { 'X-Robots-Tag': 'noindex, nofollow' };
 
 type Contact = {
   id: string;
@@ -22,49 +21,31 @@ type Contact = {
   newsletter_confirm_expires_at: string | null;
 };
 
-const PAGE = (body: string) =>
-  `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="robots" content="noindex,nofollow" /><title>Indivisible Fair Oaks-Carmichael</title></head><body style="margin:0;background:#0F172A;font-family:system-ui,-apple-system,sans-serif;color:#E2E8F0;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;"><div style="max-width:460px;text-align:center;"><div style="font-size:11px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;color:#60A5FA;margin-bottom:12px;">Indivisible Fair Oaks-Carmichael</div>${body}</div></body></html>`;
-
-const html = (body: string, status = 200) =>
-  new NextResponse(PAGE(body), {
-    status,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-      ...NO_INDEX,
-    },
-  });
-
 /**
  * Resolve a confirmation token without changing anything.
  *
  * Mail scanners fetch every URL in an email. A GET must therefore be safe: this
  * function only reads, and the write happens in POST after a human submits the
- * form. The token is a UUID and is looked up as a whole value.
+ * form. Token shape, rate limiting and the shared page plumbing live in
+ * `src/lib/public-token-page.ts`; confirmation expiry, contact lookup and the
+ * consent write stay in this route.
  */
 async function resolve(
   req: Request,
   token: string | null
 ): Promise<{ contact: Contact } | { response: NextResponse }> {
-  const gate = rateLimit(clientKey(req.headers, 'newsletter-confirm'), 20, 600_000);
-  if (!gate.ok) {
-    return {
-      response: new NextResponse('Too many requests. Please retry shortly.', {
-        status: 429,
-        headers: { 'Retry-After': String(gate.retryAfterSec) },
-      }),
-    };
-  }
-
-  if (!token || !UUID_RE.test(token)) {
-    return { response: new NextResponse('Invalid confirmation link.', { status: 400 }) };
-  }
+  const gate = publicTokenRequestGate(req, {
+    scope: 'newsletter-confirm',
+    token,
+    invalidMessage: 'Invalid confirmation link.',
+  });
+  if (!gate.ok) return { response: gate.response };
 
   const adminClient = await createAdminClient();
   const { data: contact } = await adminClient
     .from('crm_contacts')
     .select('id, email, first_name, tags, newsletter_confirmed_at, newsletter_confirm_expires_at')
-    .eq('newsletter_confirm_token' as never, token)
+    .eq('newsletter_confirm_token' as never, gate.token)
     .maybeSingle();
 
   if (!contact) {
@@ -87,21 +68,21 @@ export async function GET(req: Request) {
     const name = renderUnsubscribeGreeting(contact.first_name);
 
     if (contact.newsletter_confirmed_at) {
-      return html(
+      return tokenPageResponse(
         `<h1 style="font-size:22px;font-weight:900;margin:0 0 12px;color:#fff;">You&rsquo;re already confirmed</h1>` +
           `<p style="font-size:14px;line-height:1.6;color:#94A3B8;margin:0;">${name}this address is already on the chapter bulletin list. Every bulletin includes an unsubscribe link if you change your mind.</p>`
       );
     }
 
     if (!isNewsletterConfirmationLive(contact.newsletter_confirm_expires_at)) {
-      return html(
+      return tokenPageResponse(
         `<h1 style="font-size:22px;font-weight:900;margin:0 0 12px;color:#fff;">This link has expired</h1>` +
           `<p style="font-size:14px;line-height:1.6;color:#94A3B8;margin:0;">${name}confirmation links last 48 hours. Request a new one from the subscription form on the news page.</p>`,
         410
       );
     }
 
-    return html(
+    return tokenPageResponse(
       `<h1 style="font-size:22px;font-weight:900;margin:0 0 12px;color:#fff;">Confirm your subscription?</h1>` +
         `<p style="font-size:14px;line-height:1.6;color:#94A3B8;margin:0 0 24px;">${name}confirm and you will receive chapter bulletins and Action Alerts. Every bulletin includes a one-click unsubscribe link.</p>` +
         // A POST form, not a link. The GET above is what mail scanners fetch.
@@ -120,25 +101,9 @@ export async function GET(req: Request) {
 /** The only method that changes subscription state. */
 export async function POST(req: Request) {
   const { searchParams } = new URL(req.url);
-  const contentType = req.headers.get('content-type') || '';
-  let token = searchParams.get('token');
-  let humanConfirmed = false;
-
-  if (contentType.includes('application/x-www-form-urlencoded')) {
-    const body = await readFormDataWithLimit(req, MAX_FORM_BODY_BYTES);
-    if (!body.ok) {
-      return new NextResponse(
-        body.code === 'too-large' ? 'Request body too large.' : 'Invalid form.',
-        {
-          status: body.code === 'too-large' ? 413 : 400,
-        }
-      );
-    }
-    const form = body.value;
-    const fromBody = form.get('token');
-    if (typeof fromBody === 'string' && fromBody) token = fromBody;
-    humanConfirmed = form.get('confirm') === '1';
-  }
+  const parsed = await readPublicTokenForm(req, searchParams.get('token'));
+  if (!parsed.ok) return parsed.response;
+  const { token, confirmed: humanConfirmed } = parsed;
 
   if (!humanConfirmed) {
     return new NextResponse('Open the confirmation page and press the confirmation button.', {
@@ -153,7 +118,7 @@ export async function POST(req: Request) {
     const name = renderUnsubscribeGreeting(contact.first_name);
 
     if (contact.newsletter_confirmed_at) {
-      return html(
+      return tokenPageResponse(
         `<h1 style="font-size:22px;font-weight:900;margin:0 0 12px;color:#fff;">You&rsquo;re already confirmed</h1>` +
           `<p style="font-size:14px;line-height:1.6;color:#94A3B8;margin:0;">${name}this address is already on the chapter bulletin list.</p>`
       );
@@ -186,7 +151,7 @@ export async function POST(req: Request) {
       return new NextResponse('Unable to confirm this subscription right now.', { status: 500 });
     }
     if (!confirmed) {
-      return html(
+      return tokenPageResponse(
         `<h1 style="font-size:22px;font-weight:900;margin:0 0 12px;color:#fff;">This link has expired</h1>` +
           `<p style="font-size:14px;line-height:1.6;color:#94A3B8;margin:0;">${name}request a new confirmation link from the subscription form on the news page.</p>`,
         410
@@ -205,7 +170,7 @@ export async function POST(req: Request) {
       },
     });
 
-    return html(
+    return tokenPageResponse(
       `<h1 style="font-size:22px;font-weight:900;margin:0 0 12px;color:#fff;">You&rsquo;re subscribed</h1>` +
         `<p style="font-size:14px;line-height:1.6;color:#94A3B8;margin:0;">${name}you will receive chapter bulletins and Action Alerts. Every bulletin includes a one-click unsubscribe link.</p>`
     );

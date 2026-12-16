@@ -32,9 +32,9 @@ const rateLimit = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/supabase-server', () => ({ createAdminClient }));
 vi.mock('@/lib/rate-limit', () => ({
-  rateLimit,
+  rateLimit: (...args: unknown[]) => rateLimit(...args),
   // A stable key: these tests are about method semantics, not bucketing.
-  clientKey: () => 'test-ip',
+  clientKey: (_h: Headers, scope: string) => `${scope}:test-ip`,
 }));
 
 const { GET, POST } = await import('@/app/api/crm/unsubscribe/route');
@@ -79,12 +79,27 @@ function fakeClient(contact: ContactRow | null) {
 
 const request = (url: string, init?: RequestInit) => new Request(`https://site.test${url}`, init);
 
-const formPost = (fields: Record<string, string>) =>
+const formPost = (fields: Record<string, string>, queryToken: string | null = TOKEN) =>
+  new Request(
+    `https://site.test/api/crm/unsubscribe${queryToken === null ? '' : `?token=${queryToken}`}`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(fields).toString(),
+    }
+  );
+
+const brokenFormPost = () =>
   new Request(`https://site.test/api/crm/unsubscribe?token=${TOKEN}`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(fields).toString(),
-  });
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error('stream failed'));
+      },
+    }),
+    duplex: 'half',
+  } as RequestInit & { duplex: 'half' });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -114,6 +129,8 @@ describe('GET /api/crm/unsubscribe', () => {
     const res = await GET(request(`/api/crm/unsubscribe?token=${TOKEN}`));
     const html = await res.text();
 
+    expect(html).toContain('<!DOCTYPE html>');
+    expect(html).toContain('max-width:460px');
     expect(html).toContain('Stop chapter emails?');
     // The old copy said "You're unsubscribed" on a GET that had, in fact,
     // unsubscribed them — and also on a GET that had not, which is worse.
@@ -131,6 +148,27 @@ describe('GET /api/crm/unsubscribe', () => {
     const res = await GET(request(`/api/crm/unsubscribe?token=${TOKEN}`));
     expect(res.headers.get('x-robots-tag')).toMatch(/noindex/);
     expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(rateLimit).toHaveBeenCalledWith('crm-unsubscribe:test-ip', 20, 600_000);
+  });
+
+  it('rate limits token probes with the shared budget without writing', async () => {
+    rateLimit.mockReturnValueOnce({ ok: false, retryAfterSec: 45 });
+    const res = await GET(request(`/api/crm/unsubscribe?token=${TOKEN}`));
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('45');
+    expect(await res.text()).toBe('Too many requests. Please retry shortly.');
+    expect(writes).toEqual([]);
+  });
+
+  it('rate limits POST before checking the contact', async () => {
+    rateLimit.mockReturnValueOnce({ ok: false, retryAfterSec: 45 });
+    const res = await POST(formPost({ token: TOKEN, confirm: '1' }));
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('45');
+    expect(await res.text()).toBe('Too many requests. Please retry shortly.');
+    expect(writes).toEqual([]);
   });
 
   it('escapes the greeting rather than interpolating markup', async () => {
@@ -151,6 +189,7 @@ describe('GET /api/crm/unsubscribe', () => {
   it('rejects a malformed token without touching the database', async () => {
     const res = await GET(request('/api/crm/unsubscribe?token=not-a-uuid'));
     expect(res.status).toBe(400);
+    expect(await res.text()).toBe('Invalid unsubscribe link.');
     expect(writes).toEqual([]);
   });
 
@@ -158,6 +197,23 @@ describe('GET /api/crm/unsubscribe', () => {
     createAdminClient.mockImplementation(fakeClient(null));
     const res = await GET(request(`/api/crm/unsubscribe?token=${TOKEN}`));
     expect(res.status).toBe(404);
+    expect(await res.text()).toBe('This unsubscribe link is no longer valid.');
+    expect(writes).toEqual([]);
+  });
+
+  it('POST reports an unknown token as invalid without writing', async () => {
+    createAdminClient.mockImplementation(fakeClient(null));
+    const res = await POST(formPost({ token: TOKEN, confirm: '1' }));
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe('This unsubscribe link is no longer valid.');
+    expect(writes).toEqual([]);
+  });
+
+  it('reports a lookup failure as a server error without writing', async () => {
+    createAdminClient.mockRejectedValueOnce(new Error('db down'));
+    const res = await GET(request(`/api/crm/unsubscribe?token=${TOKEN}`));
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe('Unable to process unsubscribe right now.');
     expect(writes).toEqual([]);
   });
 });
@@ -186,7 +242,69 @@ describe('POST /api/crm/unsubscribe', () => {
     );
 
     expect(res.status).toBe(204);
+    expect(res.headers.get('x-robots-tag')).toMatch(/noindex/);
     expect(writes.some((w) => w.op === 'update')).toBe(true);
+  });
+
+  it('treats a URL-encoded post without the marker as an auto-confirm', async () => {
+    const res = await POST(formPost({ token: TOKEN }));
+
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe('');
+    expect(writes.some((w) => w.op === 'update')).toBe(true);
+  });
+
+  it('does not read the confirm marker from a non-form body', async () => {
+    const res = await POST(
+      new Request(`https://site.test/api/crm/unsubscribe?token=${TOKEN}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: TOKEN, confirm: '1' }),
+      })
+    );
+
+    expect(res.status).toBe(204);
+    expect(writes.some((w) => w.op === 'update')).toBe(true);
+  });
+
+  it('takes a valid body token over a malformed query token', async () => {
+    const res = await POST(formPost({ token: TOKEN, confirm: '1' }, 'not-a-uuid'));
+
+    expect(res.status).toBe(200);
+    expect(writes.some((w) => w.op === 'update')).toBe(true);
+  });
+
+  it('rejects a malformed body token over a valid query token', async () => {
+    const res = await POST(formPost({ token: 'not-a-uuid', confirm: '1' }));
+
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe('Invalid unsubscribe link.');
+    expect(writes).toEqual([]);
+  });
+
+  it('rejects an oversized form body without writing', async () => {
+    const res = await POST(formPost({ token: 'x'.repeat(9_000), confirm: '1' }));
+
+    expect(res.status).toBe(413);
+    expect(await res.text()).toBe('Request body too large.');
+    expect(writes).toEqual([]);
+  });
+
+  it('rejects an unreadable form body without writing', async () => {
+    const res = await POST(brokenFormPost());
+
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe('Invalid form.');
+    expect(writes).toEqual([]);
+  });
+
+  it('reports a lookup failure on POST as a server error', async () => {
+    createAdminClient.mockRejectedValueOnce(new Error('db down'));
+    const res = await POST(formPost({ token: TOKEN, confirm: '1' }));
+
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe('Unable to process unsubscribe right now.');
+    expect(writes).toEqual([]);
   });
 
   it('is idempotent, so a double click or a replayed auto-confirm writes once', async () => {

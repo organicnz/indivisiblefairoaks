@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 import { renderUnsubscribeGreeting } from '@/lib/crm-unsubscribe';
 import { withoutNewsletterConfirmationTag } from '@/lib/newsletter-subscription';
-import { clientKey, rateLimit } from '@/lib/rate-limit';
-import { readFormDataWithLimit } from '@/lib/request-body';
+import {
+  PUBLIC_TOKEN_NO_INDEX_HEADERS,
+  publicTokenRequestGate,
+  readPublicTokenForm,
+  tokenPageResponse,
+} from '@/lib/public-token-page';
 import { createAdminClient } from '@/lib/supabase-server';
 import type { CRMContactUpdate, NewsletterContactUpdate } from '@/types/crm';
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Public unsubscribe (RFC 8058 one-click, plus a human confirmation step).
@@ -48,12 +50,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * member who has deliberately re-subscribed is not being attacked by their own
  * old email. See `docs/crm-operations.md`.
  */
-const PAGE = (body: string) =>
-  `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="robots" content="noindex,nofollow" /><title>Indivisible Fair Oaks-Carmichael</title></head><body style="margin:0;background:#0F172A;font-family:system-ui,-apple-system,sans-serif;color:#E2E8F0;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;"><div style="max-width:460px;text-align:center;"><div style="font-size:11px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;color:#60A5FA;margin-bottom:12px;">Indivisible Fair Oaks-Carmichael</div>${body}</div></body></html>`;
-
-const NO_INDEX = { 'X-Robots-Tag': 'noindex, nofollow' };
-
-/** Shared gate and token check. Returns the contact row, or a ready response. */
 type Contact = {
   id: string;
   email: string;
@@ -71,23 +67,17 @@ type CurrentContact = {
   newsletter_confirm_token: string | null;
 };
 
+/** Apply the shared token gate, then look up the contact or return a ready response. */
 async function resolve(
   req: Request,
   token: string | null
 ): Promise<{ contact: Contact } | { response: NextResponse }> {
-  const gate = rateLimit(clientKey(req.headers, 'crm-unsubscribe'), 20, 600_000);
-  if (!gate.ok) {
-    return {
-      response: new NextResponse('Too many requests. Please retry shortly.', {
-        status: 429,
-        headers: { 'Retry-After': String(gate.retryAfterSec) },
-      }),
-    };
-  }
-
-  if (!token || !UUID_RE.test(token)) {
-    return { response: new NextResponse('Invalid unsubscribe link.', { status: 400 }) };
-  }
+  const gate = publicTokenRequestGate(req, {
+    scope: 'crm-unsubscribe',
+    token,
+    invalidMessage: 'Invalid unsubscribe link.',
+  });
+  if (!gate.ok) return { response: gate.response };
 
   const adminClient = await createAdminClient();
   const { data: contact } = await adminClient
@@ -95,7 +85,7 @@ async function resolve(
     .select(
       'id, email, first_name, tags, newsletter_confirmed_at, newsletter_confirm_token, do_not_email'
     )
-    .eq('unsubscribe_token', token)
+    .eq('unsubscribe_token', gate.token)
     .single();
 
   if (!contact) {
@@ -106,22 +96,10 @@ async function resolve(
   return { contact: contact as unknown as Contact };
 }
 
-const html = (body: string) =>
-  new NextResponse(PAGE(body), {
-    status: 200,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-      ...NO_INDEX,
-    },
-  });
-
 /**
  * Renders the confirmation step. Writes nothing, so a link scanner, a prefetcher
  * or a chat client fetching this URL leaves the contact exactly as it was.
  */
-const MAX_FORM_BODY_BYTES = 8_192;
-
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const token = searchParams.get('token');
@@ -132,7 +110,7 @@ export async function GET(req: Request) {
     const name = renderUnsubscribeGreeting(resolved.contact.first_name);
     const confirmUrl = `/api/crm/unsubscribe?token=${encodeURIComponent(token ?? '')}`;
 
-    return html(
+    return tokenPageResponse(
       `<h1 style="font-size:22px;font-weight:900;margin:0 0 12px;color:#fff;">Stop chapter emails?</h1>` +
         `<p style="font-size:14px;line-height:1.6;color:#94A3B8;margin:0 0 24px;">${name}confirm and you will no longer receive chapter email broadcasts. Transactional messages about your orders or account are unaffected.</p>` +
         // A real form, not a link. A link would be a GET, and a GET must not
@@ -152,27 +130,9 @@ export async function GET(req: Request) {
 /** Performs the opt-out. The only method that writes. */
 export async function POST(req: Request) {
   const { searchParams } = new URL(req.url);
-  const contentType = req.headers.get('content-type') || '';
-  let token = searchParams.get('token');
-  let fromBrowserForm = false;
-
-  if (contentType.includes('application/x-www-form-urlencoded')) {
-    const body = await readFormDataWithLimit(req, MAX_FORM_BODY_BYTES);
-    if (!body.ok) {
-      return new NextResponse(
-        body.code === 'too-large' ? 'Request body too large.' : 'Invalid form.',
-        {
-          status: body.code === 'too-large' ? 413 : 400,
-        }
-      );
-    }
-    const form = body.value;
-    const fromBody = form.get('token');
-    if (typeof fromBody === 'string' && fromBody) token = fromBody;
-    // The marker the GET page's own form sends. Its absence is what identifies
-    // an RFC 8058 auto-confirm, which posts the same URL with an empty body.
-    if (form.get('confirm') === '1') fromBrowserForm = true;
-  }
+  const parsed = await readPublicTokenForm(req, searchParams.get('token'));
+  if (!parsed.ok) return parsed.response;
+  const { token, confirmed: fromBrowserForm } = parsed;
 
   try {
     const resolved = await resolve(req, token);
@@ -231,11 +191,11 @@ export async function POST(req: Request) {
 
     // RFC 8058: a `List-Unsubscribe-Post` auto-confirm wants 204 and no body.
     if (!fromBrowserForm) {
-      return new NextResponse(null, { status: 204, headers: NO_INDEX });
+      return new NextResponse(null, { status: 204, headers: PUBLIC_TOKEN_NO_INDEX_HEADERS });
     }
 
     const name = renderUnsubscribeGreeting(contact.first_name);
-    return html(
+    return tokenPageResponse(
       `<h1 style="font-size:22px;font-weight:900;margin:0 0 12px;color:#fff;">You&rsquo;re unsubscribed</h1>` +
         `<p style="font-size:14px;line-height:1.6;color:#94A3B8;margin:0;">${name}you will no longer receive chapter email broadcasts. Transactional messages about your orders or account are unaffected.</p>`
     );

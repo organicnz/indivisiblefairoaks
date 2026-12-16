@@ -56,7 +56,7 @@ vi.mock('@/lib/supabase-server', () => ({
 
 vi.mock('@/lib/rate-limit', () => ({
   clientKey: (_h: Headers, scope: string) => `${scope}:127.0.0.1`,
-  rateLimit: () => mockRateLimit(),
+  rateLimit: (...args: unknown[]) => mockRateLimit(...args),
 }));
 
 const token = '11111111-2222-4333-8444-555555555555';
@@ -70,8 +70,10 @@ const contact = {
   newsletter_confirm_expires_at: '2099-01-01T00:00:00Z',
 };
 
-function confirmRequest(body?: Record<string, string>) {
-  const url = `https://test.indivisiblefairoaks.org/api/newsletter/confirm?token=${token}`;
+function confirmRequest(body?: Record<string, string>, queryToken: string | null = token) {
+  const url = `https://test.indivisiblefairoaks.org/api/newsletter/confirm${
+    queryToken === null ? '' : `?token=${queryToken}`
+  }`;
   if (!body) return new Request(url);
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(body)) params.set(key, value);
@@ -80,6 +82,20 @@ function confirmRequest(body?: Record<string, string>) {
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: params.toString(),
   });
+}
+
+function brokenFormRequest() {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.error(new Error('stream failed'));
+    },
+  });
+  return new Request(`https://test.indivisiblefairoaks.org/api/newsletter/confirm?token=${token}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body,
+    duplex: 'half',
+  } as RequestInit & { duplex: 'half' });
 }
 
 describe('newsletter confirmation route', () => {
@@ -97,6 +113,10 @@ describe('newsletter confirmation route', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+    expect(mockRateLimit).toHaveBeenCalledWith('newsletter-confirm:127.0.0.1', 20, 600_000);
+    expect(body).toContain('<!DOCTYPE html>');
+    expect(body).toContain('max-width:460px');
     expect(body).toContain('Confirm your subscription?');
     expect(body).toContain('Hi Robin,');
     expect(body).toContain('name="confirm" value="1"');
@@ -110,7 +130,16 @@ describe('newsletter confirmation route', () => {
     );
 
     expect(res.status).toBe(400);
+    expect(await res.text()).toBe('Invalid confirmation link.');
     expect(mockContact).not.toHaveBeenCalled();
+  });
+
+  it('GET reports a lookup failure as a server error', async () => {
+    mockContact.mockRejectedValueOnce(new Error('db down'));
+
+    const res = await GET(confirmRequest());
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe('Unable to process confirmation right now.');
   });
 
   it('GET reports a used token as no longer valid', async () => {
@@ -118,6 +147,17 @@ describe('newsletter confirmation route', () => {
 
     const res = await GET(confirmRequest());
     expect(res.status).toBe(404);
+    expect(await res.text()).toBe('This confirmation link is no longer valid.');
+  });
+
+  it('POST reports a used token as no longer valid without writing', async () => {
+    mockContact.mockResolvedValueOnce({ data: null, error: null });
+
+    const res = await POST(confirmRequest({ token, confirm: '1' }));
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe('This confirmation link is no longer valid.');
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockActivityInsert).not.toHaveBeenCalled();
   });
 
   it('GET shows an expired link at 410 without a form', async () => {
@@ -146,20 +186,86 @@ describe('newsletter confirmation route', () => {
     expect(body).not.toContain('<form');
   });
 
-  it('rate limits both methods', async () => {
+  it('GET is rate limited before checking the contact', async () => {
     mockRateLimit.mockReturnValue({ ok: false, retryAfterSec: 90 });
 
     const res = await GET(confirmRequest());
     expect(res.status).toBe(429);
     expect(res.headers.get('retry-after')).toBe('90');
+    expect(await res.text()).toBe('Too many requests. Please retry shortly.');
+    expect(mockContact).not.toHaveBeenCalled();
+  });
+
+  it('POST is rate limited before checking the contact', async () => {
+    mockRateLimit.mockReturnValueOnce({ ok: false, retryAfterSec: 90 });
+
+    const res = await POST(confirmRequest({ token, confirm: '1' }));
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('90');
+    expect(await res.text()).toBe('Too many requests. Please retry shortly.');
+    expect(mockContact).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   it('POST refuses without the human confirmation marker', async () => {
     const res = await POST(confirmRequest({ token }));
 
     expect(res.status).toBe(400);
+    expect(await res.text()).toBe('Open the confirmation page and press the confirmation button.');
     expect(mockContact).not.toHaveBeenCalled();
     expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('POST ignores token and marker fields sent as JSON instead of a form', async () => {
+    const res = await POST(
+      new Request(`https://test.indivisiblefairoaks.org/api/newsletter/confirm?token=${token}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token, confirm: '1' }),
+      })
+    );
+
+    expect(res.status).toBe(400);
+    expect(mockContact).not.toHaveBeenCalled();
+  });
+
+  it('POST takes a valid body token over a malformed query token', async () => {
+    const res = await POST(confirmRequest({ token, confirm: '1' }, 'not-a-uuid'));
+
+    expect(res.status).toBe(200);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('POST takes the body token when the query has none', async () => {
+    const res = await POST(confirmRequest({ token, confirm: '1' }, null));
+
+    expect(res.status).toBe(200);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('POST rejects a malformed body token with the route copy', async () => {
+    const res = await POST(confirmRequest({ token: 'not-a-uuid', confirm: '1' }));
+
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe('Invalid confirmation link.');
+    expect(mockContact).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('POST rejects an oversized form body before checking the contact', async () => {
+    const res = await POST(confirmRequest({ token: 'x'.repeat(9_000), confirm: '1' }));
+
+    expect(res.status).toBe(413);
+    expect(await res.text()).toBe('Request body too large.');
+    expect(mockContact).not.toHaveBeenCalled();
+  });
+
+  it('POST rejects an unreadable form body with the shared copy', async () => {
+    const res = await POST(brokenFormRequest());
+
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe('Invalid form.');
+    expect(mockContact).not.toHaveBeenCalled();
   });
 
   it('POST confirms consent, clears the token, and records the activity', async () => {
