@@ -255,6 +255,31 @@ test.describe('admin surfaces with a seeded session', () => {
     await expect(menu).toHaveCount(0);
   });
 
+  test('the admin content list keeps filters in one URL contract across a reload', async ({
+    page,
+  }) => {
+    await page.goto('/admin/content');
+    await expect(page).toHaveURL(/\/admin\/content$/);
+
+    await page.getByLabel('Search pages').fill('  meeting  ');
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page).toHaveURL(/\/admin\/content\?q=meeting$/);
+
+    await page.getByLabel('Filter by status').selectOption('draft');
+    await expect(page).toHaveURL(/\/admin\/content\?status=draft&q=meeting$/);
+
+    await page.getByLabel('Hide unreachable').click();
+    await expect(page).toHaveURL(/\/admin\/content\?status=draft&q=meeting&hide=unreachable$/);
+
+    await page.reload();
+    await expect(page.getByLabel('Search pages')).toHaveValue('meeting');
+    await expect(page.getByLabel('Filter by status')).toHaveValue('draft');
+    await expect(page.getByLabel('Hide unreachable')).toBeChecked();
+
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page).toHaveURL(/\/admin\/content$/);
+  });
+
   test('a blog/news post edits and saves through the shared editor composition', async ({
     page,
   }) => {

@@ -252,6 +252,44 @@ describe('ContentList publish-state actions', () => {
     expect(next?.getAttribute('href')).toBe('/admin/content?q=meeting&page=2');
   });
 
+  it('preserves every applied filter when paging', () => {
+    searchParams.current = new URLSearchParams(
+      'status=draft&type=post&q=%20meeting%20&hide=unreachable&page=2'
+    );
+    act(() => {
+      root.render(
+        <ContentList
+          initialRows={[row({ status: 'draft' })]}
+          initialTotal={90}
+          initialPage={2}
+          pageSize={25}
+        />
+      );
+    });
+
+    expect(action('Previous')?.getAttribute('href')).toBe(
+      '/admin/content?status=draft&type=post&q=meeting&hide=unreachable&page=1'
+    );
+    expect(action('Next')?.getAttribute('href')).toBe(
+      '/admin/content?status=draft&type=post&q=meeting&hide=unreachable&page=3'
+    );
+  });
+
+  it('drops the page and keeps other filters when a filter changes', async () => {
+    searchParams.current = new URLSearchParams(
+      'status=draft&type=post&q=meeting&hide=unreachable&page=2'
+    );
+    render([row({ status: 'draft' })]);
+
+    const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(checkbox?.checked).toBe(true);
+    await act(async () => {
+      checkbox?.click();
+    });
+
+    expect(routerPush).toHaveBeenCalledWith('/admin/content?status=draft&type=post&q=meeting');
+  });
+
   it('clears all filters in one action', async () => {
     searchParams.current = new URLSearchParams('q=meeting&status=draft&hide=unreachable');
     render([row()]);

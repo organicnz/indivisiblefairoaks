@@ -16,6 +16,14 @@ import {
   describeSlugConflict,
 } from '@/lib/content';
 import { contentTypeModule } from '@/lib/content-types';
+import {
+  type ContentListStatus,
+  type ContentListType,
+  contentListHref,
+  normalizeContentListStatus,
+  normalizeContentListType,
+  parseContentListSearchParams,
+} from './content-list-params';
 
 interface Props {
   initialRows: ContentListRow[];
@@ -39,40 +47,52 @@ export function ContentList({
   const { dataPoints } = useDataPoints('admin');
   const [isPending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [query, setQuery] = useState(searchParams.get('q') ?? '');
+  const routeQuery = searchParams.get('q') ?? '';
+  const [query, setQuery] = useState(routeQuery);
 
   // The list is driven entirely by the URL so a filtered view is shareable and
   // survives a refresh. Local input only seeds the search box.
-  const statusParam = searchParams.get('status');
-  const status = statusParam === 'publish' || statusParam === 'draft' ? statusParam : 'all';
-  const type = CONTENT_TYPES.find((option) => option === searchParams.get('type')) ?? 'all';
-  const q = searchParams.get('q') ?? '';
-  const hide = searchParams.get('hide') === 'unreachable' || hideUnreachable;
-  const hasAppliedFilters = Boolean(q.trim() || status !== 'all' || type !== 'all' || hide);
+  const parsed = parseContentListSearchParams(searchParams, { hideUnreachable });
+  const { status, type, hideUnreachable: hide } = parsed;
+  const q = parsed.query;
+  const hasAppliedFilters = Boolean(q || status !== 'all' || type !== 'all' || hide);
   const hasFilters = Boolean(query.trim() || hasAppliedFilters);
 
   const push = useCallback(
-    (next: { status?: string; type?: string; q?: string; hide?: string }) => {
-      const params = new URLSearchParams();
-      const merged = { status, type, q, hide, ...next };
-      if (merged.status !== 'all') params.set('status', merged.status);
-      if (merged.type !== 'all') params.set('type', merged.type);
-      if (merged.q) params.set('q', merged.q);
-      if (merged.hide === 'unreachable') params.set('hide', 'unreachable');
-      const qs = params.toString();
-      startTransition(() => router.push(qs ? `/admin/content?${qs}` : '/admin/content'));
+    (
+      next: {
+        status?: ContentListStatus;
+        type?: ContentListType;
+        query?: string;
+        hideUnreachable?: boolean;
+      } = {}
+    ) => {
+      startTransition(() => {
+        router.push(
+          contentListHref({
+            status,
+            type,
+            query: q,
+            hideUnreachable: hide,
+            ...next,
+          })
+        );
+      });
     },
     [hide, q, router, status, type]
   );
 
+  const pageHref = (page: number) =>
+    contentListHref({ status, type, query: query.trim(), hideUnreachable: hide }, { page });
+
   const clearFilters = () => {
     setQuery('');
-    push({ status: 'all', type: 'all', q: '', hide: '' });
+    push({ status: 'all', type: 'all', query: '', hideUnreachable: false });
   };
 
   useEffect(() => {
-    setQuery(q);
-  }, [q]);
+    setQuery(routeQuery);
+  }, [routeQuery]);
 
   const totalPages = Math.max(1, Math.ceil(initialTotal / pageSize));
   const pageOutOfRange = initialRows.length === 0 && initialTotal > 0 && initialPage > totalPages;
@@ -158,7 +178,7 @@ export function ContentList({
         className="grid grid-cols-1 gap-3 rounded-2xl border border-border bg-surface-card p-5 shadow-xs sm:grid-cols-[2fr_1fr_1fr_auto]"
         onSubmit={(e) => {
           e.preventDefault();
-          push({ q: query.trim() });
+          push({ query: query.trim() });
         }}
       >
         <div className="relative">
@@ -178,7 +198,9 @@ export function ContentList({
         </div>
         <select
           value={status}
-          onChange={(e) => push({ status: e.target.value, q: query.trim() })}
+          onChange={(e) =>
+            push({ status: normalizeContentListStatus(e.target.value), query: query.trim() })
+          }
           aria-label="Filter by status"
           className="rounded-xl border border-border bg-surface-muted/50 px-3 py-2.5 text-sm focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary"
         >
@@ -188,7 +210,9 @@ export function ContentList({
         </select>
         <select
           value={type}
-          onChange={(e) => push({ type: e.target.value, q: query.trim() })}
+          onChange={(e) =>
+            push({ type: normalizeContentListType(e.target.value), query: query.trim() })
+          }
           aria-label="Filter by type"
           className="rounded-xl border border-border bg-surface-muted/50 px-3 py-2.5 text-sm focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary"
         >
@@ -204,9 +228,7 @@ export function ContentList({
             <input
               type="checkbox"
               checked={hide}
-              onChange={(e) =>
-                push({ hide: e.target.checked ? 'unreachable' : '', q: query.trim() })
-              }
+              onChange={(e) => push({ hideUnreachable: e.target.checked, query: query.trim() })}
               className="h-4 w-4 rounded border-border accent-primary focus-visible:ring-2 focus-visible:ring-primary"
             />
             Hide unreachable
@@ -249,12 +271,7 @@ export function ContentList({
             </p>
             {pageOutOfRange ? (
               <div className="mt-3">
-                <PageLink
-                  page={1}
-                  label="Go to first page"
-                  disabled={false}
-                  params={{ status, type, q: query.trim(), hide: hide ? 'unreachable' : '' }}
-                />
+                <PageLink label="Go to first page" disabled={false} href={pageHref(1)} />
               </div>
             ) : (
               <Link
@@ -459,15 +476,13 @@ export function ContentList({
           <div className="flex gap-2">
             <PageLink
               disabled={initialPage <= 1}
-              page={initialPage - 1}
               label="Previous"
-              params={{ status, type, q: query.trim(), hide: hide ? 'unreachable' : '' }}
+              href={pageHref(initialPage - 1)}
             />
             <PageLink
               disabled={initialPage >= totalPages}
-              page={initialPage + 1}
               label="Next"
-              params={{ status, type, q: query.trim(), hide: hide ? 'unreachable' : '' }}
+              href={pageHref(initialPage + 1)}
             />
           </div>
         )}
@@ -502,24 +517,7 @@ function UnreachableBadge({ slug }: { slug: string }) {
   );
 }
 
-function PageLink({
-  page,
-  label,
-  disabled,
-  params,
-}: {
-  page: number;
-  label: string;
-  disabled: boolean;
-  params: { status: string; type: string; q: string; hide: string };
-}) {
-  const search = new URLSearchParams();
-  if (params.status !== 'all') search.set('status', params.status);
-  if (params.type !== 'all') search.set('type', params.type);
-  if (params.q) search.set('q', params.q);
-  if (params.hide === 'unreachable') search.set('hide', 'unreachable');
-  search.set('page', String(page));
-
+function PageLink({ label, disabled, href }: { label: string; disabled: boolean; href: string }) {
   if (disabled) {
     return (
       <span className="cursor-not-allowed rounded-lg border border-border px-3 py-1.5 text-muted-foreground">
@@ -529,7 +527,7 @@ function PageLink({
   }
   return (
     <Link
-      href={`/admin/content?${search.toString()}`}
+      href={href}
       className="rounded-lg border border-border px-3 py-1.5 font-medium text-foreground transition-colors hover:border-border focus-visible:ring-2 focus-visible:ring-primary"
     >
       {label}

@@ -46,4 +46,25 @@ describe('AdminContentPage filters', () => {
       expect.objectContaining({ hideUnreachable: false })
     );
   });
+
+  it('normalizes invalid filters and page values to defaults', async () => {
+    await AdminContentPage({
+      searchParams: Promise.resolve({
+        status: 'bogus',
+        type: 'bogus',
+        q: '   ',
+        page: '0',
+        hide: 'other',
+      }),
+    });
+
+    expect(getContentList).toHaveBeenCalledWith({
+      status: 'all',
+      type: 'all',
+      query: '',
+      page: 1,
+      pageSize: 25,
+      hideUnreachable: false,
+    });
+  });
 });

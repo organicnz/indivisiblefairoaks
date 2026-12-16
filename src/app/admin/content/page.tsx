@@ -1,8 +1,8 @@
 import { Suspense } from 'react';
 import { ContentList } from '@/components/admin/content/ContentList';
+import { parseContentListParams } from '@/components/admin/content/content-list-params';
 import { getContentList } from '@/lib/actions/content';
 import { requireAdminPage } from '@/lib/admin-auth';
-import { CONTENT_TYPES, type ContentType } from '@/lib/content';
 
 export const instant = false;
 
@@ -17,10 +17,6 @@ export async function generateMetadata() {
   };
 }
 
-function isContentType(value: string): value is ContentType {
-  return (CONTENT_TYPES as readonly string[]).includes(value);
-}
-
 export default async function AdminContentPage({
   searchParams,
 }: {
@@ -33,13 +29,7 @@ export default async function AdminContentPage({
   }>;
 }) {
   await requireAdminPage();
-  const params = await searchParams;
-
-  const status = params.status === 'publish' || params.status === 'draft' ? params.status : 'all';
-  const type = params.type && isContentType(params.type) ? params.type : 'all';
-  const query = (params.q ?? '').trim();
-  const page = Math.max(1, Number.parseInt(params.page ?? '1', 10) || 1);
-  const hideUnreachable = params.hide === 'unreachable';
+  const { status, type, query, page, hideUnreachable } = parseContentListParams(await searchParams);
 
   const { rows, totalCount, hiddenCount } = await getContentList({
     status,
