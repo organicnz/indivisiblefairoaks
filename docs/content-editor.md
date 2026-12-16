@@ -256,9 +256,11 @@ large concerns live beside it and keep the overlay as composition:
 | Shell panels | `useVisualEditShellPanels.ts` | Sidebar, inspector, chrome, dialog and composer panel props. |
 | Session types | `src/components/visual-edit/visual-edit-types.ts` | `InlineEditSession`, `ImageEditSession`, `LinkModalRequest`; re-exported from the overlay so existing imports do not move. |
 | Session guard | `src/components/visual-edit/visual-edit-session-guard.ts` | Pure open-session blocker rule and every refusal sentence: inline text edit, then image edit, then composer draft, default copy with a trailing-period option for disabled titles, and named `VISUAL_COMPOSER_REFUSALS` compatibility copy. It owns no document-read, unsaveable-document, dirty-state or action effects; callers present the message and keep their own flows. |
+| Document mapping | `src/components/visual-edit/visual-edit-document-mapping.ts` | Pure fallback identity and page-write payload mapping: root lookup slug (`/` and empty → `home`, otherwise null), pathname → fallback slug (`/` and empty → `home`; otherwise strip the leading slash, lowercase and replace non-slug characters with `-`), slug → human title, and the shared `ContentInput` row defaults (`id`, `excerpt`, `type`, `publishedAt`, `expectedUpdatedAt`, `metadata`). It does not own saved-row precedence, CMS slug eligibility (`cmsSlugForPath`), reserved-slug conflicts (`describeSlugConflict`), copy-region slugs, Connect's `documentSlug ?? 'home'` fallback, the export snapshot's `page` fallback, the settings dialog's display path, authorization, persistence, saved-row adoption, rendering, navigation or toasts; callers keep their own title/slug order and write lifecycle. |
+| Row adoption | `src/components/visual-edit/visual-edit-row-adoption.ts` | Pure saved-row construction and post-write updates shared by page persist, page settings, copy-region writes and publication status toggles: owns the first-save `VisualContentRow` shape, field patching, version/publication timestamp fallbacks and whether a null `updated_at` falls back. It does not own server writes, authorization, toast copy, which fields a caller changes, saved-body baselines or React state setters; callers pass the saved acknowledgement and keep their own write lifecycle. |
 | Document state | `src/components/visual-edit/useVisualEditDocumentState.ts` | Owns the loaded row, blocks, page fields, saved baseline, load state, history and recovered draft. |
-| Document load | `src/components/visual-edit/useVisualEditDocumentLoad.ts` | Guard order, row/slug reads, DOM fallback, generation/epoch stamps and the load timeout. |
-| Block persistence | `src/components/visual-edit/useVisualEditPersist.ts` | Write gates, oversize pre-check and the acknowledged write payload; the overlay adopts it. |
+| Document load | `src/components/visual-edit/useVisualEditDocumentLoad.ts` | Guard order, row/slug reads, DOM fallback (fallback slug/title from `visual-edit-document-mapping.ts`), generation/epoch stamps and the load timeout. |
+| Block persistence | `src/components/visual-edit/useVisualEditPersist.ts` | Write gates, oversize pre-check and the acknowledged write payload (payload defaults and fallback identity from `visual-edit-document-mapping.ts`); the overlay adopts it. |
 | Composer | `src/components/visual-edit/useVisualEditComposer.ts` | Open/close, active block, batch targets, close requests, preview and composer save paths. |
 | Composer surface | `src/components/visual-edit/VisualEditComposerSurface.tsx` | Sidebar, inspector, media, revisions, CRM, palette, drawer and diff-modal composition. It takes eleven explicit slice props, and each child builder receives only the slices it uses. |
 | Composer inspector | `src/components/visual-edit/VisualComposerInspector.tsx` | The inspector shell: header, live-preview and batch banners, tab strip, mini preview, footer, and the apply path. The draft and history live in `useComposerDraftSession`, the page report in `useComposerDraftPreview`, the tab panels in `ComposerInspectorPanels`, and leaving and the keyboard contract in `useComposerInspectorGuards` and `useComposerInspectorShortcuts`. The panels take `tabs`, `content`, `design` and `code` slices instead of one flat list. The four design tabs share the design slice on purpose — they edit one style object — so a new design control widens one contract rather than being copied into four. |
@@ -290,6 +292,24 @@ it has no React or toast dependency, and callers keep document-read or
 unsaveable-document refusals, dirty-state confirmations, composer close
 requests and every action effect. Region switching while the composer owns
 the draft still uses the composer close-request flow rather than a refusal.
+
+`visual-edit-document-mapping.ts` owns only the pure fallback identity and
+page-write payload defaults: document load uses the root lookup slug, fallback
+slug and fallback title; the shell document guard uses the fallback slug; page
+persist uses both fallback helpers and the payload defaults; page settings uses
+the fallback slug and payload defaults; and Connect uses the fallback title.
+Connect's `documentSlug ?? 'home'` slug fallback stays local because it is not
+the pathname rule. It is not a slug validator: `cmsSlugForPath` still decides
+whether a route can address a CMS row, and `describeSlugConflict` still decides
+whether a fallback slug is reserved. The export snapshot's `page` fallback and
+the settings dialog's display path stay local because they are different rules.
+
+`visual-edit-row-adoption.ts` owns only the pure `VisualContentRow` shape after
+a write: first-save construction, field patching and the version/publication
+timestamp fallbacks. Page persist, page settings, copy-region writes and
+publication status toggles call it with their own field choices and saved
+acknowledgement; it does not write to the server, authorize, render, toast or
+decide which fields change.
 
 The image session object stays in the fixed-order shell wiring because panel
 rendering reads it directly. The write, rollback and history repair that mutate

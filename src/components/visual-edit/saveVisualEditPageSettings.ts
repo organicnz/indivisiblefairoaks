@@ -1,8 +1,10 @@
 import { toast } from 'sonner';
-import { type Block, serializeBlocks } from '@/lib/blocks';
+import { serializeBlocks } from '@/lib/blocks';
 import type { LinkOverrideOptions } from '@/lib/content-links';
 import { copyRegionSlug } from '@/lib/copy-regions';
 import type { VisualEditPageDialogsScope } from './useVisualEditPageDialogs';
+import { visualEditContentPayload, visualEditFallbackSlug } from './visual-edit-document-mapping';
+import { visualEditRowAfterWrite, visualEditRowFromSaved } from './visual-edit-row-adoption';
 import { visualEditSessionBlocker } from './visual-edit-session-guard';
 
 export async function saveVisualEditPageSettings(
@@ -10,7 +12,7 @@ export async function saveVisualEditPageSettings(
   event: React.FormEvent,
   options?: LinkOverrideOptions
 ) {
-  const { document: doc, sessions, revisions, persist } = scope;
+  const { document: doc, sessions, persist } = scope;
   event.preventDefault();
   const refusal = doc.describeUnsaveableDocument();
   if (refusal) {
@@ -31,33 +33,20 @@ export async function saveVisualEditPageSettings(
   }
   persist.setSavingBackend(true);
   try {
-    let slug = doc.activeRegionId
-      ? copyRegionSlug(doc.activeRegionId)
-      : doc.pageSlug || doc.documentSlug;
-    if (!slug) {
-      slug =
-        doc.pathname === '/' || doc.pathname === ''
-          ? 'home'
-          : doc.pathname
-              .replace(/^\//, '')
-              .replace(/[^a-z0-9-]/gi, '-')
-              .toLowerCase();
-    }
+    const slug =
+      (doc.activeRegionId
+        ? copyRegionSlug(doc.activeRegionId)
+        : doc.pageSlug || doc.documentSlug) || visualEditFallbackSlug(doc.pathname);
     const persistedBody = serializeBlocks(doc.blocksRef.current);
     const res = await persist.saveContent(
-      {
-        id: doc.contentRow?.id,
+      visualEditContentPayload({
+        row: doc.contentRow,
         title: doc.pageTitle,
         slug,
-        excerpt: doc.contentRow?.excerpt || null,
-        type: (doc.contentRow?.type as 'page' | 'post') || 'page',
         status: doc.pageStatus,
         body: persistedBody,
         featuredImage: doc.pageFeaturedImage || null,
-        publishedAt: doc.contentRow?.published_at ?? undefined,
-        expectedUpdatedAt: doc.contentRow?.updated_at ?? undefined,
-        metadata: doc.contentRow?.metadata ?? {},
-      },
+      }),
       options
     );
     if (!res.success) {
@@ -68,36 +57,30 @@ export async function saveVisualEditPageSettings(
     const saved = res.data;
     doc.setContentRow((previous) => {
       if (previous) {
-        return {
-          ...previous,
-          title: doc.pageTitle,
-          slug,
-          body: persistedBody,
-          featured_image: doc.pageFeaturedImage || null,
-          status: doc.pageStatus,
-          updated_at: saved?.updatedAt ?? previous.updated_at,
-          published_at:
-            saved?.publishedAt ??
-            previous.published_at ??
-            (doc.pageStatus === 'publish' ? new Date().toISOString() : null),
-        };
+        return visualEditRowAfterWrite(
+          previous,
+          {
+            title: doc.pageTitle,
+            slug,
+            body: persistedBody,
+            featuredImage: doc.pageFeaturedImage || null,
+            status: doc.pageStatus,
+            updatedAt: saved?.updatedAt,
+            publishedAt: saved?.publishedAt,
+          },
+          { now: () => new Date().toISOString(), publishFallback: true }
+        );
       }
       if (!saved) return previous;
-      return {
-        id: saved.id,
+      return visualEditRowFromSaved({
+        data: saved,
         title: doc.pageTitle,
         slug,
-        excerpt: null,
-        type: 'page',
         status: doc.pageStatus,
         body: persistedBody,
-        featured_image: doc.pageFeaturedImage || null,
-        metadata: {},
-        updated_at: saved.updatedAt,
-        created_at: new Date().toISOString(),
-        published_at:
-          saved.publishedAt ?? (doc.pageStatus === 'publish' ? new Date().toISOString() : null),
-      };
+        featuredImage: doc.pageFeaturedImage || null,
+        now: () => new Date().toISOString(),
+      });
     });
     doc.setSavedBody(persistedBody);
     doc.setRecoveredDraft(null);

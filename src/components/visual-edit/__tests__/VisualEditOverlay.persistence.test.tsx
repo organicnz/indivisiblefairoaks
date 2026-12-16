@@ -467,9 +467,14 @@ describe('VisualEditOverlay — inline persistence and copy regions', () => {
       publishAnyway?.click();
     });
 
-    expect(saveContent).toHaveBeenCalledWith(expect.objectContaining({ status: 'publish' }), {
-      allowBrokenLinks: true,
-    });
+    expect(saveContent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Community Kitchen 2026',
+        slug: 'community-kitchen-2026',
+        status: 'publish',
+      }),
+      { allowBrokenLinks: true }
+    );
   });
 
   it('routes table text to the composer instead of an unsavable inline editor', async () => {
@@ -586,6 +591,25 @@ describe('VisualEditOverlay — inline persistence and copy regions', () => {
     );
     expect(wholePage?.disabled).toBe(true);
     expect(container.querySelector('[role="toolbar"][aria-label^="Actions for"]')).toBeNull();
+  });
+
+  it('refuses a page-level edit when the pathname fallback slug is a reserved route', async () => {
+    pathname.value = '/admin';
+    renderPage('<div class="space-y-8"><p>Admin copy.</p></div>');
+    getContentBySlugForEdit.mockResolvedValue(null);
+    await mount();
+
+    const paragraph = document.querySelector<HTMLElement>('[data-visual-edit-root] p');
+    expect(paragraph).not.toBeNull();
+
+    await act(async () => {
+      paragraph?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+
+    expect(paragraph?.classList.contains('visual-inline-active')).toBe(false);
+    expect(paragraph?.getAttribute('contenteditable')).toBeNull();
+    expect(saveContent).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('written in code'));
   });
 
   it('refuses page settings on a coded route before posting the route slug', async () => {

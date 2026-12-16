@@ -6,6 +6,7 @@ import { setContentStatus } from '@/lib/actions/content';
 import type { Block } from '@/lib/blocks';
 import type { LinkOverrideOptions } from '@/lib/content-links';
 import type { VisualContentRow } from '@/types/unified';
+import { visualEditRowAfterWrite } from './visual-edit-row-adoption';
 import { visualEditSessionBlocker } from './visual-edit-session-guard';
 import type { ImageEditSession, InlineEditSession } from './visual-edit-types';
 
@@ -89,18 +90,18 @@ export function useVisualEditPublication({
         toast.success(`Page marked as ${nextStatus}`);
         setContentRow((prev) =>
           prev
-            ? {
-                ...prev,
-                status: nextStatus,
-                // The status write moved the row's version. Adopt it here or the
-                // next block save sends the pre-toggle timestamp and is refused
-                // as a conflict with this editor's own write.
-                updated_at: res.data?.updatedAt ?? prev.updated_at,
-                published_at:
-                  res.data?.publishedAt ??
-                  prev.published_at ??
-                  (nextStatus === 'publish' ? new Date().toISOString() : null),
-              }
+            ? visualEditRowAfterWrite(
+                prev,
+                {
+                  status: nextStatus,
+                  // The status write moved the row's version. Adopt it here or the
+                  // next block save sends the pre-toggle timestamp and is refused
+                  // as a conflict with this editor's own write.
+                  updatedAt: res.data?.updatedAt,
+                  publishedAt: res.data?.publishedAt,
+                },
+                { now: () => new Date().toISOString(), publishFallback: true }
+              )
             : null
         );
         setPageStatus(nextStatus);

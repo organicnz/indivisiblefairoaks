@@ -9,6 +9,7 @@ import { type CopyRegionSaveResult, useBlockWriter } from './useBlockWriter';
 import type { useVisualEditContentWriter } from './useVisualEditBackend';
 import type { VisualEditComposerApi } from './useVisualEditComposer';
 import { carrySessionBlockIds } from './visual-edit-overlay-helpers';
+import { visualEditRowAfterWrite, visualEditRowFromSaved } from './visual-edit-row-adoption';
 
 export interface VisualEditCopyRegionWriterScope {
   document: {
@@ -58,28 +59,26 @@ export function useVisualEditCopyRegionWriter(scope: VisualEditCopyRegionWriterS
       doc.setSavedBody(nextBody);
       doc.setContentRow((previous) => {
         if (previous?.slug === copyRegionSlug(copyRegionId)) {
-          return {
-            ...previous,
-            body: nextBody,
-            updated_at: saved.updatedAt,
-            published_at: saved.publishedAt ?? previous.published_at,
-          };
+          return visualEditRowAfterWrite(
+            previous,
+            {
+              body: nextBody,
+              updatedAt: saved.updatedAt,
+              publishedAt: saved.publishedAt,
+            },
+            { now: () => new Date().toISOString(), updatedAtFallback: false }
+          );
         }
         if (previous) return previous;
-        return {
-          id: saved.id,
+        return visualEditRowFromSaved({
+          data: saved,
           title: doc.activeRegion?.label || copyRegionId,
           slug: copyRegionSlug(copyRegionId),
-          excerpt: null,
-          type: 'page',
           status: 'publish',
           body: nextBody,
-          featured_image: null,
-          metadata: {},
-          updated_at: saved.updatedAt,
-          created_at: new Date().toISOString(),
-          published_at: saved.publishedAt ?? new Date().toISOString(),
-        };
+          featuredImage: null,
+          now: () => new Date().toISOString(),
+        });
       });
       doc.setRecoveredDraft(null);
       doc.setAutosaveFailure(null);

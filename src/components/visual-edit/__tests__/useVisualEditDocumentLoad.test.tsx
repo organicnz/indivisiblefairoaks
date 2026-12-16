@@ -8,7 +8,6 @@ import {
   type VisualEditDocumentLoadApi,
   type VisualEditDocumentLoadScope,
 } from '@/components/visual-edit/useVisualEditDocumentLoad';
-import type { Block } from '@/lib/blocks';
 import { EMPTY_HISTORY } from '@/lib/editor-history';
 import type { VisualContentRow } from '@/types/unified';
 
@@ -239,6 +238,29 @@ describe('useVisualEditDocumentLoad', () => {
     );
     expect(scope.state.document.setContentRow).not.toHaveBeenCalledWith(row);
   });
+  it.each([
+    ['/', 'home', 'Home'],
+    ['/Choir Retreat', 'choir-retreat', 'Choir Retreat'],
+  ])(
+    'derives the fallback slug and title for %s when no row exists',
+    async (pathname, expectedSlug, expectedTitle) => {
+      rootElement.innerHTML = '<p>Visible fallback</p>';
+      scope.identity = { ...scope.identity, pathname, documentSlug: null };
+      vi.mocked(fetch).mockResolvedValue({
+        ok: true,
+        json: async () => ({ content: null }),
+      } as Response);
+      getContentBySlugForEdit.mockResolvedValue(null);
+      render();
+      await act(async () => {
+        await api.load();
+      });
+
+      expect(scope.state.document.setPageSlug).toHaveBeenCalledWith(expectedSlug);
+      expect(scope.state.document.setPageTitle).toHaveBeenCalledWith(expectedTitle);
+    }
+  );
+
   it('keeps its reload bypass internal and consumes it once', async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: true,

@@ -11,6 +11,7 @@ import type { LinkOverrideOptions } from '@/lib/content-links';
 import { extractBlocksFromDOM } from '@/lib/visual-edit/extract-blocks-from-dom';
 import type { BackendStatus, BackendSummary, VisualPageContext } from '@/types/unified';
 import type { VisualEditDocumentLoadApi } from './useVisualEditDocumentLoad';
+import { visualEditFallbackTitle } from './visual-edit-document-mapping';
 
 export function useVisualEditBackendHealth(scope: {
   pathname: string;
@@ -122,7 +123,7 @@ export function useInitializeVisualPage(scope: InitializePageScope) {
       (scope.activeRegionId ? scope.activeRegionLabel : null) ||
       document.querySelector('h1')?.textContent?.trim() ||
       scope.targetLabel ||
-      slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      visualEditFallbackTitle(slug);
     const root = scope.rootRef.current || scope.findRoot();
     const blocks =
       scope.blocks.length > 0

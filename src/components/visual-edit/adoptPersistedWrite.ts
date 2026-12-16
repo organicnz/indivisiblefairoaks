@@ -1,5 +1,6 @@
 import type { VisualContentRow } from '@/types/unified';
 import type { VisualEditPersistedWrite } from './useVisualEditPersist';
+import { visualEditRowAfterWrite, visualEditRowFromSaved } from './visual-edit-row-adoption';
 
 /**
  * Adopt the server's acknowledged write as the editor's saved document.
@@ -16,28 +17,25 @@ export function adoptPersistedWrite(
 ): VisualContentRow | null {
   const { data, body, title, slug, featuredImage, status } = saved;
   if (previous) {
-    return {
-      ...previous,
-      status,
-      body,
-      updated_at: data?.updatedAt ?? previous.updated_at,
-      published_at:
-        data?.publishedAt ?? previous.published_at ?? (status === 'publish' ? now : null),
-    };
+    return visualEditRowAfterWrite(
+      previous,
+      {
+        status,
+        body,
+        updatedAt: data?.updatedAt,
+        publishedAt: data?.publishedAt,
+      },
+      { now, publishFallback: true }
+    );
   }
   if (!data) return previous;
-  return {
-    id: data.id,
+  return visualEditRowFromSaved({
+    data,
     title,
     slug,
-    excerpt: null,
-    type: 'page',
     status,
     body,
-    featured_image: featuredImage,
-    metadata: {},
-    updated_at: data.updatedAt,
-    created_at: now,
-    published_at: data.publishedAt ?? (status === 'publish' ? now : null),
-  };
+    featuredImage,
+    now,
+  });
 }

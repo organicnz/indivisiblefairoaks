@@ -101,10 +101,16 @@ describe('useVisualEditPersist', () => {
     expect(scope.lifecycle.save).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 7,
+        title: 'About',
         slug: 'about',
-        body: '<p>serialized</p>',
+        excerpt: null,
+        type: 'page',
         status: 'draft',
+        body: '<p>serialized</p>',
+        featuredImage: null,
+        publishedAt: undefined,
         expectedUpdatedAt: '2026-12-01T00:00:00Z',
+        metadata: {},
       }),
       undefined
     );
@@ -150,6 +156,46 @@ describe('useVisualEditPersist', () => {
     expect(result).toEqual({ success: true, stale: true });
     expect(result.saved).toBeUndefined();
   });
+
+  it.each([
+    ['/', 'home', 'Home'],
+    ['/Choir Retreat', 'choir-retreat', 'Choir Retreat'],
+  ])(
+    'derives the fallback slug and title for %s when the document has no row or slug',
+    async (pathname, expectedSlug, expectedTitle) => {
+      scope.document = {
+        ...scope.document,
+        row: null,
+        slug: null,
+        pathname,
+        title: '',
+        featuredImage: '',
+        targetLabel: null,
+      };
+      render();
+      const result = await act(async () => persist([block]));
+
+      expect(scope.lifecycle.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: undefined,
+          title: expectedTitle,
+          slug: expectedSlug,
+          excerpt: null,
+          type: 'page',
+          status: 'draft',
+          body: '<p>serialized</p>',
+          featuredImage: null,
+          publishedAt: undefined,
+          expectedUpdatedAt: undefined,
+          metadata: {},
+        }),
+        undefined
+      );
+      expect(result.saved).toEqual(
+        expect.objectContaining({ title: expectedTitle, slug: expectedSlug })
+      );
+    }
+  );
 
   it('refuses before calling the server when the document is not savable', async () => {
     scope.guards.refusal = () => 'This page has no CMS row.';

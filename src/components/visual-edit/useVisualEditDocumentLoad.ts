@@ -18,6 +18,11 @@ import { extractBlocksFromDOM } from '@/lib/visual-edit/extract-blocks-from-dom'
 import { readComposerContentId } from '@/lib/visual-edit-document';
 import type { VisualContentRow } from '@/types/unified';
 import type { VisualEditDocumentStateApi } from './useVisualEditDocumentState';
+import {
+  visualEditFallbackSlug,
+  visualEditFallbackTitle,
+  visualEditRootSlug,
+} from './visual-edit-document-mapping';
 import { carrySessionBlockIds, routeForPathname } from './visual-edit-overlay-helpers';
 
 const DOCUMENT_LOAD_TIMEOUT_MS = 20_000;
@@ -208,8 +213,8 @@ export function useVisualEditDocumentLoad(
     // slug-from-path behaviour, including the `home` fallback for `/`.
     let slug: string | null = documentSlug;
     const isRegion = activeRegionId !== null;
-    if (!isRegion && !slug && (pathname === '/' || pathname === '')) {
-      slug = 'home';
+    if (!isRegion && !slug) {
+      slug = visualEditRootSlug(pathname);
     }
     // The dedicated composer workspace names its row in the URL and in the
     // DOM. The route is authoritative: the overlay lives in the root layout and
@@ -479,19 +484,13 @@ export function useVisualEditDocumentLoad(
         // from the live DOM, so the operator edits what they can see rather than
         // an empty document.
         setContentRow(null);
-        const resolvedSlug =
-          slug ||
-          pathname
-            .replace(/^\//, '')
-            .replace(/[^a-z0-9-]/gi, '-')
-            .toLowerCase() ||
-          'home';
+        const resolvedSlug = slug || visualEditFallbackSlug(pathname);
         setPageSlug(resolvedSlug);
         setPageTitle(
           (isRegion ? activeRegion?.label : null) ||
             document.querySelector('h1')?.textContent?.trim() ||
             target?.label ||
-            resolvedSlug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+            visualEditFallbackTitle(resolvedSlug)
         );
         /*
          * These fields belong to the document that just loaded, not the one the

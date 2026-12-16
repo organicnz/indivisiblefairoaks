@@ -9,6 +9,11 @@ import type { LinkOverrideOptions } from '@/lib/content-links';
 import { contentTypeModule } from '@/lib/content-types';
 import { isStaleConflict } from '@/lib/visual-edit/conflict';
 import type { VisualContentRow } from '@/types/unified';
+import {
+  visualEditContentPayload,
+  visualEditFallbackSlug,
+  visualEditFallbackTitle,
+} from './visual-edit-document-mapping';
 import { visualEditSessionBlocker } from './visual-edit-session-guard';
 
 /** The document fields a page save reads. Never the editor's live blocks. */
@@ -167,15 +172,7 @@ export function useVisualEditPersist(
         // The row already knows its slug; a region with no row yet falls back to
         // the region's own slug, never the page's, so a first save of a region
         // cannot land on the page document.
-        let slug = contentRow?.slug || documentSlug;
-        if (!slug) {
-          if (pathname === '/' || pathname === '') slug = 'home';
-          else
-            slug = pathname
-              .replace(/^\//, '')
-              .replace(/[^a-z0-9-]/gi, '-')
-              .toLowerCase();
-        }
+        const slug = contentRow?.slug || documentSlug || visualEditFallbackSlug(pathname);
 
         const title =
           contentRow?.title ||
@@ -183,7 +180,7 @@ export function useVisualEditPersist(
           pageTitle ||
           document.querySelector('h1')?.textContent?.trim() ||
           target?.label ||
-          slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+          visualEditFallbackTitle(slug);
 
         /*
          * A copy region exists to replace visible JSX. A draft row renders
@@ -194,19 +191,14 @@ export function useVisualEditPersist(
         const saveStatus: 'publish' | 'draft' =
           statusOverride ??
           (activeRegionId || contentRow?.status === 'publish' ? 'publish' : 'draft');
-        const payload = {
-          id: contentRow?.id,
+        const payload = visualEditContentPayload({
+          row: contentRow,
           title,
           slug,
-          excerpt: contentRow?.excerpt || null,
-          type: (contentRow?.type as 'page' | 'post') || 'page',
           status: saveStatus,
           body: newBody,
           featuredImage: contentRow?.featured_image || pageFeaturedImage || null,
-          publishedAt: contentRow?.published_at ?? undefined,
-          expectedUpdatedAt: contentRow?.updated_at ?? undefined,
-          metadata: contentRow?.metadata ?? {},
-        };
+        });
         // One call shape. `options` is undefined unless the author chose the
         // banner's escape hatch, and the writer treats an absent override as a
         // checked write.

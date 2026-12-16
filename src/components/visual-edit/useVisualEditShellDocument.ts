@@ -7,6 +7,7 @@ import type { BackendStatus, BackendSummary, VisualSectionOverlayItem } from '@/
 import { useVisualEditDocumentState } from './useVisualEditDocumentState';
 import { useVisualEditSelection } from './useVisualEditSelection';
 import type { Shell1 } from './useVisualEditShellContext';
+import { visualEditFallbackSlug } from './visual-edit-document-mapping';
 
 export function useVisualEditShellDocument(shell: Shell1) {
   const { pathname, activeRegionId, documentSlug, renderedPageRegions } = shell;
@@ -51,16 +52,7 @@ export function useVisualEditShellDocument(shell: Shell1) {
     const readRefusal = documentReadRefusal();
     if (readRefusal) return readRefusal;
     if (contentRow || activeRegionId) return null;
-    let slug = documentSlug;
-    if (!slug) {
-      slug =
-        pathname === '/' || pathname === ''
-          ? 'home'
-          : pathname
-              .replace(/^\//, '')
-              .replace(/[^a-z0-9-]/gi, '-')
-              .toLowerCase();
-    }
+    const slug = documentSlug || visualEditFallbackSlug(pathname);
     if (!describeSlugConflict(slug)) return null;
     const labels = renderedPageRegions.map((region) => region.label).filter(Boolean);
     return labels.length > 0
