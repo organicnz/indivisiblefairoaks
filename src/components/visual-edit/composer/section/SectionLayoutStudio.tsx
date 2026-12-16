@@ -3,7 +3,7 @@
 import { Columns, Layout, Maximize2, MoveHorizontal } from 'lucide-react';
 import type { VisualComposerSectionLayoutPreset, VisualComposerStyles } from '@/types/unified';
 import { VC_COLUMN_PRESETS } from '../constants';
-import { StudioSection, StudioSelect, StudioToggle } from '../ui';
+import { StudioPresetPanel, StudioSection, StudioSelect, StudioToggle } from '../ui';
 
 export const SECTION_LAYOUT_PRESETS: readonly VisualComposerSectionLayoutPreset[] = [
   {
@@ -248,43 +248,21 @@ export function SectionLayoutStudio({
             </div>
 
             {/* 1-Click Section Layout Presets */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                  1-Click Section Layout Presets
-                </span>
-                <span className="text-[10px] text-slate-400">Architecture Profiles</span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {SECTION_LAYOUT_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    data-testid={`layout-preset-${preset.id}`}
-                    onClick={() =>
-                      setStyles((prev) => ({
-                        ...prev,
-                        section: {
-                          ...prev.section,
-                          ...preset.apply(),
-                        },
-                      }))
-                    }
-                    className="group p-2 rounded-md border border-border/40 bg-card/40 hover:bg-card hover:border-amber-500/40 text-left transition-all"
-                  >
-                    <div className="flex items-center justify-between mb-0.5">
-                      <span className="text-[11px] font-medium text-foreground group-hover:text-accent-gold transition-colors">
-                        {preset.name}
-                      </span>
-                      <span className="text-[9px] px-1 py-0.2 rounded bg-white/5 text-slate-400 border border-white/10">
-                        {preset.badge}
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-slate-400 line-clamp-1">{preset.description}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <StudioPresetPanel
+              heading="1-Click Section Layout Presets"
+              hint="Architecture Profiles"
+              presets={SECTION_LAYOUT_PRESETS}
+              testIdPrefix="layout-preset-"
+              onApply={(preset) =>
+                setStyles((prev) => ({
+                  ...prev,
+                  section: {
+                    ...prev.section,
+                    ...preset.apply(),
+                  },
+                }))
+              }
+            />
 
             {/* Granular Canvas Selects */}
             <div className="grid grid-cols-2 gap-2">

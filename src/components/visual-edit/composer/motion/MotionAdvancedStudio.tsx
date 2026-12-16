@@ -2,7 +2,7 @@
 
 import { Eye, EyeOff, Monitor, Printer, Smartphone, Tablet } from 'lucide-react';
 import type { VisualComposerResponsivePreset, VisualComposerStyles } from '@/types/unified';
-import { StudioInput, StudioSection, StudioToggle } from '../ui';
+import { StudioInput, StudioPresetPanel, StudioSection, StudioToggle } from '../ui';
 
 export const RESPONSIVE_PRESETS: readonly VisualComposerResponsivePreset[] = [
   {
@@ -212,43 +212,21 @@ export function MotionAdvancedStudio({
           </div>
 
           {/* 1-Click Responsive Presets */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                1-Click Visibility Presets
-              </span>
-              <span className="text-[10px] text-slate-400">Target Scopes</span>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {RESPONSIVE_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  data-testid={`responsive-preset-${preset.id}`}
-                  onClick={() =>
-                    setStyles((prev) => ({
-                      ...prev,
-                      responsive: {
-                        ...prev.responsive,
-                        ...preset.apply(),
-                      },
-                    }))
-                  }
-                  className="group p-2 rounded-md border border-border/40 bg-card/40 hover:bg-card hover:border-amber-500/40 text-left transition-all"
-                >
-                  <div className="flex items-center justify-between mb-0.5">
-                    <span className="text-[11px] font-medium text-foreground group-hover:text-accent-gold transition-colors">
-                      {preset.name}
-                    </span>
-                    <span className="text-[9px] px-1 py-0.2 rounded bg-white/5 text-slate-400 border border-white/10">
-                      {preset.badge}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 line-clamp-1">{preset.description}</p>
-                </button>
-              ))}
-            </div>
-          </div>
+          <StudioPresetPanel
+            heading="1-Click Visibility Presets"
+            hint="Target Scopes"
+            presets={RESPONSIVE_PRESETS}
+            testIdPrefix="responsive-preset-"
+            onApply={(preset) =>
+              setStyles((prev) => ({
+                ...prev,
+                responsive: {
+                  ...prev.responsive,
+                  ...preset.apply(),
+                },
+              }))
+            }
+          />
 
           {/* Granular Toggles */}
           <div>

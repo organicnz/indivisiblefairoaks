@@ -1,6 +1,7 @@
 export * from './BoxModelDiagram';
 export * from './ColorSwatchPicker';
 export * from './StudioInput';
+export * from './StudioPresets';
 export * from './StudioSection';
 export * from './StudioSelect';
 export * from './StudioToggle';

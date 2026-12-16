@@ -2,7 +2,7 @@
 
 import { Anchor, Eye, EyeOff, Monitor, Pin, Printer, Smartphone, Tablet } from 'lucide-react';
 import type { VisualComposerSectionVisibilityPreset, VisualComposerStyles } from '@/types/unified';
-import { StudioInput, StudioSection, StudioToggle } from '../ui';
+import { StudioInput, StudioPresetPanel, StudioSection, StudioToggle } from '../ui';
 
 export const SECTION_VISIBILITY_PRESETS: readonly VisualComposerSectionVisibilityPreset[] = [
   {
@@ -203,48 +203,26 @@ export function SectionAdvancedStudio({
         </div>
 
         {/* 1-Click Section Visibility Presets */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-              1-Click Visibility Presets
-            </span>
-            <span className="text-[10px] text-slate-400">Device Scopes</span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {SECTION_VISIBILITY_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                data-testid={`section-vis-preset-${preset.id}`}
-                onClick={() => {
-                  const updates = preset.apply();
-                  setStyles((prev) => ({
-                    ...prev,
-                    responsive: {
-                      ...prev.responsive,
-                      ...updates.responsive,
-                    },
-                    section: {
-                      ...prev.section,
-                      ...(updates.sticky !== undefined ? { sticky: updates.sticky } : {}),
-                    },
-                  }));
-                }}
-                className="group p-2 rounded-md border border-border/40 bg-card/40 hover:bg-card hover:border-amber-500/40 text-left transition-all"
-              >
-                <div className="flex items-center justify-between mb-0.5">
-                  <span className="text-[11px] font-medium text-foreground group-hover:text-accent-gold transition-colors">
-                    {preset.name}
-                  </span>
-                  <span className="text-[9px] px-1 py-0.2 rounded bg-white/5 text-slate-400 border border-white/10">
-                    {preset.badge}
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-400 line-clamp-1">{preset.description}</p>
-              </button>
-            ))}
-          </div>
-        </div>
+        <StudioPresetPanel
+          heading="1-Click Visibility Presets"
+          hint="Device Scopes"
+          presets={SECTION_VISIBILITY_PRESETS}
+          testIdPrefix="section-vis-preset-"
+          onApply={(preset) => {
+            const updates = preset.apply();
+            setStyles((prev) => ({
+              ...prev,
+              responsive: {
+                ...prev.responsive,
+                ...updates.responsive,
+              },
+              section: {
+                ...prev.section,
+                ...(updates.sticky !== undefined ? { sticky: updates.sticky } : {}),
+              },
+            }));
+          }}
+        />
 
         {/* Anchor ID and Custom Classes Inputs */}
         <div className="grid grid-cols-2 gap-2">

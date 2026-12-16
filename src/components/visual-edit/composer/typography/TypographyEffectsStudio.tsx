@@ -2,7 +2,7 @@
 
 import { Sparkles, Type } from 'lucide-react';
 import type { VisualComposerStyles, VisualComposerTypographyEffectsPreset } from '@/types/unified';
-import { StudioSection, StudioSelect } from '../ui';
+import { StudioPresetPanel, StudioSection, StudioSelect } from '../ui';
 
 export const LETTER_SPACING_OPTIONS = [
   { value: 'tracking-normal', label: 'Normal' },
@@ -185,43 +185,21 @@ export function TypographyEffectsStudio({
         </div>
 
         {/* 1-Click Typography Effects Presets */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-              1-Click Effect Presets
-            </span>
-            <span className="text-[10px] text-slate-400">Curated Styles</span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {TYPOGRAPHY_EFFECTS_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                data-testid={`effects-preset-${preset.id}`}
-                onClick={() =>
-                  setStyles((prev) => ({
-                    ...prev,
-                    typography: {
-                      ...prev.typography,
-                      ...preset.apply(),
-                    },
-                  }))
-                }
-                className="group p-2 rounded-md border border-border/40 bg-card/40 hover:bg-card hover:border-amber-500/40 text-left transition-all"
-              >
-                <div className="flex items-center justify-between mb-0.5">
-                  <span className="text-[11px] font-medium text-foreground group-hover:text-accent-gold transition-colors">
-                    {preset.name}
-                  </span>
-                  <span className="text-[9px] px-1 py-0.2 rounded bg-white/5 text-slate-400 border border-white/10">
-                    {preset.badge}
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-400 line-clamp-1">{preset.description}</p>
-              </button>
-            ))}
-          </div>
-        </div>
+        <StudioPresetPanel
+          heading="1-Click Effect Presets"
+          hint="Curated Styles"
+          presets={TYPOGRAPHY_EFFECTS_PRESETS}
+          testIdPrefix="effects-preset-"
+          onApply={(preset) =>
+            setStyles((prev) => ({
+              ...prev,
+              typography: {
+                ...prev.typography,
+                ...preset.apply(),
+              },
+            }))
+          }
+        />
 
         {/* Granular Dropdowns */}
         <div>

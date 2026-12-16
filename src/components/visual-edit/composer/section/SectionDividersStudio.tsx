@@ -4,7 +4,7 @@ import { RotateCcw, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import type { VisualComposerStyles } from '@/types/unified';
 import { SHAPE_DIVIDER_PRESETS } from '../constants';
-import { StudioSection, StudioSelect } from '../ui';
+import { StudioPresetTile, StudioSection, StudioSelect } from '../ui';
 
 export interface SectionDividersStudioProps {
   styles: VisualComposerStyles;
@@ -162,10 +162,10 @@ export function SectionDividersStudio({
             </span>
             <div className="grid grid-cols-2 gap-1.5">
               {SHAPE_DIVIDER_PRESETS.map((preset) => (
-                <button
+                <StudioPresetTile
                   key={preset.id}
-                  type="button"
-                  onClick={() => {
+                  preset={preset}
+                  onApply={() => {
                     const applied = preset.apply();
                     setStyles((prev) => ({
                       ...prev,
@@ -176,15 +176,7 @@ export function SectionDividersStudio({
                     }));
                     toast.success(`Applied ${preset.name}`);
                   }}
-                  className="flex items-center justify-between text-left px-2 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 hover:border-accent-gold/40 transition-all cursor-pointer group"
-                >
-                  <span className="text-[10px] font-medium text-white group-hover:text-accent-gold truncate">
-                    {preset.name}
-                  </span>
-                  <span className="text-[8px] px-1 py-0.2 rounded font-mono font-bold bg-accent-gold/20 text-accent-gold border border-accent-gold/30 shrink-0 ml-1">
-                    {preset.badge}
-                  </span>
-                </button>
+                />
               ))}
             </div>
           </div>
