@@ -2,6 +2,7 @@ import { FileText, Plus, Search, X } from 'lucide-react';
 import Link from 'next/link';
 import { LeadStory } from '@/components/news/LeadStory';
 import { PostCard } from '@/components/news/PostCard';
+import { NewsEmptyStatePanel } from '@/components/ui/NewsEmptyStatePanel';
 import { SearchResultsSummary } from '@/components/ui/SearchResultsSummary';
 import type { PublishedPostSummary } from '@/lib/queries/content';
 
@@ -40,16 +41,7 @@ export function NewsArchiveResults({
           onClear={onClearSearch}
         />
         {posts.length === 0 ? (
-          <div className="civic-panel flex flex-col items-center p-8 text-center text-muted-foreground dark:text-ink-muted-on-dark">
-            <span
-              className="flex size-12 items-center justify-center border border-border bg-surface-muted text-muted-foreground"
-              aria-hidden="true"
-            >
-              <Search size={20} />
-            </span>
-            <p className="mt-4 font-display text-xl font-semibold tracking-[-0.02em] text-foreground">
-              No matching stories
-            </p>
+          <NewsEmptyStatePanel icon={<Search size={20} />} title="No matching stories">
             <p className="mt-2 max-w-md text-sm">
               No published stories match “{query}”. Try a broader word or clear the search.
             </p>
@@ -61,7 +53,7 @@ export function NewsArchiveResults({
               <X size={13} aria-hidden="true" />
               Clear search
             </button>
-          </div>
+          </NewsEmptyStatePanel>
         ) : (
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {posts.map((post) => (
@@ -75,19 +67,7 @@ export function NewsArchiveResults({
 
   if (!leadPost) {
     return (
-      <div
-        id="news-results"
-        className="civic-panel flex flex-col items-center p-8 text-center text-muted-foreground dark:text-ink-muted-on-dark"
-      >
-        <span
-          className="flex size-12 items-center justify-center border border-border bg-surface-muted text-muted-foreground"
-          aria-hidden="true"
-        >
-          <FileText size={20} />
-        </span>
-        <p className="mt-4 font-display text-xl font-semibold tracking-[-0.02em] text-foreground">
-          No stories yet
-        </p>
+      <NewsEmptyStatePanel id="news-results" icon={<FileText size={20} />} title="No stories yet">
         <p className="mt-2 max-w-md text-sm">
           No published articles yet. Check back soon for deep-dive campaign reports and commentary!
         </p>
@@ -100,7 +80,7 @@ export function NewsArchiveResults({
             <span>Add the First News Post</span>
           </Link>
         ) : null}
-      </div>
+      </NewsEmptyStatePanel>
     );
   }
 

@@ -96,6 +96,11 @@ describe('InteractiveNewslettersList', () => {
     expect(container.textContent).not.toContain('Mid-Year Grassroots Review');
     // The seeded filter copy must not mask the archive-empty copy.
     expect(container.textContent).not.toContain('No chapter bulletins match your criteria');
+    const panel = container.querySelector<HTMLDivElement>('#newsletter-results > .civic-panel');
+    expect(panel?.className).toContain('col-span-full');
+    expect(panel?.firstElementChild?.tagName).toBe('SPAN');
+    expect(panel?.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+    expect(panel?.querySelector('svg')?.classList.contains('lucide-newspaper')).toBe(true);
   });
 
   it('keeps the archive-empty copy when a search is active on an empty archive', async () => {
@@ -140,6 +145,11 @@ describe('InteractiveNewslettersList', () => {
 
     expect(container.textContent).toContain('No matching bulletins');
     expect(container.textContent).toContain('No chapter bulletins match your criteria');
+    const panel = container.querySelector<HTMLDivElement>('#newsletter-results > .civic-panel');
+    expect(panel?.className).toContain('col-span-full');
+    expect(panel?.firstElementChild?.tagName).toBe('SPAN');
+    expect(panel?.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+    expect(panel?.querySelector('svg')?.classList.contains('lucide-search')).toBe(true);
     const clear = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
       /clear search and topics/i.test(button.textContent ?? '')
     );

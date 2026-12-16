@@ -2,6 +2,7 @@
 
 import { Loader2, Newspaper, Search, X } from 'lucide-react';
 import { DataPoint } from '@/components/ui/DataPoint';
+import { NewsEmptyStatePanel } from '@/components/ui/NewsEmptyStatePanel';
 import { cn } from '@/lib/utils';
 
 type NewsletterEmptyStateProps = {
@@ -19,6 +20,11 @@ type NewsletterEmptyStateProps = {
  * manager. Loading, a genuinely empty archive, and a filtered zero-result view
  * are different states, so the component names them explicitly instead of
  * making every caller re-derive the same icons, copy and reset action.
+ *
+ * The public archive/filtered branches render the shared `NewsEmptyStatePanel`
+ * shell; this component still owns state selection, all visible copy, the
+ * `news.empty.desc` DataPoint fallback, the public reset action, and the
+ * separate loading and admin dense treatments.
  */
 export function NewsletterEmptyState({
   variant,
@@ -79,36 +85,20 @@ export function NewsletterEmptyState({
   }
 
   return (
-    <div
-      className={cn(
-        'civic-panel col-span-full flex flex-col items-center p-8 text-center text-muted-foreground dark:text-ink-muted-on-dark',
-        className
-      )}
+    <NewsEmptyStatePanel
+      className={cn('col-span-full', className)}
+      icon={variant === 'archive' ? <Newspaper size={20} /> : <Search size={20} />}
+      title={variant === 'archive' ? 'No bulletins yet' : 'No matching bulletins'}
     >
-      <span
-        className="flex size-12 items-center justify-center border border-border bg-surface-muted text-muted-foreground"
-        aria-hidden="true"
-      >
-        {variant === 'archive' ? <Newspaper size={20} /> : <Search size={20} />}
-      </span>
       {variant === 'archive' ? (
         // `news.empty.desc` is seeded with the filter/no-results copy. Using it
         // here would make the seeded CMS value override the honest archive-empty
         // message, so this branch stays local.
-        <>
-          <p className="mt-4 font-display text-xl font-semibold tracking-[-0.02em] text-foreground">
-            No bulletins yet
-          </p>
-          <p className="mt-2 max-w-md text-sm leading-relaxed">
-            No chapter bulletins have been published yet. Check back soon for the next archive
-            entry.
-          </p>
-        </>
+        <p className="mt-2 max-w-md text-sm leading-relaxed">
+          No chapter bulletins have been published yet. Check back soon for the next archive entry.
+        </p>
       ) : (
         <>
-          <p className="mt-4 font-display text-xl font-semibold tracking-[-0.02em] text-foreground">
-            No matching bulletins
-          </p>
           <DataPoint
             as="p"
             name="news.empty.desc"
@@ -129,6 +119,6 @@ export function NewsletterEmptyState({
           ) : null}
         </>
       )}
-    </div>
+    </NewsEmptyStatePanel>
   );
 }

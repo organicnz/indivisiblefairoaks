@@ -86,6 +86,12 @@ describe('NewsArchiveResults story card wiring', () => {
       'No published stories match “missing”. Try a broader word or clear the search.'
     );
     expect(container.querySelector('article')).toBeNull();
+    const panel = container.querySelector<HTMLDivElement>('#news-results > .civic-panel');
+    expect(panel?.className).toContain('civic-panel');
+    expect(panel?.className).toContain('items-center');
+    expect(panel?.firstElementChild?.tagName).toBe('SPAN');
+    expect(panel?.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+    expect(panel?.querySelector('svg')?.classList.contains('lucide-search')).toBe(true);
 
     const clear = container.querySelector<HTMLButtonElement>('button');
     if (!clear) throw new Error('Clear search button did not render');
@@ -111,6 +117,12 @@ describe('NewsArchiveResults story card wiring', () => {
       'No published articles yet. Check back soon for deep-dive campaign reports and commentary!'
     );
     expect(container.querySelector('a[href="/admin/content/new?type=post"]')).toBeNull();
+    const panel = container.querySelector<HTMLDivElement>('#news-results');
+    expect(panel?.className).toContain('civic-panel');
+    expect(panel?.className).toContain('items-center');
+    expect(panel?.firstElementChild?.tagName).toBe('SPAN');
+    expect(panel?.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+    expect(panel?.querySelector('svg')?.classList.contains('lucide-file-text')).toBe(true);
   });
 
   it('renders the archive empty state with the admin add link', async () => {
@@ -122,6 +134,32 @@ describe('NewsArchiveResults story card wiring', () => {
       'a[href="/admin/content/new?type=post"]'
     );
     expect(addLink?.textContent).toContain('Add the First News Post');
+  });
+
+  it('keeps the archive empty branch ahead of a stale query when not searching', async () => {
+    await render(
+      <NewsArchiveResults
+        posts={[]}
+        query="stale query"
+        searching={false}
+        isAdmin={false}
+        onClearSearch={vi.fn()}
+      />
+    );
+
+    expect(container.textContent).toContain('No stories yet');
+    expect(container.textContent).not.toContain('No matching stories');
+    expect(container.querySelector('[data-testid="story-card-footer"]')).toBeNull();
+  });
+
+  it('does not add an admin action to the searched empty state for admins', async () => {
+    await render(
+      <NewsArchiveResults posts={[]} query="missing" searching isAdmin onClearSearch={vi.fn()} />
+    );
+
+    expect(container.textContent).toContain('No matching stories');
+    expect(container.querySelector('a[href="/admin/content/new?type=post"]')).toBeNull();
+    expect(container.querySelector('a[href^="/admin/content/"]')).toBeNull();
   });
 
   it('renders a single lead story with query highlight and admin edit', async () => {

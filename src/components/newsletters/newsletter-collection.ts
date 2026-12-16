@@ -15,8 +15,9 @@ import { newsletterRowFromRecord } from './newsletter-records';
  * lifecycle lives here.
  *
  * The default runtime binding for the effects port lives in
- * `newsletter-collection-effects.ts`; rendered empty-state copy and markup stay
- * in `NewsletterEmptyState.tsx`.
+ * `newsletter-collection-effects.ts`; rendered empty-state state selection and
+ * copy stay in `NewsletterEmptyState.tsx`, while the shared public panel shell
+ * comes from `NewsEmptyStatePanel.tsx`.
  */
 export type NewsletterCollectionRow = NewsletterTextFields & { slug: string };
 export type NewsletterCollectionSurface = 'archive' | 'admin';

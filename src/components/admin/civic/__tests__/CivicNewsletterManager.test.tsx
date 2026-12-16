@@ -169,14 +169,51 @@ describe('CivicNewsletterManager', () => {
     });
 
     expect(container.textContent).toContain('No newsletters found');
+    expect(container.textContent).toContain('Try a broader word');
     const clear = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
       /clear search/i.test(button.textContent ?? '')
+    );
+    expect(clear?.textContent?.trim()).toBe('Clear search');
+    await act(async () => {
+      clear?.click();
+    });
+
+    expect(container.textContent).toContain('Fall Bulletin');
+    expect(container.textContent).toContain('Choir Night');
+  });
+
+  it('keeps the general reset label when search and topic together empty the admin list', async () => {
+    await act(async () => {
+      root.render(<CivicNewsletterManager initialNewsletters={newsletters} />);
+    });
+
+    const search = container.querySelector<HTMLInputElement>(
+      '[data-testid="admin-newsletter-search"]'
+    );
+    if (!search) throw new Error('admin newsletter search did not render');
+    await act(async () => {
+      setInputValue(search, 'fall');
+    });
+
+    const topic = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.trim().startsWith('Choir Actions')
+    );
+    if (!topic) throw new Error('admin newsletter topic chip did not render');
+    await act(async () => {
+      topic.click();
+    });
+
+    expect(container.textContent).toContain('No newsletters found');
+    expect(container.textContent).toContain('Try a broader word');
+    const clear = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.trim() === 'Clear filters'
     );
     expect(clear).not.toBeUndefined();
     await act(async () => {
       clear?.click();
     });
 
+    expect(search.value).toBe('');
     expect(container.textContent).toContain('Fall Bulletin');
     expect(container.textContent).toContain('Choir Night');
   });
@@ -189,6 +226,11 @@ describe('CivicNewsletterManager', () => {
     expect(container.textContent).toContain('No newsletters found');
     expect(container.textContent).toContain('Publish your chapter’s first action bulletin');
     expect(container.textContent).not.toContain('Try a broader word');
+    expect(
+      [...container.querySelectorAll<HTMLButtonElement>('button')].some((button) =>
+        /clear/i.test(button.textContent ?? '')
+      )
+    ).toBe(false);
   });
 
   it('shows the loading state while the admin list fetches', async () => {

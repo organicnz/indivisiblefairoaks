@@ -260,5 +260,52 @@ describe('InteractivePostsList', () => {
     });
 
     expect(container.textContent).toContain('No published articles yet');
+    const panel = container.querySelector<HTMLDivElement>('#news-results');
+    expect(panel?.className).toContain('civic-panel');
+    expect(panel?.firstElementChild?.tagName).toBe('SPAN');
+    expect(panel?.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelector('a[href="/admin/content/new?type=post"]')).toBeNull();
+    expect(container.textContent).not.toContain('Load older stories');
+  });
+
+  it('wires the admin empty-state action when the archive has no posts', async () => {
+    editContext.isAdmin = true;
+    await act(async () => {
+      root.render(<InteractivePostsList initialPosts={[]} />);
+    });
+
+    expect(container.textContent).toContain('No stories yet');
+    const addFirst = container.querySelector<HTMLAnchorElement>(
+      '#news-results a[href="/admin/content/new?type=post"]'
+    );
+    expect(addFirst?.textContent).toContain('Add the First News Post');
+    expect(container.textContent).not.toContain('Load older stories');
+  });
+
+  it('wires the shared searched empty panel and clears the query from it', async () => {
+    await act(async () => {
+      root.render(<InteractivePostsList initialPosts={SAMPLE_POSTS} />);
+    });
+
+    const search = container.querySelector<HTMLInputElement>('[data-testid="news-search"]');
+    if (!search) throw new Error('news search did not render');
+    await act(async () => {
+      setInputValue(search, 'not-a-real-story');
+    });
+
+    const panel = container.querySelector<HTMLDivElement>('#news-results > .civic-panel');
+    expect(panel?.className).toContain('civic-panel');
+    expect(panel?.firstElementChild?.tagName).toBe('SPAN');
+    expect(panel?.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+    expect(panel?.querySelector('svg')?.classList.contains('lucide-search')).toBe(true);
+
+    const clear = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      /clear search/i.test(button.textContent ?? '')
+    );
+    await act(async () => {
+      clear?.click();
+    });
+    expect(container.textContent).toContain('Why Fair Oaks Needs Strong Public Schools');
+    expect(new URLSearchParams(window.location.search).get('q')).toBeNull();
   });
 });
