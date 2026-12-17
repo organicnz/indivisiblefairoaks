@@ -11,9 +11,16 @@ const ACTION_SOURCE = await Bun.file(
 const EDGE_SOURCE = await Bun.file(
   resolve(process.cwd(), 'supabase/functions/crm-broadcast-send/index.ts')
 ).text();
-const BROADCAST_DIALOG = await Bun.file(
-  resolve(process.cwd(), 'src/components/admin/news/NewsletterBroadcastDialog.tsx')
-).text();
+const BROADCAST_DIALOG = (
+  await Promise.all(
+    [
+      'src/components/admin/news/NewsletterBroadcastDialog.tsx',
+      'src/components/admin/news/NewsletterBroadcastAudienceCard.tsx',
+      'src/components/admin/news/NewsletterBroadcastSentPanel.tsx',
+      'src/components/admin/news/useNewsletterBroadcastDialog.ts',
+    ].map((file) => Bun.file(resolve(process.cwd(), file)).text())
+  )
+).join('\n');
 
 describe('newsletter double opt-in migration', () => {
   it('stores confirmation separately from chapter consent', () => {

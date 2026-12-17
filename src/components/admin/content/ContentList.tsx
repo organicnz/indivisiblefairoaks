@@ -1,22 +1,14 @@
 'use client';
 
-import { ArrowUpDown, FilePlus2, FileText, Loader2, Search, Trash2 } from 'lucide-react';
+import { FilePlus2, FileText } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState, useTransition } from 'react';
-import { toast } from 'sonner';
-import { ConfirmAction } from '@/components/admin/ConfirmAction';
-import { ContentStatusBadge } from '@/components/ui/ContentStatusBadge';
 import { useDataPoints } from '@/hooks/useDataPoints';
-import { type ContentListRow, deleteContent, setContentStatus } from '@/lib/actions/content';
-import {
-  CONTENT_TYPES,
-  contentComposeHref,
-  contentPublicHref,
-  describeSlugConflict,
-} from '@/lib/content';
-import { contentTypeModule } from '@/lib/content-types';
-import { formatNewsDate } from '@/lib/news-date';
+import type { ContentListRow } from '@/lib/actions/content';
+import { ContentListFilters } from './ContentListFilters';
+import { ContentListPageLink, ContentListPagination } from './ContentListPagination';
+import { ContentListTable } from './ContentListTable';
 import {
   type ContentListStatus,
   type ContentListType,
@@ -25,6 +17,7 @@ import {
   normalizeContentListType,
   parseContentListSearchParams,
 } from './content-list-params';
+import { useContentListActions } from './useContentListActions';
 
 interface Props {
   initialRows: ContentListRow[];
@@ -47,7 +40,7 @@ export function ContentList({
   const searchParams = useSearchParams();
   const { dataPoints } = useDataPoints('admin');
   const [isPending, startTransition] = useTransition();
-  const [busyId, setBusyId] = useState<number | null>(null);
+  const { busyId, handleToggle, handleDelete } = useContentListActions(router);
   const routeQuery = searchParams.get('q') ?? '';
   const [query, setQuery] = useState(routeQuery);
 
@@ -98,59 +91,6 @@ export function ContentList({
   const totalPages = Math.max(1, Math.ceil(initialTotal / pageSize));
   const pageOutOfRange = initialRows.length === 0 && initialTotal > 0 && initialPage > totalPages;
 
-  const handleToggle = async (row: ContentListRow) => {
-    setBusyId(row.id);
-    try {
-      const next = row.status === 'publish' ? 'draft' : 'publish';
-      const result = await setContentStatus(row.id, next);
-      if (!result.success) {
-        if (next === 'publish') {
-          /*
-           * The link rule refuses the publish and tells the author to go ahead
-           * anyway, but this list has no banner and no body to check. Send them
-           * to the page, where the editor's banner owns that decision.
-           */
-          toast.error(result.error, {
-            action: {
-              label: 'Open page',
-              onClick: () => router.push(`/admin/content/${row.id}`),
-            },
-          });
-        } else {
-          toast.error(result.error);
-        }
-        return;
-      }
-      toast.success(next === 'publish' ? `Published “${row.title}”` : `Moved to drafts`);
-      router.refresh();
-    } catch {
-      toast.error('Content could not be updated');
-    } finally {
-      // In a `finally`, not after the await: a rejected action used to skip the
-      // reset and leave that row's buttons disabled for the rest of the session.
-      setBusyId(null);
-    }
-  };
-
-  const handleDelete = async (row: ContentListRow) => {
-    // No confirm() here: the row's ConfirmAction only calls this from its
-    // inline confirm step, which already named the page and the consequence.
-    setBusyId(row.id);
-    try {
-      const result = await deleteContent(row.id);
-      if (!result.success) {
-        toast.error(result.error);
-        return;
-      }
-      toast.success('Content deleted');
-      router.refresh();
-    } catch {
-      toast.error('Content could not be deleted');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -175,87 +115,24 @@ export function ContentList({
         </div>
       </div>
 
-      <form
-        className="grid grid-cols-1 gap-3 rounded-2xl border border-border bg-surface-card p-5 shadow-xs sm:grid-cols-[2fr_1fr_1fr_auto]"
-        onSubmit={(e) => {
-          e.preventDefault();
-          push({ query: query.trim() });
-        }}
-      >
-        <div className="relative">
-          <Search
-            size={16}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search titles and slugs…"
-            aria-label="Search pages"
-            className="w-full rounded-xl border border-border bg-surface-muted/50 py-2.5 pl-10 pr-4 text-sm focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-          />
-        </div>
-        <select
-          value={status}
-          onChange={(e) =>
-            push({ status: normalizeContentListStatus(e.target.value), query: query.trim() })
-          }
-          aria-label="Filter by status"
-          className="rounded-xl border border-border bg-surface-muted/50 px-3 py-2.5 text-sm focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          <option value="all">All statuses</option>
-          <option value="publish">Published</option>
-          <option value="draft">Drafts</option>
-        </select>
-        <select
-          value={type}
-          onChange={(e) =>
-            push({ type: normalizeContentListType(e.target.value), query: query.trim() })
-          }
-          aria-label="Filter by type"
-          className="rounded-xl border border-border bg-surface-muted/50 px-3 py-2.5 text-sm focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          <option value="all">All types</option>
-          {CONTENT_TYPES.map((option) => (
-            <option key={option} value={option}>
-              {option[0].toUpperCase() + option.slice(1)}
-            </option>
-          ))}
-        </select>
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          <label className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
-            <input
-              type="checkbox"
-              checked={hide}
-              onChange={(e) => push({ hideUnreachable: e.target.checked, query: query.trim() })}
-              className="h-4 w-4 rounded border-border accent-primary focus-visible:ring-2 focus-visible:ring-primary"
-            />
-            Hide unreachable
-          </label>
-          {hide && hiddenCount > 0 ? (
-            <span className="text-xs text-muted-foreground">
-              {hiddenCount} unreachable {hiddenCount === 1 ? 'row' : 'rows'} hidden
-            </span>
-          ) : null}
-          {hasFilters ? (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="text-xs font-semibold text-primary underline underline-offset-2 hover:no-underline focus-visible:ring-2 focus-visible:ring-primary dark:text-primary-on-dark"
-            >
-              Clear filters
-            </button>
-          ) : null}
-          <button
-            type="submit"
-            className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:border-border focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            Apply
-          </button>
-        </div>
-      </form>
+      <ContentListFilters
+        query={query}
+        status={status}
+        type={type}
+        hideUnreachable={hide}
+        hiddenCount={hiddenCount}
+        hasFilters={hasFilters}
+        onQueryChange={setQuery}
+        onStatusChange={(value) =>
+          push({ status: normalizeContentListStatus(value), query: query.trim() })
+        }
+        onTypeChange={(value) =>
+          push({ type: normalizeContentListType(value), query: query.trim() })
+        }
+        onHideChange={(value) => push({ hideUnreachable: value, query: query.trim() })}
+        onApply={() => push({ query: query.trim() })}
+        onClear={clearFilters}
+      />
 
       <div className="overflow-hidden rounded-2xl border border-border bg-surface-card shadow-xs">
         {initialRows.length === 0 ? (
@@ -272,7 +149,7 @@ export function ContentList({
             </p>
             {pageOutOfRange ? (
               <div className="mt-3">
-                <PageLink label="Go to first page" disabled={false} href={pageHref(1)} />
+                <ContentListPageLink label="Go to first page" disabled={false} href={pageHref(1)} />
               </div>
             ) : (
               <Link
@@ -284,251 +161,24 @@ export function ContentList({
             )}
           </div>
         ) : (
-          <>
-            {/*
-              Fourteen of the imported rows point at slugs a coded route or a
-              legacy redirect already owns. They are still editable, but their
-              own URL will never show them. Say so once, above the table, and
-              mark the individual rows, rather than letting the list present
-              them as ordinary pages.
-            */}
-            {initialRows.some((row) => describeSlugConflict(row.slug)) ? (
-              <p className="border-b border-border bg-amber-50/60 px-4 py-2.5 text-xs text-amber-900">
-                <strong className="font-semibold">Unreachable</strong> rows have a slug served by a
-                coded route or a legacy redirect. Editing them still saves, but their own URL will
-                not show this content.
-              </p>
-            ) : null}
-            {/*
-              The table is 46rem wide and so scrolls horizontally on any
-              laptop. An `overflow-x-auto` box stopped being focusable in Chrome
-              and Firefox, which meant a keyboard user could not scroll it at
-              all. Same rule as `ProductCard` and the table block. The fragment
-              wrapper is only here because a ternary arm takes exactly one
-              expression, and a bare sibling comment would be a second one.
-            */}
-            <section
-              className="overflow-x-auto"
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: WAI-ARIA scrollable region, see AGENTS.md "Scrollable regions must be focusable"
-              tabIndex={0}
-              aria-label="Pages and posts, scrollable"
-            >
-              <table className="w-full min-w-[46rem] text-left text-sm">
-                <caption className="sr-only">Pages and posts</caption>
-                <thead className="border-b border-border bg-surface-muted text-xs uppercase tracking-wider text-muted-foreground">
-                  <tr>
-                    <th scope="col" className="px-4 py-3 font-bold">
-                      Title
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-bold">
-                      Type
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-bold">
-                      Status
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-bold">
-                      <span className="inline-flex items-center gap-1">
-                        <ArrowUpDown size={12} aria-hidden="true" />
-                        Updated
-                      </span>
-                    </th>
-                    <th scope="col" className="px-4 py-3 text-right font-bold">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {initialRows.map((row) => (
-                    <tr key={row.id} className="transition-colors hover:bg-surface-muted/70">
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Link
-                            href={`/admin/content/${row.id}`}
-                            className="font-semibold text-foreground underline-offset-2 hover:text-primary dark:hover:text-primary-on-dark hover:underline focus-visible:ring-2 focus-visible:ring-primary"
-                          >
-                            {row.title}
-                          </Link>
-                          <UnreachableBadge slug={row.slug} />
-                        </div>
-                        {/* A draft's slug is not yet a live URL, so it is dimmed to
-                          match: the path is real, the page behind it is not. */}
-                        <p
-                          className={`mt-0.5 truncate font-mono text-xs ${
-                            row.status === 'publish'
-                              ? 'text-muted-foreground'
-                              : 'text-muted-foreground'
-                          }`}
-                        >
-                          /{row.slug}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <ContentTypeBadge type={row.type} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <ContentStatusBadge status={row.status} variant="table" />
-                      </td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground">
-                        {row.updated_at
-                          ? (formatNewsDate(row.updated_at, 'short', { locale: null }) ??
-                            'Invalid Date')
-                          : '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {busyId === row.id ? (
-                            <Loader2
-                              size={15}
-                              className="animate-spin text-muted-foreground"
-                              aria-label="Working"
-                            />
-                          ) : (
-                            <>
-                              {/*
-                              A draft has no public page — `getPublishedContent`
-                              filters to published rows, so a View link on a draft
-                              landed on an HTTP 200 "Page Not Found" that the
-                              author could not tell apart from a typo'd slug.
-                              The action now names the state it will actually
-                              reach: View only when the page is live, Preview
-                              (into the editor, which renders unsaved work
-                              through the real sanitizer) when it is not.
-                            */}
-                              <Link
-                                href={contentComposeHref(row)}
-                                target="_blank"
-                                rel="noreferrer"
-                                title={`Compose ${contentComposeHref(row)} visually`}
-                                className="rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-muted hover:text-primary dark:hover:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary"
-                              >
-                                Compose
-                              </Link>
-                              {(() => {
-                                const publicHref = contentPublicHref(row);
-                                return publicHref ? (
-                                  <Link
-                                    href={publicHref}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    title={`View ${publicHref}`}
-                                    className="rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-muted hover:text-primary dark:hover:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary"
-                                  >
-                                    View
-                                  </Link>
-                                ) : (
-                                  <Link
-                                    href={`/admin/content/${row.id}`}
-                                    title={
-                                      row.status === 'publish'
-                                        ? 'Its slug is served by a coded route or redirect — opens the editor'
-                                        : 'Not published yet — opens the editor to preview it'
-                                    }
-                                    className="rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-muted hover:text-primary dark:hover:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary"
-                                  >
-                                    Preview
-                                  </Link>
-                                );
-                              })()}
-                              <button
-                                type="button"
-                                onClick={() => handleToggle(row)}
-                                className="rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-muted hover:text-primary dark:hover:text-primary-on-dark focus-visible:ring-2 focus-visible:ring-primary"
-                              >
-                                {row.status === 'publish' ? 'Unpublish' : 'Publish'}
-                              </button>
-                              <ConfirmAction
-                                label={`Delete ${row.title}`}
-                                message={`Delete “${row.title}”? This cannot be undone.`}
-                                danger
-                                idleClassName="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-rose-50 hover:text-accent-red focus-visible:ring-2 focus-visible:ring-primary"
-                                onConfirm={() => void handleDelete(row)}
-                              >
-                                <Trash2 size={15} aria-hidden="true" />
-                                <span className="sr-only">Delete {row.title}</span>
-                              </ConfirmAction>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-          </>
+          <ContentListTable
+            rows={initialRows}
+            busyId={busyId}
+            onToggle={(row) => void handleToggle(row)}
+            onDelete={(row) => void handleDelete(row)}
+          />
         )}
       </div>
 
-      <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
-        <p className={isPending ? 'opacity-60' : undefined}>
-          {pageOutOfRange
-            ? 'No rows on this page'
-            : initialTotal === 0
-              ? 'No results'
-              : `${(initialPage - 1) * pageSize + 1}–${Math.min(
-                  initialPage * pageSize,
-                  initialTotal
-                )} of ${initialTotal}`}
-        </p>
-        {totalPages > 1 && (
-          <div className="flex gap-2">
-            <PageLink
-              disabled={initialPage <= 1}
-              label="Previous"
-              href={pageHref(initialPage - 1)}
-            />
-            <PageLink
-              disabled={initialPage >= totalPages}
-              label="Next"
-              href={pageHref(initialPage + 1)}
-            />
-          </div>
-        )}
-      </nav>
+      <ContentListPagination
+        pageOutOfRange={pageOutOfRange}
+        initialPage={initialPage}
+        pageSize={pageSize}
+        initialTotal={initialTotal}
+        totalPages={totalPages}
+        isPending={isPending}
+        hrefForPage={pageHref}
+      />
     </div>
-  );
-}
-
-function ContentTypeBadge({ type }: { type: string | null }) {
-  const typeModule = contentTypeModule(type);
-  return (
-    <span
-      className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${typeModule.badgeClassName}`}
-    >
-      {typeModule.badgeLabel}
-    </span>
-  );
-}
-
-function UnreachableBadge({ slug }: { slug: string }) {
-  const reason = describeSlugConflict(slug);
-  if (!reason) return null;
-
-  return (
-    <span
-      className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800"
-      title={reason}
-    >
-      Unreachable
-      <span className="sr-only">: {reason}</span>
-    </span>
-  );
-}
-
-function PageLink({ label, disabled, href }: { label: string; disabled: boolean; href: string }) {
-  if (disabled) {
-    return (
-      <span className="cursor-not-allowed rounded-lg border border-border px-3 py-1.5 text-muted-foreground">
-        {label}
-      </span>
-    );
-  }
-  return (
-    <Link
-      href={href}
-      className="rounded-lg border border-border px-3 py-1.5 font-medium text-foreground transition-colors hover:border-border focus-visible:ring-2 focus-visible:ring-primary"
-    >
-      {label}
-    </Link>
   );
 }

@@ -1,4 +1,10 @@
 import type { AdminAuditEntry } from '@/lib/admin-audit';
+import {
+  CONTENT_IMAGE_TYPES,
+  contentImageExtension,
+  IMAGE_HEADER_PROBE_BYTES,
+  MAX_CONTENT_IMAGE_BYTES,
+} from '@/lib/content-image';
 import { measureImageSize } from '@/lib/image-size';
 import { getStorageUrl } from '@/lib/supabase';
 import type { MediaItem, MediaListResult, MediaUploadResult } from '@/types/unified';
@@ -13,16 +19,6 @@ import {
 // ---------------------------------------------------------------------------
 // Supabase S3 Media Storage for CRM & Visual Editor
 // ---------------------------------------------------------------------------
-
-const CRM_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const;
-const CRM_IMAGE_EXT: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'image/gif': 'gif',
-};
-const MAX_CRM_IMAGE_BYTES = 5 * 1024 * 1024;
-const HEADER_PROBE_BYTES = 64 * 1024;
 
 /**
  * The storage folders the media library may browse, upload into and delete from.
@@ -157,13 +153,13 @@ export async function uploadCRMMedia(formData: FormData): Promise<MediaUploadRes
     if (!(file instanceof File)) {
       return { success: false, error: 'No file provided' };
     }
-    if (!CRM_IMAGE_TYPES.includes(file.type as (typeof CRM_IMAGE_TYPES)[number])) {
+    if (!CONTENT_IMAGE_TYPES.includes(file.type as (typeof CONTENT_IMAGE_TYPES)[number])) {
       return {
         success: false,
         error: 'Image must be JPEG, PNG, WebP or GIF. SVG is prohibited to prevent stored XSS.',
       };
     }
-    if (file.size > MAX_CRM_IMAGE_BYTES) {
+    if (file.size > MAX_CONTENT_IMAGE_BYTES) {
       return { success: false, error: 'Image must be 5MB or smaller' };
     }
 
@@ -181,7 +177,7 @@ export async function uploadCRMMedia(formData: FormData): Promise<MediaUploadRes
     const admin = await requireCRMAdmin();
     const { adminClient } = admin;
 
-    const ext = CRM_IMAGE_EXT[file.type] ?? 'png';
+    const ext = contentImageExtension(file.type);
     const base =
       (file.name.replace(/\.[^.]+$/, '') || 'media')
         .toLowerCase()
@@ -220,7 +216,7 @@ export async function uploadCRMMedia(formData: FormData): Promise<MediaUploadRes
     const auditResult = await auditUpload('success');
     const warning = crmAuditLostWarning(auditResult, 'The media file was uploaded');
 
-    const head = new Uint8Array(await file.slice(0, HEADER_PROBE_BYTES).arrayBuffer());
+    const head = new Uint8Array(await file.slice(0, IMAGE_HEADER_PROBE_BYTES).arrayBuffer());
     const measured = measureImageSize(head, file.type);
     const url = getStorageUrl(path, 'media');
 

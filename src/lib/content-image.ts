@@ -24,6 +24,17 @@ export const CONTENT_IMAGE_ACCEPT = CONTENT_IMAGE_TYPES.join(',');
 export const MAX_CONTENT_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /**
+ * How much of an uploaded file to read for its dimensions.
+ *
+ * 30 bytes covers a PNG's IHDR (24), a GIF's screen descriptor (10), and a
+ * WebP's VP8X header (30). A JPEG has no fixed offset — its frame header sits
+ * after an EXIF block that can run to tens of kilobytes — so this is a bound,
+ * not a promise. That is the safe direction: an unmeasured image costs a
+ * layout shift and a wrong one also distorts.
+ */
+export const IMAGE_HEADER_PROBE_BYTES = 64 * 1024;
+
+/**
  * The one refusal message per rule.
  *
  * A surface may add its own framing, but the reason a file was refused is the

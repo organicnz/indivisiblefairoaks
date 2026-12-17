@@ -64,6 +64,7 @@ describe('shared contentEditable binding wiring', () => {
 
     const canvas = read('src/components/editor/blocks/table/TableEditorCanvas.tsx');
     expect(canvas.match(/data-table-editor-scope=""/g)).toHaveLength(2);
-    expect(canvas).toContain('Use Tab and Shift+Tab to move between cells.');
+    const studio = read('src/components/editor/blocks/table/TableDataStudio.tsx');
+    expect(studio).toContain('Use Tab and Shift+Tab to move between cells.');
   });
 });

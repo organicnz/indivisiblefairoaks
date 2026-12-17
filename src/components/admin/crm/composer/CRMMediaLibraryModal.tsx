@@ -22,7 +22,9 @@ import {
   DialogTitle,
 } from '@/components/ui/Dialog';
 import { deleteCRMMedia, getCRMMediaFiles, uploadCRMMedia } from '@/lib/actions/crm';
+import { CONTENT_IMAGE_ACCEPT, MAX_CONTENT_IMAGE_BYTES } from '@/lib/content-image';
 import type { MediaItem } from '@/types/unified';
+import { mediaAltFromFilename } from './canvas-model';
 
 interface Props {
   isOpen: boolean;
@@ -85,7 +87,7 @@ export function CRMMediaLibraryModal({
     if (!files || files.length === 0) return;
 
     const file = files[0];
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > MAX_CONTENT_IMAGE_BYTES) {
       toast.error('Image must be 5MB or smaller');
       return;
     }
@@ -107,7 +109,7 @@ export function CRMMediaLibraryModal({
         onSelectMedia({
           url: res.data.url,
           name: res.data.name,
-          alt: res.data.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '),
+          alt: mediaAltFromFilename(res.data.name),
           width: res.data.width,
           height: res.data.height,
         });
@@ -246,7 +248,7 @@ export function CRMMediaLibraryModal({
               )}
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
+                accept={CONTENT_IMAGE_ACCEPT}
                 onChange={handleFileUpload}
                 disabled={isUploading}
                 className="hidden"
@@ -322,7 +324,7 @@ export function CRMMediaLibraryModal({
                           onSelectMedia({
                             url: item.url,
                             name: item.name,
-                            alt: item.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '),
+                            alt: mediaAltFromFilename(item.name),
                             // The size the catalogue already knows, so a picked
                             // asset reserves its box exactly like an upload.
                             width: item.width,
