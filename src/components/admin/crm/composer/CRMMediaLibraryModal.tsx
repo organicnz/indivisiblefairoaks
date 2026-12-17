@@ -22,7 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/Dialog';
 import { deleteCRMMedia, getCRMMediaFiles, uploadCRMMedia } from '@/lib/actions/crm';
-import { CONTENT_IMAGE_ACCEPT, MAX_CONTENT_IMAGE_BYTES } from '@/lib/content-image';
+import { CONTENT_IMAGE_ACCEPT, contentImageFileError } from '@/lib/content-image';
 import type { MediaItem } from '@/types/unified';
 import { mediaAltFromFilename } from './canvas-model';
 
@@ -87,8 +87,9 @@ export function CRMMediaLibraryModal({
     if (!files || files.length === 0) return;
 
     const file = files[0];
-    if (file.size > MAX_CONTENT_IMAGE_BYTES) {
-      toast.error('Image must be 5MB or smaller');
+    const invalid = contentImageFileError(file, 'crm');
+    if (invalid) {
+      toast.error(invalid);
       return;
     }
 

@@ -35,13 +35,35 @@ export const MAX_CONTENT_IMAGE_BYTES = 5 * 1024 * 1024;
 export const IMAGE_HEADER_PROBE_BYTES = 64 * 1024;
 
 /**
- * The one refusal message per rule.
+ * The one refusal message per rule, kept in one owner with the rules.
  *
- * A surface may add its own framing, but the reason a file was refused is the
- * same sentence everywhere — screen reader, inline editor and composer.
+ * The CMS content uploader and the CRM/visual-editor uploader show their own
+ * established sentences for the same two rules; both profiles live here so the
+ * check and the words a user sees cannot drift apart. The default `content`
+ * profile is unchanged for the block editor and content media actions.
  */
-const CONTENT_IMAGE_TYPE_ERROR = 'Image must be JPEG, PNG, WebP or GIF. SVG is not allowed.';
-const CONTENT_IMAGE_SIZE_ERROR = 'Image must be 5MB or smaller.';
+export type ContentImageCopyProfile = 'content' | 'crm';
+
+export const CONTENT_IMAGE_ERROR_COPY = {
+  content: {
+    type: 'Image must be JPEG, PNG, WebP or GIF. SVG is not allowed.',
+    size: 'Image must be 5MB or smaller.',
+  },
+  crm: {
+    type: 'Image must be JPEG, PNG, WebP or GIF. SVG is prohibited to prevent stored XSS.',
+    size: 'Image must be 5MB or smaller',
+  },
+} as const satisfies Readonly<
+  Record<ContentImageCopyProfile, Readonly<Record<'type' | 'size', string>>>
+>;
+
+/** The refusal sentence for one rule and copy profile. */
+export function contentImageRuleError(
+  rule: 'type' | 'size',
+  copy: ContentImageCopyProfile = 'content'
+): string {
+  return CONTENT_IMAGE_ERROR_COPY[copy][rule];
+}
 
 /** The stored extension for each allowed type. Never taken from the file name. */
 const CONTENT_IMAGE_EXT: Readonly<Record<ContentImageType, string>> = {
@@ -57,11 +79,14 @@ const CONTENT_IMAGE_EXT: Readonly<Record<ContentImageType, string>> = {
  * Takes the two fields it reads rather than a `File`, so the server actions,
  * the client controller and a test can all call it with the same rule.
  */
-export function contentImageFileError(file: { type: string; size: number }): string | null {
+export function contentImageFileError(
+  file: { type: string; size: number },
+  copy: ContentImageCopyProfile = 'content'
+): string | null {
   if (!CONTENT_IMAGE_TYPES.includes(file.type as ContentImageType)) {
-    return CONTENT_IMAGE_TYPE_ERROR;
+    return contentImageRuleError('type', copy);
   }
-  if (file.size > MAX_CONTENT_IMAGE_BYTES) return CONTENT_IMAGE_SIZE_ERROR;
+  if (file.size > MAX_CONTENT_IMAGE_BYTES) return contentImageRuleError('size', copy);
   return null;
 }
 

@@ -30,7 +30,7 @@ const NEWSLETTER_PANEL = 'src/components/admin/news/NewsletterReaderFields.tsx';
 const CONTENT_EDITOR = 'src/components/admin/content/ContentEditor.tsx';
 const CONTENT_ACTIONS = 'src/components/admin/content/ContentEditorActions.tsx';
 const NEWSLETTER_MODAL = 'src/components/admin/civic/CivicNewsletterEditorModal.tsx';
-const VISUAL_COMPOSER_INSPECTOR = 'src/components/visual-edit/VisualComposerInspector.tsx';
+const VISUAL_COMPOSER_NOTICES = 'src/components/visual-edit/ComposerInspectorNotices.tsx';
 const MARKER = 'shared-block-document-editor';
 
 async function sourceFiles(): Promise<string[]> {
@@ -199,8 +199,8 @@ describe('admin shared editor surface', () => {
     expect(filesMounting('DocumentSaveStatus')).toEqual([ACTION_BAR]);
     expect(filesImporting('DocumentSaveStatus')).toEqual([ACTION_BAR]);
 
-    expect(filesMounting('DraftRecoveryNotice')).toEqual([ALERTS, VISUAL_COMPOSER_INSPECTOR]);
-    expect(filesImporting('DraftRecoveryNotice')).toEqual([ALERTS, VISUAL_COMPOSER_INSPECTOR]);
+    expect(filesMounting('DraftRecoveryNotice')).toEqual([ALERTS, VISUAL_COMPOSER_NOTICES]);
+    expect(filesImporting('DraftRecoveryNotice')).toEqual([ALERTS, VISUAL_COMPOSER_NOTICES]);
   });
 
   it('rejects a surface that rebuilds the shell, toolbar, alerts or preview locally', () => {

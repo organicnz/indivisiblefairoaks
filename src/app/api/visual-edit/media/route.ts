@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { deleteCRMMedia, getCRMMediaFiles, uploadCRMMedia } from '@/lib/actions/crm';
 import { requireAdminApi } from '@/lib/admin-api-auth';
 import { adminApiFailureResponse } from '@/lib/admin-api-response';
+import { contentImageRuleError } from '@/lib/content-image';
 import { readFormDataWithLimit } from '@/lib/request-body';
 
 const MAX_MEDIA_FORM_BYTES = 6_000_000;
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
         {
           error:
             body.code === 'too-large'
-              ? 'Image must be 5MB or smaller'
+              ? contentImageRuleError('size', 'crm')
               : 'Send the upload as multipart form data.',
         },
         { status: body.code === 'too-large' ? 413 : 400 }

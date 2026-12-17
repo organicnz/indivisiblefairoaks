@@ -1,9 +1,8 @@
 import type { AdminAuditEntry } from '@/lib/admin-audit';
 import {
-  CONTENT_IMAGE_TYPES,
   contentImageExtension,
+  contentImageFileError,
   IMAGE_HEADER_PROBE_BYTES,
-  MAX_CONTENT_IMAGE_BYTES,
 } from '@/lib/content-image';
 import { measureImageSize } from '@/lib/image-size';
 import { getStorageUrl } from '@/lib/supabase';
@@ -153,15 +152,8 @@ export async function uploadCRMMedia(formData: FormData): Promise<MediaUploadRes
     if (!(file instanceof File)) {
       return { success: false, error: 'No file provided' };
     }
-    if (!CONTENT_IMAGE_TYPES.includes(file.type as (typeof CONTENT_IMAGE_TYPES)[number])) {
-      return {
-        success: false,
-        error: 'Image must be JPEG, PNG, WebP or GIF. SVG is prohibited to prevent stored XSS.',
-      };
-    }
-    if (file.size > MAX_CONTENT_IMAGE_BYTES) {
-      return { success: false, error: 'Image must be 5MB or smaller' };
-    }
+    const invalid = contentImageFileError(file, 'crm');
+    if (invalid) return { success: false, error: invalid };
 
     /**
      * An unrecognised folder falls back to `crm` rather than failing.

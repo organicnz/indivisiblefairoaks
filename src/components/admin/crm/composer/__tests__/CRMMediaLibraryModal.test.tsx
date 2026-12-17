@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CRMMediaLibraryModal } from '@/components/admin/crm/composer/CRMMediaLibraryModal';
+import { MAX_CONTENT_IMAGE_BYTES } from '@/lib/content-image';
 import type { MediaItem } from '@/types/unified';
 
 const mockGetCRMMediaFiles = vi.hoisted(() => vi.fn());
@@ -243,6 +244,45 @@ describe('CRMMediaLibraryModal component', () => {
       })
     );
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('refuses SVG and oversized uploads with the shared CRM copy before calling the action', async () => {
+    const onSelect = vi.fn();
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <CRMMediaLibraryModal
+          isOpen={true}
+          onClose={onClose}
+          onSelectMedia={onSelect}
+          initialFolder="crm"
+        />
+      );
+    });
+
+    const fileInput = document.body.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(fileInput).not.toBeNull();
+
+    const svg = new File(['<svg/>'], 'bad.svg', { type: 'image/svg+xml' });
+    Object.defineProperty(fileInput, 'files', { value: [svg], configurable: true });
+    await act(async () => {
+      fileInput?.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(mockToast.error).toHaveBeenCalledWith(
+      'Image must be JPEG, PNG, WebP or GIF. SVG is prohibited to prevent stored XSS.'
+    );
+    expect(mockUploadCRMMedia).not.toHaveBeenCalled();
+
+    mockToast.error.mockClear();
+    const oversized = new File(['png'], 'huge.png', { type: 'image/png' });
+    Object.defineProperty(oversized, 'size', { value: MAX_CONTENT_IMAGE_BYTES + 1 });
+    Object.defineProperty(fileInput, 'files', { value: [oversized], configurable: true });
+    await act(async () => {
+      fileInput?.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(mockToast.error).toHaveBeenCalledWith('Image must be 5MB or smaller');
+    expect(mockUploadCRMMedia).not.toHaveBeenCalled();
   });
 
   it('deletes an unreferenced asset after confirmation', async () => {

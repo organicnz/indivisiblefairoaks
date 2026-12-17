@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { uploadCRMMedia } from '@/lib/actions/crm';
-import { MAX_CONTENT_IMAGE_BYTES } from '@/lib/content-image';
+import { contentImageFileError } from '@/lib/content-image';
 import { editorialReadingStatsFromText } from '@/lib/editorial-metrics';
 import { ComposerBlockPalette } from './ComposerBlockPalette';
 import { ComposerCanvasBlock } from './ComposerCanvasBlock';
@@ -215,8 +215,9 @@ export function VisualComposerCanvas({ blocks, onChange }: Props) {
     const files = e.target.files;
     if (!files || files.length === 0) return;
     const file = files[0];
-    if (file.size > MAX_CONTENT_IMAGE_BYTES) {
-      toast.error('Image must be 5MB or smaller');
+    const invalid = contentImageFileError(file, 'crm');
+    if (invalid) {
+      toast.error(invalid);
       return;
     }
     const formData = new FormData();

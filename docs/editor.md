@@ -27,7 +27,7 @@ the server schemas measure the same thing as the UI.
 | Status | `src/components/editor/EditorStatus.tsx` | The one count markup (Toolbar, Field, summary header) and limit notice (EditorContent, Field) |
 | Toolbar | `src/components/editor/EditorToolbar.tsx` | One authority for which actions the plain/email mode exposes |
 | Rich toolbar | `src/components/editor/EditorInlineToolbar.tsx` | The one command vocabulary, button set, grouping, active state and roving focus for rich text; `pill`, `panel` and `block` variants |
-| Command registry | `src/components/editor/inline-commands.ts` | One typed command-id registry, capability metadata table and router shared by the block toolbar, overlay, composer, table cells and slash menu; states per-surface command placement, link/unlink/editLink ownership, toggle behavior and active/inactive labels; derives each surface's available and pressed commands and the slash block list, keeps inline `code` distinct from slash `codeBlock`, refuses block ids in the region and routes inline ids to Range work and block ids to conversion |
+| Command registry | `src/components/editor/inline-command-types.ts`, `inline-command-registry.ts`, `inline-command-capabilities.ts`, `inline-command-apply.ts` (public barrel: `inline-commands.ts`) | One typed command-id registry and its derived queries shared by the block toolbar, overlay, composer, table cells and slash menu. `inline-command-types.ts` owns the surface and capability vocabulary; `inline-command-registry.ts` owns the command table; `inline-command-capabilities.ts` derives per-surface placement, link/unlink/editLink ownership, toggle behavior, labels, available and pressed commands, the slash block list and `routeEditorCommand`; `inline-command-apply.ts` owns the DOM apply path. Keeps inline `code` distinct from slash `codeBlock`, refuses block ids in the region, routes inline ids to Range work and block ids to conversion, and re-exports the same public API through `inline-commands.ts`. |
 | Picker | `src/components/editor/EditorEmojiPicker.tsx` | Search, categories, recents, keyboard/focus behavior, fixed-position portal |
 | Catalogue | `src/lib/editor/emoji.ts` | Curated local dataset, search, device-local recents |
 | Measurement | `src/lib/editor/graphemes.ts` | UAX #29 counting shared by client and server |
@@ -77,7 +77,7 @@ admin block toolbar, the composer's rich-text strip, table cells and the
 in-page overlay's formatting pill all render it; the block surface supplies its
 Ctrl-key titles, typographic marks and shared block link dialog. Command
 availability and pressed state come from the registry's per-command capability
-metadata in `inline-commands.ts`. Each entry declares its toggle behavior,
+metadata in `inline-command-registry.ts`. Each entry declares its toggle behavior,
 inactive label, link ownership, alias and a placement for every inline surface
 (`block`, `overlay`, `composer`, `table`): the shared toolbar renders the mark,
 highlight and clear commands everywhere, only the overlay toolbar offers block
@@ -145,8 +145,7 @@ not reported active because highlight is a selected-range mark) and applies
 `strong`, `em`, `u`, `s`, `code`, highlight and clear formatting by Range;
 `src/lib/rich-text-dom.ts` owns the range-based unlink path. `Editor.InlineRegion`,
 the composer and table cells call them through `applyInlineFormatCommand`, and
-no editor command uses `document.execCommand`. `src/components/editor/inline-commands.ts` owns the one typed command-id
-registry and router. Each entry carries its per-surface capability metadata
+no editor command uses `document.execCommand`. `src/components/editor/inline-command-types.ts` owns the surface and capability vocabulary, `inline-command-registry.ts` owns the one typed command-id table, and `inline-command-capabilities.ts` owns the derived queries, slash block list and router; `inline-command-apply.ts` owns the DOM apply path and `inline-commands.ts` is the public barrel. Each registry entry carries its per-surface capability metadata
 (placement, link ownership, alias, toggle flag and label), the slash block
 list and `isInlineFormatCommand` set are derived from it, `isBlockCommand`
 refuses every block id in the region, and `routeEditorCommand` sends inline ids
@@ -415,6 +414,19 @@ credential is involved.
   same selection across all four surfaces, keeps inline `code` distinct from
   slash `codeBlock`, routes every block id only to conversion, and routes
   toolbar ids by kind.
+- `src/components/editor/__tests__/inline-command-registry.test.ts` — the registry
+  keeps one unique entry per command id, keeps inline `code` and slash-only
+  `codeBlock` distinct, derives slash-only block commands without a toolbar
+  flag, keeps those commands off every surface, and owns link ownership and the
+  `editLink` alias.
+- `src/components/editor/__tests__/inline-command-capabilities.test.ts` — the
+  capability queries answer metadata, aliases, ownership, placement, surface
+  command lists, pressed state, slash lookup, format membership and inline/block
+  routing directly from the registry.
+- `src/components/editor/__tests__/inline-command-apply.test.ts` — the DOM apply
+  module applies tag marks, highlight and clear to an explicit editable, falls
+  back to the editable owning the current selection, refuses link and block
+  commands, and returns false when no editable owns the selection.
 - `src/components/editor/__tests__/highlight-surfaces.test.ts` — source guard
   proving the stored `<mark>` rule covers reader, `.compose-canvas`, admin
   editor, inline editor, composer preview and live overlay surfaces, and that

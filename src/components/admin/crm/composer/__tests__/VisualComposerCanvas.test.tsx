@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { uploadCRMMedia } from '@/lib/actions/crm';
+import { MAX_CONTENT_IMAGE_BYTES } from '@/lib/content-image';
 import type { ComposerBlock } from '../types';
 import { VisualComposerCanvas } from '../VisualComposerCanvas';
 
@@ -281,6 +283,42 @@ describe('VisualComposerCanvas', () => {
     });
     expect(container.querySelector('[data-testid="merge-tag-menu"]')).toBeNull();
     expect(document.activeElement).toBe(tagBtn);
+
+    await unmount();
+  });
+
+  it('refuses SVG and oversized quick uploads with the shared CRM copy', async () => {
+    const initialBlocks: ComposerBlock[] = [
+      { id: 'b_1', type: 'image', url: 'https://example.com/a.jpg', alt: 'A' },
+    ];
+    const onChange = vi.fn();
+
+    const { unmount } = await renderComponent(initialBlocks, onChange);
+
+    const fileInput = container.querySelector<HTMLInputElement>(
+      'input[type="file"][aria-label="Upload new media file"]'
+    );
+    expect(fileInput).not.toBeNull();
+
+    const svg = new File(['<svg/>'], 'bad.svg', { type: 'image/svg+xml' });
+    Object.defineProperty(fileInput, 'files', { value: [svg], configurable: true });
+    await act(async () => {
+      fileInput?.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(toast.error).toHaveBeenCalledWith(
+      'Image must be JPEG, PNG, WebP or GIF. SVG is prohibited to prevent stored XSS.'
+    );
+    expect(uploadCRMMedia).not.toHaveBeenCalled();
+
+    vi.mocked(toast.error).mockClear();
+    const oversized = new File(['png'], 'huge.png', { type: 'image/png' });
+    Object.defineProperty(oversized, 'size', { value: MAX_CONTENT_IMAGE_BYTES + 1 });
+    Object.defineProperty(fileInput, 'files', { value: [oversized], configurable: true });
+    await act(async () => {
+      fileInput?.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(toast.error).toHaveBeenCalledWith('Image must be 5MB or smaller');
+    expect(uploadCRMMedia).not.toHaveBeenCalled();
 
     await unmount();
   });
