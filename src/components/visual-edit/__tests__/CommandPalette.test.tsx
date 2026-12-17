@@ -37,6 +37,7 @@ describe('CommandPalette', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     act(() => root.unmount());
     container.remove();
     document.body.innerHTML = '';
@@ -250,5 +251,72 @@ describe('CommandPalette', () => {
 
     // The first command is "Save to Supabase Database"
     expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs an optional composer command through its caller and closes', async () => {
+    const onOpenVisualComposer = vi.fn();
+    const { onOpenChange } = await renderPalette({ onOpenVisualComposer });
+
+    const composerButton = Array.from(document.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Visual Composer: Design & Box Model Inspector')
+    );
+    expect(composerButton).toBeDefined();
+
+    await act(async () => {
+      composerButton?.click();
+    });
+
+    expect(onOpenVisualComposer).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('cycles the theme without closing the palette', async () => {
+    const onCycleTheme = vi.fn();
+    const { onOpenChange } = await renderPalette({ onCycleTheme });
+
+    const themeButton = Array.from(document.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Cycle Theme (Current: light)')
+    );
+    expect(themeButton).toBeDefined();
+
+    await act(async () => {
+      themeButton?.click();
+    });
+
+    expect(onCycleTheme).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('spotlights a live DataPoint through the palette command', async () => {
+    const target = document.createElement('span');
+    target.setAttribute('data-data-point', 'gallery.hero.headline');
+    target.textContent = 'Democracy In Full View';
+    document.body.appendChild(target);
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(target, 'scrollIntoView', { value: scrollIntoView, configurable: true });
+    const click = vi.fn();
+    target.addEventListener('click', click);
+
+    const { onOpenChange } = await renderPalette();
+    vi.useFakeTimers();
+
+    const dataPointButton = Array.from(document.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('gallery.hero.headline')
+    );
+    expect(dataPointButton).toBeDefined();
+
+    await act(async () => {
+      dataPointButton?.click();
+    });
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+    expect(click).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    expect(click).toHaveBeenCalledTimes(1);
   });
 });

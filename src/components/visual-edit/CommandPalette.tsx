@@ -11,6 +11,7 @@ import {
   History,
   Layers,
   ListTree,
+  type LucideIcon,
   Monitor,
   Moon,
   PenLine,
@@ -31,61 +32,57 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BLOCK_ICONS } from '@/components/editor/blocks/block-icons';
-import type { Block, InsertableBlockType } from '@/lib/blocks';
-import type { VisualSection } from '@/lib/visual-sections';
-import type { ViewportMode } from './useVisualEditViewport';
-import { BLOCK_TYPE_OPTIONS } from './visual-edit-block-types';
+import type { InsertableBlockType } from '@/lib/blocks';
+import {
+  buildVisualEditCommands,
+  type VisualEditCommandGlyph,
+  type VisualEditCommandIcon,
+  type VisualEditCommandPaletteProps,
+  type VisualEditLiveDataPoint,
+} from './command-palette-catalog';
+import { scanLiveVisualDataPoints, spotlightVisualDataPoint } from './command-palette-dom';
+import { filterVisualEditCommands, groupVisualEditCommands } from './command-palette-query';
 
-export interface CommandPaletteProps {
+export interface CommandPaletteProps extends VisualEditCommandPaletteProps {
   open: boolean;
-  onOpenChange: (open: boolean) => void;
-  sections: VisualSection[];
-  onSelectSection: (blockIndex: number) => void;
-  onAddNewBlock: (type: Block['type']) => void;
-  onSave: () => void;
-  canSave: boolean;
-  /** Why Save is unavailable even though the document is dirty. */
-  saveBlockedReason?: string;
-  onUndo: () => void;
-  canUndo: boolean;
-  onRedo: () => void;
-  canRedo: boolean;
-  viewportMode: ViewportMode;
-  onSetViewportMode: (mode: ViewportMode) => void;
-  onRotateOrientation: () => void;
-  deviceOrientation: 'portrait' | 'landscape';
-  themeMode: 'light' | 'dark' | 'system';
-  onCycleTheme: () => void;
-  showBadges: boolean;
-  onToggleBadges: () => void;
-  showFrames: boolean;
-  onToggleFrames: () => void;
-  showInspector: boolean;
-  onToggleInspector: () => void;
-  onOpenMedia: () => void;
-  onOpenSettings: () => void;
-  onOpenRevisions: () => void;
-  onOpenCrm: (tab?: 'constituents' | 'events' | 'news' | 'links') => void;
-  onOpenShortcuts: () => void;
-  onOpenDiagnostics: () => void;
-  onOpenDataPoints?: () => void;
-  onOpenA11yAuditor?: () => void;
-  onOpenDiff?: () => void;
-  onOpenVisualComposer?: () => void;
-  onOpenBlockLibrary?: () => void;
-  onOpenNavigator?: () => void;
-  onExportJson: () => void;
-  onExit: () => void;
 }
 
-interface CommandItem {
-  id: string;
-  category: 'Actions' | 'Sections' | 'Data Points' | 'Add Block' | 'Viewports';
-  title: string;
-  subtitle?: string;
-  shortcut?: string;
-  icon: React.ReactNode;
-  run: () => void;
+const COMMAND_GLYPHS = {
+  activity: Activity,
+  database: Database,
+  download: Download,
+  eye: Eye,
+  'eye-off': EyeOff,
+  'folder-open': FolderOpen,
+  history: History,
+  layers: Layers,
+  'list-tree': ListTree,
+  monitor: Monitor,
+  moon: Moon,
+  'pen-line': PenLine,
+  redo: Redo2,
+  'rotate-cw': RotateCw,
+  settings: Settings,
+  'shield-check': ShieldCheck,
+  'sliders-horizontal': SlidersHorizontal,
+  smartphone: Smartphone,
+  sparkles: Sparkles,
+  sun: Sun,
+  tablet: Tablet,
+  type: Type,
+  undo: Undo2,
+  'users-round': UsersRound,
+  x: X,
+} satisfies Record<VisualEditCommandGlyph, LucideIcon>;
+
+function renderCommandIcon(icon: VisualEditCommandIcon) {
+  if (icon.kind === 'block') {
+    const Icon =
+      icon.blockType === 'row' ? Layers : BLOCK_ICONS[icon.blockType as InsertableBlockType];
+    return <Icon size={16} className={icon.className} />;
+  }
+  const Icon = COMMAND_GLYPHS[icon.glyph];
+  return <Icon size={16} className={icon.className} />;
 }
 
 export function CommandPalette({
@@ -135,9 +132,7 @@ export function CommandPalette({
   const titleId = useId();
 
   // Scan for live DataPoints in DOM
-  const [liveDataPoints, setLiveDataPoints] = useState<Array<{ name: string; preview: string }>>(
-    []
-  );
+  const [liveDataPoints, setLiveDataPoints] = useState<VisualEditLiveDataPoint[]>([]);
 
   useEffect(() => {
     if (!open) {
@@ -146,477 +141,105 @@ export function CommandPalette({
       return;
     }
 
-    const points: Array<{ name: string; preview: string }> = [];
-    const elements = document.querySelectorAll<HTMLElement>('[data-data-point]');
-    const seen = new Set<string>();
-    for (const el of Array.from(elements)) {
-      const name = el.getAttribute('data-data-point');
-      if (name && !seen.has(name)) {
-        seen.add(name);
-        const text = el.textContent?.trim().slice(0, 48) || '';
-        points.push({ name, preview: text });
-      }
-    }
-    setLiveDataPoints(points);
+    setLiveDataPoints(scanLiveVisualDataPoints());
   }, [open]);
 
+  const handleSelectDataPoint = useCallback((name: string) => {
+    spotlightVisualDataPoint(name);
+  }, []);
+
   // Build command catalogue
-  const allCommands = useMemo<CommandItem[]>(() => {
-    const list: CommandItem[] = [];
-
-    // Core Actions
-    list.push({
-      id: 'save',
-      category: 'Actions',
-      title: 'Save to Supabase Database',
-      subtitle: saveBlockedReason ?? (canSave ? 'Commit all pending changes' : 'All changes saved'),
-      shortcut: '⌘S',
-      icon: <Sparkles size={16} className="text-accent-gold" />,
-      run: () => {
-        // A clean document has nothing to commit. Running the save handler here
-        // would create a CMS row for a page that never changed; a blocked dirty
-        // document still calls through so the overlay can explain the refusal.
-        if (!canSave && !saveBlockedReason) {
-          onOpenChange(false);
-          return;
-        }
-        onSave();
-        onOpenChange(false);
-      },
-    });
-
-    if (canUndo) {
-      list.push({
-        id: 'undo',
-        category: 'Actions',
-        title: 'Undo Edit',
-        shortcut: '⌘Z',
-        icon: <Undo2 size={16} className="text-sky-400" />,
-        run: () => {
-          onUndo();
-          onOpenChange(false);
-        },
-      });
-    }
-
-    if (canRedo) {
-      list.push({
-        id: 'redo',
-        category: 'Actions',
-        title: 'Redo Edit',
-        shortcut: '⌘⇧Z',
-        icon: <Redo2 size={16} className="text-sky-400" />,
-        run: () => {
-          onRedo();
-          onOpenChange(false);
-        },
-      });
-    }
-
-    list.push(
-      {
-        id: 'toggle-inspector',
-        category: 'Actions',
-        title: `Inspector HUD: ${showInspector ? 'Disable' : 'Enable'}`,
-        subtitle: 'Live element hover badge with tag, size & key info',
-        shortcut: '⌘I',
-        icon: <Eye size={16} className="text-emerald-400" />,
-        run: () => {
-          onToggleInspector();
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'toggle-badges',
-        category: 'Actions',
-        title: `In-Page Section Badges: ${showBadges ? 'Hide' : 'Show'}`,
-        subtitle: 'Pills marking editable content boundaries',
-        icon: <Layers size={16} className="text-accent-gold" />,
-        run: () => {
-          onToggleBadges();
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'toggle-frames',
-        category: 'Actions',
-        title: `Section Outlines: ${showFrames ? 'Hide' : 'Show'}`,
-        subtitle: 'Dashed frame borders around sections',
-        icon: showFrames ? (
-          <EyeOff size={16} className="text-slate-400" />
-        ) : (
-          <Eye size={16} className="text-slate-400" />
-        ),
-        run: () => {
-          onToggleFrames();
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'cycle-theme',
-        category: 'Actions',
-        title: `Cycle Theme (Current: ${themeMode})`,
-        subtitle: 'Preview site in light, dark or system contrast',
-        icon:
-          themeMode === 'light' ? (
-            <Sun size={16} className="text-amber-400" />
-          ) : themeMode === 'dark' ? (
-            <Moon size={16} className="text-blue-400" />
-          ) : (
-            <Monitor size={16} className="text-emerald-400" />
-          ),
-        run: () => {
-          onCycleTheme();
-        },
-      },
-      {
-        id: 'media-library',
-        category: 'Actions',
-        title: 'Open Supabase Media Library',
-        subtitle: 'Browse and upload images to cloud S3 bucket',
-        icon: <FolderOpen size={16} className="text-accent-gold" />,
-        run: () => {
-          onOpenMedia();
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'page-settings',
-        category: 'Actions',
-        title: 'Page Settings & SEO Metadata',
-        subtitle: 'Configure title, slug, featured image & SERP preview',
-        icon: <Settings size={16} className="text-purple-400" />,
-        run: () => {
-          onOpenSettings();
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'revisions',
-        category: 'Actions',
-        title: 'Revision History & Restorations',
-        subtitle: 'View timestamped snapshots and restore past edits',
-        icon: <History size={16} className="text-amber-300" />,
-        run: () => {
-          onOpenRevisions();
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'crm',
-        category: 'Actions',
-        title: 'Civic CRM & Outreach Panel',
-        subtitle: 'Constituents, calendar events, newsletters & links',
-        icon: <UsersRound size={16} className="text-emerald-400" />,
-        run: () => {
-          onOpenCrm();
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'diagnostics',
-        category: 'Actions',
-        title: 'System Diagnostics & Edge Status',
-        subtitle: 'Latency probes, Postgres connectivity & media health',
-        icon: <Activity size={16} className="text-rose-400" />,
-        run: () => {
-          onOpenDiagnostics();
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'export-json',
-        category: 'Actions',
-        title: 'Export Page JSON Snapshot',
-        subtitle: 'Download complete structured block tree as portable JSON',
-        icon: <Download size={16} className="text-sky-300" />,
-        run: () => {
-          onExportJson();
-          onOpenChange(false);
-        },
-      },
-      ...(onOpenDataPoints
-        ? [
-            {
-              id: 'datapoints-matrix',
-              category: 'Actions' as const,
-              title: 'Open Page DataPoints Matrix',
-              subtitle: 'Inspect, spotlight, and batch-edit all live database fields',
-              shortcut: '⌘⇧D',
-              icon: <Database size={16} className="text-sky-400" />,
-              run: () => {
-                onOpenDataPoints();
-                onOpenChange(false);
-              },
-            },
-          ]
-        : []),
-      ...(onOpenA11yAuditor
-        ? [
-            {
-              id: 'a11y-audit',
-              category: 'Actions' as const,
-              title: 'Run Civic A11y & SEO Health Audit',
-              subtitle: 'Scan live DOM for image alt text, heading hierarchy, and empty data',
-              shortcut: '⌘⇧A',
-              icon: <ShieldCheck size={16} className="text-emerald-400" />,
-              run: () => {
-                onOpenA11yAuditor();
-                onOpenChange(false);
-              },
-            },
-          ]
-        : []),
-      ...(onOpenDiff
-        ? [
-            {
-              id: 'visual-diff',
-              category: 'Actions' as const,
-              title: 'Review Visual Changes & Draft Diff',
-              subtitle: 'Inspect exact draft diffs against published database before committing',
-              shortcut: '⌘⇧V',
-              icon: <Activity size={16} className="text-accent-gold" />,
-              run: () => {
-                onOpenDiff();
-                onOpenChange(false);
-              },
-            },
-          ]
-        : []),
-      ...(onOpenVisualComposer
-        ? [
-            {
-              id: 'visual-composer',
-              category: 'Actions' as const,
-              title: 'Visual Composer: Design & Box Model Inspector',
-              subtitle: 'Full spacing, typography, borders, backgrounds & responsive visibility',
-              shortcut: '⌘E',
-              icon: <SlidersHorizontal size={16} className="text-accent-gold" />,
-              run: () => {
-                onOpenVisualComposer();
-                onOpenChange(false);
-              },
-            },
-          ]
-        : []),
-      ...(onOpenBlockLibrary
-        ? [
-            {
-              id: 'block-library',
-              category: 'Actions' as const,
-              title: 'Visual Composer: Element Library & Templates',
-              subtitle: 'Insert pre-built civic blocks, callouts, tables, and media',
-              shortcut: '⌘⇧E',
-              icon: <Layers size={16} className="text-emerald-400" />,
-              run: () => {
-                onOpenBlockLibrary();
-                onOpenChange(false);
-              },
-            },
-          ]
-        : []),
-      ...(onOpenNavigator
-        ? [
-            {
-              id: 'page-navigator',
-              category: 'Actions' as const,
-              title: 'Visual Composer: Structure Navigator & Page Tree',
-              subtitle: 'Tree view outline, reorder blocks, jump to element on canvas',
-              shortcut: '⌘7',
-              icon: <ListTree size={16} className="text-sky-400" />,
-              run: () => {
-                onOpenNavigator();
-                onOpenChange(false);
-              },
-            },
-          ]
-        : []),
-      {
-        id: 'shortcuts',
-        category: 'Actions',
-        title: 'Keyboard Shortcuts Cheat Sheet',
-        shortcut: '⌘/',
-        icon: <PenLine size={16} className="text-accent-gold" />,
-        run: () => {
-          onOpenShortcuts();
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'exit',
-        category: 'Actions',
-        title: 'Exit Visual Editor',
-        subtitle: 'Close editing overlay and return to standard page view',
-        icon: <X size={16} className="text-rose-400" />,
-        run: () => {
-          onExit();
-          onOpenChange(false);
-        },
-      }
-    );
-
-    // Viewport Modes
-    list.push(
-      {
-        id: 'viewport-desktop',
-        category: 'Viewports',
-        title: 'Desktop Viewport (100% Full Width)',
-        subtitle: viewportMode === 'desktop' ? 'Currently active' : 'Switch to desktop view',
-        icon: <Monitor size={16} className="text-sky-400" />,
-        run: () => {
-          onSetViewportMode('desktop');
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'viewport-tablet',
-        category: 'Viewports',
-        title: `Tablet Viewport (768px — ${deviceOrientation})`,
-        subtitle: viewportMode === 'tablet' ? 'Currently active' : 'Simulate iPad / tablet frame',
-        icon: <Tablet size={16} className="text-purple-400" />,
-        run: () => {
-          onSetViewportMode('tablet');
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'viewport-mobile',
-        category: 'Viewports',
-        title: `Mobile Viewport (390px — ${deviceOrientation})`,
-        subtitle: viewportMode === 'mobile' ? 'Currently active' : 'Simulate iPhone frame',
-        icon: <Smartphone size={16} className="text-emerald-400" />,
-        run: () => {
-          onSetViewportMode('mobile');
-          onOpenChange(false);
-        },
-      },
-      {
-        id: 'rotate-orientation',
-        category: 'Viewports',
-        title: `Rotate Device Orientation (${deviceOrientation === 'portrait' ? 'Landscape' : 'Portrait'})`,
-        subtitle: 'Toggle between portrait and landscape canvas preview',
-        icon: <RotateCw size={16} className="text-amber-400" />,
-        run: () => {
-          onRotateOrientation();
-          onOpenChange(false);
-        },
-      }
-    );
-
-    // Add Block Types: the visual add order and labels are shared configuration.
-    const blockTypes: Array<{ type: Block['type']; label: string; icon: React.ReactNode }> =
-      BLOCK_TYPE_OPTIONS.map(({ type, label }) => {
-        const Icon = type === 'row' ? Layers : BLOCK_ICONS[type as InsertableBlockType];
-        return {
-          type,
-          label,
-          icon: <Icon size={16} className="text-accent-gold" />,
-        };
-      });
-
-    for (const bt of blockTypes) {
-      list.push({
-        id: `add-${bt.type}`,
-        category: 'Add Block',
-        title: `Add ${bt.label}`,
-        subtitle: `Insert new ${bt.type} block at bottom of document`,
-        icon: bt.icon,
-        run: () => {
-          onAddNewBlock(bt.type);
-          onOpenChange(false);
-        },
-      });
-    }
-
-    // Sections on page
-    for (const sec of sections) {
-      list.push({
-        id: `section-${sec.key}`,
-        category: 'Sections',
-        title: `${sec.ordinal}. ${sec.label}`,
-        subtitle: `Block index #${sec.blockIndex}`,
-        icon: <Type size={16} className="text-accent-gold" />,
-        run: () => {
-          onSelectSection(sec.blockIndex);
-          onOpenChange(false);
-        },
-      });
-    }
-
-    // Live DataPoints on page
-    for (const dp of liveDataPoints) {
-      list.push({
-        id: `dp-${dp.name}`,
-        category: 'Data Points',
-        title: dp.name,
-        subtitle: dp.preview ? `"${dp.preview}"` : 'Direct Supabase DataPoint',
-        icon: <Database size={16} className="text-sky-400" />,
-        run: () => {
-          onOpenChange(false);
-          const el = document.querySelector<HTMLElement>(`[data-data-point="${dp.name}"]`);
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            setTimeout(() => {
-              el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-            }, 300);
-          }
-        },
-      });
-    }
-
-    return list;
-  }, [
-    canSave,
-    saveBlockedReason,
-    canUndo,
-    canRedo,
-    showInspector,
-    showBadges,
-    showFrames,
-    themeMode,
-    viewportMode,
-    deviceOrientation,
-    sections,
-    liveDataPoints,
-    onSave,
-    onUndo,
-    onRedo,
-    onToggleInspector,
-    onToggleBadges,
-    onToggleFrames,
-    onCycleTheme,
-    onOpenMedia,
-    onOpenSettings,
-    onOpenRevisions,
-    onOpenCrm,
-    onOpenDiagnostics,
-    onExportJson,
-    onOpenShortcuts,
-    onExit,
-    onSetViewportMode,
-    onRotateOrientation,
-    onAddNewBlock,
-    onSelectSection,
-    onOpenChange,
-    onOpenDataPoints,
-    onOpenA11yAuditor,
-    onOpenDiff,
-    onOpenVisualComposer,
-    onOpenBlockLibrary,
-    onOpenNavigator,
-  ]);
+  const allCommands = useMemo(
+    () =>
+      buildVisualEditCommands({
+        sections,
+        liveDataPoints,
+        canSave,
+        saveBlockedReason,
+        canUndo,
+        canRedo,
+        viewportMode,
+        deviceOrientation,
+        themeMode,
+        showBadges,
+        showFrames,
+        showInspector,
+        onOpenChange,
+        onSelectSection,
+        onAddNewBlock,
+        onSave,
+        onUndo,
+        onRedo,
+        onSetViewportMode,
+        onRotateOrientation,
+        onCycleTheme,
+        onToggleBadges,
+        onToggleFrames,
+        onToggleInspector,
+        onOpenMedia,
+        onOpenSettings,
+        onOpenRevisions,
+        onOpenCrm,
+        onOpenShortcuts,
+        onOpenDiagnostics,
+        onOpenDataPoints,
+        onOpenA11yAuditor,
+        onOpenDiff,
+        onOpenVisualComposer,
+        onOpenBlockLibrary,
+        onOpenNavigator,
+        onExportJson,
+        onExit,
+        onSelectDataPoint: handleSelectDataPoint,
+      }),
+    [
+      canSave,
+      saveBlockedReason,
+      canUndo,
+      canRedo,
+      showInspector,
+      showBadges,
+      showFrames,
+      themeMode,
+      viewportMode,
+      deviceOrientation,
+      sections,
+      liveDataPoints,
+      onSave,
+      onUndo,
+      onRedo,
+      onToggleInspector,
+      onToggleBadges,
+      onToggleFrames,
+      onCycleTheme,
+      onOpenMedia,
+      onOpenSettings,
+      onOpenRevisions,
+      onOpenCrm,
+      onOpenDiagnostics,
+      onExportJson,
+      onOpenShortcuts,
+      onExit,
+      onSetViewportMode,
+      onRotateOrientation,
+      onAddNewBlock,
+      onSelectSection,
+      onOpenChange,
+      onOpenDataPoints,
+      onOpenA11yAuditor,
+      onOpenDiff,
+      onOpenVisualComposer,
+      onOpenBlockLibrary,
+      onOpenNavigator,
+      handleSelectDataPoint,
+    ]
+  );
 
   // Filter commands by query
-  const filteredCommands = useMemo(() => {
-    if (!query.trim()) return allCommands;
-    const q = query.toLowerCase();
-    return allCommands.filter(
-      (cmd) =>
-        cmd.title.toLowerCase().includes(q) ||
-        Boolean(cmd.subtitle?.toLowerCase().includes(q)) ||
-        cmd.category.toLowerCase().includes(q)
-    );
-  }, [allCommands, query]);
+  const filteredCommands = useMemo(
+    () => filterVisualEditCommands(allCommands, query),
+    [allCommands, query]
+  );
 
   // Keyboard navigation
   const handleKeyDown = useCallback(
@@ -651,15 +274,10 @@ export function CommandPalette({
   }, [selectedIndex]);
 
   // Group commands by category for display
-  const groupedCategories = useMemo(() => {
-    const map = new Map<string, CommandItem[]>();
-    for (const cmd of filteredCommands) {
-      const list = map.get(cmd.category) ?? [];
-      list.push(cmd);
-      map.set(cmd.category, list);
-    }
-    return Array.from(map.entries());
-  }, [filteredCommands]);
+  const groupedCategories = useMemo(
+    () => groupVisualEditCommands(filteredCommands),
+    [filteredCommands]
+  );
 
   let globalIndexCounter = -1;
 
@@ -746,7 +364,7 @@ export function CommandPalette({
                               isSelected ? 'bg-accent-gold/30' : 'bg-white/10'
                             }`}
                           >
-                            {item.icon}
+                            {renderCommandIcon(item.icon)}
                           </div>
                           <div className="min-w-0">
                             <p className="font-bold text-white truncate">{item.title}</p>
