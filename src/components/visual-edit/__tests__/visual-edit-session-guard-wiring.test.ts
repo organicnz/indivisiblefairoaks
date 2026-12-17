@@ -23,7 +23,10 @@ const BLOCKER_CONSUMERS = [
   'src/components/visual-edit/useVisualEditShellComposer.ts',
 ];
 
-const COPY_CONSUMERS = ['src/components/visual-edit/SectionOverlayLayer.tsx'];
+const COPY_CONSUMERS = [
+  'src/components/visual-edit/SectionOverlayLayer.tsx',
+  'src/components/visual-edit/SectionOverlayItem.tsx',
+];
 
 const CONSUMERS = [...BLOCKER_CONSUMERS, ...COPY_CONSUMERS];
 
@@ -59,7 +62,7 @@ describe('visual-edit session guard wiring', () => {
   });
 
   it('routes section-overlay composer titles through the shared copy', () => {
-    const source = read('src/components/visual-edit/SectionOverlayLayer.tsx');
+    const source = read('src/components/visual-edit/SectionOverlayItem.tsx');
     expect(source).toMatch(/from ['"]\.\/visual-edit-session-guard['"]/);
     expect(source).toContain('VISUAL_COMPOSER_REFUSALS.moveBlocksTitle');
     expect(source).toContain('VISUAL_COMPOSER_REFUSALS.changeSelectionTitle');
