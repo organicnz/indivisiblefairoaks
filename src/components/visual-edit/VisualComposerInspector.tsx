@@ -32,7 +32,8 @@ import {
   type StylePreset,
   setStylesClipboard,
 } from './composer';
-import { mergeComposerStyleGroups, patchComposerStyles } from './composer/style-updates';
+import { patchComposerStyles } from './composer/style-updates';
+import { exportComposerDesignJson, importComposerDesignJson } from './composer-design-json';
 import {
   cloneStyles,
   compileBatchClassNames,
@@ -40,6 +41,11 @@ import {
   composeDraftBlock,
   readComposerStylesFromBlock,
 } from './composer-style-model';
+import {
+  copyComposerStyles,
+  pasteComposerStyles,
+  resetComposerStyles,
+} from './composer-style-transfer';
 import { useBeforeUnloadWarning } from './useBeforeUnloadWarning';
 import { useComposerDraftPreview } from './useComposerDraftPreview';
 import { useComposerDraftSession } from './useComposerDraftSession';
@@ -204,13 +210,16 @@ export interface VisualComposerInspectorProps {
  * `useComposerDraftSession` owns the draft and its undo stack,
  * `useComposerDraftPreview` reports the draft to the page that paints it,
  * `useComposerInspectorGuards` owns leaving (close, discard, navigation),
- * `useComposerInspectorShortcuts` owns the keyboard and focus contract, and
- * `ComposerInspectorPanels` selects the studio for the active tab.
+ * `useComposerInspectorShortcuts` owns the keyboard and focus contract,
+ * `ComposerInspectorPanels` selects the studio for the active tab,
+ * `composer-style-transfer.ts` owns block-style copy/paste/reset and
+ * `composer-design-json.ts` owns design JSON export/import and validation.
  *
- * What is left here is the surface an operator touches and the one apply path:
- * header, status banners, tab strip, mini preview, footer, and the write that
- * turns the draft into a block. That is why "dirty", "saved" and "applied"
- * have one definition each rather than four.
+ * What is left here is the surface an operator touches, its UI state, wiring
+ * for those actions and the one apply path: header, status banners, tab strip,
+ * mini preview, footer, and the write that turns the draft into a block. That
+ * is why "dirty", "saved" and "applied" have one definition each rather than
+ * four.
  */
 export function VisualComposerInspector({
   embedded = false,
@@ -566,81 +575,23 @@ export function VisualComposerInspector({
   };
 
   const handleCopyStyles = () => {
-    setStylesClipboard({ ...styles });
-    setHasCopiedStyles(true);
-    toast.success('Block styles copied to clipboard');
+    copyComposerStyles(styles, setHasCopiedStyles);
   };
 
   const handlePasteStyles = () => {
-    const cb = getStylesClipboard();
-    if (!cb) {
-      toast.error('Clipboard is empty. Copy styles from a block first.');
-      return;
-    }
-    updateStyles({ ...cb });
-    toast.success('Styles pasted to active block');
+    pasteComposerStyles(updateStyles);
   };
 
   const handleResetStyles = () => {
-    /*
-     * Reset the design, not the block's identity. `DEFAULT_VC_STYLES` has an
-     * empty anchor and no custom code, so applying it wholesale would delete an
-     * in-page link target and hand-written CSS — two things the Code tab owns
-     * and this button does not claim to.
-     */
-    updateStyles((prev) => ({
-      ...DEFAULT_VC_STYLES,
-      // An anchor id is a link target, not a look. Clearing it here would break
-      // every in-page link that points at the block, silently.
-      anchorId: prev.anchorId,
-    }));
-    toast.success('Design reset — anchor id kept');
+    resetComposerStyles(updateStyles);
   };
 
   const handleExportJson = () => {
-    const jsonStr = JSON.stringify(styles, null, 2);
-    setJsonConfigDraft(jsonStr);
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard
-        .writeText(jsonStr)
-        .then(() => {
-          toast.success('Design configuration copied to clipboard as JSON');
-        })
-        .catch(() => {
-          toast.success('Design configuration generated in Code tab');
-        });
-    } else {
-      toast.success('Design configuration generated in Code tab');
-    }
+    exportComposerDesignJson(styles, setJsonConfigDraft);
   };
 
   const handleImportJson = (rawJson?: unknown) => {
-    const toParse = typeof rawJson === 'string' ? rawJson : jsonConfigDraft;
-    if (!toParse || typeof toParse !== 'string' || !toParse.trim()) {
-      toast.error('Please paste valid JSON configuration first');
-      return;
-    }
-    try {
-      const parsed = JSON.parse(toParse);
-      if (typeof parsed === 'object' && parsed !== null) {
-        updateStyles((prev) =>
-          mergeComposerStyleGroups(prev, parsed, [
-            'section',
-            'typography',
-            'border',
-            'background',
-            'layout',
-            'effects',
-            'motion',
-            'transform',
-            'responsive',
-          ])
-        );
-        toast.success('Design configuration imported successfully');
-      }
-    } catch {
-      toast.error('Invalid JSON design format');
-    }
+    importComposerDesignJson(rawJson, jsonConfigDraft, updateStyles);
   };
 
   // Helper to cycle margin values

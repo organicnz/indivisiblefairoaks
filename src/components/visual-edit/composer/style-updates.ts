@@ -67,11 +67,12 @@ export type ComposerStyleGroupPatch<K extends ComposerStyleGroupKey> = Partial<
  *   `setStyles`/`updateStyles` dispatch itself (each studio and
  *   `VisualComposerInspector` call the helper and pass its result to their
  *   existing setter);
- * - class-name compilation, block serialization, clipboard snapshots
- *   (`getStylesClipboard`/`setStylesClipboard` in `composer/constants.ts`),
- *   undo history or whole-style replacement/reset (`compiler.ts`,
- *   `composer-style-model.ts`, `useComposerDraftSession.ts`, and the inspector's
- *   reset/paste handlers remain the owners);
+ * - class-name compilation, block serialization, clipboard storage and its
+ *   shallow snapshot (`getStylesClipboard`/`setStylesClipboard` in
+ *   `composer/constants.ts`), undo history or whole-style transfer/reset
+ *   (`compiler.ts`, `composer-style-model.ts`, `useComposerDraftSession.ts` and
+ *   `composer-style-transfer.ts` own those actions); design JSON export/import
+ *   and its validation (`composer-design-json.ts`);
  * - studio controls, labels, markup, previews, preset side effects/toasts,
  *   persistence, saving, authorization, routes or navigation.
  */
