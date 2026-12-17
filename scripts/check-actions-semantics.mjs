@@ -34,9 +34,13 @@
  *
  * actionlint has no inline suppression: its only suppression mechanism is a
  * config file, which can ignore findings across every workflow without ever
- * appearing in the workflow diff. The gate therefore refuses a config. That
- * also means a literal custom self-hosted runner label needs an expression, as
- * `runner-health.yml` uses, rather than a labels list in a config.
+ * appearing in the workflow diff. The gate therefore refuses a repository-level
+ * config. It does write a temporary `-config-file` from the reviewed
+ * `CUSTOM_SELF_HOSTED_LABELS` list in `scripts/self-hosted-runner-labels.mjs`:
+ * the ghrunner pool's `ram-4g` memory class is not a label actionlint knows,
+ * and declaring only that label lets jobs request it literally without
+ * accepting any other custom label or suppressing a finding. Adding a label is
+ * a reviewed change to that list and its usage test, not a linter config.
  *
  * Usage:
  *   bun scripts/check-actions-semantics.mjs
@@ -48,6 +52,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 import { provisionPinnedBinary, resolvePinnedRelease } from './pinned-release-binary.mjs';
+import { actionlintConfigText } from './self-hosted-runner-labels.mjs';
 
 const ACTIONLINT_VERSION = '1.7.12';
 const RELEASE_BASE = `https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}`;
@@ -116,8 +121,8 @@ const CONFIG_PATHS = [
 /**
  * actionlint has no inline suppression, so a config is its only way to hide a
  * finding — across every workflow at once, without ever appearing in the
- * workflow diff. Refuse it; fix the workflow, or extend this gate in a
- * reviewed change if a custom self-hosted label genuinely needs declaring.
+ * workflow diff. Refuse it; fix the workflow. Custom labels belong in the
+ * reviewed `CUSTOM_SELF_HOSTED_LABELS` allowlist, never in a committed config.
  */
 function assertNoConfig() {
   const found = CONFIG_PATHS.filter((path) => existsSync(join(repoRoot, path)));
@@ -181,6 +186,9 @@ const { binary, runRoot } = provisioned;
 
 let exitCode = 1;
 try {
+  const configPath = join(runRoot, 'actionlint.yaml');
+  await Bun.write(configPath, actionlintConfigText());
+
   if (selfTest) {
     /*
      * The clean run proves the gate accepts this tree; this proves it can still
@@ -190,7 +198,7 @@ try {
      */
     const fixture = 'scripts/__tests__/fixtures/actionlint/invalid-workflow.yml';
     const bad = Bun.spawnSync({
-      cmd: [binary, '-no-color', '-shellcheck=', fixture],
+      cmd: [binary, '-no-color', '-shellcheck=', '-config-file', configPath, fixture],
       cwd: repoRoot,
       stdout: 'pipe',
       stderr: 'pipe',
@@ -208,15 +216,35 @@ try {
         `✖  Self-test expected ${missing.join(', ')} from ${fixture}; output was:\n${output.trim()}`
       );
     } else {
-      console.log(
-        '✔  Workflow semantics self-test: actionlint rejected the known-bad ' +
-          'fixture (job-needs, runner-label, expression).'
-      );
-      exitCode = 0;
+      // The allowlist config must also accept a literal pool label; without
+      // this direction, dropping `-config-file` would only fail on the real
+      // workflow run, not in the self-test.
+      const cleanFixture = 'scripts/__tests__/fixtures/actionlint/custom-label-workflow.yml';
+      const good = Bun.spawnSync({
+        cmd: [binary, '-no-color', '-shellcheck=', '-config-file', configPath, cleanFixture],
+        cwd: repoRoot,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      const cleanOutput = `${good.stdout}${good.stderr}`;
+      if (good.exitCode !== 0) {
+        console.error(
+          `✖  Self-test expected actionlint to accept ${cleanFixture} with the ` +
+            `reviewed custom-label config, but it exited ${good.exitCode}.`
+        );
+        if (cleanOutput.trim()) console.error(cleanOutput.trim());
+      } else {
+        console.log(
+          '✔  Workflow semantics self-test: actionlint rejected the known-bad ' +
+            'fixture (job-needs, runner-label, expression) and accepted the ' +
+            'reviewed ram-4g pool label.'
+        );
+        exitCode = 0;
+      }
     }
   } else {
     const result = Bun.spawnSync({
-      cmd: [binary, '-no-color', '-shellcheck=', ...paths],
+      cmd: [binary, '-no-color', '-shellcheck=', '-config-file', configPath, ...paths],
       cwd: repoRoot,
       stdout: 'inherit',
       stderr: 'inherit',

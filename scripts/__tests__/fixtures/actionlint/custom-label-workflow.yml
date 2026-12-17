@@ -1,0 +1,11 @@
+# Clean fixture for `bun scripts/check-actions-semantics.mjs --self-test`.
+# `ram-4g` is a custom ghrunner pool label, not one actionlint knows; the
+# gate's temporary config generated from scripts/self-hosted-runner-labels.mjs
+# must accept it. It lives outside `.github/workflows/` so GitHub never runs it.
+name: Custom self-hosted label accepted
+on: workflow_dispatch
+jobs:
+  heavy:
+    runs-on: [self-hosted, Linux, ram-4g]
+    steps:
+      - run: echo ok

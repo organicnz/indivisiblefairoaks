@@ -9,15 +9,23 @@ name: Runner Health
 # never treated as a runner-list credential. If the sidecar cannot publish the
 # registry or the host health check, this fails.
 #
-# This is the only workflow that stays self-hosted: its job is to probe the
-# pool, not to build or deliver the app. The delivery path moved to GitHub-hosted
-# runners, so a dead pool queues this workflow rather than CI; that is the
-# unavoidable outer alert. Once it runs, every registered pool runner must be
-# online and every one must answer its own exporter, or this fails.
-# An expected slot that is neither registered nor forced is unverified and
-# fails discovery. It is never treated as healthy; the only exception is the
-# explicit allow_unverified_slots dispatch input for an intentional partial
-# check, which still reports each such slot as unverified.
+# This workflow probes the pool itself. Delivery runs on the same pool, so a
+# dead pool queues CI as well as this workflow; a queued run is the outer
+# alert. Once it runs, every registered pool runner must be online and answer
+# its own exporter, or this fails.
+#
+# Pool runners are ephemeral: an expected slot with no registered runner at
+# discovery is idle, not broken. Discovery adds that slot's `pool-<slot>` label
+# to the probe matrix so the host's on-demand runner starts and answers. A
+# registered runner that is already busy is in use; its probe is deferred to a
+# later run instead of queueing behind a long job. A forced probe that never
+# starts means the slot did not accept work — the same queued signal as a CI
+# job on that slot.
+# A registered expected slot that is neither online nor forced, an offline or
+# unmapped runner, and a missing/stale sidecar still fail discovery. The only
+# exception is the explicit allow_unverified_slots dispatch input for an
+# intentional partial check, which still reports each unverified slot as
+# unverified, never healthy.
 permissions:
   contents: read
 
@@ -31,11 +39,11 @@ on:
         required: false
         default: ''
       force_probe_labels:
-        description: 'Optional comma-separated pool labels to probe even when not registered at discovery.'
+        description: 'Optional comma-separated pool labels to probe in addition to registered and idle expected slots (e.g. pool-backend).'
         required: false
         default: ''
       allow_unverified_slots:
-        description: 'Explicit partial check: report expected slots missing at discovery as unverified warnings instead of failing. Default false.'
+        description: 'Explicit partial check: report expected slots that could not be reconciled as unverified warnings instead of failing. Default false.'
         required: false
         type: boolean
         default: false
@@ -168,16 +176,14 @@ jobs:
 
           POOL=$(printf '%s' "$BODY" | jq -c '.registry.pool_runners // []')
 
-          # A registered runner that is already busy cannot be probed without
-          # queuing a job behind that work. GitHub's job timeout starts only
-          # when the job starts, so a queued probe would wedge the run. Fail
-          # now, name the slot, and never create that queue.
-          BUSY=$(printf '%s' "$POOL" | jq -r --arg self "$EXPECTED_RUNNER" '[.[] | select(.busy == true and .name != $self) | "\(.name) (busy)"] | join(", ")')
+          # A registered runner that is already busy is in use by another job,
+          # not unhealthy. Probing it would queue behind that work, and GitHub's
+          # job timeout starts only when the job starts, so defer its exporter
+          # probe to a later run instead of failing the whole pool.
+          BUSY=$(printf '%s' "$POOL" | jq -r --arg self "$EXPECTED_RUNNER" '[.[] | select(.busy == true and .name != $self) | .name] | join(", ")')
           echo "busy=${BUSY}" >> "$GITHUB_OUTPUT"
           if [[ -n "$BUSY" ]]; then
-            echo "::error::Registered pool runner(s) are busy: ${BUSY}. Their health was not observed; refusing to queue a probe behind already-running work."
-            echo "offline=busy: ${BUSY}" >> "$GITHUB_OUTPUT"
-            exit 1
+            echo "::notice::Registered pool runner(s) are busy (probe deferred): ${BUSY}. Busy is in use, not unhealthy; their exporters were not probed this run."
           fi
 
           EXPECTED=$(printf '%s' "$BODY" | jq -c '.registry.expected_slots // []')
@@ -186,19 +192,42 @@ jobs:
             exit 1
           fi
 
-          FORCED_JSON='[]'
-          FORCED_CSV=''
           FORCED_RAW="${FORCED_LABELS:-}"
+          MANUAL_FORCED_LIST=''
           if [[ -n "${FORCED_RAW//[[:space:],]/}" ]]; then
-            FORCED_LIST=$(printf '%s' "$FORCED_RAW" | tr ',' ' ' | tr ' ' '\n' | sed '/^$/d' | sort -u)
-            INVALID_FORCED=$(printf '%s\n' "$FORCED_LIST" | grep -Ev '^pool-[a-z0-9-]+$' || true)
+            MANUAL_FORCED_LIST=$(printf '%s' "$FORCED_RAW" | tr ',' ' ' | tr ' ' '\n' | sed '/^$/d' | sort -u)
+            INVALID_FORCED=$(printf '%s\n' "$MANUAL_FORCED_LIST" | grep -Ev '^pool-[a-z0-9-]+$' || true)
             if [[ -n "$INVALID_FORCED" ]]; then
               echo "::error::force_probe_labels contains invalid pool labels: ${INVALID_FORCED}"
               exit 1
             fi
-            FORCED_JSON=$(printf '%s\n' "$FORCED_LIST" | jq -R . | jq -s -c .)
-            FORCED_CSV=$(printf '%s\n' "$FORCED_LIST" | tr '\n' ',' | sed 's/,$//')
           fi
+
+          # Ephemeral pool: an expected slot with no registered runner is idle.
+          # Add its pool label to the probe matrix so the host's on-demand
+          # runner starts and answers. Registered busy slots are deferred above
+          # and are never auto-forced behind their running job.
+          AUTO_FORCED_LIST=''
+          while IFS= read -r SLOT; do
+            [[ -z "$SLOT" ]] && continue
+            LABEL="pool-${SLOT}"
+            if ! printf '%s\n' "$LABEL" | grep -Eq '^pool-[a-z0-9-]+$'; then
+              echo "::error::Expected pool slot '${SLOT}' cannot be mapped to a valid pool label."
+              exit 1
+            fi
+            if printf '%s' "$POOL" | jq -e --arg label "$LABEL" \
+              '[.[] | .pool_labels[]?] | index($label)' >/dev/null 2>&1; then
+              continue
+            fi
+            if [[ -n "$MANUAL_FORCED_LIST" ]] && printf '%s\n' "$MANUAL_FORCED_LIST" | grep -qx "$LABEL"; then
+              continue
+            fi
+            AUTO_FORCED_LIST="${AUTO_FORCED_LIST}${LABEL}"$'\n'
+          done < <(printf '%s' "$EXPECTED" | jq -r '.[]')
+
+          FORCED_LIST=$(printf '%s\n%s\n' "$MANUAL_FORCED_LIST" "$AUTO_FORCED_LIST" | sed '/^$/d' | sort -u)
+          FORCED_JSON=$(printf '%s\n' "$FORCED_LIST" | jq -R . | jq -s -c 'map(select(. != ""))')
+          FORCED_CSV=$(printf '%s\n' "$FORCED_LIST" | sed '/^$/d' | tr '\n' ',' | sed 's/,$//')
 
           echo "| Expected slot | Registered at discovery | Registry label |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
@@ -206,19 +235,26 @@ jobs:
           while IFS= read -r SLOT; do
             [[ -z "$SLOT" ]] && continue
             LABEL="pool-${SLOT}"
-            REGISTERED_FOR_SLOT=no
             if printf '%s' "$POOL" | jq -e --arg label "$LABEL" \
               '[.[] | .pool_labels[]?] | index($label)' >/dev/null 2>&1; then
-              REGISTERED_FOR_SLOT=yes
-            elif printf '%s' "$FORCED_JSON" | jq -e --arg label "$LABEL" 'index($label)' >/dev/null 2>&1; then
+              if printf '%s' "$POOL" | jq -e --arg label "$LABEL" --arg self "$EXPECTED_RUNNER" \
+                '[.[] | select(.name != $self and .busy == true) | .pool_labels[]?] | index($label)' >/dev/null 2>&1; then
+                REGISTERED_FOR_SLOT="yes (busy; probe deferred)"
+              else
+                REGISTERED_FOR_SLOT=yes
+              fi
+            elif [[ -n "$MANUAL_FORCED_LIST" ]] && printf '%s\n' "$MANUAL_FORCED_LIST" | grep -qx "$LABEL"; then
               REGISTERED_FOR_SLOT="no (forced probe)"
+            elif printf '%s\n' "$FORCED_LIST" | grep -qx "$LABEL"; then
+              REGISTERED_FOR_SLOT="no (idle; probe queued)"
             else
               MISSING+=("$SLOT")
+              REGISTERED_FOR_SLOT=no
             fi
             echo "| \`${SLOT}\` | ${REGISTERED_FOR_SLOT} | \`${LABEL}\` |" >> "$GITHUB_STEP_SUMMARY"
           done < <(printf '%s' "$EXPECTED" | jq -r '.[]')
 
-          MISSING_CSV=$(IFS=,; echo "${MISSING[*]}")
+          MISSING_CSV=$(IFS=,; echo "${MISSING[*]:-}")
           echo "expected_missing=${MISSING_CSV}" >> "$GITHUB_OUTPUT"
           if [[ -n "$MISSING_CSV" ]]; then
             echo "**Unverified expected slots:** \`${MISSING_CSV}\` — health was not observed." >> "$GITHUB_STEP_SUMMARY"
@@ -260,7 +296,7 @@ jobs:
             echo "::warning::Discovery runner ${EXPECTED_RUNNER} reported status '${SELF_STATUS}' while executing this job; treating it as online for probing. A job cannot run on an offline runner."
           fi
           OFFLINE=$(printf '%s' "$POOL" | jq -r --arg self "$EXPECTED_RUNNER" '[.[] | select(.status != "online" and .name != $self) | "\(.name) (\(.status))"] | join(", ")')
-          ONLINE_LABELS=$(printf '%s' "$POOL" | jq -c --arg self "$EXPECTED_RUNNER" '[.[] | select((.status == "online" or .name == $self) and .name != $self) | .pool_labels[]] | unique')
+          ONLINE_LABELS=$(printf '%s' "$POOL" | jq -c --arg self "$EXPECTED_RUNNER" '[.[] | select((.status == "online" or .name == $self) and .name != $self and .busy != true) | .pool_labels[]] | unique')
           PROBE_MATRIX=$(jq -cn --argjson registered "$ONLINE_LABELS" --argjson forced "$FORCED_JSON" --arg self "$EXPECTED_RUNNER" '($registered + $forced) | unique | map(select(. != $self))')
           echo "forced_probe_labels=${FORCED_CSV}" >> "$GITHUB_OUTPUT"
           echo "probe_matrix=${PROBE_MATRIX}" >> "$GITHUB_OUTPUT"
@@ -279,7 +315,7 @@ jobs:
           else
             echo "all_ok=false" >> "$GITHUB_OUTPUT"
           fi
-          echo "::notice::Registered pool runners online; probing ${PROBE_MATRIX} at the private exporter. Expected slots missing at discovery: ${MISSING_CSV:-none}."
+          echo "::notice::Registered pool runners online; probing ${PROBE_MATRIX} at the private exporter. Idle slots queued for probe: ${FORCED_CSV:-none}; busy slots deferred: ${BUSY:-none}; unverified expected slots: ${MISSING_CSV:-none}."
 
       # Make the outage reachable. A red workflow is not an alert. One
       # long-lived issue, updated in place, is the only unprompted channel this
@@ -292,7 +328,7 @@ jobs:
           EXPECTED_MISSING: ${{ steps.check.outputs.expected_missing }}
         run: |
           TITLE="Runner fleet offline"
-          BODY=$(printf 'A registered self-hosted pool runner is offline, or an expected pool slot could not be verified.\n\nOffline registered runners: %s\nExpected slots not verified: %s\n\nNo exporter probe is possible for an offline or unregistered host. Runner Health probes routed to it sit `queued` indefinitely.\n\n**Recovery:** re-register the affected pool host with `scripts/setup-runner.sh`, then run `scripts/runner-health/install.sh` on that host and re-run Runner Health. For a deliberate partial check, pass `allow_unverified_slots=true`; the unverified slots remain reported as unverified, not healthy.\n' "${OFFLINE:-none}" "${EXPECTED_MISSING:-none}")
+          BODY=$(printf 'A registered self-hosted pool runner is offline, or an expected pool slot could not be verified.\n\nOffline registered runners: %s\nExpected slots not verified: %s\n\nNo exporter probe is possible for an offline or unregistered host. CI and Runner Health probes routed to it sit `queued` indefinitely.\n\n**Recovery:** re-register the affected pool host with `scripts/setup-runner.sh`, then run `scripts/runner-health/install.sh` on that host and re-run Runner Health. For a deliberate partial check, pass `allow_unverified_slots=true`; the unverified slots remain reported as unverified, not healthy.\n' "${OFFLINE:-none}" "${EXPECTED_MISSING:-none}")
           EXISTING=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
             --search "$TITLE in:title" --json number --jq '.[0].number // empty')
           if [[ -n "$EXISTING" ]]; then
@@ -356,10 +392,12 @@ jobs:
         label: ${{ fromJSON(needs.check-runners.outputs.probe_matrix) }}
     # This is the pool label, so the job is scheduled on the host whose
     # exporter it must measure. The endpoint is private to that host's
-    # ghrunner-pool network; no host/public/Tailscale port is opened.
+    # ghrunner-pool network; no host/public/Tailscale port is opened. An idle
+    # expected slot is force-probed so its host starts an on-demand runner; a
+    # busy registered sibling is deferred at discovery.
     runs-on: [self-hosted, linux, '${{ matrix.label }}']
-    # Bounds a probe that starts. Busy runners are rejected at discovery, so
-    # no probe is queued behind work GitHub would never pick up.
+    # Bounds a probe that starts. A job that stays queued means that slot did
+    # not accept work; GitHub's timeout does not cover queue wait.
     timeout-minutes: 5
     steps:
       - name: Probe the private exporter

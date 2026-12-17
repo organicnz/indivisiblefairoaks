@@ -7,35 +7,46 @@
 
 ## The short version
 
-**Every delivery workflow runs on GitHub-hosted runners.** The repository is
-public, so standard GitHub-hosted minutes are free and unlimited. The
-self-hosted ghrunner fleet that used to serve this repository has **zero
-registered runners** — verified on 2026-12-01 with:
-
-```sh
-gh api repos/organicnz/indivisiblefairoaks/actions/runners
-# {"total_count": 0, "runners": []}
-```
+**Delivery runs on the self-hosted ghrunner pool.** The pool starts an
+ephemeral runner on a pool slot when an authorised repository has queued work
+and removes it after the job. An empty registered-runner list between jobs is
+normal; it is not evidence of a fleet outage.
 
 | Job | Runner | Why |
 |---|---|---|
-| `Lint & Types` | `ubuntu-24.04-arm` | linux-arm64 coverage: zizmor's `linux-arm64` asset, `tsrs`, Biome, oxlint |
-| every other CI job | `ubuntu-latest` | x64, 4 vCPU / 16 GiB |
-| `Schema checks (trusted)`, `Supabase`, scheduled audits | `ubuntu-latest` | no host state or private network |
-| `Runner Health` | `[self-hosted, linux]` | it probes the fleet itself; it queues while the fleet is empty, by design |
+| `Lint & Types` | `[self-hosted, Linux, ARM64, ram-4g]` | linux-arm64 coverage (zizmor's `linux-arm64` asset, `tsrs`, Biome, oxlint) on the 24 GiB ARM64 `pool-backend` |
+| `Tests & Coverage`, `Production build`, `Build + E2E` (build + e2e shards) | `[self-hosted, Linux, ram-4g]` | measured peaks from 640 MiB to 2.45 GiB; the 4 GiB memory class is carried by `pool-backend` |
+| other `ci.yml` jobs | `[self-hosted, Linux]` | light jobs: change scope, dependency audit, token-free schema checks, aggregate check |
+| `Supabase` (manual rollback repair) | `[self-hosted, Linux]` | `workflow_dispatch` is admitted by the pool |
+| scheduled audits and ops (`secret-audit`, `schema-hygiene`, `supabase-type-freshness`, `dependency-audit`, `ice-scan-watchdog`, `walle-refresh`, `warm-ice-feed`, `apply-migrations-manual`) | `[self-hosted, Linux]` | `schedule` and `workflow_dispatch` are admitted by the pool |
+| `Runner Health` | self-hosted pool (discovery/probe labels) | it probes the pool itself |
+| `Schema checks (PR, trusted)` and `Migration History` (`schema-check-trusted.yml`) | `ubuntu-latest` | exception: the pool does not admit `pull_request_target` or `workflow_run` |
+| `Assign issue to @organicnz` (`auto-assign-issues.yml`) | `ubuntu-latest` | exception: the pool does not admit `issues` events |
 
-Both standard images are **4 vCPU / 16 GiB**. `ubuntu-24.04-arm` is a versioned
-label; there is no `ubuntu-latest-arm`. The ARM64 job is deliberate: zizmor
-picks its release asset from `process.arch`, and `tsrs`, Biome and oxlint each
-resolve a native arm64 binary. Putting that job on x64 would silently drop the
-platform path the gate's provisioning was written for.
+The pool admits `push`, `schedule`, `workflow_dispatch`,
+`repository_dispatch`, `pull_request` (same-repository PRs only) and
+`merge_group`. It rejects everything else, including fork PRs. That is why
+`schema-check-trusted.yml` and `auto-assign-issues.yml` keep `ubuntu-latest`:
+a self-hosted selector there would wait forever. Both are token-scoped
+public-repository jobs and draw no hosted minutes. A fork PR to `ci.yml` also
+has no pool runner; same-repo PRs and `main` pushes get the full gate.
 
-**Why not the fleet?** Its capacity was four single-slot hosts, and on
-2026-12-01 none were registered. A GitHub-hosted job gets a fresh 4 vCPU /
-16 GiB VM, which removes the queue-depth constraint as well as the host
-ceiling. The fleet's record is kept below because its diagnostic lesson — a
-queued job and an unservable selector look identical in the run list — is still
-true if a runner is ever added back.
+`[self-hosted, Linux]` matches any pool slot. `ram-4g` is a live memory class
+derived by ghrunner at admission time; it is a RAM grade, not an architecture
+pin. Only `lint` requests `ARM64` explicitly, because that is the one job whose
+architecture changes what is tested. Pool labels are matched
+case-insensitively (`Linux`, `ARM64`). Caches are GitHub-hosted-only: every
+`actions/cache` step is guarded with
+`runner.environment == 'github-hosted'`, because a pool runner is ephemeral and
+has no persistent `$HOME`. Playwright installs browsers without `--with-deps`;
+the pool image already carries Chromium's shared libraries and the runner user
+has no sudo.
+
+`ram-4g` is not a label actionlint knows. The semantic gate writes a temporary
+config from the reviewed `CUSTOM_SELF_HOSTED_LABELS` list in
+`scripts/self-hosted-runner-labels.mjs` (`ram-4g` only) and still refuses any
+repository-level actionlint config. A new custom label is a reviewed change to
+that list and to `ci-gate-wiring.test.ts`.
 
 **Push runs queue; PR runs cancel.** `ci.yml` keys production pushes by their
 unique run id, so a newer push queues behind a run already testing an earlier
@@ -51,11 +62,13 @@ gate that can report green while measuring a subset. On `main` pushes, the
 docs-only skip remains for changes that cannot affect runtime behavior; every
 required check is produced before a PR can merge.
 
-## Historical: the self-hosted fleet
+## Historical record
 
-The sections below describe the fleet as it was before the switch. They are not
-the current delivery path; they are retained because the failure modes are the
-ones to check if a self-hosted runner is ever added back.
+The sections below describe the earlier single-slot fleet and the measurements
+taken on it. They are retained because the diagnostic lessons still apply to
+the ghrunner pool: a queued job and an unservable selector look identical in
+the run list, and an empty runner list is only meaningful against what the pool
+is expected to register.
 
 ### What actually went wrong, for weeks
 
@@ -639,12 +652,11 @@ tests a minified bundle. Production builds keep the cache and the minifier.
 
 ### Historical: why the old fleet could not use `ubuntu-latest`
 
-The delivery path used to be self-hosted-only. That policy is retired: the
-repository is public, GitHub-hosted minutes are free, and the fleet has zero
-registered runners. The e2e controls below were written for the 1 GiB
-containers; they are still the current e2e build contract, and they remain
-useful because they bound a wedged prerender and keep the browser suite
-deterministic.
+Delivery was self-hosted-only in this period and is self-hosted again, now on
+ghrunner's shared ephemeral pool with `ram-4g` memory classes instead of the
+single-slot 1 GiB containers described here. The e2e controls below were
+written for those containers; they remain the current e2e build contract
+because they bound a wedged prerender and keep the browser suite deterministic.
 1. **Single-worker Next.js builds**: `next.config.ts` sets `experimental.cpus: 1` during `NEXT_E2E_BUILD`
    so page collection and static generation run sequentially with one worker rather than spawning one
    build worker per host CPU the container does not have.
@@ -705,50 +717,44 @@ scp -r scripts/runner-health ghrunner-2:/tmp/runner-health
 ssh ghrunner-2 'XDG_RUNTIME_DIR=/run/user/$(id -u) bash /tmp/runner-health/install.sh'
 ```
 
-`Runner Health` now fails if the runner API is unreadable, if any registered
-pool runner is offline or unmapped, or if any registered pool runner's sidecar
-does not answer with a fresh `200` and its own slot name. It also publishes the
-pool's `POOL_EXPECTED_SLOTS` in the same private status and prints a
-`Expected slot | Registered at discovery` table. An expected slot that is
-neither registered nor forced is a **hard failure**, with one error annotation
-per slot saying its health was not observed. A default dispatch can therefore
-no longer go green while the ephemeral fleet is partly absent. The normal
-matrix still probes only registered runners when those slots are verified;
-an idle ephemeral slot has no runner to schedule onto unless it is forced.
+`Runner Health` fails if the runner API is unreadable, if any registered pool
+runner is offline or unmapped, or if the exporter on a registered runner does
+not answer with a fresh `200` and its own slot name. It also publishes the
+pool's `POOL_EXPECTED_SLOTS` in the same private status and prints an
+`Expected slot | Registered at discovery` table.
+
+Pool runners are ephemeral, so an expected slot with no registered runner at
+discovery is **idle**, not a failure: discovery adds that slot's `pool-<slot>`
+label to the probe matrix, the host's on-demand runner starts for the probe,
+and the probe must pass. A registered runner that is already **busy** is in use
+by another job; discovery records it as `yes (busy; probe deferred)` and does
+not queue a probe behind it, because GitHub's job timeout starts only when a
+job starts. A probe job that stays queued means its slot did not accept work —
+the same queued signal as a self-hosted CI job on that slot.
+
 The discovery runner itself is the one narrow status exception: an ephemeral
 runner can read `offline` in the runner API while it is executing the discovery
 job, which is impossible. Discovery treats only that runner as online for the
 matrix and says so in a warning; every other offline registered runner still
-fails, and the forced/registered probe remains the health verdict.
-The discovery job also probes its own exporter and records a `HEALTHY ...
+fails, and the forced/registered probe remains the health verdict. Discovery
+also probes its own exporter and records a `HEALTHY ...
 source=discovery_self_probe` notice, then excludes that runner from the matrix.
-The remaining probes have a five-minute job timeout. Discovery also treats a
-registered runner that is already **busy** as unverified: it prints an error
-naming that runner and exits before scheduling a probe. That is the bounded
-replacement for a queued probe, because GitHub's job timeout starts only when a
-job starts; a probe behind busy work could otherwise sit queued indefinitely.
-The probe jobs still run only against idle registered targets, and the busy gate
-prevents creating the queue in the first place.
-The explicit `allow_unverified_slots=true` escape hatch still leaves each
-unverified expected slot in the summary and issue text as unverified, never
-healthy; it does not bypass the self probe, the scheduled probes, or the busy
-gate.
+The remaining probes have a five-minute job timeout and run only `curl`, so a
+failure is the exporter, not a build step.
 
 For a deterministic diagnostic run, `workflow_dispatch` accepts
 `check_runner` (pin discovery to one pool label, e.g. `pool-backend`) and
 `force_probe_labels` (comma-separated pool labels to add to the probe matrix
 even when not registered at discovery). The forced labels are validated as
-`pool-*`, a forced slot satisfies expected-slot reconciliation, and a forced
-probe starts its host's on-demand runner. This is how the unhealthy-run
+`pool-*`, a forced probe starts its host's on-demand runner, and a manual force
+also probes a slot that is registered busy. This is how the unhealthy-run
 verification exercises a deliberately broken exporter without opening any port
 or stopping the service.
 
-The only escape hatch is the explicit boolean
-`allow_unverified_slots=true`. It permits an intentional partial check: every
-unverified expected slot still gets its own warning and step-summary line, and
-the discovery job deliberately keeps `all_ok=false`, so the slot is never
-reported as healthy. Defaults (including the scheduled run) are `false` and
-fail on any unverified expected slot.
+The explicit boolean `allow_unverified_slots=true` remains the escape hatch for
+an intentional partial check: an expected slot that still cannot be reconciled
+(reported as `expected_missing`) gets a warning and step-summary line instead of
+failing discovery, but is never reported as healthy.
 
 ## Historical: why it looked like nothing could ever run
 
@@ -818,10 +824,12 @@ gh api repos/organicnz/indivisiblefairoaks/actions/runners \
 cd ../ghrunner && cargo run -q -p fleet-coverage -- --root .
 ```
 
-For **delivery**, GitHub-hosted is the path: an empty self-hosted runner list no
-longer blocks CI. For **Runner Health**, the list matters: if (1) is empty, the
-health workflow queues and cannot open its outage issue; if (2) reports
-`UNSERVED`, no pool host is configured to serve this repository.
+For **delivery**, the pool is the path. Pool runners are ephemeral, so an empty
+registered-runner list between jobs is normal; a job that stays `queued` while
+the coverage auditor reports the repository served is the case to investigate.
+For **Runner Health**, the list matters while it runs: if (1) is empty and the
+health workflow itself is queued, it cannot open its outage issue; if (2)
+reports `UNSERVED`, no pool host is configured to serve this repository.
 
 Two more checks worth doing, because both have produced failures here that the run
 list summarised as a single red job:
@@ -1205,8 +1213,8 @@ tooling allow the full Next.js build and E2E browser tests to execute on-host.
 
 The local gates are real and remain the fastest complete signal. Production
 `main` runs now use per-run concurrency groups, so a run that starts can finish
-instead of being cancelled by the next push; the single runner can still make the
-queue long.
+instead of being cancelled by the next push; the shared pool can still make the
+queue long when other repositories are busy.
 
 | Gate | Command |
 |---|---|
@@ -1286,10 +1294,12 @@ verified live by attempting the insert it exists to forbid:
 That is a stronger guarantee than any unit test, and it is the shape of evidence
 to aim for when the pipeline cannot run.
 
-## Current build memory and cache controls
+## Build memory and cache controls
 
-The host is ~887 MiB RAM with ~6 GiB swap; each runner container is capped at
-1024 MiB with 4096 MiB swap and 1.5 CPU. The current controls are Bun-native:
+The old fleet's host was ~887 MiB RAM with ~6 GiB swap, and each container was
+capped at 1024 MiB with 4096 MiB swap and 1.5 CPU; heavy jobs now run on the
+`ram-4g` tier (`pool-backend`, 24 GiB). The controls are Bun-native and remain
+the e2e build contract:
 
 1. **`NODE_OPTIONS` is not a memory control.** Bun ignores
    `--max-old-space-size` (measured on 1.4.4, the heap limit is ~48 MB whether
@@ -1301,12 +1311,12 @@ The host is ~887 MiB RAM with ~6 GiB swap; each runner container is capped at
    entering the default-60s retry spiral.
 3. **Split build and test.** `build-e2e-build` (40-minute ceiling) builds and
    uploads a compressed `.next` artifact without `.next/cache`;
-   `build-e2e-test` (20-minute ceiling) restores it in a fresh VM and runs the
-   suite with `--workers=1`. `build-e2e` is the stable aggregate check.
+   `build-e2e-test` (20-minute ceiling) restores it on a fresh pool runner and
+   runs the suite with `--workers=1`. `build-e2e` is the stable aggregate check.
 4. **E2E-only build switches.** The throwaway bundle sets
    `typescript.ignoreBuildErrors: true` (types are gated separately), disables
    compression, and disables `turbopackFileSystemCacheForBuild` (no warm cache
-   exists in a fresh VM). Production keeps all three.
+   exists in a fresh container). Production keeps all three.
 5. **Prerender slug pruning.** In `NEXT_E2E_BUILD`, `getAllProductSlugs()` and
    `getAllPublishedSlugs()` return a few fixture routes instead of the full
    catalog and CMS set; `dynamicParams = true` still serves unprerendered routes
@@ -1318,11 +1328,11 @@ The host is ~887 MiB RAM with ~6 GiB swap; each runner container is capped at
    gallery media through local `public/images/gallery` fixtures, so the browser
    suite does not wait on a slow Supabase Storage fetch. Production keeps Next's
    default loader and the real media.
-7. **Hosted caches.** `actions/cache` stores Bun's package cache at
-   `~/.bun/install/cache` and Playwright browsers at `~/.cache/ms-playwright`;
-   keys include `runner.os`, `runner.arch` and `bun.lock`. No host-mounted
-   volume exists on a hosted VM. The e2e artifact deliberately excludes
-   `.next/cache`.
+7. **Caches are hosted-only.** `actions/cache` steps are guarded on
+   `runner.environment == 'github-hosted'`; pool runners are ephemeral and have
+   no persistent volume, so each job downloads browsers and installs packages
+   fresh. On a hosted fallback, keys include `runner.os`, `runner.arch` and
+   `bun.lock`. The e2e artifact deliberately excludes `.next/cache`.
 8. **Playwright timeouts.** CI uses `--workers=1`; tests that iterate over 8+
    viewport sizes (for example `header-fit.spec.ts`) declare `test.slow()` so
    serial execution does not hit the standard 60-second timeout.

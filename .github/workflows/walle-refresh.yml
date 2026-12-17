@@ -14,9 +14,9 @@ concurrency:
 
 jobs:
   refresh:
-    # GitHub-hosted x64. The self-hosted fleet is no longer on the delivery
-    # path; see docs/ci-runners.md.
-    runs-on: ubuntu-latest
+    # Self-hosted pool (any slot): the pool admits schedule and workflow_dispatch
+    # events; see docs/ci-runners.md.
+    runs-on: [self-hosted, Linux]
     timeout-minutes: 5
     steps:
       - name: Refresh public knowledge snapshot

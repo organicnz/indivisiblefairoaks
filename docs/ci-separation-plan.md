@@ -39,12 +39,13 @@ Enabling it last is an ordering constraint, not a preference: protection must
 not go on before the gates it depends on are green, or it blocks your own
 merges.
 
-The trigger is no longer fleet health. The self-hosted fleet has zero
-registered runners and every delivery job is GitHub-hosted (see
-`docs/ci-runners.md`), so the condition that can actually be met is the
-required checks green on a `main` run. Every PR targeting `main` now forces
-the full gate, so a docs-only PR still produces every required check instead
-of skipping one and blocking its own merge.
+The trigger is no longer fleet health. Delivery runs on the self-hosted
+ghrunner pool (see `docs/ci-runners.md`); pool runners are ephemeral, so an
+empty registered-runner list between jobs is normal rather than a reason to
+wait. The condition that can be met is the required checks green on a `main`
+run. Every PR targeting `main` now forces the full gate, so a docs-only PR
+still produces every required check instead of skipping one and blocking its
+own merge.
 
 ### When those checks are green on `main`, enable with exactly:
 

@@ -13,107 +13,43 @@ on:
   pull_request:
     branches: [main, ice-alerts-community-first]
 
-# ── Runners: GitHub-hosted, with one ARM64 job ─────────────────────────────
-# CI runs on GitHub-hosted runners. The self-hosted fleet this workflow used
-# to target has zero registered runners (confirmed via the Actions runners
-# API), so every job queued indefinitely. The repository is public, so the
-# standard GitHub-hosted runners are free and unlimited; no billing decision
-# is involved.
+# ── Runners: self-hosted ghrunner pool ─────────────────────────────────────
+# Delivery runs on the ghrunner pool. The pool starts an ephemeral runner on
+# a pool slot when an authorized repository has queued work, then removes it
+# after the job, so an empty Actions runner list between jobs is normal. It is
+# not evidence that the pool is down. See docs/ci-runners.md for the current
+# map, the historical incidents and the per-job measurements.
 #
-# `Lint & Types` runs on `ubuntu-24.04-arm` (4 vCPU / 16 GiB, linux-arm64).
-# It is the job where the architecture matters: zizmor selects its
-# `linux-arm64` release asset from `process.arch`, and `tsrs`, Biome and
-# oxlint each resolve a native arm64 binary. Every other job runs on
-# `ubuntu-latest` (x64, 4 vCPU / 16 GiB).
+# Selectors:
+#   - `[self-hosted, Linux]`           light jobs — any pool slot.
+#   - `[self-hosted, Linux, ram-4g]`   heavy jobs — the 4 GiB RAM class carried
+#                                      by `pool-backend` (24 GiB, ARM64).
+#   - `Lint & Types` additionally requests `ARM64` so the linux-arm64 path is
+#     exercised: zizmor selects its `linux-arm64` asset from `process.arch`,
+#     and `tsrs`, Biome and oxlint resolve native arm64 binaries. `ram-4g` is a
+#     memory class, not an architecture pin; every other job leaves the
+#     architecture open.
 #
-# Keep the hosted labels versioned (`ubuntu-24.04-arm`), not `-latest-arm`:
-# there is no `ubuntu-latest-arm` label. Caches are keyed on `runner.arch` so
-# the two platforms cannot restore each other's native packages.
+# `ram-4g` is a custom label actionlint does not know. It is listed in the
+# reviewed allowlist in `scripts/self-hosted-runner-labels.mjs`, which the
+# actionlint gate passes as a temporary config. Never add a custom label here
+# without adding it there.
 #
-# If the self-hosted fleet returns, do not re-add a selector to these jobs
-# without a measured reason. The history below is kept because its diagnostic
-# lesson is still true; `docs/ci-runners.md` is the current runner map.
+# Caches are GitHub-hosted only (`if: runner.environment == 'github-hosted'`):
+# pool runners are ephemeral, so a runner-local cache does not survive between
+# jobs. Playwright installs browsers without `--with-deps`; the pool image
+# already carries Chromium's shared libraries.
 #
-# ── Historical: why the old self-hosted jobs waited forever ────────────────
-# `runs-on: [self-hosted, linux]` was the old default selector. Three ghrunner hosts
-# each register one runner, and every one of them carries both
-# `frontend-runner` and `backend-runner`, so the role split never separated
-# capacity — it only implied a distinction that did not exist. The role labels
-# were dropped from `runs-on` on 2026-11-24; the hosts still carry them, so
-# either spelling matches. The wait is queue depth against three slots.
+# The ghrunner pool admits only `push`, `schedule`, `workflow_dispatch`,
+# `repository_dispatch`, `pull_request` (same-repository PRs) and `merge_group`
+# events. Jobs triggered by events outside that set stay on GitHub-hosted
+# runners; see `schema-check-trusted.yml` and `auto-assign-issues.yml`. A fork
+# pull request is not admitted either, so its CI run waits rather than falling
+# back to a hosted runner (the trusted schema workflow still checks it).
 #
-# Seven heavy jobs ask for `ram-4g` instead: the e2e build, the four e2e
-# shards, `Tests & Coverage` and `Lint & Types`. That label is carried by the
-# fourth host, `pool-backend` (4 vCPU / 24 GiB, ARM64), and it is a RAM grade
-# rather than an arch pin — never replace it with `ARM64`. See
-# docs/ci-runners.md for the per-job reasons and measurements.
-#
-# The `X64` token used to be in that list; it was dropped 2026-10-05 so that
-# `personal-organicnz` (ARM64 Mac, idle) can take jobs while
-# `indivisiblefairoaks-runner-1` (X64 labels on ARM64 hardware, offline since
-# ~03:40Z) is down, and so the two share load when both are up. Both runners
-# carry `self-hosted, linux, frontend-runner, backend-runner, personal,
-# personal-organicnz`; they differ only on `X64`+`ghrunner` vs `ARM64`. Do not
-# re-add an arch token to "pin" jobs to one runner — that reintroduces a
-# single point of failure, which is what took the whole pipeline down.
-#
-# What follows is the history of why `X64` was there, kept because the
-# misdiagnosis it warns against is still tempting. Read this before touching
-# `runs-on`.
-#
-# The real runner is `indivisiblefairoaks-runner-1`, a Quadlet container
-# (`ghrunner-personal-indivisiblefairoaks.service`) on the **ghrunner** host, an
-# x86_64 Linux box reached over Tailscale. Labels:
-# `self-hosted, Linux, X64, ghrunner, personal, personal-organicnz,
-# frontend-runner, backend-runner`. The labels match the hardware (`uname -m`
-# says `x86_64`, and the host executes x86_64 binaries natively), which is why
-# `X64` is the right token here and must not be "fixed".
-#
-# An earlier version of this comment claimed the host was ARM64 hardware and
-# that `X64` was right *despite* it. That was wrong, and it caused a bad change:
-# #60 switched every selector to ARM64, and was reverted an hour later because
-# the X64 runner was always right. `ARM64` in a selector means "run this on
-# ARM64 hardware" — there is no ARM64 host in this fleet, so such a job queues
-# forever. If ARM execution is ever genuinely needed, that is a second host,
-# not a label edit here.
-#
-# **Every job here sat `queued` for weeks because that container could not
-# register itself at all.** Its entrypoint mints a registration token from
-# `api.github.com` before starting; with no DNS it failed, and GitHub therefore
-# never saw an X64 runner for this repository. Its log said:
-#
-#   curl: (6) Could not resolve host: api.github.com
-#
-# The cause was the podman network, not the labels. `ghrunner` was created with
-# DNS enabled, so containers got podman's embedded resolver at `10.89.0.1`
-# (aardvark-dns), which forwards to the host's resolver — and the host runs
-# systemd-resolved on `127.0.0.53`, a **loopback-only** stub that a bridge
-# network cannot reach. Recreating the network with `--disable-dns` makes podman
-# inject the real upstream (`168.63.129.16`) itself, and the container registers
-# within seconds.
-#
-# The tell that this was never a label problem: the runners page listed a single
-# runner, `personal-organicnz` (ARM64, a hand-registered Mac), and nothing else.
-# That was accurate, not misleading — the real runner was absent because it had
-# never registered. "The selector matches no runner" and "the runner does not
-# exist" look identical from the repository.
-#
-# **Do not diagnose this from the run list.** A queued job and an unservable
-# selector look identical there. Ask the two questions that can tell them apart:
-#
-#   gh api repos/$REPO/actions/runners -q '.runners[] | {name, status, busy}'
-#   gh api repos/$REPO/actions/runners -q '.runners[].labels[].name'
-#
-# A green runner list is not evidence that a job can run, and labels are only
-# half the question — the other half is whether the runner you expect is on that
-# list at all. `scripts/setup-runner.sh` documents the label sets.
-#
-# The host is still the ceiling. The container runs with `Memory=1073741824`
-# (1024 MiB) and `MemorySwap=2147483648`, so jobs end `cancelled` rather than
-# `failed` once the cgroup is exhausted; `cancelled` there means the host ran out
-# of room, not that the code was wrong. That is what the build's
-# `experimental.cpus: 1` and Playwright's `--workers=1` exist for, and they are
-# load-bearing. See docs/ci-runners.md.
+# Do not diagnose a queue from the run list alone: a queued job and an
+# unservable selector look identical there. Check the runners API and the
+# pool's coverage auditor (docs/ci-runners.md).
 
 # Pull-request iteration should supersede the previous run. Production pushes
 # must not: GitHub keeps only one *pending* run per concurrency group and
@@ -140,8 +76,10 @@ env:
   # this workflow: `pull_request` runs do not receive repository secrets when the
   # PR comes from a fork, so the values arrived empty, `env.ts`'s `.default()`
   # absorbed it, and the build happily succeeded against placeholder credentials.
-  # Repository variables are available to fork PRs, so the build is now
-  # deterministic in every case. See docs/ci-secrets.md.
+  # Repository variables are available to pull_request runs (unlike secrets),
+  # so a PR build is deterministic without depending on withheld credentials.
+  # Fork PRs are not admitted by the pool; see the runner block above and
+  # docs/ci-secrets.md.
   NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
   NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
@@ -161,12 +99,12 @@ jobs:
   # Docs-only pushes skip the heavy jobs. No third-party filter action: the
   # runtime half mirrors RUNTIME_PATTERN in scripts/hooks/e2e-gate.mjs (the
   # local pre-push gate); this one also watches `.github/workflows/`, which the
-  # local gate deliberately leaves to the workflow guard. Runs on GitHub-hosted
-  # x64; see the runner block at the top of this file.
+  # local gate deliberately leaves to the workflow guard. Runs on the
+  # self-hosted pool (any slot); see the runner block at the top of this file.
   # Fail-open: if the diff cannot be computed, runtime=true runs everything.
   changes:
     name: Change scope
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux]
     timeout-minutes: 15
     outputs:
       runtime: ${{ steps.scope.outputs.runtime }}
@@ -241,14 +179,15 @@ jobs:
     name: Lint & Types
     # ARM64 on purpose: this is the job that exercises the linux-arm64 path.
     # zizmor selects its `linux-arm64` asset from `process.arch`, and `tsrs`,
-    # Biome and oxlint resolve native arm64 binaries. A hosted ARM64 runner
-    # keeps that coverage; every other job uses x64.
-    runs-on: ubuntu-24.04-arm
+    # Biome and oxlint resolve native arm64 binaries. The pool's ARM64
+    # `ram-4g` host (`pool-backend`, 24 GiB) carries this job; every other
+    # CI job leaves the architecture open.
+    runs-on: [self-hosted, Linux, ARM64, ram-4g]
     needs: [changes]
     if: needs.changes.outputs.runtime == 'true'
     # 45 minutes absorbs a cold `bun install` plus native toolchain setup and
-    # still bounds a wedged job. The lint itself is under a minute on the
-    # hosted image, so the old 120-minute fleet-era ceiling is no longer useful.
+    # still bounds a wedged job. The lint itself measured 33 s on pool-backend
+    # (run 46540076161), so the old 120-minute ceiling is no longer useful.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -260,11 +199,6 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           no-cache: true
 
-      # A fresh VM per job, so cache Bun's package cache between jobs. This is
-      # the package cache, not node_modules: entries are integrity-checked, so
-      # a stale cache cannot produce a wrong tree. The key includes
-      # `runner.arch` because this job is ARM64 and the others are x64; native
-      # packages must not cross.
       - name: Cache bun dependencies
         if: "runner.environment == 'github-hosted'"
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -314,21 +248,20 @@ jobs:
       # matrix, the `SHARD_COUNT` env var and the `/4` in the job name. Bumping
       # the constant without the matrix would leave a declared group that no
       # job ever runs, while the run still shows four completed shards. Static
-      # and token-free, so it also runs on fork PRs.
+      # and token-free.
       - name: E2E shard count contract
         run: bun scripts/check-e2e-shard-count.mjs
 
       # The branch-protection plan names checks by job `name:`, and no other
       # gate reads that list: a rename leaves the plan naming a check GitHub
       # never reports while every job on the run stays green. Static and
-      # token-free, so it also runs on fork PRs.
+      # token-free.
       - name: Required-check names
         run: bun scripts/check-required-checks.mjs
 
       # The three properties GitHub defaults silently — job bounds, token
-      # scope and overlapping clock/click runs. Static and token-free, so it
-      # also runs on fork PRs; docs/workflow-security.md states the rules and
-      # the reasons.
+      # scope and overlapping clock/click runs. Static and token-free;
+      # docs/workflow-security.md states the rules and the reasons.
       - name: Workflow hygiene
         run: bun scripts/check-workflow-hygiene.mjs
 
@@ -424,8 +357,8 @@ jobs:
       # for hours whose writer only calls `revalidatePath` keeps serving the old
       # row, with nothing red and nothing in the type system to notice.
       # `/api/faqs` and `/api/partners` shipped exactly that way. Static and
-      # token-free, so it also runs on fork PRs; time-based tags are declared
-      # with a reason in the script's TIME_ONLY_TAGS.
+      # token-free; time-based tags are declared with a reason in the script's
+      # TIME_ONLY_TAGS.
       - name: Cache tag wiring
         run: bun scripts/check-cache-tag-wiring.mjs
 
@@ -433,13 +366,13 @@ jobs:
       # report rows through one contact-safe boundary. The store's raw readers
       # still exist for the boundary and admin code, and a new public consumer
       # importing one directly is a contact leak the type system cannot see.
-      # Static and token-free, so it also runs on fork PRs.
+      # Static and token-free.
       - name: Public report boundary
         run: bun scripts/check-public-report-boundary.mjs
 
       # The local full gate ran both of these, but CI did not. A gate that only
       # exists on a laptop stops being true on the runner. They are static and
-      # token-free, so they also run on fork PRs.
+      # token-free.
       - name: Documentation claims
         run: bun scripts/check-doc-claims.mjs
 
@@ -489,7 +422,7 @@ jobs:
   # bypassed.
   security:
     name: Dependency vulnerabilities
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux]
     needs: [changes]
     if: needs.changes.outputs.runtime == 'true'
     timeout-minutes: 10
@@ -509,17 +442,17 @@ jobs:
   # ── 2. Unit Tests + Coverage ─────────────────────────────────────────────────
   test:
     name: Tests & Coverage
-    # GitHub-hosted x64, 4 vCPU / 16 GiB. The old self-hosted pin was a memory
-    # decision: the gate peaks at 640 MiB (`fileParallelism: false`), and the
-    # 887 MiB pool hosts swapped. Sixteen GiB removes that constraint. The gate
-    # is still not sharded — one coverage map with per-file floors — and the
-    # 30-minute ceiling is unchanged.
-    runs-on: ubuntu-latest
+    # Self-hosted `ram-4g` tier: the gate peaks at 640 MiB
+    # (`fileParallelism: false`), and the old 887 MiB pool hosts swapped.
+    # `pool-backend` carries `ram-4g` with 24 GiB. The gate is still not sharded
+    # — one coverage map with per-file floors — and the 30-minute ceiling is
+    # unchanged.
+    runs-on: [self-hosted, Linux, ram-4g]
     needs: [changes]
     if: needs.changes.outputs.runtime == 'true'
-    # A healthy suite is ~6 minutes. The 2026-11-26 run spent 45 minutes inside
-    # a hung test before it failed, so a 30-minute ceiling bounds that failure
-    # without cutting a normal run.
+    # A healthy suite measured 5m16s on pool-backend (run 46540076161). The
+    # 2026-11-26 run spent 45 minutes inside a hung test before it failed, so a
+    # 30-minute ceiling bounds that failure without cutting a normal run.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -531,11 +464,6 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           no-cache: true
 
-      # A fresh VM per job, so cache Bun's package cache between jobs. This is
-      # the package cache, not node_modules: entries are integrity-checked, so
-      # a stale cache cannot produce a wrong tree. The key includes
-      # `runner.arch` because this job is ARM64 and the others are x64; native
-      # packages must not cross.
       - name: Cache bun dependencies
         if: "runner.environment == 'github-hosted'"
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -559,7 +487,9 @@ jobs:
   # secret is needed for a compile-only check.
   build:
     name: Production build
-    runs-on: ubuntu-latest
+    # The heavy `ram-4g` tier: the production build shares the e2e build's
+    # measured memory profile (up to 2.45 GiB) without its throwaway switches.
+    runs-on: [self-hosted, Linux, ram-4g]
     needs: [changes, lint, test]
     if: needs.changes.outputs.runtime == 'true'
     timeout-minutes: 30
@@ -603,7 +533,7 @@ jobs:
   # a green result here must not be mistaken for the hosted check having run.
   schema-pr-checks:
     name: Schema checks (PR)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux]
     timeout-minutes: 10
     # The PR tree is what these checks inspect. The immutability and SQL checks
     # compare it against the trusted base checkout.
@@ -642,7 +572,7 @@ jobs:
       # Applied migrations are immutable, and a version check cannot see an
       # edit: `schema_migrations` records a version, not the file. This compares
       # the PR tree against `trusted/` byte-for-byte, so a modified, renamed or
-      # deleted merged migration fails. Token-free, so it also runs on a fork PR.
+      # deleted merged migration fails. Token-free.
       - name: Check applied migrations are immutable
         env:
           BASE_MIGRATIONS_DIR: ${{ github.workspace }}/trusted/supabase/migrations
@@ -663,16 +593,14 @@ jobs:
       # merged migration set instead of `pg_catalog`: a redundant index, a
       # foreign key no index leads, and a grant that RLS cannot govern. The live
       # check can only see these after the migration is applied; this one sees
-      # them on the PR that introduces them. Token-free, so it also runs on a
-      # fork PR.
+      # them on the PR that introduces them. Token-free.
       - name: Check migration schema invariants
         env:
           BASE_MIGRATIONS_DIR: ${{ github.workspace }}/trusted/supabase/migrations
         run: bun scripts/check-migration-schema-invariants.mjs
 
       # Static migration ↔ generated-type consistency. No token and no install:
-      # it parses the checked-in migrations and src/types/supabase.ts, so it also
-      # runs on fork PRs that receive no secrets. Blocking against
+      # it parses the checked-in migrations and src/types/supabase.ts. Blocking against
       # scripts/migration-types-baseline.json: known drift is reported, a new
       # finding fails, and a baselined finding that no longer applies fails until
       # its entry is deleted. A script failure (as opposed to a finding) still
@@ -682,9 +610,9 @@ jobs:
         run: bun scripts/check-migration-types.mjs
 
       # Audit coverage: every write-capable server file either calls an audit
-      # recorder or is an explicit, reasoned exemption. Static and token-free,
-      # so it also runs on fork PRs; a finding here is blocking because it is
-      # always actionable (add the call or the reason).
+      # recorder or is an explicit, reasoned exemption. Static and token-free;
+      # a finding here is blocking because it is always actionable (add the call
+      # or the reason).
       - name: Check audit coverage
         run: bun scripts/check-audit-coverage.mjs
 
@@ -700,9 +628,9 @@ jobs:
   # The build and the browser suite are deliberately separate jobs. They were
   # merged to avoid an artifact round-trip, but the merged job compiled Next and
   # then drove Chromium in one process; isolation keeps a browser failure from
-  # being reported as a build failure and gives each phase a fresh VM. The
-  # artifact is compressed and excludes `.next/cache`; the build command and the
-  # full Playwright suite are unchanged.
+  # being reported as a build failure and gives each phase its own ephemeral
+  # pool runner. The artifact is compressed and excludes `.next/cache`; the
+  # build command and the full Playwright suite are unchanged.
   #
   # It must NOT become a required check: it is the most expensive job in the
   # pipeline, and making it gate merges would put the slowest job on the critical
@@ -713,26 +641,26 @@ jobs:
   #     docs/ci-separation-plan.md.
   #   - this job off the required-checks path (see the old build comment below).
   # The e2e bundle disables Turbopack's persistent build cache for the throwaway
-  # bundle (there is no warm cache in a fresh CI VM); the build command, minifier
-  # and full Playwright suite are unchanged. The e2e bundle resolves external
+  # bundle (there is no warm `.next/cache` in a fresh pool container); the build
+  # command, minifier and full Playwright suite are unchanged. The e2e bundle resolves external
   # media through the local gallery fixtures (see next.config.ts), so a slow
   # Supabase Storage response cannot stall every page load.
   build-e2e-build:
     name: Build + E2E (build)
-    # GitHub-hosted x64, 4 vCPU / 16 GiB. The e2e build peaks at 2.45 GiB
-    # (measured; see docs/ci-runners.md), which fits comfortably. The split
-    # from the browser suite remains: it isolates the build from Chromium and
-    # hands over a compressed artifact.
-    runs-on: ubuntu-latest
+    # The heavy `ram-4g` tier, carried by `pool-backend` (24 GiB, ARM64). The
+    # e2e build peaks at 2.45 GiB (measured; see docs/ci-runners.md), so it
+    # cannot share the small slots. The split from the browser suite remains:
+    # it isolates the build from Chromium and hands over a compressed artifact.
+    runs-on: [self-hosted, Linux, ram-4g]
     # Wait for the test verdict before starting the build; a red test blocks the
     # build, which is the correct gate and also avoids spending 20 minutes on a
     # failed tree.
     needs: [changes, lint, test]
     if: needs.changes.outputs.runtime == 'true'
     # A recent pass (run 46775438225, 2026-12-02) took 57 seconds — Turbopack
-    # with the persistent cache off, on a fresh hosted VM. Forty minutes is
-    # headroom for a loaded host, not an expectation: it bounds a wedged
-    # prerender without cutting a normal run.
+    # with the persistent cache off. Forty minutes is headroom for a loaded
+    # host, not an expectation: it bounds a wedged prerender without cutting a
+    # normal run.
     timeout-minutes: 40
     env:
       NEXT_E2E_BUILD: "true"
@@ -747,8 +675,6 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           no-cache: true
 
-      # A fresh VM per job, so cache Bun's package cache. The key includes
-      # `runner.arch`; this job and the shards are x64, the lint job is ARM64.
       - name: Cache bun dependencies
         if: "runner.environment == 'github-hosted'"
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -792,15 +718,15 @@ jobs:
 
   build-e2e-test:
     name: Build + E2E (e2e ${{ matrix.shard }}/4)
-    # GitHub-hosted x64, 4 vCPU / 16 GiB, one fresh VM per shard. The old
-    # capacity pin existed because the self-hosted pool hosts had 887 MiB.
-    # Sharding stays because the per-test fixture — a fresh browser context and
-    # its first render — is the expense, and the measured partition in
-    # `e2e/shards.ts` divides it almost linearly.
-    runs-on: ubuntu-latest
+    # The heavy `ram-4g` tier; each shard gets its own ephemeral pool runner.
+    # It cannot fit the smaller pool slots, and the partition in
+    # `e2e/shards.ts` was measured on this tier. Sharding stays because the
+    # per-test fixture — a fresh browser context and its first render — is the
+    # expense, and the measured partition divides it almost linearly.
+    runs-on: [self-hosted, Linux, ram-4g]
     needs: [build-e2e-build]
     if: needs.build-e2e-build.result == 'success'
-    # Four shards of one suite, one VM each. The partition in `e2e/shards.ts`
+    # Four shards of one suite, one ephemeral pool runner each. The partition in `e2e/shards.ts`
     # is derived from measured per-spec runtimes; the config refuses to start if
     # a spec is missing, unweighted, or the shards are more than 1.25x apart.
     # Each shard still runs one worker, so the suite's memory contract is
@@ -860,8 +786,8 @@ jobs:
       - name: Restore the e2e build
         run: tar -xzf "$RUNNER_TEMP/next-e2e-build.tgz"
 
-      # Browsers are cached like bun's package cache: keyed on the lockfile
-      # that pins the Playwright version, so a version bump re-downloads once.
+      # Hosted-only cache (see the runner block); keyed on the lockfile's
+      # Playwright version so a version bump downloads once on any hosted run.
       - name: Cache Playwright browsers
         if: "runner.environment == 'github-hosted'"
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -872,30 +798,18 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-playwright-
 
       - name: Install Playwright browsers
-        # `--with-deps` is required on a fresh GitHub-hosted image: the browser
-        # binary is cached, but the shared libraries it links against are not.
+        # No `--with-deps`: the browser binary needs no apt install because the
+        # ghrunner pool image already carries Chromium's shared libraries
+        # (libnss3, libatk, libgbm1, libasound2t64, ...). The job runs as an
+        # unprivileged user with no sudo, so `--with-deps` would fail. Re-add it
+        # only if the pool image loses those libraries, and fix the image
+        # rather than weakening this step.
+        #
         # The installed package, not `bunx`: `playwright` is only a transitive
         # dependency, so `bunx` would resolve it from the registry and run a
         # different version than the lockfile pins. `bun <file>` runs the
         # installed CLI on Bun's runtime, so the job needs no project Node.
-        #
-        # One bounded retry, because this step provisions the machine rather
-        # than testing the commit. `install-deps` runs `apt-get update` on each
-        # attempt, so the retry covers the transient class — an apt lock held
-        # by the image's own startup, a 5xx or a truncated index from the
-        # archive — and not a package the image has genuinely dropped: run
-        # 46733418744 shard 4/4 stopped at `E: Unable to locate package
-        # fonts-wqy-zenhei` while the other three shards installed from the
-        # same commit, and that shard passed on the next run against a fresh
-        # runner. That class needs a new machine, which is what re-running the
-        # job gives; a second failure here still fails the job, so the retry
-        # cannot hide an inability to provision.
-        run: |
-          if ! bun node_modules/@playwright/test/cli.js install --with-deps chromium; then
-            echo "::warning::Playwright browser install failed; retrying once after a transient provisioning failure."
-            sleep 15
-            bun node_modules/@playwright/test/cli.js install --with-deps chromium
-          fi
+        run: bun node_modules/@playwright/test/cli.js install chromium
 
       - name: Run E2E tests
         # Draft PRs run a fast smoke subset for iteration signal; ready PRs and
@@ -968,7 +882,7 @@ jobs:
   # and no coverage; it is green only when both halves above are green.
   build-e2e:
     name: Build + E2E
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux]
     needs: [build-e2e-build, build-e2e-test]
     timeout-minutes: 5
     steps:

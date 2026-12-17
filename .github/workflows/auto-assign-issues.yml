@@ -10,6 +10,10 @@ permissions:
 jobs:
   auto-assign:
     name: Assign issue to @organicnz
+    # GitHub-hosted by exception: the ghrunner pool does not admit `issues`
+    # events (only push, schedule, workflow_dispatch, repository_dispatch,
+    # pull_request and merge_group), so a self-hosted selector here would wait
+    # forever. This job uses no repository secrets and is free on a public repo.
     runs-on: ubuntu-latest
     # The call retries three times, so a healthy run is seconds. Without this
     # key GitHub's 360-minute default applies, and a connection that never

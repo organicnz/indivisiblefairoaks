@@ -64,6 +64,9 @@ jobs:
   schema-pr:
     name: Schema checks (PR, trusted)
     if: github.event_name == 'pull_request_target'
+    # GitHub-hosted by exception: the ghrunner pool does not admit
+    # `pull_request_target`, so a self-hosted selector here would wait forever.
+    # Hosted is also the right boundary for a fork PR's merge tree.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -182,6 +185,8 @@ jobs:
   schema:
     name: Migration History
     if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    # GitHub-hosted by exception: the ghrunner pool does not admit
+    # `workflow_run`, so a self-hosted selector here would wait forever.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

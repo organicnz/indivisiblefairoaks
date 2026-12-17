@@ -8,8 +8,8 @@ name: Warm ICE feed
 # dispatch this from the "Deploy an update" runbook
 # (docs/ops/self-hosted-backend.md) once the new container reports healthy.
 #
-# GitHub-hosted is deliberate here: the job is one HTTPS request and must not
-# wait behind the hosted runner queue.
+# Self-hosted pool (any slot): the job is one HTTPS request, and
+# `workflow_dispatch` is admitted by the pool.
 
 on:
   workflow_dispatch:
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   warm:
     name: Warm /api/ice-rapid
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux]
     timeout-minutes: 5
     steps:
       - name: Request the feed until it is warm

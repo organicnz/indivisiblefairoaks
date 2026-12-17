@@ -27,7 +27,7 @@ It is deliberately not a marketplace action:
   `python3` and `pip`; the gate must not add a second provisioning dependency
   for a job that already has a native release asset.
 - **Offline.** Online audits need a GitHub token and the API. The same command
-  then means different things on a fork PR, a workstation and the runner. The
+  then means different things on a developer's workstation and on a CI runner. The
   offline rule set covers template injection, dangerous triggers, excessive
   permissions, credential persistence, cache poisoning and unpinned refs, which
   is the surface this repository actually has.
@@ -79,8 +79,8 @@ the scheduled and ops workflows that nobody watches.
 `1.7.12` over every workflow in `Lint & Types`. It uses the same shared
 provisioner, with its own pinned version and four platform digests recorded in
 the gate: a fresh extraction per run, and a fetch or digest mismatch that fails
-rather than skips. It is not a marketplace action, so a fork PR runs it without
-a token.
+rather than skips. It is not a marketplace action, so it runs without a
+token.
 
 The gate runs twice in CI: once over the real workflows, and once with
 `--self-test` against a deliberately broken fixture that names a missing job,
@@ -96,8 +96,14 @@ on would make the gate's verdict depend on whether the runner image happens to
 ship shellcheck. The gate refuses a repository-level `actionlint.yaml` because
 actionlint has no inline suppression: a config is its only path for hiding a
 finding, and it can hide one across every workflow without appearing in the
-workflow diff. A literal custom self-hosted runner label therefore needs an
-expression, as `runner-health.yml` uses, or a reviewed change to the gate.
+workflow diff. Custom self-hosted labels are not a suppression: the reviewed
+`CUSTOM_SELF_HOSTED_LABELS` list in `scripts/self-hosted-runner-labels.mjs`
+(currently only `ram-4g`, the ghrunner pool's 4 GiB memory class) is written
+to a temporary config inside the gate's disposable run directory and passed
+with `-config-file`. actionlint accepts those labels and still rejects any
+unknown label; a new custom label is a reviewed change to that list, pinned by
+`ci-gate-wiring.test.ts`. The `--self-test` fixture also proves a literal
+`ram-4g` selector is accepted while a broken workflow is still rejected.
 
 ## What the first run found, and what happened to it
 

@@ -38,7 +38,8 @@ permissions:
 jobs:
   apply:
     name: Apply pending migrations
-    runs-on: ubuntu-latest
+    # Self-hosted pool (any slot): workflow_dispatch is admitted by the pool.
+    runs-on: [self-hosted, Linux]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

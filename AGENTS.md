@@ -1496,8 +1496,8 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   it. The only Node on that host was the GitHub Actions runner's *own*
   bundled runtime, which executes Node-based actions such as
   `actions/checkout`; it lives inside the runner package and is independent
-  of the system Node. Delivery has since moved to GitHub-hosted images (see
-  below). The invariant still holds: nothing in this repository's workflows
+  of the system Node. Delivery now runs on the ghrunner pool's ephemeral
+  containers (see below). The invariant still holds: nothing in this repository's workflows
   uses `actions/setup-node`, and no project command can reach the runner's
   bundled copy.
 - **The actions runner's bundled Node is on 24, because the actions are.**
@@ -1587,19 +1587,27 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   delete the trusted job to make the red X go away: `Schema checks (PR)` runs
   the PR's own workflow file, so it cannot replace a gate that runs base-branch
   code.
-- **Delivery runs on GitHub-hosted runners; `Lint & Types` is ARM64.** The
-  self-hosted ghrunner fleet has zero registered runners, so every job that
-  targeted it queued indefinitely. The repository is public, so standard
-  GitHub-hosted minutes are free. `Lint & Types` runs on `ubuntu-24.04-arm`
-  (4 vCPU / 16 GiB) to keep the linux-arm64 path exercised: zizmor selects its
-  `linux-arm64` asset, and `tsrs`, Biome and oxlint resolve native arm64
-  binaries. Every other delivery job runs on `ubuntu-latest` (x64, 4 vCPU /
-  16 GiB); there is no `ubuntu-latest-arm` label. `Runner Health` remains the
-  only self-hosted workflow because it probes the fleet itself, and it queues
-  while the fleet is empty, by design. The old fleet's capacity and failure
-  history is in [`docs/ci-runners.md`](./docs/ci-runners.md); its diagnostic
-  rule still applies — never diagnose a queue from the run list, ask the
-  runners API. `ci.yml` keeps the branch-scoped group with
+- **Delivery runs on the self-hosted ghrunner pool.** Light jobs use
+  `[self-hosted, Linux]`; the heavy jobs (`Tests & Coverage`,
+  `Production build`, `Build + E2E` build and shards) request `ram-4g`, the
+  4 GiB memory tier carried by the 24 GiB ARM64 `pool-backend` host.
+  `Lint & Types` requests `[self-hosted, Linux, ARM64, ram-4g]` so the
+  linux-arm64 path stays exercised: zizmor selects its `linux-arm64` asset,
+  and `tsrs`, Biome and oxlint resolve native arm64 binaries. Pool runners are
+  ephemeral, so an empty Actions runner list between jobs is normal; it is not
+  evidence of an outage. The pool admits only `push`, `schedule`,
+  `workflow_dispatch`, `repository_dispatch`, `pull_request` (same-repo) and
+  `merge_group` events, so `schema-check-trusted.yml` (`pull_request_target`,
+  `workflow_run`) and `auto-assign-issues.yml` (`issues`) stay on
+  `ubuntu-latest`; never move those jobs to a self-hosted selector. Caches are
+  GitHub-hosted-only (`runner.environment == 'github-hosted'`) and Playwright
+  installs without `--with-deps` because the pool image carries Chromium's
+  shared libraries. `ram-4g` is declared in the reviewed
+  `scripts/self-hosted-runner-labels.mjs` list that the actionlint gate passes
+  as a temporary config. The full map, measurements and the old fleet's
+  failure history are in [`docs/ci-runners.md`](./docs/ci-runners.md); never
+  diagnose a queue from the run list alone — a queued job and an unservable
+  selector look identical there. `ci.yml` keeps the branch-scoped group with
   `cancel-in-progress: true` for pull requests, and keys push runs by unique
   run id so a newer commit queues behind a run already testing an earlier one
   instead of cancelling it; `supabase.yml` is a separate workflow and never
@@ -1641,8 +1649,8 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   manual fallback and `supabase.yml` could otherwise apply the same migrations
   at once — which is exactly when the fallback is used.
 
-- **Historical fleet record (not the current delivery path).** Every job here
-  sat `queued` for weeks because that container never registered.
+- **Historical fleet record.** The old single-slot containers sat `queued` for
+  weeks because one never registered.
   Its entrypoint mints a registration token from `api.github.com` before
   starting; with no DNS it failed, so GitHub never saw an X64 runner at all. The
   cause was the podman network: `ghrunner` had DNS enabled, so containers got
@@ -1668,10 +1676,14 @@ pre-commit gate, so drift fails at commit time rather than at 3am.
   On Bun, `NODE_OPTIONS` was not a memory control; the build stayed inside the
   cgroup with `experimental.cpus: 1` (serial prerendering) and Playwright's
   `--workers=1`. The full record is in [`docs/ci-runners.md`](./docs/ci-runners.md).
-- **Do not put delivery jobs back on the self-hosted fleet without a measured
-  reason.** The fleet is retained only for `Runner Health`; it has zero
-  registered runners and cannot serve delivery. If it returns, pin a job there
-  only with a measurement, and keep the e2e memory contract:
+- **Do not route a job the pool cannot admit, and do not add an undeclared
+  custom label.** Jobs triggered by `pull_request_target`, `workflow_run` or
+  `issues` stay on `ubuntu-latest` (the pool rejects those runs at admission,
+  including fork PRs); every other job uses `[self-hosted, Linux]` or the
+  `ram-4g` tier, never a retired host label. A new custom label must be added
+  to `CUSTOM_SELF_HOSTED_LABELS` in `scripts/self-hosted-runner-labels.mjs`
+  with its measurement in `docs/ci-runners.md`. Keep the e2e memory contract on
+  the `ram-4g` tier:
   1. **Memory**: `NODE_OPTIONS` is **not** a Bun memory control — Bun ignores
      `--max-old-space-size` (measured on 1.4.4). Keep prerendering serial with
      `experimental.cpus: 1` rather than adding a V8 heap cap that does nothing.

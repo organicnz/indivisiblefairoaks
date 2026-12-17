@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { runText } from '../../../scripts/bun-exec.mjs';
+import {
+  CUSTOM_SELF_HOSTED_LABELS,
+  HOSTED_EXCEPTION_JOBS,
+  POOL_ADMITTED_EVENTS,
+} from '../../../scripts/self-hosted-runner-labels.mjs';
 
 /**
  * Gate wiring is easy to break silently: renaming a script leaves a workflow
@@ -33,8 +38,20 @@ const HOSTED_CHECKS = ['scripts/check-migrations.mjs', 'scripts/check-schema-hyg
 
 const TOKEN_NAME = /SUPABASE_(?:READ_ONLY_)?ACCESS_TOKEN/;
 
-/** The only images a delivery job may use. */
-const HOSTED_LABELS = new Set(['ubuntu-latest', 'ubuntu-24.04-arm']);
+/** Labels actionlint knows for a self-hosted Linux runner; anything else is a custom pool label. */
+const BUILTIN_RUNNER_LABELS = new Set([
+  'self-hosted',
+  'linux',
+  'x64',
+  'arm',
+  'arm64',
+  'macos',
+  'windows',
+]);
+
+/** Jobs allowed on hosted images because their trigger is not pool-admitted. */
+const hostedExceptionJobsFor = (file: string): readonly string[] =>
+  (HOSTED_EXCEPTION_JOBS as Record<string, readonly string[]>)[file] ?? [];
 
 type WorkflowStep = {
   name?: string;
@@ -141,6 +158,17 @@ function concurrencyOf(workflow: Workflow): {
   const block = workflow.concurrency;
   if (!block || typeof block !== 'object') return {};
   return block as { group?: unknown; 'cancel-in-progress'?: unknown };
+}
+
+/** Event names from the parsed workflow `on:` block. */
+function workflowEvents(workflow: Workflow): string[] {
+  const trigger = workflow['on'];
+  if (typeof trigger === 'string') return [trigger];
+  if (Array.isArray(trigger)) {
+    return trigger.filter((event): event is string => typeof event === 'string');
+  }
+  if (trigger && typeof trigger === 'object') return Object.keys(trigger);
+  return [];
 }
 
 /** Literal runner labels; a dynamic expression is not a label. */
@@ -293,46 +321,143 @@ describe('CI gate wiring', () => {
     }
   });
 
-  it('runs only the fleet probe on self-hosted capacity', () => {
-    const selfHosted = workflows
-      .filter(({ workflow }) =>
-        Object.values(workflow.jobs ?? {}).some((job) => runnerLabels(job).includes('self-hosted'))
-      )
-      .map(({ file }) => file);
-    expect(selfHosted, 'a delivery job still requires the empty fleet').toEqual([
-      'runner-health.yml',
-    ]);
-
+  it('runs delivery on the self-hosted pool with hosted exceptions for unsupported events', async () => {
+    const customLabels = new Set(CUSTOM_SELF_HOSTED_LABELS.map((label) => label.toLowerCase()));
+    const usedCustomLabels = new Set<string>();
     const findings: string[] = [];
+    const admittedEvents = new Set(POOL_ADMITTED_EVENTS);
+
     for (const { file, workflow } of workflows) {
-      if (file === 'runner-health.yml') continue;
+      const events = workflowEvents(workflow);
+      const unadmitted = events.filter((event) => !admittedEvents.has(event));
+      const exceptionIds = hostedExceptionJobsFor(file);
+      const jobIds = Object.keys(workflow.jobs ?? {});
+      if (events.length === 0) {
+        findings.push(`${file}: no trigger events parsed`);
+      } else if (unadmitted.length > 0) {
+        if (jobIds.length === 0 || !jobIds.every((id) => exceptionIds.includes(id))) {
+          findings.push(
+            `${file}: trigger(s) ${unadmitted.join(', ')} are not admitted by the ghrunner pool`
+          );
+        }
+      } else if (exceptionIds.length > 0) {
+        findings.push(`${file}: hosted exception declared for events the pool admits`);
+      }
+    }
+
+    for (const [file, jobIds] of Object.entries(HOSTED_EXCEPTION_JOBS)) {
+      const loaded = workflows.find((entry) => entry.file === file);
+      if (!loaded) {
+        findings.push(`${file}: missing workflow`);
+        continue;
+      }
+      const source = await Bun.file(`${WORKFLOW_DIR}/${file}`).text();
+      expect(source, `${file} must document why it stays hosted`).toContain(
+        'GitHub-hosted by exception'
+      );
+      for (const id of jobIds) {
+        const job = loaded.workflow.jobs?.[id];
+        if (!job) {
+          findings.push(`${file}:${id}: missing hosted-exception job`);
+          continue;
+        }
+        if (runnerLabels(job).join(',') !== 'ubuntu-latest') {
+          findings.push(`${file}:${id}: hosted exception must use ubuntu-latest`);
+        }
+      }
+    }
+
+    for (const { file, workflow } of workflows) {
       for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+        if (hostedExceptionJobsFor(file).includes(id)) continue;
+
+        if (file === 'runner-health.yml') {
+          // Discovery and probes add optional pool labels through expressions;
+          // their base selector must still be the self-hosted pool.
+          if (!String(job['runs-on']).includes('self-hosted')) {
+            findings.push(`${file}:${id}: must stay on the self-hosted pool`);
+          }
+          continue;
+        }
+
         const labels = runnerLabels(job);
         if (labels.length === 0) {
           findings.push(`${file}:${id}: non-literal runs-on`);
           continue;
         }
-        const unexpected = labels.filter((label) => !HOSTED_LABELS.has(label));
-        if (unexpected.length > 0) findings.push(`${file}:${id}: ${unexpected.join(', ')}`);
+        const lowered = labels.map((label) => label.toLowerCase());
+        if (!lowered.includes('self-hosted') || !lowered.includes('linux')) {
+          findings.push(`${file}:${id}: ${labels.join(', ')} is not a self-hosted Linux selector`);
+        }
+        for (const [index, label] of labels.entries()) {
+          const key = lowered[index];
+          if (BUILTIN_RUNNER_LABELS.has(key)) continue;
+          if (!customLabels.has(key)) {
+            findings.push(`${file}:${id}: undeclared custom label "${label}"`);
+          } else {
+            usedCustomLabels.add(key);
+          }
+        }
       }
     }
-    expect(findings, 'a delivery job uses a label outside the hosted images').toEqual([]);
+    expect(findings, 'a workflow has a hosted or undeclared runner label').toEqual([]);
+
+    // Every reviewed custom label must be requested somewhere, so the allowlist
+    // cannot rot into accepting labels no workflow measures any more.
+    expect([...usedCustomLabels].sort()).toEqual([...customLabels].sort());
 
     const ci = workflows.find(({ file }) => file === 'ci.yml');
     if (!ci) throw new Error('ci.yml must exist');
+    const ciJobs = ci.workflow.jobs ?? {};
 
-    const jobs = Object.entries(ci.workflow.jobs ?? {});
-    const lint = jobs.find(([id]) => id === 'lint')?.[1];
-    expect(runnerLabels(lint), 'the linux-arm64 job must run on the ARM64 image').toEqual([
-      'ubuntu-24.04-arm',
-    ]);
-
-    for (const [id, job] of jobs) {
-      if (id === 'lint') continue;
-      expect(runnerLabels(job), `ci.yml:${id} must use the standard hosted image`).toEqual([
-        'ubuntu-latest',
+    expect(
+      runnerLabels(ciJobs.lint),
+      'Lint & Types must exercise linux-arm64 on the ram-4g tier'
+    ).toEqual(['self-hosted', 'Linux', 'ARM64', 'ram-4g']);
+    for (const id of ['changes', 'security', 'schema-pr-checks', 'build-e2e']) {
+      expect(runnerLabels(ciJobs[id]), `ci.yml:${id} must be a light pool job`).toEqual([
+        'self-hosted',
+        'Linux',
       ]);
     }
+    for (const id of ['test', 'build', 'build-e2e-build', 'build-e2e-test']) {
+      expect(runnerLabels(ciJobs[id]), `ci.yml:${id} must request the ram-4g tier`).toEqual([
+        'self-hosted',
+        'Linux',
+        'ram-4g',
+      ]);
+    }
+
+    // Every non-CI, non-exception job is a light pool job; a new heavy job needs
+    // its measurement and this test updated together.
+    for (const { file, workflow } of workflows) {
+      if (file === 'ci.yml' || file === 'runner-health.yml') continue;
+      for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+        if (hostedExceptionJobsFor(file).includes(id)) continue;
+        expect(runnerLabels(job), `${file}:${id} must use the light pool selector`).toEqual([
+          'self-hosted',
+          'Linux',
+        ]);
+      }
+    }
+
+    // Pool runners are ephemeral: cache steps must stay skipped there.
+    for (const { jobId, step } of ci.steps) {
+      if (!String(step.uses ?? '').startsWith('actions/cache@')) continue;
+      expect(step.if, `ci.yml:${jobId} cache ${step.name ?? ''} must be hosted-only`).toBe(
+        "runner.environment == 'github-hosted'"
+      );
+    }
+
+    // The pool image carries Chromium's shared libraries; apt installs are
+    // neither needed nor possible for its unprivileged runner user.
+    const install = ci.steps.find(({ step }) => step.name === 'Install Playwright browsers');
+    expect(install?.step.run, 'Playwright must install Chromium from the installed CLI').toContain(
+      'node_modules/@playwright/test/cli.js install chromium'
+    );
+    expect(install?.step.run, 'Playwright must not call --with-deps on the pool').not.toContain(
+      '--with-deps'
+    );
   });
 
   it('gates ICE pipeline freshness in the watchdog, not the migration delivery job', () => {
@@ -391,7 +516,7 @@ describe('CI gate wiring', () => {
     }
   });
 
-  it('keeps current runner docs aligned with the hosted topology', async () => {
+  it('keeps current runner docs aligned with the self-hosted pool topology', async () => {
     const retired = /\b(?:frontend-runner|backend-runner)\b/;
     for (const file of [
       'README.md',
@@ -403,9 +528,36 @@ describe('CI gate wiring', () => {
       expect(text, `${file} still names a retired runner label`).not.toMatch(retired);
     }
 
-    const readme = await Bun.file(`${ROOT}/README.md`).text();
-    expect(readme).toContain('ubuntu-24.04-arm');
-    expect(readme).toContain('ubuntu-latest');
-    expect(readme).toMatch(/GitHub-hosted/);
+    const runnerLine = (await Bun.file(`${ROOT}/README.md`).text())
+      .split('\n')
+      .find((line) => line.includes('**Runner**'));
+    expect(runnerLine, 'README.md must have a Runner bullet').toBeTruthy();
+    expect(runnerLine).toContain('self-hosted');
+    expect(runnerLine, 'README.md must name the ram-4g tier').toContain('ram-4g');
+    expect(runnerLine, 'README.md must name the hosted event exceptions').toContain(
+      'schema-check-trusted.yml'
+    );
+    expect(runnerLine, 'README.md still advertises the retired hosted ARM64 image').not.toContain(
+      'ubuntu-24.04-arm'
+    );
+
+    const runnersDoc = await Bun.file(`${ROOT}/docs/ci-runners.md`).text();
+    expect(runnersDoc, 'docs/ci-runners.md must describe the pool selector').toContain(
+      '[self-hosted, Linux, ram-4g]'
+    );
+    expect(runnersDoc, 'docs/ci-runners.md still says delivery is hosted-only').not.toMatch(
+      /Every delivery workflow runs on GitHub-hosted/
+    );
+    expect(runnersDoc, 'docs/ci-runners.md must name the actionlint label allowlist').toContain(
+      'CUSTOM_SELF_HOSTED_LABELS'
+    );
+
+    const agents = await Bun.file(`${ROOT}/AGENTS.md`).text();
+    expect(agents, 'AGENTS.md must describe the self-hosted pool').toContain(
+      'self-hosted ghrunner pool'
+    );
+    expect(agents, 'AGENTS.md still claims the fleet has zero runners').not.toContain(
+      'zero registered runners'
+    );
   });
 });
