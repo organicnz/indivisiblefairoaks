@@ -1,15 +1,6 @@
 'use client';
 
-import {
-  ChevronLeft,
-  ChevronRight,
-  Keyboard,
-  Loader2,
-  PenLine,
-  SlidersHorizontal,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { SlidersHorizontal } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useState } from 'react';
 import type { InlineFormatCommand } from '@/components/editor/inline-commands';
@@ -26,6 +17,7 @@ import { DefaultContextZone } from './DefaultContextZone';
 import { type DocumentLoadState, DocumentReadBanner } from './DocumentReadBanner';
 import { ImageContextZone } from './ImageContextZone';
 import { InlineContextZone } from './InlineContextZone';
+import { resolveSidebarTabKey, type SidebarTab } from './sidebar-tabs';
 import type { ViewportMode } from './useVisualEditViewport';
 import {
   VisualComposerInspector,
@@ -33,9 +25,8 @@ import {
 } from './VisualComposerInspector';
 import type { ModifiedBlockItem, ModifiedDataPointItem } from './VisualDiffModal';
 import type { ImageEditSession, InlineEditSession, LinkModalRequest } from './VisualEditOverlay';
-
-const SIDEBAR_TAB_ORDER = ['composer', 'blocks', 'library'] as const;
-type SidebarTab = (typeof SIDEBAR_TAB_ORDER)[number];
+import { VisualEditorSidebarCollapsed } from './VisualEditorSidebarCollapsed';
+import { VisualEditorSidebarHeader } from './VisualEditorSidebarHeader';
 
 export interface VisualEditorSidebarProps {
   // ── Layout ──────────────────────────────────────────────────────────────
@@ -237,10 +228,6 @@ export function VisualEditorSidebar(props: VisualEditorSidebarProps) {
           ? 'bg-amber-400'
           : 'bg-emerald-400';
 
-  const sidebarStyle: React.CSSProperties = {
-    right: '0',
-  };
-
   // Hooks must run before the collapsed early return. The collapsed and
   // expanded views are the same mounted component, so a `collapsed` toggle
   // that skipped these would change the hook order mid-life and tear down
@@ -256,107 +243,38 @@ export function VisualEditorSidebar(props: VisualEditorSidebarProps) {
     }
   }, [isComposerActive, props.activeSidebarTab]);
 
-  // ── Collapsed: a narrow icon strip ──────────────────────────────────────
   if (collapsed && !isComposerActive && !props.inlineSession && !props.imageSession) {
     return (
-      <aside
-        aria-label="Visual Editor Toolbar"
-        data-testid="visual-edit-overlay"
-        data-visual-edit-active="true"
-        data-document-state={documentLoadState}
-        data-editor-focus-fallback
-        tabIndex={-1}
-        style={sidebarStyle}
-        className="fixed inset-y-0 right-0 z-[9998] flex w-12 flex-col items-center gap-3 border-l border-white/20 bg-secondary/95 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] text-ink-on-dark shadow-float backdrop-blur-md focus:outline-none focus:ring-2 focus:ring-inset focus:ring-accent-gold/70"
-      >
-        <button
-          type="button"
-          onClick={onToggleCollapsed}
-          title="Expand Visual Editor Sidebar"
-          aria-label="Expand Visual Editor Sidebar"
-          className="rounded-full bg-white/10 p-1.5 text-white hover:bg-white/20 cursor-pointer"
-        >
-          <ChevronLeft size={16} />
-        </button>
-
-        <span
-          role="status"
-          aria-label={documentStatusLabel}
-          title={documentStatusLabel}
-          className={`size-2 rounded-full ${documentStatusDotClass}`}
-        />
-
-        {props.dirty && (
-          <button
-            type="button"
-            onClick={props.onSave}
-            disabled={props.savingBackend || Boolean(props.unsaveableReason) || !documentReady}
-            title={
-              !documentReady
-                ? documentUnavailable
-                  ? 'Reload the saved document before saving'
-                  : 'Wait for the saved document to open before saving'
-                : (props.unsaveableReason ?? 'Save changes to Supabase (⌘S)')
-            }
-            aria-label="Save changes to Supabase"
-            className="inline-flex items-center justify-center rounded-md bg-accent p-1.5 text-ink-strong hover:bg-accent-gold cursor-pointer disabled:opacity-50"
-          >
-            {props.savingBackend ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : (
-              <Sparkles size={14} />
-            )}
-          </button>
-        )}
-
-        <div className="flex-1" />
-
-        <button
-          type="button"
-          onClick={props.onToggle}
-          title="Turn off visual editing"
-          aria-label="Turn off visual editing"
-          className="rounded-full bg-white/10 p-1.5 text-white hover:bg-white/20 cursor-pointer"
-        >
-          <X size={14} />
-        </button>
-      </aside>
+      <VisualEditorSidebarCollapsed
+        documentLoadState={documentLoadState}
+        documentStatusLabel={documentStatusLabel}
+        documentStatusDotClass={documentStatusDotClass}
+        documentReady={documentReady}
+        documentUnavailable={documentUnavailable}
+        dirty={props.dirty}
+        savingBackend={props.savingBackend}
+        unsaveableReason={props.unsaveableReason}
+        onToggleCollapsed={onToggleCollapsed}
+        onSave={props.onSave}
+        onToggle={props.onToggle}
+      />
     );
   }
 
-  // ── Expanded: full sidebar with context zone ────────────────────────────
   const sidebarTab = props.activeSidebarTab ?? uncontrolledTab;
   const handleSetTab = (tab: SidebarTab) => {
     setUncontrolledTab(tab);
     props.onSidebarTabChange?.(tab);
   };
 
-  /**
-   * The tab strip is one Tab stop. Arrow keys walk it, Home and End jump to
-   * its ends, and selection follows focus because the three views are cheap
-   * to switch and the tab itself already has a visible focus ring.
-   */
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    // Modified arrows belong to the page and to the composer inspector
-    // (Alt+ArrowLeft/Right cycles its tabs). A tablist owns only the plain keys.
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    const current = SIDEBAR_TAB_ORDER.indexOf(sidebarTab);
-    if (current < 0) return;
-    const last = SIDEBAR_TAB_ORDER.length - 1;
-    let next = current;
-    if (event.key === 'ArrowRight') next = (current + 1) % SIDEBAR_TAB_ORDER.length;
-    else if (event.key === 'ArrowLeft') {
-      next = (current - 1 + SIDEBAR_TAB_ORDER.length) % SIDEBAR_TAB_ORDER.length;
-    } else if (event.key === 'Home') next = 0;
-    else next = last;
-
+    const next = resolveSidebarTabKey(sidebarTab, event);
+    if (!next) return;
     event.preventDefault();
-    const tab = SIDEBAR_TAB_ORDER[next];
-    handleSetTab(tab);
+    handleSetTab(next);
     // Focus by stable id: the selected tab's tabIndex is stale until the next
     // render lands, but programmatic focus does not need tabIndex 0.
-    document.getElementById(`sidebar-tab-button-${tab}`)?.focus();
+    document.getElementById(`sidebar-tab-button-${next}`)?.focus();
   };
 
   const isWide = isComposerActive || sidebarTab === 'composer' || sidebarTab === 'library';
@@ -369,102 +287,21 @@ export function VisualEditorSidebar(props: VisualEditorSidebarProps) {
       data-document-state={documentLoadState}
       data-editor-focus-fallback
       tabIndex={-1}
-      style={sidebarStyle}
+      style={{ right: '0' }}
       className={`fixed inset-y-0 right-0 z-[9998] flex flex-col border-l border-white/20 bg-secondary/95 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-ink-on-dark shadow-float backdrop-blur-md transition-[width,background-color,border-color] duration-200 ${
         isWide ? 'w-[28rem] max-w-[100vw]' : 'w-72'
       } focus:outline-none focus:ring-2 focus:ring-inset focus:ring-accent-gold/70`}
     >
-      {/* ── Header ───────────────────────────────────────────────────────── */}
-      <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3 py-3">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span
-            role="status"
-            aria-label={documentStatusLabel}
-            title={documentStatusLabel}
-            className={`size-2 shrink-0 rounded-full ${documentStatusDotClass}`}
-          />
-          <PenLine size={14} className="shrink-0 text-accent-gold" aria-hidden="true" />
-          <span className="truncate text-xs font-black uppercase tracking-wider text-white">
-            {props.documentTitle}
-          </span>
-        </div>
-        <div
-          role="tablist"
-          aria-label="Editor views"
-          aria-orientation="horizontal"
-          onKeyDown={handleTabKeyDown}
-          className="flex items-center gap-1 bg-white/10 rounded-lg p-0.5 text-[10px] font-bold"
-        >
-          <button
-            type="button"
-            role="tab"
-            id="sidebar-tab-button-composer"
-            aria-selected={sidebarTab === 'composer'}
-            aria-controls="sidebar-tab-composer"
-            tabIndex={sidebarTab === 'composer' ? 0 : -1}
-            onClick={() => handleSetTab('composer')}
-            className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-gold ${
-              sidebarTab === 'composer'
-                ? 'bg-accent-gold text-ink-strong'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            Studio
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="sidebar-tab-button-blocks"
-            aria-selected={sidebarTab === 'blocks'}
-            aria-controls="sidebar-tab-blocks"
-            tabIndex={sidebarTab === 'blocks' ? 0 : -1}
-            onClick={() => handleSetTab('blocks')}
-            className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-gold ${
-              sidebarTab === 'blocks'
-                ? 'bg-accent-gold text-ink-strong'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            Blocks
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="sidebar-tab-button-library"
-            aria-selected={sidebarTab === 'library'}
-            aria-controls="sidebar-tab-library"
-            tabIndex={sidebarTab === 'library' ? 0 : -1}
-            onClick={() => handleSetTab('library')}
-            className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-gold ${
-              sidebarTab === 'library'
-                ? 'bg-accent-gold text-ink-strong'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            Library
-          </button>
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => void props.onOpenShortcuts()}
-            title="Keyboard shortcuts cheat sheet"
-            aria-label="Keyboard shortcuts cheat sheet"
-            className="shrink-0 rounded-full bg-white/10 p-1.5 text-white hover:bg-white/20 cursor-pointer touch-manipulation focus-visible:ring-1 focus-visible:ring-accent-gold"
-          >
-            <Keyboard size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleCollapsed}
-            title="Collapse Visual Editor Sidebar"
-            aria-label="Collapse Visual Editor Sidebar"
-            className="shrink-0 rounded-full bg-white/10 p-1.5 text-white hover:bg-white/20 cursor-pointer touch-manipulation focus-visible:ring-1 focus-visible:ring-accent-gold"
-          >
-            <ChevronRight size={14} />
-          </button>
-        </div>
-      </div>
+      <VisualEditorSidebarHeader
+        documentTitle={props.documentTitle}
+        documentStatusLabel={documentStatusLabel}
+        documentStatusDotClass={documentStatusDotClass}
+        sidebarTab={sidebarTab}
+        onSelectTab={handleSetTab}
+        onTabKeyDown={handleTabKeyDown}
+        onOpenShortcuts={props.onOpenShortcuts}
+        onToggleCollapsed={onToggleCollapsed}
+      />
       <DocumentReadBanner
         state={props.documentLoadState ?? 'idle'}
         onRetry={props.onRetryDocumentLoad}
@@ -565,7 +402,3 @@ export function VisualEditorSidebar(props: VisualEditorSidebarProps) {
     </aside>
   );
 }
-
-// ══════════════════════════════════════════════════════════════════════════
-// Inline-edit context zone (amber)
-// ══════════════════════════════════════════════════════════════════════════
