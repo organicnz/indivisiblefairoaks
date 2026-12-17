@@ -12,9 +12,8 @@ interface CRMPanelContactOverviewProps {
   copiedField: string | null;
   handleCopy: (text: string, label: string) => void;
   setSelectedContact: (contact: CRMContact | null) => void;
-  setDistrictFilter: (district: string) => void;
-  setSelectedTag: (tag: string) => void;
-  setPage: (page: number) => void;
+  onFilterByDistrict: (district: string) => void;
+  onFilterByTag: (tag: string) => void;
   consentOptions: ReadonlyArray<{ value: ConsentDecision; label: string }>;
   handleSetConsent: (id: string, consent: ConsentDecision) => void;
   loading: boolean;
@@ -32,9 +31,8 @@ export function CRMPanelContactOverview({
   copiedField,
   handleCopy,
   setSelectedContact,
-  setDistrictFilter,
-  setSelectedTag,
-  setPage,
+  onFilterByDistrict,
+  onFilterByTag,
   consentOptions,
   handleSetConsent,
   loading,
@@ -109,9 +107,8 @@ export function CRMPanelContactOverview({
               <button
                 type="button"
                 onClick={() => {
-                  setDistrictFilter(selectedContact.district ?? '');
+                  onFilterByDistrict(selectedContact.district ?? '');
                   setSelectedContact(null);
-                  setPage(1);
                 }}
                 className="font-semibold text-primary hover:text-primary-light hover:underline inline-flex items-center gap-1"
                 title={`Filter directory by district ${selectedContact.district}`}
@@ -157,8 +154,7 @@ export function CRMPanelContactOverview({
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedTag(tag);
-                    setPage(1);
+                    onFilterByTag(tag);
                     toast.info(`Filtered by tag #${tag}`);
                   }}
                   className="hover:text-primary hover:underline transition-colors flex items-center gap-1 cursor-pointer"

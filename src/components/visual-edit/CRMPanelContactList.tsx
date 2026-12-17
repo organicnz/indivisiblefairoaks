@@ -4,6 +4,7 @@ import { Check, Loader2, Trash2 } from 'lucide-react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { ConfirmAction } from '@/components/admin/ConfirmAction';
 import { CRMPanelContactFilters } from '@/components/visual-edit/CRMPanelContactFilters';
+import { CRM_CONTACT_PAGE_SIZE } from '@/components/visual-edit/crm-panel-query';
 import { CONSENT_COLORS, STATUS_COLORS } from '@/components/visual-edit/crm-panel-styles';
 import {
   CRM_CONTACT_BULK_CONSENT_OPTIONS,
@@ -15,7 +16,7 @@ import {
 import type { ConsentDecision, ConsentFilter, CRMContact, CRMContactStatus } from '@/types/unified';
 
 /** The directory read and the pagination controls must agree on this size. */
-export const CRM_CONTACT_PAGE_SIZE = 25;
+export { CRM_CONTACT_PAGE_SIZE };
 
 type CRMPanelContactListProps = {
   searchInputRef: RefObject<HTMLInputElement | null>;

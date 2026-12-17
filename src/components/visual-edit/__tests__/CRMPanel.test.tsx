@@ -1752,4 +1752,92 @@ describe('CRMPanel', () => {
     });
     expect(toast.error).toHaveBeenCalledWith('Delete failed');
   });
+
+  it('copies the constituent email and shows clipboard feedback', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const originalClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    await selectTestPerson();
+    vi.useFakeTimers();
+    try {
+      const copyBtn = document.body.querySelector<HTMLButtonElement>(
+        'button[aria-label="Copy email"]'
+      );
+      expect(copyBtn).not.toBeNull();
+      await act(async () => {
+        copyBtn?.click();
+      });
+      expect(writeText).toHaveBeenCalledWith('test@test.org');
+      expect(toast.success).toHaveBeenCalledWith('Copied email to clipboard');
+      expect(copyBtn?.querySelector('svg')?.getAttribute('class') ?? '').toContain(
+        'text-emerald-500'
+      );
+      vi.clearAllTimers();
+    } finally {
+      vi.useRealTimers();
+      Object.defineProperty(navigator, 'clipboard', {
+        value: originalClipboard,
+        configurable: true,
+      });
+    }
+  });
+
+  it('adds a note from the constituent timeline and clears the form', async () => {
+    await selectTestPerson();
+    const titleInput = document.body.querySelector<HTMLInputElement>(
+      'input[placeholder="Note title (e.g. Call summary)…"]'
+    );
+    expect(titleInput).not.toBeNull();
+    if (titleInput) await setFieldValue(titleInput, 'Call summary');
+    const descInput = document.body.querySelector<HTMLTextAreaElement>(
+      'textarea[placeholder="Details or action items (optional)…"]'
+    );
+    expect(descInput).not.toBeNull();
+    if (descInput) await setFieldValue(descInput, 'Follow up next week');
+    const addNoteBtn = findButtonByText('Add Note');
+    expect(addNoteBtn).not.toBeUndefined();
+    await act(async () => {
+      addNoteBtn?.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(addCRMNote).toHaveBeenCalledWith({
+      contactId: 'c1',
+      title: 'Call summary',
+      description: 'Follow up next week',
+    });
+    expect(toast.success).toHaveBeenCalledWith('Note added');
+    expect(titleInput?.value).toBe('');
+    expect(descInput?.value).toBe('');
+  });
+
+  it('updates a note from the constituent timeline', async () => {
+    await selectTestPerson();
+    const editNoteBtn = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Edit note"]'
+    );
+    expect(editNoteBtn).not.toBeNull();
+    await act(async () => {
+      editNoteBtn?.click();
+    });
+    const titleInput = document.body.querySelector<HTMLInputElement>(
+      'input[placeholder="Note title"]'
+    );
+    expect(titleInput).not.toBeNull();
+    if (titleInput) await setFieldValue(titleInput, 'Updated note');
+    const saveNoteBtn = findButtonByText('Save Note');
+    expect(saveNoteBtn).not.toBeUndefined();
+    await act(async () => {
+      saveNoteBtn?.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(updateCRMNote).toHaveBeenCalledWith({
+      activityId: 'a1',
+      title: 'Updated note',
+      description: 'Body',
+    });
+    expect(toast.success).toHaveBeenCalledWith('Note updated');
+  });
 });

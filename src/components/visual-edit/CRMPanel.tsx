@@ -1,8 +1,7 @@
 'use client';
 
 import { ArrowLeft, ExternalLink } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { useCallback, useEffect, useState } from 'react';
 import { CivicEventManager } from '@/components/admin/civic/CivicEventManager';
 import { CivicLinkManager } from '@/components/admin/civic/CivicLinkManager';
 import { CivicNewsletterManager } from '@/components/admin/civic/CivicNewsletterManager';
@@ -17,43 +16,17 @@ import {
   DialogTitle,
 } from '@/components/ui/Dialog';
 import { CRMPanelContactHeader } from '@/components/visual-edit/CRMPanelContactHeader';
-import {
-  CRM_CONTACT_PAGE_SIZE,
-  CRMPanelContactList,
-} from '@/components/visual-edit/CRMPanelContactList';
+import { CRMPanelContactList } from '@/components/visual-edit/CRMPanelContactList';
 import { CRMPanelContactOverview } from '@/components/visual-edit/CRMPanelContactOverview';
 import { CRMPanelContactTasks } from '@/components/visual-edit/CRMPanelContactTasks';
 import { CRMPanelContactTimeline } from '@/components/visual-edit/CRMPanelContactTimeline';
 import { CRMPanelHeader } from '@/components/visual-edit/CRMPanelHeader';
-import { runCrmMutation } from '@/components/visual-edit/crm-mutation';
-import { useBulkUpdatePreflight } from '@/hooks/useBulkUpdatePreflight';
-import { useClearSelectionOnKeyChange } from '@/hooks/useClearSelectionOnKeyChange';
-import {
-  addCRMNote,
-  bulkDeleteCRMContacts,
-  bulkUpdateCRMContacts,
-  deleteCRMContact,
-  exportCRMContacts,
-  getCRMContactDetail,
-  getCRMContacts,
-  getCRMExistingTags,
-  getCRMSegments,
-  getCRMTasksForContact,
-  saveCRMContact,
-  setCRMEmailConsent,
-  updateCRMNote,
-} from '@/lib/actions/crm';
-import { CRM_CONTACT_CONSENT_OPTIONS, crmContactDoNotEmail } from '@/lib/crm-contact-options';
-import { filtersFromSegment, splitActiveValues } from '@/lib/crm-filters';
-import type {
-  ConsentDecision,
-  ConsentFilter,
-  CRMActivity,
-  CRMContact,
-  CRMContactStatus,
-  CRMSegment,
-  CRMTask,
-} from '@/types/unified';
+import { CRM_CONTACT_CONSENT_OPTIONS } from '@/lib/crm-contact-options';
+import type { CRMContact } from '@/types/unified';
+import { segmentSummary } from './crm-panel-query';
+import { useCrmPanelBulk } from './useCrmPanelBulk';
+import { useCrmPanelContactDetail } from './useCrmPanelContactDetail';
+import { useCrmPanelDirectory } from './useCrmPanelDirectory';
 
 interface CRMPanelProps {
   isOpen: boolean;
@@ -61,23 +34,15 @@ interface CRMPanelProps {
   initialTab?: 'constituents' | 'events' | 'news' | 'links';
 }
 
-/*
- * What a segment row will actually apply, in the row itself. The label used to
- * show only the text query while the apply path set only the text query — both
- * halves agreed and both were wrong for a segment saved with chips.
+/**
+ * The visual editor's CRM panel shell.
+ *
+ * Directory reads/filters/CSV and segment state live in
+ * `useCrmPanelDirectory`; selected-contact detail, notes and contact mutations
+ * live in `useCrmPanelContactDetail`; bulk selection, preflight and writes live
+ * in `useCrmPanelBulk`. This component keeps the tab state, selected contact,
+ * modal visibility, markup and wiring.
  */
-function segmentSummary(segment: CRMSegment): string {
-  const f = filtersFromSegment(segment);
-  const parts = [
-    ...(f.query ? [`“${f.query.slice(0, 30)}${f.query.length > 30 ? '…' : ''}”`] : []),
-    ...splitActiveValues(f.status),
-    ...splitActiveValues(f.district),
-    ...splitActiveValues(f.tag).map((t) => `#${t}`),
-    ...(f.consent === 'all' ? [] : [f.consent.replace('_', ' ')]),
-  ];
-  return parts.length > 0 ? parts.join(' · ') : 'all constituents';
-}
-
 export const CRMPanel: React.FC<CRMPanelProps> = ({
   isOpen,
   onClose,
@@ -93,689 +58,25 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
     }
   }, [isOpen, initialTab]);
 
-  const [contacts, setContacts] = useState<CRMContact[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
   const [selectedContact, setSelectedContact] = useState<CRMContact | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isTaskFormOpen, setIsTaskFormOpen] = useState(false);
-  const [consentFilter, setConsentFilter] = useState<ConsentFilter>('all');
-  const [statusFilter, setStatusFilter] = useState<CRMContact['status'] | 'all'>('all');
-  const [isExporting, setIsExporting] = useState(false);
-  const [availableTags, setAvailableTags] = useState<string[]>([]);
-  const [selectedTag, setSelectedTag] = useState<string>('');
-  const [districtFilter, setDistrictFilter] = useState<string>('');
-  /*
-   * A segment applied as a full replacement, like the admin directory. The
-   * single-value dropdowns cannot hold a multi-valued dimension, so the
-   * segment's lists ride the `*List` action params while applied and the
-   * dropdowns reset to neutral — a dropdown left set would intersect with the
-   * segment and show a set neither control describes.
-   */
-  const [appliedSegment, setAppliedSegment] = useState<{
-    id: string;
-    name: string;
-    statuses: string[];
-    districts: string[];
-    tags: string[];
-  } | null>(null);
-  const [selectedContactIds, setSelectedContactIds] = useState<Set<string>>(new Set());
-  const bulkPreflight = useBulkUpdatePreflight();
-  const [isBulkUpdating, setIsBulkUpdating] = useState(false);
-  const [bulkTagInput, setBulkTagInput] = useState('');
-  const [bulkDistrictInput, setBulkDistrictInput] = useState('');
-  const [tasks, setTasks] = useState<CRMTask[]>([]);
-  const [tasksLoading, setTasksLoading] = useState(false);
-  const [segments, setSegments] = useState<CRMSegment[]>([]);
-  const [showSegments, setShowSegments] = useState(false);
-  const [activities, setActivities] = useState<CRMActivity[]>([]);
-  const [activitiesLoading, setActivitiesLoading] = useState(false);
-  const [activityFilter, setActivityFilter] = useState<'all' | 'notes' | 'system'>('all');
-  const [taskFilter, setTaskFilter] = useState<'all' | 'open' | 'done'>('all');
-  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
-  const [editingNoteTitle, setEditingNoteTitle] = useState('');
-  const [editingNoteDesc, setEditingNoteDesc] = useState('');
-  const [newNoteTitle, setNewNoteTitle] = useState('');
-  const [newNoteDesc, setNewNoteDesc] = useState('');
-  const [isAddingNote, setIsAddingNote] = useState(false);
-  const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [newTagInput, setNewTagInput] = useState('');
-  const [isAddingTag, setIsAddingTag] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const newNoteInputRef = useRef<HTMLInputElement>(null);
+  const clearSelectedContact = useCallback(() => setSelectedContact(null), []);
 
-  const hasActiveFilters = Boolean(
-    searchQuery.trim() ||
-      statusFilter !== 'all' ||
-      consentFilter !== 'all' ||
-      selectedTag ||
-      districtFilter.trim() ||
-      appliedSegment !== null
-  );
-
-  const handleResetFilters = () => {
-    setSearchQuery('');
-    setStatusFilter('all');
-    setConsentFilter('all');
-    setSelectedTag('');
-    setDistrictFilter('');
-    setAppliedSegment(null);
-    setPage(1);
-  };
-
-  /*
-   * The set on screen, for the directory read and the CSV export alike. The
-   * export used to rebuild its own args from the dropdowns and so dropped the
-   * consent filter — and would now drop an applied segment too. One builder,
-   * two callers.
-   */
-  const contactQueryArgs = useCallback(
-    () => ({
-      query: searchQuery || undefined,
-      consent: consentFilter === 'all' ? undefined : consentFilter,
-      ...(appliedSegment
-        ? {
-            statusList: appliedSegment.statuses,
-            districtList: appliedSegment.districts,
-            tagList: appliedSegment.tags,
-          }
-        : {
-            status: statusFilter === 'all' ? undefined : statusFilter,
-            tag: selectedTag || undefined,
-            district: districtFilter.trim() || undefined,
-          }),
-    }),
-    [searchQuery, consentFilter, appliedSegment, statusFilter, selectedTag, districtFilter]
-  );
-
-  // The read args identify the visible set; page is added only by loadContacts.
-  const contactFilterKey = JSON.stringify(contactQueryArgs());
-  useClearSelectionOnKeyChange(contactFilterKey, setSelectedContactIds);
-
-  const loadContacts = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await getCRMContacts({
-        ...contactQueryArgs(),
-        page,
-        pageSize: CRM_CONTACT_PAGE_SIZE,
-      });
-      setContacts(res.contacts);
-      setTotalCount(res.totalCount);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load contacts');
-    } finally {
-      setLoading(false);
-    }
-  }, [contactQueryArgs, page]);
-
-  const handleExportCSV = async () => {
-    if (totalCount === 0) {
-      toast.error('No constituents to export');
-      return;
-    }
-    setIsExporting(true);
-    try {
-      const res = await exportCRMContacts(contactQueryArgs());
-      if (res.error || !res.csv) {
-        toast.error(res.error || 'Failed to export CSV');
-        return;
-      }
-      const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `indivisible-crm-constituents-${new Date().toISOString().split('T')[0]}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      if (res.truncated) {
-        toast.info(`Exported ${res.count} of ${res.matchedCount} constituents (file capped)`);
-      } else {
-        toast.success(`Exported ${res.count} constituents to CSV`);
-      }
-      if (res.warning) toast.warning(res.warning);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Export failed');
-    } finally {
-      setIsExporting(false);
-    }
-  };
-
-  const loadTasks = useCallback(async (contactId: string) => {
-    setTasksLoading(true);
-    try {
-      const res = await getCRMTasksForContact(contactId);
-      setTasks(res);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load tasks');
-    } finally {
-      setTasksLoading(false);
-    }
-  }, []);
-
-  const loadSegments = useCallback(async () => {
-    try {
-      const res = await getCRMSegments();
-      setSegments(res.segments);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load segments');
-    }
-  }, []);
-
-  const loadTags = useCallback(async () => {
-    try {
-      const res = await getCRMExistingTags();
-      setAvailableTags(res.tags);
-    } catch {
-      // Non-fatal if tag metadata fails to load
-    }
-  }, []);
-
-  useEffect(() => {
-    loadContacts();
-  }, [loadContacts]);
-
-  useEffect(() => {
-    if (isOpen) {
-      loadSegments();
-      loadTags();
-    }
-  }, [isOpen, loadSegments, loadTags]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === '/' &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'TEXTAREA'
-      ) {
-        event.preventDefault();
-        searchInputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen]);
-
-  const loadActivities = useCallback(async (contactId: string) => {
-    setActivitiesLoading(true);
-    try {
-      const detail = await getCRMContactDetail(contactId);
-      const acts = (detail as { activities?: CRMActivity[] }).activities ?? [];
-      setActivities(acts.slice(0, 50));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load timeline');
-    } finally {
-      setActivitiesLoading(false);
-    }
-  }, []);
-
-  const filteredActivities = useMemo(() => {
-    if (activityFilter === 'notes') {
-      return activities.filter((a) => a.type === 'note');
-    }
-    if (activityFilter === 'system') {
-      return activities.filter((a) => a.type !== 'note');
-    }
-    return activities;
-  }, [activities, activityFilter]);
-
-  const notesCount = useMemo(
-    () => activities.filter((a) => a.type === 'note').length,
-    [activities]
-  );
-
-  const systemCount = useMemo(
-    () => activities.filter((a) => a.type !== 'note').length,
-    [activities]
-  );
-
-  const filteredTasks = useMemo(() => {
-    if (taskFilter === 'open') return tasks.filter((t) => t.status !== 'done');
-    if (taskFilter === 'done') return tasks.filter((t) => t.status === 'done');
-    return tasks;
-  }, [tasks, taskFilter]);
-
-  useEffect(() => {
-    if (selectedContact) {
-      loadTasks(selectedContact.id);
-      loadActivities(selectedContact.id);
-    } else {
-      setTasks([]);
-      setActivities([]);
-    }
-  }, [selectedContact, loadTasks, loadActivities]);
-
-  const handleCopy = (text: string, label: string) => {
-    void navigator.clipboard?.writeText(text);
-    setCopiedField(label);
-    toast.success(`Copied ${label} to clipboard`);
-    setTimeout(() => setCopiedField(null), 2000);
-  };
-
-  const handleDeleteContact = async (id: string) => {
-    await runCrmMutation({
-      action: () => deleteCRMContact(id),
-      successMessage: 'Contact deleted',
-      fallbackError: 'Failed to delete contact',
-      onSuccessAfterToast: () => {
-        loadContacts();
-        if (selectedContact?.id === id) setSelectedContact(null);
-      },
-    });
-  };
-
-  const handleSetConsent = async (id: string, consent: ConsentDecision) => {
-    await runCrmMutation({
-      action: () => setCRMEmailConsent({ contactId: id, doNotEmail: consent }),
-      successMessage: 'Consent updated',
-      fallbackError: 'Failed to update consent',
-      onSuccessAfterToast: () => {
-        if (selectedContact && selectedContact.id === id) {
-          const nextDoNotEmail = crmContactDoNotEmail(consent);
-          setSelectedContact((prev) => (prev ? { ...prev, do_not_email: nextDoNotEmail } : null));
-          loadActivities(id);
-        }
-        loadContacts();
-      },
-    });
-  };
-
-  const handleSetStatus = async (status: CRMContactStatus) => {
-    if (!selectedContact) return;
-    await runCrmMutation({
-      action: () =>
-        saveCRMContact({
-          id: selectedContact.id,
-          email: selectedContact.email,
-          first_name: selectedContact.first_name,
-          last_name: selectedContact.last_name,
-          phone: selectedContact.phone,
-          address: selectedContact.address,
-          city: selectedContact.city,
-          zip_code: selectedContact.zip_code,
-          district: selectedContact.district ?? undefined,
-          notes: selectedContact.notes,
-          tags: selectedContact.tags,
-          status,
-          updated_at: selectedContact.updated_at,
-        }),
-      successMessage: `Status updated to ${status.replace('_', ' ')}`,
-      fallbackError: 'Failed to update status',
-      onSuccessBeforeToast: (res) => {
-        setSelectedContact((prev) =>
-          prev
-            ? {
-                ...prev,
-                status,
-                updated_at: res.updatedAt || prev.updated_at,
-              }
-            : null
-        );
-      },
-      onSuccessAfterToast: () => {
-        loadContacts();
-      },
-    });
-  };
-
-  const handleAddTag = async (newTag: string) => {
-    if (!selectedContact || !newTag.trim()) return;
-    const tag = newTag.trim().toLowerCase();
-    // Compared lowercased, matching the server schema: pre-normalization rows
-    // still hold mixed case, and the save lowercases the whole array — so a
-    // case-sensitive check would add a duplicate the server merges away.
-    if (selectedContact.tags.some((t) => t.toLowerCase() === tag)) {
-      toast.error(`Tag "${tag}" already exists`);
-      return;
-    }
-    const updatedTags = [...selectedContact.tags, tag];
-    await runCrmMutation({
-      action: () =>
-        saveCRMContact({
-          id: selectedContact.id,
-          email: selectedContact.email,
-          first_name: selectedContact.first_name,
-          last_name: selectedContact.last_name,
-          phone: selectedContact.phone,
-          address: selectedContact.address,
-          city: selectedContact.city,
-          zip_code: selectedContact.zip_code,
-          district: selectedContact.district ?? undefined,
-          notes: selectedContact.notes,
-          status: selectedContact.status as CRMContactStatus,
-          tags: updatedTags,
-          updated_at: selectedContact.updated_at,
-        }),
-      successMessage: `Tag "${tag}" added`,
-      fallbackError: 'Failed to add tag',
-      onSuccessBeforeToast: (res) => {
-        setSelectedContact((prev) =>
-          prev
-            ? {
-                ...prev,
-                tags: updatedTags,
-                updated_at: res.updatedAt || prev.updated_at,
-              }
-            : null
-        );
-        setNewTagInput('');
-        setIsAddingTag(false);
-      },
-      onSuccessAfterToast: () => {
-        loadContacts();
-        loadTags();
-      },
-    });
-  };
-
-  const handleRemoveTag = async (tagToRemove: string) => {
-    if (!selectedContact) return;
-    // Case-insensitive like the bulk-remove path on the server, so a legacy
-    // mixed-case row is removed when its chip is clicked.
-    const updatedTags = selectedContact.tags.filter(
-      (t) => t.toLowerCase() !== tagToRemove.toLowerCase()
-    );
-    await runCrmMutation({
-      action: () =>
-        saveCRMContact({
-          id: selectedContact.id,
-          email: selectedContact.email,
-          first_name: selectedContact.first_name,
-          last_name: selectedContact.last_name,
-          phone: selectedContact.phone,
-          address: selectedContact.address,
-          city: selectedContact.city,
-          zip_code: selectedContact.zip_code,
-          district: selectedContact.district ?? undefined,
-          notes: selectedContact.notes,
-          status: selectedContact.status as CRMContactStatus,
-          tags: updatedTags,
-          updated_at: selectedContact.updated_at,
-        }),
-      successMessage: `Tag "${tagToRemove}" removed`,
-      fallbackError: 'Failed to remove tag',
-      onSuccessBeforeToast: (res) => {
-        setSelectedContact((prev) =>
-          prev
-            ? {
-                ...prev,
-                tags: updatedTags,
-                updated_at: res.updatedAt || prev.updated_at,
-              }
-            : null
-        );
-      },
-      onSuccessAfterToast: () => {
-        loadContacts();
-        loadTags();
-      },
-    });
-  };
-
-  /*
-   * A saved segment as the directory filter — a full replacement, like the
-   * admin directory. The old handler set only the text query, so a segment
-   * saved with status, district, tag or consent chips silently became a text
-   * search: the wrong set of people with no error. The lists ride the `*List`
-   * action params because the single-value dropdowns cannot hold them.
-   */
-  const handleApplySegment = (segment: CRMSegment) => {
-    const next = filtersFromSegment(segment);
-    const statuses = splitActiveValues(next.status);
-    const districts = splitActiveValues(next.district);
-    const tags = splitActiveValues(next.tag);
-    setSearchQuery(next.query);
-    setConsentFilter(next.consent);
-    setStatusFilter('all');
-    setSelectedTag('');
-    setDistrictFilter('');
-    setSelectedContact(null);
-    setAppliedSegment({ id: segment.id, name: segment.name, statuses, districts, tags });
-    setPage(1);
-    setShowSegments(false);
-    const multi = [
-      statuses.length > 1 ? `${statuses.length} statuses` : '',
-      districts.length > 1 ? `${districts.length} districts` : '',
-      tags.length > 1 ? `${tags.length} tags` : '',
-    ].filter(Boolean);
-    toast.info(
-      multi.length > 0
-        ? `Segment "${segment.name}" applied — ${multi.join(', ')} combined`
-        : `Segment "${segment.name}" applied`
-    );
-  };
-
-  const handleClearSegment = () => {
-    setAppliedSegment(null);
-    setPage(1);
-  };
-
-  const handleBulkStatus = async (
-    status: CRMContactStatus,
-    contactIds: string[] = Array.from(selectedContactIds)
-  ) => {
-    if (contactIds.length === 0) return;
-    setIsBulkUpdating(true);
-    await runCrmMutation({
-      action: () =>
-        bulkUpdateCRMContacts({
-          contactIds,
-          status,
-        }),
-      successMessage: (res) =>
-        res.updatedCount === undefined
-          ? 'Updated the selected constituents'
-          : `Updated status for ${res.updatedCount} constituents`,
-      fallbackError: 'Failed to update status',
-      onSuccessAfterToast: () => {
-        setSelectedContactIds(new Set());
-        loadContacts();
-      },
-      onFinally: () => setIsBulkUpdating(false),
-    });
-  };
-
-  const handleBulkConsent = async (
-    consent: ConsentDecision,
-    contactIds: string[] = Array.from(selectedContactIds)
-  ) => {
-    if (contactIds.length === 0) return;
-    setIsBulkUpdating(true);
-    await runCrmMutation({
-      action: () =>
-        bulkUpdateCRMContacts({
-          contactIds,
-          consent,
-        }),
-      successMessage: (res) =>
-        res.updatedCount === undefined
-          ? 'Updated consent for the selected constituents'
-          : `Updated consent for ${res.updatedCount} constituents`,
-      fallbackError: 'Failed to update consent',
-      onSuccessAfterToast: () => {
-        setSelectedContactIds(new Set());
-        loadContacts();
-      },
-      onFinally: () => setIsBulkUpdating(false),
-    });
-  };
-
-  const handleBulkAddTag = async (
-    tagInput: string = bulkTagInput,
-    contactIds: string[] = Array.from(selectedContactIds)
-  ) => {
-    const tag = tagInput.trim().toLowerCase();
-    if (contactIds.length === 0 || !tag) return;
-    setIsBulkUpdating(true);
-    await runCrmMutation({
-      action: () =>
-        bulkUpdateCRMContacts({
-          contactIds,
-          addTags: [tag],
-        }),
-      successMessage: (res) =>
-        res.updatedCount === undefined
-          ? `Added tag #${tag} to the selected constituents`
-          : `Added tag #${tag} to ${res.updatedCount} constituents`,
-      fallbackError: 'Failed to add tag',
-      onSuccessAfterToast: () => {
-        setBulkTagInput('');
-        setSelectedContactIds(new Set());
-        loadContacts();
-        loadTags();
-      },
-      onFinally: () => setIsBulkUpdating(false),
-    });
-  };
-
-  const handleBulkDistrict = async (
-    districtInput: string = bulkDistrictInput,
-    contactIds: string[] = Array.from(selectedContactIds)
-  ) => {
-    const district = districtInput.trim().toUpperCase();
-    if (contactIds.length === 0 || !district) return;
-    setIsBulkUpdating(true);
-    await runCrmMutation({
-      action: () =>
-        bulkUpdateCRMContacts({
-          contactIds,
-          district,
-        }),
-      successMessage: (res) =>
-        res.updatedCount === undefined
-          ? `Assigned district ${district} to the selected constituents`
-          : `Assigned district ${district} to ${res.updatedCount} constituents`,
-      fallbackError: 'Failed to assign district',
-      onSuccessAfterToast: () => {
-        setBulkDistrictInput('');
-        setSelectedContactIds(new Set());
-        loadContacts();
-      },
-      onFinally: () => setIsBulkUpdating(false),
-    });
-  };
-
-  const beginBulkStatus = (status: CRMContactStatus) => {
-    void bulkPreflight.begin({
-      contactIds: Array.from(selectedContactIds),
-      field: 'status',
-      value: status,
-    });
-  };
-
-  const beginBulkConsent = (consent: ConsentDecision) => {
-    void bulkPreflight.begin({
-      contactIds: Array.from(selectedContactIds),
-      field: 'consent',
-      value: consent,
-    });
-  };
-
-  const beginBulkTag = () => {
-    const tag = bulkTagInput.trim().toLowerCase();
-    if (!tag) return;
-    void bulkPreflight.begin({
-      contactIds: Array.from(selectedContactIds),
-      field: 'tags',
-      value: tag,
-    });
-  };
-
-  const beginBulkDistrict = () => {
-    const district = bulkDistrictInput.trim().toUpperCase();
-    if (!district) return;
-    void bulkPreflight.begin({
-      contactIds: Array.from(selectedContactIds),
-      field: 'district',
-      value: district,
-    });
-  };
-
-  const confirmBulkPreflight = () => {
-    const plan = bulkPreflight.plan;
-    if (!plan) return;
-    bulkPreflight.close();
-    if (plan.field === 'status') {
-      void handleBulkStatus(plan.value as CRMContactStatus, plan.contactIds);
-    } else if (plan.field === 'consent') {
-      void handleBulkConsent(plan.value as ConsentDecision, plan.contactIds);
-    } else if (plan.field === 'tags') {
-      void handleBulkAddTag(plan.value, plan.contactIds);
-    } else {
-      void handleBulkDistrict(plan.value, plan.contactIds);
-    }
-  };
-
-  const handleBulkDelete = async () => {
-    if (selectedContactIds.size === 0) return;
-    setIsBulkUpdating(true);
-    const ids = Array.from(selectedContactIds);
-    await runCrmMutation({
-      action: () => bulkDeleteCRMContacts(ids),
-      successMessage: (res) =>
-        res.deletedCount === undefined
-          ? 'Deleted the selected constituents'
-          : `Deleted ${res.deletedCount} constituents`,
-      fallbackError: 'Failed to delete constituents',
-      onSuccessAfterToast: () => {
-        if (selectedContact && ids.includes(selectedContact.id)) {
-          setSelectedContact(null);
-        }
-        setSelectedContactIds(new Set());
-        loadContacts();
-        loadTags();
-      },
-      onFinally: () => setIsBulkUpdating(false),
-    });
-  };
-
-  const handleAddNote = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedContact || !newNoteTitle.trim()) return;
-    setIsAddingNote(true);
-    await runCrmMutation({
-      action: () =>
-        addCRMNote({
-          contactId: selectedContact.id,
-          title: newNoteTitle.trim(),
-          description: newNoteDesc.trim(),
-        }),
-      successMessage: 'Note added',
-      fallbackError: 'Failed to add note',
-      onSuccessBeforeToast: () => {
-        setNewNoteTitle('');
-        setNewNoteDesc('');
-        loadActivities(selectedContact.id);
-      },
-      onFinally: () => setIsAddingNote(false),
-    });
-  };
-
-  const handleUpdateNote = async (activityId: string) => {
-    if (!selectedContact || !editingNoteTitle.trim()) return;
-    await runCrmMutation({
-      action: () =>
-        updateCRMNote({
-          activityId,
-          title: editingNoteTitle.trim(),
-          description: editingNoteDesc.trim(),
-        }),
-      successMessage: 'Note updated',
-      fallbackError: 'Failed to update note',
-      onSuccessBeforeToast: () => {
-        setEditingNoteId(null);
-        setEditingNoteTitle('');
-        setEditingNoteDesc('');
-        loadActivities(selectedContact.id);
-      },
-    });
-  };
+  const directory = useCrmPanelDirectory({ isOpen, clearSelectedContact });
+  const detail = useCrmPanelContactDetail({
+    selectedContact,
+    setSelectedContact,
+    loadContacts: directory.loadContacts,
+    loadTags: directory.loadTags,
+  });
+  const bulk = useCrmPanelBulk({
+    selectedContact,
+    clearSelectedContact,
+    loadContacts: directory.loadContacts,
+    loadTags: directory.loadTags,
+    contactFilterKey: directory.contactFilterKey,
+  });
 
   const editorModal = isEditorOpen ? (
     <CRMContactEditorModal
@@ -783,9 +84,9 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
       isOpen={isEditorOpen}
       onClose={() => setIsEditorOpen(false)}
       onSaved={() => {
-        loadContacts();
+        directory.loadContacts();
         if (selectedContact) {
-          loadActivities(selectedContact.id);
+          detail.loadActivities(selectedContact.id);
         }
       }}
     />
@@ -806,7 +107,7 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
             contactName={`${selectedContact.first_name} ${selectedContact.last_name}`}
             onDone={() => {
               setIsTaskFormOpen(false);
-              loadTasks(selectedContact.id);
+              detail.loadTasks(selectedContact.id);
             }}
           />
         </DialogContent>
@@ -821,11 +122,11 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
             <CRMPanelHeader
               activeTab={activeTab}
               onTabChange={setActiveTab}
-              showSegments={showSegments}
-              onToggleSegments={() => setShowSegments(!showSegments)}
-              onExportCsv={() => void handleExportCSV()}
-              isExporting={isExporting}
-              totalCount={totalCount}
+              showSegments={directory.showSegments}
+              onToggleSegments={() => directory.setShowSegments(!directory.showSegments)}
+              onExportCsv={() => void directory.handleExportCSV()}
+              isExporting={directory.isExporting}
+              totalCount={directory.totalCount}
               onAddContact={() => {
                 setSelectedContact(null);
                 setIsEditorOpen(true);
@@ -849,72 +150,57 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
           ) : (
             <div className="flex h-[calc(85vh-80px)] overflow-hidden">
               <CRMPanelContactList
-                searchInputRef={searchInputRef}
-                searchQuery={searchQuery}
-                onSearchChange={(value) => {
-                  setSearchQuery(value);
-                  setPage(1);
-                }}
-                consentFilter={consentFilter}
-                onConsentChange={(value) => {
-                  setConsentFilter(value);
-                  setPage(1);
-                }}
-                statusFilter={statusFilter}
-                onStatusChange={(value) => {
-                  setStatusFilter(value);
-                  setPage(1);
-                }}
-                selectedTag={selectedTag}
-                onTagChange={(value) => {
-                  setSelectedTag(value);
-                  setPage(1);
-                }}
-                districtFilter={districtFilter}
-                onDistrictChange={(value) => {
-                  setDistrictFilter(value);
-                  setPage(1);
-                }}
-                availableTags={availableTags}
-                appliedSegment={appliedSegment}
-                hasActiveFilters={hasActiveFilters}
-                onClearSegment={handleClearSegment}
-                onResetFilters={handleResetFilters}
-                contacts={contacts}
+                searchInputRef={directory.searchInputRef}
+                searchQuery={directory.searchQuery}
+                onSearchChange={directory.handleSearchChange}
+                consentFilter={directory.consentFilter}
+                onConsentChange={directory.handleConsentChange}
+                statusFilter={directory.statusFilter}
+                onStatusChange={directory.handleStatusChange}
+                selectedTag={directory.selectedTag}
+                onTagChange={directory.handleTagChange}
+                districtFilter={directory.districtFilter}
+                onDistrictChange={directory.handleDistrictChange}
+                availableTags={directory.availableTags}
+                appliedSegment={directory.appliedSegment}
+                hasActiveFilters={directory.hasActiveFilters}
+                onClearSegment={directory.handleClearSegment}
+                onResetFilters={directory.handleResetFilters}
+                contacts={directory.contacts}
                 selectedContact={selectedContact}
                 onSelectContact={(contact) => setSelectedContact(contact)}
-                showSegments={showSegments}
-                loading={loading}
-                totalCount={totalCount}
-                page={page}
-                onPageChange={(next) => setPage(next)}
-                selectedContactIds={selectedContactIds}
-                onSelectedContactIdsChange={setSelectedContactIds}
-                isBulkUpdating={isBulkUpdating || bulkPreflight.loading}
-                bulkTagInput={bulkTagInput}
-                onBulkTagInputChange={(value) => setBulkTagInput(value)}
-                bulkDistrictInput={bulkDistrictInput}
-                onBulkDistrictInputChange={(value) => setBulkDistrictInput(value)}
-                onBulkStatus={beginBulkStatus}
-                onBulkConsent={beginBulkConsent}
-                onBulkAddTag={beginBulkTag}
-                onBulkDistrict={beginBulkDistrict}
-                onBulkDelete={() => void handleBulkDelete()}
+                showSegments={directory.showSegments}
+                loading={directory.loading}
+                totalCount={directory.totalCount}
+                page={directory.page}
+                onPageChange={(next) => directory.setPage(next)}
+                selectedContactIds={bulk.selectedContactIds}
+                onSelectedContactIdsChange={bulk.setSelectedContactIds}
+                isBulkUpdating={bulk.isBulkUpdating || bulk.bulkPreflight.loading}
+                bulkTagInput={bulk.bulkTagInput}
+                onBulkTagInputChange={(value) => bulk.setBulkTagInput(value)}
+                bulkDistrictInput={bulk.bulkDistrictInput}
+                onBulkDistrictInputChange={(value) => bulk.setBulkDistrictInput(value)}
+                onBulkStatus={bulk.beginBulkStatus}
+                onBulkConsent={bulk.beginBulkConsent}
+                onBulkAddTag={bulk.beginBulkTag}
+                onBulkDistrict={bulk.beginBulkDistrict}
+                onBulkDelete={() => void bulk.handleBulkDelete()}
               />
 
               {/* Detail / Editor Panel */}
               <div
                 className={`flex-1 flex flex-col bg-background overflow-hidden ${
-                  !selectedContact && !showSegments ? 'hidden md:flex' : 'flex'
+                  !selectedContact && !directory.showSegments ? 'hidden md:flex' : 'flex'
                 }`}
               >
-                {showSegments ? (
+                {directory.showSegments ? (
                   <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setShowSegments(false)}
+                          onClick={() => directory.setShowSegments(false)}
                           className="md:hidden inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-muted/50 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
                           aria-label="Back to constituents"
                         >
@@ -933,19 +219,19 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
                         <ExternalLink size={12} />
                       </a>
                     </div>
-                    {segments.length === 0 ? (
+                    {directory.segments.length === 0 ? (
                       <p className="text-sm text-muted-foreground">
                         No segments yet. Create segments in the admin CRM.
                       </p>
                     ) : (
                       <div className="space-y-2">
-                        {segments.map((segment) => {
-                          const isApplied = appliedSegment?.id === segment.id;
+                        {directory.segments.map((segment) => {
+                          const isApplied = directory.appliedSegment?.id === segment.id;
                           return (
                             <button
                               key={segment.id}
                               type="button"
-                              onClick={() => handleApplySegment(segment)}
+                              onClick={() => directory.handleApplySegment(segment)}
                               className={`w-full text-left p-3 rounded-xl border transition-[border-color,background-color] duration-150 ${
                                 isApplied
                                   ? 'border-primary bg-primary/10 shadow-xs ring-1 ring-primary'
@@ -975,67 +261,66 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
                   <>
                     <CRMPanelContactHeader
                       selectedContact={selectedContact}
-                      copiedField={copiedField}
-                      onCopy={handleCopy}
+                      copiedField={detail.copiedField}
+                      onCopy={detail.handleCopy}
                       onBack={() => setSelectedContact(null)}
-                      onSetStatus={(status) => void handleSetStatus(status)}
+                      onSetStatus={(status) => void detail.handleSetStatus(status)}
                       onEdit={() => setIsEditorOpen(true)}
-                      onDelete={(id) => void handleDeleteContact(id)}
+                      onDelete={(id) => void detail.handleDeleteContact(id)}
                     />
 
                     <CRMPanelContactOverview
                       selectedContact={selectedContact}
-                      copiedField={copiedField}
-                      handleCopy={handleCopy}
+                      copiedField={detail.copiedField}
+                      handleCopy={detail.handleCopy}
                       setSelectedContact={setSelectedContact}
-                      setDistrictFilter={setDistrictFilter}
-                      setSelectedTag={setSelectedTag}
-                      setPage={setPage}
+                      onFilterByDistrict={directory.handleDistrictChange}
+                      onFilterByTag={directory.handleTagChange}
                       consentOptions={CRM_CONTACT_CONSENT_OPTIONS}
-                      handleSetConsent={(id, consent) => void handleSetConsent(id, consent)}
-                      loading={loading}
-                      isAddingTag={isAddingTag}
-                      setIsAddingTag={setIsAddingTag}
-                      newTagInput={newTagInput}
-                      setNewTagInput={setNewTagInput}
-                      handleAddTag={(tag) => void handleAddTag(tag)}
-                      handleRemoveTag={(tag) => void handleRemoveTag(tag)}
+                      handleSetConsent={(id, consent) => void detail.handleSetConsent(id, consent)}
+                      loading={directory.loading}
+                      isAddingTag={detail.isAddingTag}
+                      setIsAddingTag={detail.setIsAddingTag}
+                      newTagInput={detail.newTagInput}
+                      setNewTagInput={detail.setNewTagInput}
+                      handleAddTag={(tag) => void detail.handleAddTag(tag)}
+                      handleRemoveTag={(tag) => void detail.handleRemoveTag(tag)}
                     >
                       <CRMPanelContactTasks
                         contactId={selectedContact?.id ?? null}
-                        tasks={tasks}
-                        tasksLoading={tasksLoading}
-                        taskFilter={taskFilter}
-                        setTaskFilter={setTaskFilter}
-                        filteredTasks={filteredTasks}
+                        tasks={detail.tasks}
+                        tasksLoading={detail.tasksLoading}
+                        taskFilter={detail.taskFilter}
+                        setTaskFilter={detail.setTaskFilter}
+                        filteredTasks={detail.filteredTasks}
                         setIsTaskFormOpen={setIsTaskFormOpen}
-                        loadTasks={loadTasks}
+                        loadTasks={detail.loadTasks}
                       />
 
                       <CRMPanelContactTimeline
                         selectedContact={selectedContact}
-                        activities={activities}
-                        activitiesLoading={activitiesLoading}
-                        activityFilter={activityFilter}
-                        setActivityFilter={setActivityFilter}
-                        filteredActivities={filteredActivities}
-                        notesCount={notesCount}
-                        systemCount={systemCount}
-                        editingNoteId={editingNoteId}
-                        setEditingNoteId={setEditingNoteId}
-                        editingNoteTitle={editingNoteTitle}
-                        setEditingNoteTitle={setEditingNoteTitle}
-                        editingNoteDesc={editingNoteDesc}
-                        setEditingNoteDesc={setEditingNoteDesc}
-                        handleUpdateNote={(id) => void handleUpdateNote(id)}
-                        newNoteTitle={newNoteTitle}
-                        setNewNoteTitle={setNewNoteTitle}
-                        newNoteDesc={newNoteDesc}
-                        setNewNoteDesc={setNewNoteDesc}
-                        isAddingNote={isAddingNote}
-                        handleAddNote={(e) => void handleAddNote(e)}
-                        newNoteInputRef={newNoteInputRef}
-                        loadActivities={loadActivities}
+                        activities={detail.activities}
+                        activitiesLoading={detail.activitiesLoading}
+                        activityFilter={detail.activityFilter}
+                        setActivityFilter={detail.setActivityFilter}
+                        filteredActivities={detail.filteredActivities}
+                        notesCount={detail.notesCount}
+                        systemCount={detail.systemCount}
+                        editingNoteId={detail.editingNoteId}
+                        setEditingNoteId={detail.setEditingNoteId}
+                        editingNoteTitle={detail.editingNoteTitle}
+                        setEditingNoteTitle={detail.setEditingNoteTitle}
+                        editingNoteDesc={detail.editingNoteDesc}
+                        setEditingNoteDesc={detail.setEditingNoteDesc}
+                        handleUpdateNote={(id) => void detail.handleUpdateNote(id)}
+                        newNoteTitle={detail.newNoteTitle}
+                        setNewNoteTitle={detail.setNewNoteTitle}
+                        newNoteDesc={detail.newNoteDesc}
+                        setNewNoteDesc={detail.setNewNoteDesc}
+                        isAddingNote={detail.isAddingNote}
+                        handleAddNote={(e) => void detail.handleAddNote(e)}
+                        newNoteInputRef={detail.newNoteInputRef}
+                        loadActivities={detail.loadActivities}
                       />
                     </CRMPanelContactOverview>
                   </>
@@ -1051,13 +336,13 @@ export const CRMPanel: React.FC<CRMPanelProps> = ({
       </Dialog>
 
       <BulkUpdatePreflightDialog
-        open={bulkPreflight.plan !== null}
-        preview={bulkPreflight.preview}
-        loading={bulkPreflight.loading}
-        error={bulkPreflight.error}
-        busy={isBulkUpdating}
-        onCancel={bulkPreflight.close}
-        onConfirm={confirmBulkPreflight}
+        open={bulk.bulkPreflight.plan !== null}
+        preview={bulk.bulkPreflight.preview}
+        loading={bulk.bulkPreflight.loading}
+        error={bulk.bulkPreflight.error}
+        busy={bulk.isBulkUpdating}
+        onCancel={bulk.bulkPreflight.close}
+        onConfirm={bulk.confirmBulkPreflight}
       />
 
       {/* Contact Editor Modal */}
