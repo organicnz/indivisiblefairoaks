@@ -248,7 +248,8 @@ test.describe('ICE arrest city map', () => {
     const panel = page.locator('#ice-map-panel');
     await expect(panel.getByText('Clustered city map active')).toBeVisible();
 
-    const conroe = page.getByRole('button', { name: /Conroe/ });
+    const cities = page.locator('section[aria-labelledby="ice-top-cities-title"]');
+    const conroe = cities.getByRole('button', { name: /Conroe/ });
     await conroe.click();
 
     await expect(conroe).toHaveAttribute('aria-pressed', 'true');
@@ -450,7 +451,8 @@ test.describe('ICE arrest city map', () => {
 
     const panel = page.locator('#ice-map-panel');
     const coverage = panel.getByRole('group', { name: 'Map coverage' });
-    const conroe = page.getByRole('button', { name: /Conroe/ });
+    const cities = page.locator('section[aria-labelledby="ice-top-cities-title"]');
+    const conroe = cities.getByRole('button', { name: /Conroe/ });
 
     await expect(page.getByRole('heading', { level: 2, name: 'Conroe, TX' })).toBeVisible();
     await expect(conroe).toHaveAttribute('aria-pressed', 'true');
