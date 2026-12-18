@@ -32,6 +32,8 @@ export const APP_TABLES = new Set([
   'newsletters',
   'partners',
   'profiles',
+  'registration_contexts',
+  'registration_notifications',
   'search_rate_limit',
   'walle_knowledge_snapshots',
 ]);

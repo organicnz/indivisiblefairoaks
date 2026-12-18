@@ -25,6 +25,7 @@ const BODY_READERS = [
   'ice-discovery-triage',
   'ice-source-refine',
   'notify-contact',
+  'notify-registration',
   'search',
   'sync-mobilize-events',
   'wall-e-chat',

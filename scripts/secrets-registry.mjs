@@ -232,6 +232,12 @@ export const REGISTRY = {
     owner: OWNERS.commerce,
     stores: ['local', 'edge-secret', 'github-var'],
   },
+  ADMIN_REGISTRATION_EMAIL: {
+    exposure: EXPOSURE.public,
+    owner: OWNERS['edge-runtime'],
+    stores: ['local', 'edge-secret'],
+    note: 'Optional destination for new-registration notifications; falls back to ADMIN_ORDER_EMAIL.',
+  },
   BACKEND_VERIFY_EMAIL: {
     exposure: EXPOSURE.public,
     owner: OWNERS.commerce,

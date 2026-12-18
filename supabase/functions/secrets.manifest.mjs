@@ -100,6 +100,18 @@ export const FUNCTION_SECRETS = {
         'Destination for explicitly marked backend verification probes. Missing means the probe is skipped; it never falls back to the chapter inbox.',
     },
   },
+  'notify-registration': {
+    RESEND_API_KEY: {
+      verify: true,
+      note: 'Sends the new-registration notification. Absent → 503 email_not_configured and the row stays unclaimed.',
+    },
+    RESEND_FROM_EMAIL: { verify: false, note: 'Defaults in code.' },
+    ADMIN_ORDER_EMAIL: { verify: false, note: 'Fallback recipient when ADMIN_REGISTRATION_EMAIL is unset.' },
+    ADMIN_REGISTRATION_EMAIL: {
+      verify: false,
+      note: 'Destination for new-registration notifications. Falls back to ADMIN_ORDER_EMAIL.',
+    },
+  },
   'crm-broadcast-send': {
     RESEND_API_KEY: {
       verify: true,
@@ -212,7 +224,7 @@ export const FUNCTION_SECRETS = {
 
 /** Secrets shared by more than one function, listed for the docs table. */
 export const SHARED = {
-  RESEND_API_KEY: ['notify-contact'],
+  RESEND_API_KEY: ['notify-contact', 'notify-registration', 'crm-broadcast-send'],
   SUPABASE_SERVICE_ROLE_KEY: [
     'notify-contact',
     'search',

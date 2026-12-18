@@ -217,7 +217,12 @@ podman exec -i indivisible-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
 for unit in auth rest storage gateway; do
   systemctl --user start "indivisible-$unit.service" || die "$unit start failed"
 done
+# The gateway mounts the Caddyfile above. `start` is a no-op on an active
+# unit, so a route added by this deploy (a new edge function) would 404 until
+# someone restarted it by hand. Restart it after the file install.
+systemctl --user restart indivisible-gateway.service || die "gateway restart failed"
 
+EXPECTED_FUNCTIONS=$(ls deploy/indivisible-fn-*.container | wc -l | tr -d ' ')
 for unit in deploy/indivisible-fn-*.container; do
   name=$(basename "$unit" .container)
   # A unit that hit systemd's start limit stays failed even after its cause is
@@ -315,11 +320,12 @@ bash "$REPO/scripts/check-editor-bundle.sh" "$IMAGE:$SHA" "$SITE_URL" ||
 functions_running=0
 for _ in $(seq 1 30); do
   functions_running=$(podman ps --format '{{.Names}}' | grep -c '^indivisible-fn-' || true)
-  [ "$functions_running" -eq 12 ] && break
+  [ "$functions_running" -eq "$EXPECTED_FUNCTIONS" ] && break
   sleep 2
 done
-[ "$functions_running" -eq 12 ] || die "only $functions_running/12 function units are running"
-echo "deploy-host: 12 function units running"
+[ "$functions_running" -eq "$EXPECTED_FUNCTIONS" ] ||
+  die "only $functions_running/$EXPECTED_FUNCTIONS function units are running"
+echo "deploy-host: $EXPECTED_FUNCTIONS function units running"
 
 # Cron reads its URLs and keys from Vault. A re-created secret with the wrong
 # key still exists in `vault.secrets` but decrypts to null, and every job then
@@ -372,6 +378,28 @@ for page in / /news /newsletters /login /admin/content /admin/news '/admin/conte
   check_page "$page" || die "$page answered $CHECK_CODE"
   echo "deploy-host: $page $CHECK_CODE"
 done
+
+# Housekeeping after a successful switch. Only this app's old tagged images and
+# Podman's dangling layers/build cache are removed; volumes, containers and
+# images belonging to other workloads (Foodshare, runners) are never touched.
+# A cleanup failure must not fail a deploy that is already serving.
+current_id=$(podman image inspect "$IMAGE:$SHA" --format '{{.ID}}' 2>/dev/null || true)
+rollback_id=$(podman image inspect "$IMAGE:rollback" --format '{{.ID}}' 2>/dev/null || true)
+removed_images=0
+while read -r tag id; do
+  [ -n "$tag" ] || continue
+  case "$tag" in
+    "$IMAGE:$SHA"|"$IMAGE:latest"|"$IMAGE:rollback") continue ;;
+  esac
+  [ "$id" = "$current_id" ] && continue
+  [ "$id" = "$rollback_id" ] && continue
+  if podman rmi "$tag" >/dev/null 2>&1; then
+    removed_images=$((removed_images + 1))
+  fi
+done < <(podman images --format '{{.Repository}}:{{.Tag}} {{.ID}}' --filter "reference=$IMAGE" 2>/dev/null || true)
+podman image prune -f >/dev/null 2>&1 || true
+podman builder prune -f --filter until=72h >/dev/null 2>&1 || true
+echo "deploy-host: cleanup kept current+rollback images, removed $removed_images old tag(s), pruned dangling layers and build cache older than 72h"
 
 DONE=1
 echo "DEPLOY OK $SHA"

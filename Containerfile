@@ -24,7 +24,8 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
 COPY . .
-RUN bun install --frozen-lockfile
+# Cache the Bun install store across builds without adding it to a layer.
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
 
 ARG GITHUB_SHA=unknown
 ENV GITHUB_SHA=$GITHUB_SHA \

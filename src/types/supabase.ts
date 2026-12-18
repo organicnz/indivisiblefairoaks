@@ -1075,6 +1075,65 @@ export type Database = {
         }
         Relationships: []
       }
+      registration_contexts: {
+        Row: {
+          accept_language: string | null
+          browser_location: Json | null
+          client: Json
+          created_at: string
+          email: string
+          geo: Json
+          ip: string | null
+          user_agent: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          accept_language?: string | null
+          browser_location?: Json | null
+          client?: Json
+          created_at?: string
+          email: string
+          geo?: Json
+          ip?: string | null
+          user_agent?: string | null
+        }
+        Update: {
+          accept_language?: string | null
+          browser_location?: Json | null
+          client?: Json
+          created_at?: string
+          email?: string
+          geo?: Json
+          ip?: string | null
+          user_agent?: string | null
+        }
+        Relationships: []
+      }
+      registration_notifications: {
+        Row: {
+          created_at: string
+          email: string | null
+          email_sent_at: string | null
+          id: number
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email?: string | null
+          email_sent_at?: string | null
+          id?: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          email?: string | null
+          email_sent_at?: string | null
+          id?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
       search_rate_limit: {
         Row: {
           created_at: string

@@ -69,7 +69,7 @@ const DEPLOYED = deployedInWorkflow();
  * assertion that fails if someone "fixes" a 401 by flipping config instead of
  * looking at why the caller sends no credential.
  */
-const PUBLIC = ['data-points', 'health', 'notify-contact', 'search'];
+const PUBLIC = ['data-points', 'health', 'notify-contact', 'notify-registration', 'search'];
 
 /**
  * Functions that cannot use the gateway's JWT check because their caller has no

@@ -11,6 +11,7 @@ import { type AuthAction, describeAuthFailure } from '@/lib/auth-error-message';
 import { authCallbackUrl } from '@/lib/auth-origin';
 import { describeLoginErrorCode } from '@/lib/login-error-copy';
 import { publicEnv } from '@/lib/public-env';
+import { captureRegistrationContext } from '@/lib/registration-context';
 import { getSafeNextPath } from '@/lib/safe-redirect';
 import { createClient } from '@/lib/supabase';
 import { hasAuthHash, hasSupabaseAuthCookie } from '@/lib/supabase-auth-cookie';
@@ -246,6 +247,13 @@ export function LoginForm() {
     );
 
     try {
+      // Best-effort device + location capture before the sign-up request, so
+      // the auth.users trigger's notification can say what registered and from
+      // where. Never blocks or fails the sign-up (bounded to ~2s inside).
+      if (authMethod === 'otp' || isSignUp) {
+        await captureRegistrationContext(email);
+      }
+
       const supabase = await getSupabase();
 
       if (authMethod === 'otp') {

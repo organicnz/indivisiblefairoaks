@@ -65,6 +65,8 @@ somewhere that does not serve this app. Update at cutover alongside
 RESEND_API_KEY=re_...
 RESEND_FROM_EMAIL=contact@indivisiblefairoaks.org
 ADMIN_ORDER_EMAIL=contact@indivisiblefairoaks.org
+# Optional. Where new-registration notifications go; falls back to ADMIN_ORDER_EMAIL.
+ADMIN_REGISTRATION_EMAIL=
 # Optional. Marked backend verification probes go here instead of the chapter inbox.
 BACKEND_VERIFY_EMAIL=tamerlanium@gmail.com
 ```

@@ -429,11 +429,17 @@ backend = "postgres"
 # The result would be a 401 on every contact notification, logged nowhere the
 # chapter looks. Config makes the safe posture the default.
 #
-# `verify_jwt = false` is deliberate for the four public functions; each has
-# its own boundary — `data-points` is read-only, `notify-contact` claims the
-# submission row atomically, `search` is rate limited, `health` is a read-only
-# probe.
+# `verify_jwt = false` is deliberate for the public functions; each has its
+# own boundary — `data-points` is read-only, `notify-contact` and
+# `notify-registration` claim their row atomically, `search` is rate limited,
+# `health` is a read-only probe.
 [functions.notify-contact]
+verify_jwt = false
+
+# Called by the auth.users AFTER INSERT trigger through pg_net with no JWT.
+# Like notify-contact it claims its notification row atomically, so the public
+# posture yields at most one email per new account and accepts no row data.
+[functions.notify-registration]
 verify_jwt = false
 
 [functions.data-points]

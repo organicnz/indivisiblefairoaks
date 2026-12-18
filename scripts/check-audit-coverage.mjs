@@ -63,6 +63,14 @@ export const AUDIT_EXEMPTIONS = new Map([
     'src/app/api/newsletter/confirm/route.ts',
     'public double-opt-in confirmation; the contact token authorizes the write',
   ],
+  // Best-effort sign-up context capture: inserts one bounded row into the
+  // service-only registration_contexts table (ON CONFLICT DO NOTHING) before a
+  // public sign-up; it is not an administrative mutation and the account
+  // creation itself is audited by GoTrue/auth.users, not this route.
+  [
+    'src/app/api/auth/registration-context/route.ts',
+    'public sign-up context capture; insert-only with ON CONFLICT DO NOTHING, feeds the admin-only new-registration notification',
+  ],
   // Signed provider callback, not a user request.
   [
     'src/app/api/webhooks/resend/route.ts',

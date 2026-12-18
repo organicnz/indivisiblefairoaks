@@ -57,8 +57,13 @@ admin.
   `indivisible-storage-data`; objects copied from the hosted buckets.
 - `indivisible-gateway` — Caddy 2.10, 127.0.0.1:8000, routes `/auth/v1`,
   `/rest/v1`, `/storage/v1` and each `/functions/v1/<name>`.
-- `indivisible-fn-*` — one Deno 2.5 container per edge function; Caddy routes
-  each function's path to its own listener on 9000.
+- `indivisible-fn-*` — one Deno 2.5 container per edge function (thirteen);
+  Caddy routes each function's path to its own listener on 9000.
+- `notify-registration` — the new-registration notifier. `/api/auth/registration-context`
+  captures device details, Cloudflare IP geography and (only when permission is
+  already granted) precise browser coordinates before sign-up; the
+  `auth.users` AFTER INSERT trigger queues a row and calls the function, which
+  emails the admin with device, browser, precise and approximate location.
 - The Oracle `backend` app stack was removed on 2026-12-12. Foodshare,
   Supabase, and the ghrunner fleet were not touched.
 - Apex and `www` still 302 to Google Sites.
@@ -310,7 +315,7 @@ Quadlets, data-plane units and image come from the deploy. To rebuild a fresh ho
    The host owns that file from then on. The deploy copies it into the checkout.
 
 4. Create the local data-plane env and restore the dump. The deploy installs
-   the network, web, tunnel, five data-plane and twelve function Quadlets, then
+   the network, web, tunnel, five data-plane and thirteen function Quadlets, then
    expects
    `~/.config/indivisible/data.env` (mode `600`) and
    `~/.config/indivisible/backups/supabase-hosted.pgcustom`. The db unit mounts
@@ -511,6 +516,24 @@ container, image, or network. One root-owned CI runner unit remains:
 no runner registered; deleting it needs root on that host, which this workflow
 does not have. `/home/organic/actions-runner` holds Foodshare's registration and
 was not changed.
+
+## Garbage cleanup
+
+The host deploy performs the cleanup itself, after a green switch, and scopes it
+to this application only:
+
+- removes older `localhost/indivisible-web` tags, keeping the running image,
+  `:latest` and `:rollback`;
+- runs `podman image prune -f` for dangling layers and
+  `podman builder prune -f --filter until=72h` for old build cache;
+- **never** runs `podman system prune`, `podman volume prune` or
+  `podman container prune`, and never touches volumes (`indivisible-db-data`,
+  `indivisible-storage-data`, `indivisible-deno-cache`) or other workloads.
+
+Every container logs through json-file with `max-size=10m` and `max-file=3`, so
+logs stay bounded between cleanups. The deploy derives the expected edge-function
+count from `deploy/indivisible-fn-*.container`, so adding one function does not
+leave a stale hard-coded number in the health check.
 
 ## Rollback
 

@@ -27,6 +27,11 @@
 		reverse_proxy indivisible-fn-notify-contact:9000
 	}
 
+	handle /functions/v1/notify-registration* {
+		uri strip_prefix /functions/v1/notify-registration
+		reverse_proxy indivisible-fn-notify-registration:9000
+	}
+
 	handle /functions/v1/search* {
 		uri strip_prefix /functions/v1/search
 		reverse_proxy indivisible-fn-search:9000

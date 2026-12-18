@@ -84,10 +84,16 @@
  * entry is the same for every admin and the tags are the same for every
  * admin. The scan reads `crm_contacts.tags` only — no writes, no
  * user-scoped data.
+ *
+ * `src/app/api/auth/registration-context/route.ts` is on the allowlist because
+ * it is the only writer of `registration_contexts`: that table has RLS enabled
+ * with no anon/authenticated policies, and the public route inserts a bounded,
+ * zod-validated row with `ON CONFLICT DO NOTHING` (never reads or updates).
+ * The context feeds the admin-only new-registration notification.
  */
 
 const ALLOWLIST =
-  'src/app/admin/|src/app/api/webhooks/|src/app/api/crm/unsubscribe/|src/app/api/newsletter/confirm/|src/app/news/actions.ts|src/app/account/page.tsx|src/lib/supabase-server.ts|src/lib/admin-auth.ts|src/lib/admin-api-auth.ts|src/lib/crm-tag-scan.ts|src/lib/actions/mfa-recovery.ts|src/lib/actions/email-mfa.ts|scripts/hooks/admin-client-scope.mjs';
+  'src/app/admin/|src/app/api/auth/registration-context/|src/app/api/webhooks/|src/app/api/crm/unsubscribe/|src/app/api/newsletter/confirm/|src/app/news/actions.ts|src/app/account/page.tsx|src/lib/supabase-server.ts|src/lib/admin-auth.ts|src/lib/admin-api-auth.ts|src/lib/crm-tag-scan.ts|src/lib/actions/mfa-recovery.ts|src/lib/actions/email-mfa.ts|scripts/hooks/admin-client-scope.mjs';
 
 const files = process.argv.slice(2);
 const violations = [];
