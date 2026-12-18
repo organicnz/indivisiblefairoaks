@@ -43,10 +43,13 @@ for (const [name, value] of REQUIRED_ENV) {
 const SUPABASE_URL = REQUIRED_ENV[0][1]!
 const SUPABASE_SERVICE_ROLE_KEY = REQUIRED_ENV[1][1]!
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY') ?? ''
-const FROM_EMAIL = Deno.env.get('RESEND_FROM_EMAIL') ?? 'contact@indivisiblefairoaks.org'
+// Empty values are common in the host EnvironmentFile; `??` treats `""` as a
+// value, which would send with an empty From/To address once a key is set.
+const FROM_EMAIL =
+  Deno.env.get('RESEND_FROM_EMAIL')?.trim() || 'contact@indivisiblefairoaks.org'
 const TO_EMAIL =
-  Deno.env.get('ADMIN_REGISTRATION_EMAIL') ??
-  Deno.env.get('ADMIN_ORDER_EMAIL') ??
+  Deno.env.get('ADMIN_REGISTRATION_EMAIL')?.trim() ||
+  Deno.env.get('ADMIN_ORDER_EMAIL')?.trim() ||
   'contact@indivisiblefairoaks.org'
 
 const LOGO_URL = SUPABASE_URL
