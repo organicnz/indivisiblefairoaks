@@ -11,7 +11,7 @@ const BLOCKER_CONSUMERS = [
   'src/components/visual-edit/EditorDocumentPanel.tsx',
   'src/components/visual-edit/saveVisualEditPageSettings.ts',
   'src/components/visual-edit/useVisualEditBlockAuthoring.ts',
-  'src/components/visual-edit/useVisualEditCanvasInteractions.ts',
+  'src/components/visual-edit/visual-edit-canvas-click.ts',
   'src/components/visual-edit/useVisualEditHistory.ts',
   'src/components/visual-edit/useVisualEditImageEditing.ts',
   'src/components/visual-edit/useVisualEditNavigationActions.ts',

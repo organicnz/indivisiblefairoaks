@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { BroadcastAudiencePanel } from '@/components/admin/crm/BroadcastAudiencePanel';
 import { BroadcastComposerHeader } from '@/components/admin/crm/BroadcastComposerHeader';
@@ -13,21 +13,20 @@ import { BroadcastMessageEditor } from '@/components/admin/crm/BroadcastMessageE
 import { FALLBACK_TAGS } from '@/components/admin/crm/broadcast-options';
 import { CampaignTemplateDialog } from '@/components/admin/crm/CampaignTemplateDialog';
 import { parseBodyToBlocks, serializeBlocksToBody } from '@/components/admin/crm/composer/parser';
+import { useBroadcastPreview } from '@/components/admin/crm/composer/useBroadcastPreview';
+import { useBroadcastProgressFeed } from '@/components/admin/crm/composer/useBroadcastProgressFeed';
+import { useBroadcastRecipientCount } from '@/components/admin/crm/composer/useBroadcastRecipientCount';
 import {
   deleteCRMBroadcastDraft,
-  getBroadcastProgress,
-  getBroadcastRecipientCount,
   markCRMBroadcastFailed,
-  previewCRMBroadcast,
   saveCRMBroadcastDraft,
   sendCRMBroadcast,
   sendCRMBroadcastSelfTest,
 } from '@/lib/actions/crm';
 import { BROADCAST_RECIPIENT_CEILING } from '@/lib/crm-broadcast';
 import { countPages, pageRange } from '@/lib/crm-filters';
-import { BROADCAST_HISTORY_PAGE_SIZE, PROGRESS_POLL_TIMEOUT_MS } from '@/lib/crm-limits';
-import { createClient } from '@/lib/supabase';
-import type { BroadcastMetrics, BroadcastProgress, CRMBroadcast, CRMSegment } from '@/types/crm';
+import { BROADCAST_HISTORY_PAGE_SIZE } from '@/lib/crm-limits';
+import type { BroadcastMetrics, CRMBroadcast, CRMSegment } from '@/types/crm';
 import type { BackendStatus, ComposerBlock, ComposerTemplate } from '@/types/unified';
 
 interface Props {
@@ -92,20 +91,17 @@ export function CRMBroadcastComposer({
   const [blocks, setBlocks] = useState<ComposerBlock[]>(() => parseBodyToBlocks(''));
   const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
   const [templateModalTab, setTemplateModalTab] = useState<'presets' | 'drafts'>('presets');
-  const [previewMode, setPreviewMode] = useState(false);
-  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<CRMBroadcast[]>(initialDrafts);
   const [savingDraft, setSavingDraft] = useState(false);
-  const [progress, setProgress] = useState<BroadcastProgress | null>(null);
-  const resumeInFlightRef = useRef(false);
+  const { previewMode, setPreviewMode, previewHtml, previewLoading, previewFailed } =
+    useBroadcastPreview(subject, body);
+  const { progress, setProgress, followProgress, handleResumeProgress } =
+    useBroadcastProgressFeed(initialBroadcasts);
 
   // Audience size
-  const [recipientCount, setRecipientCount] = useState<number | null>(null);
-  const [excludedCount, setExcludedCount] = useState(0);
-  const [calculatingCount, setCalculatingCount] = useState(false);
-  const [countFailed, setCountFailed] = useState(false);
+  const { recipientCount, excludedCount, calculatingCount, countFailed } =
+    useBroadcastRecipientCount(selectedStatuses, selectedDistricts, selectedTags);
   /*
    * A segment applied whose consent filter the composer cannot honour.
    *
@@ -116,7 +112,6 @@ export function CRMBroadcastComposer({
    * touches any audience filter, which is the review gesture that clears this.
    */
   const [segmentConsentMismatch, setSegmentConsentMismatch] = useState<string | null>(null);
-  const [previewFailed, setPreviewFailed] = useState(false);
 
   // Sending status
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -144,49 +139,6 @@ export function CRMBroadcastComposer({
     (t) => !tagChips.includes(t)
   );
 
-  // Update recipient count when targeting changes.
-  //
-  // Debounced. `getBroadcastRecipientCount` is an uncapped `count: 'exact'` over
-  // `crm_contacts`, so it ran on every single chip click — four tags tapped in a
-  // row meant four full counts inside half a second. The number is a display
-  // affordance; a slightly stale one for 300ms is invisible, and the action
-  // re-resolves the audience and re-checks the ceiling on send, so nothing
-  // downstream depends on this being exact at any instant.
-  useEffect(() => {
-    let active = true;
-    const fetchCount = async () => {
-      setCalculatingCount(true);
-      try {
-        const count = await getBroadcastRecipientCount({
-          targetStatus: selectedStatuses,
-          targetDistricts: selectedDistricts,
-          targetTags: selectedTags,
-        });
-        if (active) {
-          setRecipientCount(count.count);
-          setExcludedCount(count.excludedCount);
-          setCountFailed(false);
-        }
-      } catch {
-        if (active) {
-          // Zero would be a lie: the audience is unknown, not empty. Keep the
-          // last good number hidden and tell the author the count could not be
-          // taken — an empty badge reads as "no one matches".
-          setRecipientCount(null);
-          setCountFailed(true);
-        }
-      } finally {
-        if (active) setCalculatingCount(false);
-      }
-    };
-
-    const timer = setTimeout(fetchCount, 300);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [selectedStatuses, selectedDistricts, selectedTags]);
-
   const toggleStatus = (id: string) => {
     setSegmentConsentMismatch(null);
     setSelectedStatuses((prev) =>
@@ -207,239 +159,6 @@ export function CRMBroadcastComposer({
       prev.includes(t) ? prev.filter((item) => item !== t) : [...prev, t]
     );
   };
-
-  /**
-   * Watch a broadcast until it leaves an in-flight state.
-   *
-   * Primary path: a Supabase Realtime subscription fires on every UPDATE to the
-   * broadcast row, so progress updates land immediately rather than after a 2s
-   * wait.
-   *
-   * Fallback: a 10s heartbeat poll via getBroadcastProgress() handles the case
-   * where Realtime is unavailable (network partition, WebSocket blocked). The
-   * heartbeat also drives the give-up logic — maxAttempts counts 10s intervals
-   * instead of 2s ones, preserving the same total time budget.
-   *
-   * The give-up is visible: it used to return silently after 180 seconds, leaving
-   * the row reading `sending` forever in this tab. An admin had no way to tell a
-   * slow send from a stuck one, and the recovery procedure for a stuck send is in
-   * the docs. Now it says so, refreshes what is known, and keeps attempts
-   * proportional to the ceiling.
-   */
-  const followProgress = async (broadcastId: string) => {
-    // 10s heartbeat intervals. maxAttempts is derived from the sender's batch
-    // ceiling plus slack; at the ceiling this is roughly 90 minutes, longer than
-    // the 15-minute dispatch bound, so a valid send is not abandoned by the view.
-    const HEARTBEAT_MS = 10_000;
-    // The sender batches ten at a time, so the worst case is the full ceiling
-    // plus slack for the audience query and the final status write.
-    const maxAttempts = Math.ceil(BROADCAST_RECIPIENT_CEILING / 10) + 30;
-
-    // Set up Realtime subscription for live updates.
-    const supabase = createClient();
-    const channel = supabase.channel(`broadcast:${broadcastId}`).on(
-      'postgres_changes',
-      {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'crm_broadcasts',
-        filter: `id=eq.${broadcastId}`,
-      },
-      (payload) => {
-        const row = payload.new as Record<string, unknown>;
-        const status = row.status as BroadcastProgress['status'] | undefined;
-        const sentCount = (row.sent_count as number | null) ?? 0;
-        const failedCount = (row.failed_count as number | null) ?? 0;
-        const recipientCount = (row.recipient_count as number | null) ?? 0;
-        const sentAt = (row.sent_at as string | null) ?? null;
-        const subject = (row.subject as string | null) ?? null;
-        const createdAt = (row.created_at as string) ?? new Date().toISOString();
-
-        if (!status) return;
-
-        setProgress((prev) => ({
-          id: broadcastId,
-          subject: subject ?? prev?.subject ?? null,
-          status,
-          recipientCount,
-          sentCount,
-          failedCount,
-          sentAt,
-          createdAt,
-          stillWatching: true,
-        }));
-
-        const isTerminal = status !== 'queued' && status !== 'sending';
-        if (isTerminal) {
-          startTransition(() => router.refresh());
-          void channel.unsubscribe();
-          supabase.removeChannel(channel);
-        }
-      }
-    );
-
-    channel.subscribe();
-
-    // Heartbeat: poll once every 10s as a fallback for when Realtime is not
-    // delivering. This also drives the give-up logic. The first poll is
-    // immediate to preserve the original behavior (fast path to error reporting
-    // when the first server-action call fails or times out).
-    try {
-      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-        // Wait before polling (except on the first attempt — immediate first poll
-        // preserves the original behavior for fast error detection).
-        if (attempt > 0) {
-          await new Promise<void>((resolve) => setTimeout(resolve, HEARTBEAT_MS));
-        }
-
-        // Each poll is bounded, *in the browser*. `getBroadcastProgress` is a
-        // server action with no client-side timeout, and the `catch` below is
-        // the only thing that could end the loop — so a request that hangs
-        // rather than rejects froze the loop with no fallback. Racing a timeout
-        // turns a hang into the visible failure the catch was written for.
-        const current = await Promise.race([
-          getBroadcastProgress(broadcastId),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), PROGRESS_POLL_TIMEOUT_MS)),
-        ]);
-
-        // `null` means the poll timed out (PROGRESS_POLL_TIMEOUT_MS). It is
-        // also what a finished-and-deleted row returns, but exhaustion is
-        // handled by the loop; here it means the heartbeat did not answer.
-        if (current === null) {
-          setProgress((prev) => (prev ? { ...prev, stillWatching: false } : prev));
-          toast.error('Lost the progress feed — reload to check the campaign');
-          startTransition(() => router.refresh());
-          void channel.unsubscribe();
-          supabase.removeChannel(channel);
-          return;
-        }
-
-        // `getBroadcastProgress` reads the row and has no client-only
-        // `stillWatching`; without this the first successful poll erased the
-        // live state and made a healthy feed look stopped. This loop is
-        // watching right now, so the poll cannot claim otherwise.
-        setProgress(current ? { ...current, stillWatching: true } : current);
-        if (current.status !== 'queued' && current.status !== 'sending') {
-          startTransition(() => router.refresh());
-          void channel.unsubscribe();
-          supabase.removeChannel(channel);
-          return;
-        }
-      }
-    } catch {
-      // One failed heartbeat used to end the readout permanently with the last
-      // number frozen on screen. Freeze is still possible — reloading is the
-      // recovery — but the author is told instead of left to read a stale
-      // "Sending 120 of 5,000".
-      setProgress((current) => (current ? { ...current, stillWatching: false } : current));
-      toast.error('Lost the progress feed — reload to check the campaign');
-      startTransition(() => router.refresh());
-      void channel.unsubscribe();
-      supabase.removeChannel(channel);
-      return;
-    }
-
-    // Still in flight after the full time budget. Not an error — the send may
-    // well be fine — but the operator needs to know this tab has stopped
-    // watching, because the row they are looking at is not the row in the
-    // database.
-    setProgress((current) => (current ? { ...current, stillWatching: false } : current));
-    startTransition(() => router.refresh());
-    void channel.unsubscribe();
-    supabase.removeChannel(channel);
-  };
-
-  const followProgressRef = useRef(followProgress);
-  useEffect(() => {
-    followProgressRef.current = followProgress;
-  });
-
-  // A campaign that is mid-send when this page loads still deserves a progress
-  // readout. Progress lived in a callback reached only from the send action, so a
-  // reload between "queued" and "sent" stranded the row reading `sending`
-  // forever — with the only progress number sitting unused on the row itself.
-  useEffect(() => {
-    const inFlight = initialBroadcasts.find(
-      (b) => !b.test_only && (b.status === 'queued' || b.status === 'sending')
-    );
-    if (!inFlight) return;
-
-    // Seed the readout from the row we already have. Without this, a failure on
-    // the very first poll leaves `progress` null, so no card renders and the
-    // operator has no Resume control to fall back to.
-    setProgress((current) =>
-      current?.id === inFlight.id
-        ? current
-        : {
-            id: inFlight.id,
-            subject: inFlight.subject ?? null,
-            status: inFlight.status as BroadcastProgress['status'],
-            recipientCount: inFlight.recipient_count ?? 0,
-            sentCount: inFlight.sent_count ?? 0,
-            failedCount: inFlight.failed_count ?? 0,
-            sentAt: inFlight.sent_at ?? null,
-            createdAt: inFlight.created_at ?? new Date().toISOString(),
-            stillWatching: true,
-          }
-    );
-    void followProgressRef.current(inFlight.id);
-  }, [initialBroadcasts]);
-
-  /**
-   * Reattach the progress feed without reloading the page or re-dispatching.
-   *
-   * `stillWatching: false` is a fact about this tab, not the campaign. A page
-   * refresh restarts the whole view; this starts only a fresh read loop and
-   * leaves the send, the composer and the history untouched. The optimistic
-   * flag removes the control immediately, and the ref stops a double click from
-   * opening two subscriptions before that render lands.
-   */
-  const handleResumeProgress = () => {
-    if (!progress || progress.stillWatching || resumeInFlightRef.current) return;
-    resumeInFlightRef.current = true;
-    setProgress((current) => (current ? { ...current, stillWatching: true } : current));
-    void followProgressRef.current(progress.id).finally(() => {
-      resumeInFlightRef.current = false;
-    });
-  };
-
-  /**
-   * The preview is the message, not an illustration of it: rendered by the same
-   * builder the sender uses and shown in a sandboxed iframe, so what the author
-   * approves is what lands in the inbox. The previous hand-rolled "Sensory
-   * Preview" omitted the logo, greeting, brand shell and unsubscribe footer and
-   * rendered the body with different line breaking — an author approved a
-   * document no recipient would ever receive.
-   */
-  useEffect(() => {
-    if (!previewMode) {
-      setPreviewHtml(null);
-      setPreviewFailed(false);
-      return;
-    }
-    let active = true;
-    const load = async () => {
-      setPreviewLoading(true);
-      try {
-        const result = await previewCRMBroadcast({ subject, body });
-        if (active) {
-          setPreviewHtml(result.html);
-          setPreviewFailed(false);
-        }
-      } catch {
-        if (active) {
-          setPreviewHtml(null);
-          setPreviewFailed(true);
-        }
-      } finally {
-        if (active) setPreviewLoading(false);
-      }
-    };
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [body, previewMode, subject]);
 
   /**
    * Position (1-based) of the first image block with no image, or -1.
