@@ -859,7 +859,7 @@ Deno.serve({ port: Number(Deno.env.get('FUNCTION_PORT') ?? 8000) }, async (reque
       : await callProvider(
           GROQ_API_KEY,
           'https://api.groq.com/openai/v1/chat/completions',
-          Deno.env.get('WALLE_GROQ_MODEL') ?? 'llama-3.3-70b-versatile',
+          Deno.env.get('WALLE_GROQ_MODEL') ?? 'openai/gpt-oss-120b',
           messages
         )
   } catch {
@@ -870,7 +870,7 @@ Deno.serve({ port: Number(Deno.env.get('FUNCTION_PORT') ?? 8000) }, async (reque
       answer = await callProvider(
         GROQ_API_KEY,
         'https://api.groq.com/openai/v1/chat/completions',
-        Deno.env.get('WALLE_GROQ_MODEL') ?? 'llama-3.3-70b-versatile',
+        Deno.env.get('WALLE_GROQ_MODEL') ?? 'openai/gpt-oss-120b',
         messages
       )
     } catch {

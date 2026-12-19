@@ -30,7 +30,7 @@ const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const ZAI_API_KEY = Deno.env.get('ZAI_API_KEY') ?? ''
 const GROQ_API_KEY = Deno.env.get('GROQ_API_KEY') ?? ''
 const ZAI_MODEL = Deno.env.get('ICE_ZAI_MODEL') ?? 'glm-4.5-flash'
-const GROQ_MODEL = Deno.env.get('ICE_GROQ_MODEL') ?? 'llama-3.3-70b-versatile'
+const GROQ_MODEL = Deno.env.get('ICE_GROQ_MODEL') ?? 'openai/gpt-oss-120b'
 // The crawler can refine dozens of pages in one run, so this needs a higher
 // ceiling than the interactive ICE case-brief endpoint. It stays per-IP and
 // bounded; a single crawl otherwise exhausts the bucket partway through.

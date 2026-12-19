@@ -7,7 +7,7 @@
 //   ZAI_API_KEY=...  bun scripts/ai-review.mjs --provider zai --files src/app/contact/actions.ts
 //
 // Providers:
-//   groq (default) -> Groq OpenAI-compatible API, llama-3.3-70b-versatile
+//   groq (default) -> Groq OpenAI-compatible API, openai/gpt-oss-120b
 //   zai            -> Z.ai OpenAI-compatible API, glm-4.6
 //
 // Secrets are read exclusively from the environment — never pass keys as
