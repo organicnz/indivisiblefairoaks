@@ -163,22 +163,22 @@ host login cannot read it. Back up that file with the data volume: if it is
 lost, every Vault row becomes undecryptable and the six functional secrets
 must be deleted and recreated with `vault.create_secret`, as above.
 
-## Mail is not configured on this host
+## Mail is configured on this host
 
-Magic-link and contact mail are disabled pending a user-supplied mail key.
-There is no SMTP password and no Resend key in the host env. GoTrue's
-magic-link path is disabled, and `notify-contact` answers
-`503 {"error":"email_not_configured"}` instead of crash-looping. Password plus
-TOTP sign-in works and is what the admin check exercises. Add
-`GOTRUE_SMTP_PASS` and `RESEND_API_KEY` to the host env to enable mail. This is
-the single known off-host application edge that needs a credential from the
-owner; public DNS/TLS is handled by Cloudflare and is not an app dependency.
+`RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `ADMIN_ORDER_EMAIL`,
+`ADMIN_REGISTRATION_EMAIL`, `ZAI_API_KEY` and `GROQ_API_KEY` live in
+`~/.config/indivisible/app.env` (the edge function EnvironmentFile) and are
+mirrored in Supabase Vault on the self-hosted database and the hosted project.
+`GOTRUE_SMTP_PASS` in `data.env` carries the Resend key for
+`smtp.resend.com`, so GoTrue magic links and confirmations send as well.
+Password plus TOTP sign-in remains available. Public DNS/TLS is handled by
+Cloudflare and is not an app dependency.
 
 ## Off-host edges, and only these
 
 | Edge                          | Why it stays off-host                                                                                                                                | Evidence                                                                                                                       |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Outbound mail (disabled)      | When enabled, GoTrue sends magic links and the app sends contact mail through Resend SMTP. There is no mail key on this host, so both paths are off. | `GOTRUE_SMTP_PASS` and `RESEND_API_KEY` are empty; `notify-contact` returns `503 email_not_configured`.                        |
+| Outbound mail (enabled)       | GoTrue sends magic links and the app sends contact mail through Resend SMTP. The mail key is in the host env and Vault. | `GOTRUE_SMTP_PASS` and `RESEND_API_KEY` are set; `notify-registration` sent a verification email.                                       |
 | Public DNS and TLS (platform) | Cloudflare answers `test.indivisiblefairoaks.org` and terminates TLS in front of the tunnel.                                                         | `getent hosts test.indivisiblefairoaks.org` returns Cloudflare addresses; the tunnel ingress is `http://indivisible-web:3000`. |
 
 No other request leaves the host. Content reads and writes use PostgREST and

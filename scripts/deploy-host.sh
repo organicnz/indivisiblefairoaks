@@ -228,11 +228,14 @@ for unit in deploy/indivisible-fn-*.container; do
   # A unit that hit systemd's start limit stays failed even after its cause is
   # fixed. Clear that state so a redeploy can bring it back without an operator.
   systemctl --user reset-failed "$name.service" 2>/dev/null || true
-  # Twelve units pull/start together. A blocking start waits for each unit's
-  # readiness timeout when one crash-loops, so queue them and let the web
-  # health gate below be the deploy's readiness signal.
-  systemctl --user start --no-block "$name.service" ||
-    echo "deploy-host: $name did not start" >&2
+  # Function code is bind-mounted from this checkout, so an already-running
+  # unit keeps the previous commit's code until it restarts. `restart` starts
+  # a stopped unit and reloads a running one. Twelve units restart together: a
+  # blocking start waits for each unit's readiness timeout when one
+  # crash-loops, so queue them and let the health gate below be the deploy's
+  # readiness signal.
+  systemctl --user restart --no-block "$name.service" ||
+    echo "deploy-host: $name did not restart" >&2
 done
 
 wait_for_data() {
