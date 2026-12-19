@@ -111,6 +111,11 @@ const headers = {
   // New `sb_secret_` keys are not JWTs; `ice-scan` reads this header directly
   // and performs its own constant-time check.
   apikey: serviceKey,
+  // PostgREST resolves the role from the JWT: on the self-hosted stack the
+  // service key is a signed JWT, and `apikey` alone is read as anon, so a
+  // write to a service-role-only table fails RLS. Sending both works with
+  // either key shape.
+  Authorization: `Bearer ${serviceKey}`,
   'Content-Type': 'application/json',
 };
 
