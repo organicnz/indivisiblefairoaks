@@ -40,6 +40,40 @@ const STORAGE_PUBLIC_PREFIX = '/storage/v1/object/public/media/';
 
 export type LinkCheckClient = SupabaseClient<Database>;
 
+/**
+ * The media object path when the URL is one of our public uploads.
+ *
+ * `getStorageUrl` writes `<supabase-url>/storage/v1/object/public/media/…`.
+ * The configured URL may carry a base path (the self-hosted gateway serves the
+ * API under `/api/supabase`), so the storage prefix is compared after that
+ * path rather than at the start of the pathname. That object is what an
+ * editor's upload produced, so its existence is the answer to "is this dead";
+ * the site has no route that would 404 for us.
+ */
+function storageObjectPath(value: string): string | null {
+  const base = supabaseBase();
+  if (!base) return null;
+  const host = normalizeHost(base.hostname);
+  if (!host) return null;
+  try {
+    const url = new URL(value);
+    if (normalizeHost(url.hostname) !== host) return null;
+    const basePath = base.pathname.replace(/\/+$/, '');
+    const prefix = `${basePath}${STORAGE_PUBLIC_PREFIX}`;
+    if (!url.pathname.startsWith(prefix)) return null;
+    let objectPath: string;
+    try {
+      objectPath = decodeURIComponent(url.pathname.slice(prefix.length));
+    } catch {
+      return null;
+    }
+    if (!objectPath || objectPath.includes('..')) return null;
+    return objectPath;
+  } catch {
+    return null;
+  }
+}
+
 export type LinkCheckResult =
   | { success: true; data: BrokenLinkReport }
   | { success: false; error: string };
@@ -125,11 +159,11 @@ function siteHosts(): string[] {
   return [...hosts];
 }
 
-function supabaseHost(): string {
+function supabaseBase(): URL | null {
   try {
-    return normalizeHost(new URL(publicEnv.NEXT_PUBLIC_SUPABASE_URL).hostname);
+    return new URL(publicEnv.NEXT_PUBLIC_SUPABASE_URL);
   } catch {
-    return '';
+    return null;
   }
 }
 
@@ -151,28 +185,6 @@ function attachmentSitePath(value: string, hosts: readonly string[]): string | n
   }
 
   return href.startsWith('/') ? normalizeSitePath(href) : null;
-}
-
-/**
- * The media object path when the URL is one of our public uploads.
- *
- * `getStorageUrl` writes `<project>.supabase.co/storage/v1/object/public/media/…`.
- * That object is what an editor's upload produced, so its existence is the
- * answer to "is this dead"; the site has no route that would 404 for us.
- */
-function storageObjectPath(value: string): string | null {
-  const host = supabaseHost();
-  if (!host) return null;
-  try {
-    const url = new URL(value);
-    if (normalizeHost(url.hostname) !== host) return null;
-    if (!url.pathname.startsWith(STORAGE_PUBLIC_PREFIX)) return null;
-    const objectPath = decodeURIComponent(url.pathname.slice(STORAGE_PUBLIC_PREFIX.length));
-    if (!objectPath || objectPath.includes('..')) return null;
-    return objectPath;
-  } catch {
-    return null;
-  }
 }
 
 /**
